@@ -57,6 +57,8 @@ export interface CarouselCard {
   headerMediaUrl?: string;
   bodyText: string;
   buttons: TemplateButton[];
+  /** Example values for the card body's {{n}} variables (Meta submit). */
+  samples?: string[];
 }
 
 const bad = (msg: string): never => {
@@ -176,6 +178,10 @@ export function validateCarousel(raw: unknown): CarouselCard[] {
       buttons: validateTemplateButtons(card?.buttons),
     };
     if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl) out.headerMediaUrl = headerMediaUrl;
+    const cardSamples = Array.isArray(card?.samples)
+      ? (card.samples as unknown[]).map((v) => String(v)).filter((s) => s.trim())
+      : [];
+    if (cardSamples.length) out.samples = cardSamples;
     return out;
   });
 }
@@ -391,7 +397,11 @@ export function buildMetaTemplatePayload(t: {
           if (c.headerMediaUrl) h.example = { header_handle: [c.headerMediaUrl] };
           cardComponents.push(h);
         }
-        cardComponents.push({ type: "BODY", text: c.bodyText });
+        const cardBody: Record<string, unknown> = { type: "BODY", text: c.bodyText };
+        if (c.samples?.length && variableNumbers(c.bodyText).length > 0) {
+          cardBody.example = { body_text: [c.samples] };
+        }
+        cardComponents.push(cardBody);
         if (c.buttons?.length) {
           cardComponents.push({ type: "BUTTONS", buttons: c.buttons.map(toMetaButton) });
         }

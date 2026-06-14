@@ -137,6 +137,15 @@ describe("validateCarousel", () => {
     expect(out[1].headerType).toBe("NONE");
   });
 
+  it("preserves card sample values (dropping blanks)", () => {
+    const out = validateCarousel([
+      { bodyText: "Hi {{1}}", samples: ["Asha", "  "] },
+      { bodyText: "No vars" },
+    ]);
+    expect(out[0].samples).toEqual(["Asha"]);
+    expect(out[1].samples).toBeUndefined();
+  });
+
   it("rejects > 10 cards, empty body, over-long body and bad media URL", () => {
     const many = Array.from({ length: 11 }, () => ({ bodyText: "x" }));
     expect(() => validateCarousel(many)).toThrow(/at most 10 cards/i);
@@ -299,6 +308,26 @@ describe("buildMetaTemplatePayload", () => {
     const body = payload.components.find((c) => c.type === "BODY") as Record<string, unknown>;
     expect(header.example).toEqual({ header_text: ["Asha"] });
     expect(body.example).toEqual({ body_text: [["Asha", "SAVE20"]] });
+  });
+
+  it("emits per-card body examples for carousel cards that use variables", () => {
+    const payload = buildMetaTemplatePayload({
+      name: "spring",
+      language: "en_US",
+      category: "MARKETING",
+      bodyText: "Browse our spring picks",
+      carousel: [
+        { headerType: "IMAGE", headerMediaUrl: "https://x.com/1.jpg", bodyText: "Save on {{1}}", buttons: [], samples: ["shoes"] },
+        { headerType: "NONE", bodyText: "No variables", buttons: [] },
+      ],
+    });
+    const carousel = payload.components.find((c) => c.type === "CAROUSEL") as {
+      cards: Array<{ components: Array<Record<string, unknown>> }>;
+    };
+    const card0Body = carousel.cards[0].components.find((c) => c.type === "BODY") as Record<string, unknown>;
+    const card1Body = carousel.cards[1].components.find((c) => c.type === "BODY") as Record<string, unknown>;
+    expect(card0Body.example).toEqual({ body_text: [["shoes"]] });
+    expect(card1Body.example).toBeUndefined();
   });
 
   it("omits example when there are no variables even if samples are supplied", () => {

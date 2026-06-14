@@ -51,6 +51,7 @@ interface CarouselCardDraft {
   headerMediaUrl: string;
   bodyText: string;
   buttons: DraftButton[];
+  samples: Record<string, string>; // example values for this card's {{n}}
 }
 
 /** Map a draft button to the API payload shape (only its type-specific field). */
@@ -182,7 +183,7 @@ export default function CreateTemplatePage() {
   const [catalogFormat, setCatalogFormat] = useState<"CATALOG_MESSAGE" | "MPM">("CATALOG_MESSAGE");
   const [orderButtonText, setOrderButtonText] = useState("Review and Pay");
   const [cards, setCards] = useState<CarouselCardDraft[]>([
-    { id: 0, headerType: "IMAGE", headerMediaUrl: "", bodyText: "", buttons: [] },
+    { id: 0, headerType: "IMAGE", headerMediaUrl: "", bodyText: "", buttons: [], samples: {} },
   ]);
   const [activeCard, setActiveCard] = useState(0);
   const nextCardId = useRef(1);
@@ -294,7 +295,7 @@ export default function CreateTemplatePage() {
     if (cards.length >= 10) return setErr("A carousel can have at most 10 cards.");
     setCards((cs) => [
       ...cs,
-      { id: nextCardId.current++, headerType: "IMAGE", headerMediaUrl: "", bodyText: "", buttons: [] },
+      { id: nextCardId.current++, headerType: "IMAGE", headerMediaUrl: "", bodyText: "", buttons: [], samples: {} },
     ]);
     setActiveCard(cards.length);
   }
@@ -416,15 +417,19 @@ export default function CreateTemplatePage() {
         (c) => c.headerType !== "NONE" && c.headerMediaUrl.trim() && !/^https?:\/\/\S+$/.test(c.headerMediaUrl),
       );
       if (badMedia) return setErr("Carousel card media must be a valid http(s) URL (or leave it blank).");
-      carouselPayload = cards.map((c) => ({
-        headerType: c.headerType,
-        headerMediaUrl:
-          c.headerType !== "NONE" && c.headerType !== "TEXT" && c.headerMediaUrl.trim()
-            ? c.headerMediaUrl.trim()
-            : undefined,
-        bodyText: c.bodyText.trim(),
-        buttons: c.buttons.map(buttonToPayload),
-      }));
+      carouselPayload = cards.map((c) => {
+        const cardSamples = placeholders(c.bodyText).map((n) => c.samples[n] ?? "");
+        return {
+          headerType: c.headerType,
+          headerMediaUrl:
+            c.headerType !== "NONE" && c.headerType !== "TEXT" && c.headerMediaUrl.trim()
+              ? c.headerMediaUrl.trim()
+              : undefined,
+          bodyText: c.bodyText.trim(),
+          buttons: c.buttons.map(buttonToPayload),
+          samples: cardSamples.some((s) => s.trim()) ? cardSamples : undefined,
+        };
+      });
     }
 
     const payloadButtons = previewButtons.map(buttonToPayload);
@@ -838,6 +843,30 @@ export default function CreateTemplatePage() {
                     <span className="block text-right text-[10px] text-slate-400">{card.bodyText.length} / 160</span>
                   </div>
                 </div>
+
+                {/* Card sample values (for this card's body variables) */}
+                {placeholders(card.bodyText).length > 0 && (
+                  <div className="mt-2 rounded border border-slate-100 bg-white p-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      Card sample values
+                    </span>
+                    <div className="mt-1 grid gap-1.5 sm:grid-cols-2">
+                      {placeholders(card.bodyText).map((n) => (
+                        <label key={n} className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                          <span className="font-mono">{`{{${n}}}`}</span>
+                          <input
+                            value={card.samples[n] ?? ""}
+                            onChange={(e) =>
+                              updateCard(activeIdx, { samples: { ...card.samples, [n]: e.target.value } })
+                            }
+                            placeholder="sample"
+                            className="flex-1 rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Card buttons (≤2) */}
                 <div className="mt-2">
