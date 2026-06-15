@@ -29,6 +29,7 @@ interface CampaignAudience {
   contactIds?: string[];
   tags?: string[];
   filterSpec?: SegmentFilterSpec;
+  numbers?: string[]; // broadcast: raw recipient numbers (CSV upload)
   optedOut?: false;
 }
 
@@ -53,6 +54,26 @@ async function resolveAudience(
       where,
       select: { id: true, phoneNumber: true },
     });
+  }
+
+  // Broadcast to raw numbers (CSV upload): upsert a lightweight contact per
+  // number so the rest of the pipeline (opt-out, conversation, delivery
+  // counts) works unchanged. Existing contacts are reused via the unique
+  // (tenantId, phoneNumber) key; opted-out numbers are skipped.
+  if (audience.numbers?.length) {
+    const resolved: Array<{ id: string; phoneNumber: string }> = [];
+    for (const raw of audience.numbers) {
+      const phoneNumber = String(raw).trim();
+      if (!phoneNumber) continue;
+      const contact = await prisma.contact.upsert({
+        where: { tenantId_phoneNumber: { tenantId, phoneNumber } },
+        update: {},
+        create: { tenantId, phoneNumber, name: phoneNumber, tags: [] },
+        select: { id: true, phoneNumber: true, optedOut: true },
+      });
+      if (!contact.optedOut) resolved.push({ id: contact.id, phoneNumber: contact.phoneNumber });
+    }
+    return resolved;
   }
 
   const where: Record<string, unknown> = { tenantId, optedOut: false };
