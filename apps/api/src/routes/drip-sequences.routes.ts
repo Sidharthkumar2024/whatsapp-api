@@ -10,6 +10,7 @@ import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   cancelEnrollment,
+  bulkEnrollNumbers,
   createDripSequence,
   createDripSequenceSchema,
   enrollContact,
@@ -136,6 +137,36 @@ router.post(
         ...extractRequestMeta(req),
       });
       res.status(201).json({ success: true, data: enrollment });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Bulk-enroll raw phone numbers (CSV upload from the Create Campaign modal).
+const enrollNumbersSchema = z.object({
+  numbers: z.array(z.string()).max(100_000),
+  allowDuplicates: z.boolean().optional(),
+});
+
+router.post(
+  "/:id/enroll-numbers",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = enrollNumbersSchema.parse(req.body);
+      const result = await bulkEnrollNumbers(req.tenantId!, req.params.id, body.numbers, {
+        allowDuplicates: body.allowDuplicates,
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "DripEnrollment",
+        resourceId: req.params.id,
+        newValues: { bulk: true, requested: result.requested, enrolled: result.enrolled },
+        ...extractRequestMeta(req),
+      });
+      res.status(201).json({ success: true, data: result });
     } catch (err) {
       next(err);
     }
