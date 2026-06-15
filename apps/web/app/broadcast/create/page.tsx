@@ -1,6 +1,6 @@
 "use client";
 
-// Create Broadcast — 5-step wizard (modeled on emovur):
+// Create Broadcast — 5-step wizard (modeled on the reference design):
 //   1. Broadcast Name
 //   2. Recipients (upload / paste numbers)
 //   3. Message Template (pick an approved template)
