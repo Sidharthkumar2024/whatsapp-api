@@ -32,6 +32,45 @@ const createSchema = z.object({
   footerText: z.string().max(60).optional(),
 });
 
+const updateStatusSchema = z.object({
+  status: z.enum(["SUBMITTED", "APPROVED", "REJECTED", "FLAGGED"]),
+  metaTemplateId: z.string().trim().min(1).max(160).optional(),
+  approvalReason: z.string().trim().max(500).optional(),
+});
+
+async function findTenantTemplate(id: string, tenantId: string) {
+  const template = await prisma.whatsAppTemplate.findFirst({
+    where: { id, tenantId },
+  });
+  if (!template) {
+    throw new ApiError(
+      ErrorCodes.NOT_FOUND,
+      404,
+      "Template not found in tenant scope.",
+    );
+  }
+  return template;
+}
+
+function normalizeTemplateCategory(
+  category: string,
+): "MARKETING" | "UTILITY" | "AUTHENTICATION" {
+  if (category === "OTP") return "AUTHENTICATION";
+  if (category === "ACCOUNT_UPDATE") return "UTILITY";
+  if (
+    category === "MARKETING" ||
+    category === "UTILITY" ||
+    category === "AUTHENTICATION"
+  ) {
+    return category;
+  }
+  throw new ApiError(
+    ErrorCodes.BAD_REQUEST,
+    400,
+    `Template category "${category}" is not supported.`,
+  );
+}
+
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const items = await prisma.whatsAppTemplate.findMany({
@@ -74,6 +113,154 @@ router.post(
         },
       });
       res.status(201).json({ success: true, data: template });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/:id/submit",
+  requirePermission(Permissions.TEMPLATE_SUBMIT),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const template = await findTenantTemplate(req.params.id, req.tenantId!);
+      if (template.status === TemplateStatus.APPROVED) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "Approved templates are already ready for use.",
+        );
+      }
+
+      const result = await predictTemplateApproval(req.tenantId!, {
+        category: normalizeTemplateCategory(template.category),
+        language: template.language,
+        headerText: template.headerText,
+        bodyText: template.bodyText,
+        footerText: template.footerText,
+      });
+      if (result.verdict === "likely_reject") {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          `Fix likely rejection issues before submitting: ${result.reasons.join("; ")}`,
+        );
+      }
+
+      const updated = await prisma.whatsAppTemplate.update({
+        where: { id: template.id },
+        data: {
+          status: TemplateStatus.SUBMITTED,
+          approvalReason: null,
+          aiScoreApprovalChance: result.score,
+        },
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "WhatsAppTemplate",
+        resourceId: updated.id,
+        oldValues: { status: template.status },
+        newValues: {
+          status: updated.status,
+          aiScoreApprovalChance: result.score,
+          aiPredictVerdict: result.verdict,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.patch(
+  "/:id/status",
+  requirePermission(Permissions.TEMPLATE_SUBMIT),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = updateStatusSchema.parse(req.body);
+      const template = await findTenantTemplate(req.params.id, req.tenantId!);
+      const updated = await prisma.whatsAppTemplate.update({
+        where: { id: template.id },
+        data: {
+          status: body.status as TemplateStatus,
+          metaTemplateId:
+            body.metaTemplateId === undefined ? undefined : body.metaTemplateId,
+          approvalReason:
+            body.status === "APPROVED"
+              ? null
+              : body.approvalReason ?? template.approvalReason,
+        },
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "WhatsAppTemplate",
+        resourceId: updated.id,
+        oldValues: {
+          status: template.status,
+          metaTemplateId: template.metaTemplateId,
+          approvalReason: template.approvalReason,
+        },
+        newValues: {
+          status: updated.status,
+          metaTemplateId: updated.metaTemplateId,
+          approvalReason: updated.approvalReason,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete(
+  "/:id",
+  requirePermission(Permissions.TEMPLATE_SUBMIT),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const template = await findTenantTemplate(req.params.id, req.tenantId!);
+      if (template.status === TemplateStatus.APPROVED || template.messageCount > 0) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "Templates that are approved or already used cannot be deleted.",
+        );
+      }
+      const [campaigns, messages] = await Promise.all([
+        prisma.campaign.count({ where: { templateId: template.id } }),
+        prisma.message.count({ where: { templateId: template.id } }),
+      ]);
+      if (campaigns > 0 || messages > 0) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "Template is linked to campaigns or messages and cannot be deleted.",
+        );
+      }
+
+      await prisma.whatsAppTemplate.delete({ where: { id: template.id } });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "DELETE",
+        resource: "WhatsAppTemplate",
+        resourceId: template.id,
+        oldValues: {
+          name: template.name,
+          status: template.status,
+          category: template.category,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: { id: template.id } });
     } catch (err) {
       next(err);
     }

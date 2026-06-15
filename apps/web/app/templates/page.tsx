@@ -22,6 +22,7 @@ type TemplateStatus =
 interface Template {
   id: string;
   name: string;
+  metaTemplateId: string | null;
   category: string;
   language: string;
   headerText: string | null;
@@ -269,6 +270,86 @@ export default function TemplatesPage() {
       }
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Predict failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitSelected() {
+    if (!selected) return;
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const updated = await api.post<Template>(
+        `/api/v1/templates/${selected.id}/submit`,
+      );
+      setNotice(`Template "${updated.name}" submitted for review.`);
+      await refresh(updated.id);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Submit failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateSelectedStatus(status: Exclude<TemplateStatus, "DRAFT">) {
+    if (!selected) return;
+    const approvalReason =
+      status === "REJECTED" || status === "FLAGGED"
+        ? window.prompt("Reason shown to operators:", selected.approvalReason ?? "")
+        : undefined;
+    if ((status === "REJECTED" || status === "FLAGGED") && approvalReason === null) {
+      return;
+    }
+    const metaTemplateId =
+      status === "APPROVED"
+        ? window.prompt(
+            "Meta template ID (optional):",
+            selected.metaTemplateId ?? "",
+          )
+        : undefined;
+    if (status === "APPROVED" && metaTemplateId === null) {
+      return;
+    }
+
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const updated = await api.patch<Template>(
+        `/api/v1/templates/${selected.id}/status`,
+        {
+          status,
+          approvalReason: approvalReason?.trim() || undefined,
+          metaTemplateId: metaTemplateId?.trim() || undefined,
+        },
+      );
+      setNotice(`Template "${updated.name}" marked ${updated.status}.`);
+      await refresh(updated.id);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Status update failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteSelected() {
+    if (!selected) return;
+    const ok = window.confirm(
+      `Delete template "${selected.name}"? This only works for unused, non-approved templates.`,
+    );
+    if (!ok) return;
+
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await api.delete<{ id: string }>(`/api/v1/templates/${selected.id}`);
+      setNotice(`Template "${selected.name}" deleted.`);
+      await refresh(null);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Delete failed.");
     } finally {
       setBusy(false);
     }
@@ -542,6 +623,11 @@ export default function TemplatesPage() {
                       Meta said: {selected.approvalReason}
                     </div>
                   )}
+                  {selected.metaTemplateId && (
+                    <div className="mt-2 max-w-md font-mono text-[10px] text-slate-500">
+                      Meta ID: {selected.metaTemplateId}
+                    </div>
+                  )}
                 </div>
                 <div className="text-right text-[10px]">
                   <div>Sent: {selected.messageCount.toLocaleString()}</div>
@@ -551,6 +637,52 @@ export default function TemplatesPage() {
                     </div>
                   )}
                 </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-200 pt-3">
+                {selected.status !== "APPROVED" && (
+                  <button
+                    type="button"
+                    onClick={() => void submitSelected()}
+                    disabled={busy}
+                    className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    Submit for review
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void updateSelectedStatus("APPROVED")}
+                  disabled={busy}
+                  className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  Mark approved
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void updateSelectedStatus("REJECTED")}
+                  disabled={busy}
+                  className="rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-medium text-red-800 hover:bg-red-100 disabled:opacity-50"
+                >
+                  Mark rejected
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void updateSelectedStatus("FLAGGED")}
+                  disabled={busy}
+                  className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                >
+                  Flag
+                </button>
+                {selected.status !== "APPROVED" && selected.messageCount === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void deleteSelected()}
+                    disabled={busy}
+                    className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-white disabled:opacity-50"
+                  >
+                    Delete
+                  </button>
+                )}
               </div>
             </div>
           )}

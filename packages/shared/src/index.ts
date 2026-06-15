@@ -442,6 +442,7 @@ export const RolePermissions: Record<UserRole, Permission[]> = {
     Permissions.CONTACT_CREATE,
     Permissions.CONTACT_IMPORT,
     Permissions.CONTACT_READ,
+    Permissions.TEMPLATE_SUBMIT,
     Permissions.CONVERSATION_READ,
     Permissions.CONVERSATION_REPLY,
     Permissions.LEAD_UPDATE,
