@@ -104,6 +104,7 @@ export default function DripSequencesPage() {
   const [err, setErr] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [enrollmentsById, setEnrollmentsById] = useState<
     Record<string, Enrollment[]>
   >({});
@@ -187,45 +188,45 @@ export default function DripSequencesPage() {
     }
   }
 
+  async function deleteSequence(id: string) {
+    if (!window.confirm("Delete this campaign? This removes it and its enrollments.")) return;
+    try {
+      await api.delete(`/api/v1/drip-sequences/${id}`);
+      if (expandedId === id) setExpandedId(null);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Failed to delete campaign.");
+    }
+  }
+
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
   }
 
-  const stats = {
-    total: sequences.length,
-    active: sequences.filter((s) => s.status === "ACTIVE").length,
-    enrolled: sequences.reduce((sum, s) => sum + s._count.enrollments, 0),
-  };
+  const q = search.trim().toLowerCase();
+  const visible = q
+    ? sequences.filter((s) => s.name.toLowerCase().includes(q))
+    : sequences;
 
   return (
     <DashboardShell user={user} signOut={signOut}>
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Drip sequences
+            Drip Campaign
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Multi-step WhatsApp campaigns triggered by contact events. Each
-            contact moves through the steps on the schedule you set.
-          </p>
+          <nav className="mt-1 text-xs text-slate-400">
+            WhatsApp <span className="px-1">•</span>
+            <span className="text-slate-600">Drip Campaign</span>
+          </nav>
         </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={busy}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-          >
-            {busy ? "Refreshing…" : "Refresh"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
-          >
-            New sequence
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowCreate(true)}
+          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+        >
+          + Create Campaign
+        </button>
       </header>
 
       {err && (
@@ -234,108 +235,99 @@ export default function DripSequencesPage() {
         </div>
       )}
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-3">
-        <Stat label="Total sequences" value={stats.total} accent="slate" />
-        <Stat
-          label="Active"
-          value={stats.active}
-          accent={stats.active > 0 ? "emerald" : "slate"}
+      <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+        <span className="text-slate-400">🔍</span>
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search campaigns..."
+          className="w-full text-sm focus:outline-none"
         />
-        <Stat label="Total enrollments" value={stats.enrolled} accent="indigo" />
       </div>
 
       <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-        {sequences.length === 0 && !busy && (
+        <div className="grid grid-cols-[2fr,1fr,1fr,1fr,1fr] gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+          <span>Campaign Name</span>
+          <span className="text-center">Number Of Messages</span>
+          <span className="text-center">Times Initiated</span>
+          <span className="text-center">Status</span>
+          <span className="text-center">Actions</span>
+        </div>
+        {visible.length === 0 && !busy && (
           <div className="px-4 py-10 text-center text-sm text-slate-500">
-            No drip sequences yet. Click <strong>New sequence</strong> to build
-            your first multi-step WhatsApp flow.
+            No drip campaigns yet. Click <strong>Create Campaign</strong> to build one.
           </div>
         )}
-        {sequences.length > 0 && (
+        {visible.length > 0 && (
           <div className="divide-y divide-slate-100">
-            {sequences.map((seq) => {
+            {visible.map((seq) => {
               const expanded = expandedId === seq.id;
               const enrollments = enrollmentsById[seq.id];
               return (
                 <article key={seq.id} className="px-4 py-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h2 className="truncate text-base font-semibold text-slate-900">
-                          {seq.name}
-                        </h2>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${statusBadge(seq.status)}`}
-                        >
-                          {seq.status}
-                        </span>
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
-                          {seq.trigger === "TAG_ADDED"
-                            ? `Tag: ${seq.triggerTag ?? "—"}`
-                            : seq.trigger.replace("_", " ").toLowerCase()}
-                        </span>
-                      </div>
-                      {seq.description && (
-                        <p className="mt-1 text-xs text-slate-500">
-                          {seq.description}
-                        </p>
-                      )}
-                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-600">
-                        <span>
-                          {seq.steps.length} step
-                          {seq.steps.length === 1 ? "" : "s"}
-                        </span>
-                        <span>·</span>
-                        <span>
-                          {seq._count.enrollments} enrolled
-                        </span>
-                        <span>·</span>
-                        <span>Updated {fmtDate(seq.updatedAt)}</span>
-                      </div>
+                  <div className="grid grid-cols-[2fr,1fr,1fr,1fr,1fr] items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(seq.id)}
+                      className="truncate text-left font-semibold text-blue-600 hover:underline"
+                    >
+                      {seq.name}
+                    </button>
+                    <div className="text-center">
+                      <span className="inline-block min-w-[3rem] rounded-md bg-blue-50 px-3 py-1.5 text-center tabular-nums text-blue-700">
+                        {seq.steps.length}
+                      </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {seq.status === "DRAFT" && (
+                    <div className="text-center">
+                      <span className="inline-block min-w-[3rem] rounded-md bg-emerald-50 px-3 py-1.5 text-center tabular-nums text-emerald-700">
+                        {seq._count.enrollments}
+                      </span>
+                    </div>
+                    <div className="flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void patchStatus(seq.id, seq.status === "ACTIVE" ? "PAUSED" : "ACTIVE")
+                        }
+                        disabled={seq.status === "ARCHIVED"}
+                        aria-label="Toggle status"
+                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                          seq.status === "ACTIVE" ? "bg-emerald-500" : "bg-slate-300"
+                        } disabled:opacity-40`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                            seq.status === "ACTIVE" ? "translate-x-4" : "translate-x-0.5"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(seq.id)}
+                        title="View enrollments"
+                        className="grid h-7 w-7 place-items-center rounded-md bg-amber-50 text-amber-600 hover:bg-amber-100"
+                      >
+                        ✎
+                      </button>
+                      {seq.status !== "ACTIVE" && seq.status !== "ARCHIVED" && (
                         <button
                           type="button"
                           onClick={() => void patchStatus(seq.id, "ACTIVE")}
-                          className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                          title="Activate"
+                          className="grid h-7 w-7 place-items-center rounded-md bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
                         >
-                          Activate
-                        </button>
-                      )}
-                      {seq.status === "ACTIVE" && (
-                        <button
-                          type="button"
-                          onClick={() => void patchStatus(seq.id, "PAUSED")}
-                          className="rounded-md bg-amber-500 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-600"
-                        >
-                          Pause
-                        </button>
-                      )}
-                      {seq.status === "PAUSED" && (
-                        <button
-                          type="button"
-                          onClick={() => void patchStatus(seq.id, "ACTIVE")}
-                          className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
-                        >
-                          Resume
-                        </button>
-                      )}
-                      {seq.status !== "ARCHIVED" && (
-                        <button
-                          type="button"
-                          onClick={() => void patchStatus(seq.id, "ARCHIVED")}
-                          className="rounded-md border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          Archive
+                          ▶
                         </button>
                       )}
                       <button
                         type="button"
-                        onClick={() => toggleExpand(seq.id)}
-                        className="rounded-md border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                        onClick={() => void deleteSequence(seq.id)}
+                        title="Delete"
+                        className="grid h-7 w-7 place-items-center rounded-md bg-red-50 text-red-600 hover:bg-red-100"
                       >
-                        {expanded ? "Hide" : "Enrollments"}
+                        🗑
                       </button>
                     </div>
                   </div>
