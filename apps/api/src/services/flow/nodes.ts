@@ -1,6 +1,11 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, LeadStatus, MessageDirection, MessageStatus } from "@nexaflow/shared";
-import { sendWhatsAppText, sendWhatsAppTemplate } from "../whatsapp.service";
+import {
+  sendWhatsAppText,
+  sendWhatsAppTemplate,
+  sendWhatsAppMedia,
+} from "../whatsapp.service";
+import type { WhatsAppMediaKind } from "../whatsapp/types";
 import { emitWebhookEvent } from "../webhook.service";
 import { canSendNow, recordSend } from "../sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "../billing.service";
@@ -609,6 +614,151 @@ const webhookHandler: NodeHandler = {
 };
 
 // ----------------------------------------------------------------------------
+// IMAGE / VIDEO / DOCUMENT — send a link-based WhatsApp media message.
+// One factory, three node types; mirrors MESSAGE's send/throttle/wallet/log
+// plumbing but with a media payload instead of text.
+// ----------------------------------------------------------------------------
+
+function makeMediaHandler(
+  type: string,
+  mediaType: WhatsAppMediaKind,
+  label: string,
+): NodeHandler {
+  return {
+    type,
+    label,
+    async run(node, ctx): Promise<NodeRunResult> {
+      const link = interpolate(getConfig<string>(node, "mediaUrl", ""), ctx.vars).trim();
+      if (!link) {
+        throw new FlowRuntimeError(`${type} node missing 'mediaUrl' config`, node.id);
+      }
+      const caption =
+        interpolate(getConfig<string>(node, "caption", ""), ctx.vars).trim() || undefined;
+      const filename =
+        mediaType === "document"
+          ? getConfig<string>(node, "filename", "").trim() || undefined
+          : undefined;
+
+      if (!ctx.contactId) {
+        throw new FlowRuntimeError(`${type} requires a contactId`, node.id);
+      }
+      const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId } });
+      if (!contact || contact.optedOut) {
+        return {
+          nextNodeId: node.next ?? null,
+          trail: { skipped: "contact opted out or missing" },
+        };
+      }
+
+      const tenant = await prisma.tenant.findUnique({
+        where: { id: ctx.tenantId },
+        select: { wabaPhoneNumber: true, wabaAccessToken: true },
+      });
+      if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
+        return { nextNodeId: node.next ?? null, trail: { skipped: "WABA not configured" } };
+      }
+
+      const gate = await canSendNow(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+      if (!gate.allowed) {
+        return { nextNodeId: node.next ?? null, trail: { skipped: `throttled: ${gate.reason}` } };
+      }
+
+      try {
+        await assertCanAffordMessage(ctx.tenantId);
+      } catch (err) {
+        if (err instanceof ApiError && err.statusCode === 402) {
+          return {
+            nextNodeId: node.next ?? null,
+            trail: { skipped: `unfunded: ${err.message}` },
+          };
+        }
+        throw err;
+      }
+
+      try {
+        const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+        if (!accessToken) {
+          return {
+            nextNodeId: node.next ?? null,
+            trail: { skipped: "WABA access token failed to decrypt" },
+          };
+        }
+        const metaMessageId = await sendWhatsAppMedia({
+          tenantId: ctx.tenantId,
+          phoneNumberId: tenant.wabaPhoneNumber,
+          accessToken,
+          to: contact.phoneNumber.replace(/^\+/, ""),
+          mediaType,
+          link,
+          caption,
+          filename,
+        });
+        await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+        await debitMessage(ctx.tenantId, metaMessageId, {
+          reason: `Flow ${type} node ${node.id}`,
+        });
+
+        const convo =
+          ctx.conversationId ??
+          (
+            await prisma.conversation.upsert({
+              where: {
+                id:
+                  (
+                    await prisma.conversation.findFirst({
+                      where: {
+                        tenantId: ctx.tenantId,
+                        contactId: contact.id,
+                        isActive: true,
+                      },
+                      select: { id: true },
+                    })
+                  )?.id ?? "____none____",
+              },
+              update: { lastMessageAt: new Date() },
+              create: {
+                tenantId: ctx.tenantId,
+                contactId: contact.id,
+                isActive: true,
+                lastMessageAt: new Date(),
+              },
+            })
+          ).id;
+
+        await prisma.message.create({
+          data: {
+            conversationId: convo,
+            direction: MessageDirection.OUTBOUND,
+            status: MessageStatus.SENT,
+            content: caption ?? `[${mediaType}] ${link}`,
+            metaMessageId,
+            aiGenerated: false,
+          },
+        });
+
+        return {
+          nextNodeId: node.next ?? null,
+          vars: { lastMediaUrl: link },
+          trail: { sent: true, mediaType },
+        };
+      } catch (err) {
+        if (err instanceof ApiError) {
+          return {
+            nextNodeId: node.next ?? null,
+            trail: { error: err.message, code: err.code },
+          };
+        }
+        throw err;
+      }
+    },
+  };
+}
+
+const imageHandler = makeMediaHandler("IMAGE", "image", "Send image");
+const videoHandler = makeMediaHandler("VIDEO", "video", "Send video");
+const documentHandler = makeMediaHandler("DOCUMENT", "document", "Send document");
+
+// ----------------------------------------------------------------------------
 // Registry
 // ----------------------------------------------------------------------------
 
@@ -616,6 +766,9 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   START: startHandler,
   END: endHandler,
   MESSAGE: messageHandler,
+  IMAGE: imageHandler,
+  VIDEO: videoHandler,
+  DOCUMENT: documentHandler,
   SEND_TEMPLATE: sendTemplateHandler,
   CREATE_LEAD: createLeadHandler,
   CONDITION: conditionHandler,

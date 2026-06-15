@@ -1,6 +1,7 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
   SendContext,
+  SendMediaArgs,
   SendResult,
   SendTemplateArgs,
   SendTextArgs,
@@ -137,6 +138,43 @@ export const gupshupProvider: WhatsAppProvider = {
       }),
     });
     const res = await postToGupshup("/template/msg", creds.apiKey, body);
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendMedia(args: SendMediaArgs, ctx?: SendContext): Promise<SendResult> {
+    const creds = readCreds(ctx);
+    // Gupshup media message shapes differ per kind: image carries
+    // originalUrl/previewUrl, video carries url, document maps to "file".
+    let message: Record<string, unknown>;
+    if (args.mediaType === "image") {
+      message = {
+        type: "image",
+        originalUrl: args.link,
+        previewUrl: args.link,
+        ...(args.caption ? { caption: args.caption } : {}),
+      };
+    } else if (args.mediaType === "video") {
+      message = {
+        type: "video",
+        url: args.link,
+        ...(args.caption ? { caption: args.caption } : {}),
+      };
+    } else {
+      message = {
+        type: "file",
+        url: args.link,
+        filename: args.filename ?? "document",
+        ...(args.caption ? { caption: args.caption } : {}),
+      };
+    }
+    const body = new URLSearchParams({
+      channel: "whatsapp",
+      source: creds.source,
+      destination: args.to,
+      message: JSON.stringify(message),
+      "src.name": creds.appName,
+    });
+    const res = await postToGupshup("/msg", creds.apiKey, body);
     return { providerMessageId: unwrapMessageId(res) };
   },
 };

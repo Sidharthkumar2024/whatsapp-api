@@ -1,6 +1,7 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
   SendContext,
+  SendMediaArgs,
   SendResult,
   SendTemplateArgs,
   SendTextArgs,
@@ -98,6 +99,22 @@ export const metaProvider: WhatsAppProvider = {
             }
           : {}),
       },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendMedia(args: SendMediaArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const media: Record<string, unknown> = { link: args.link };
+    if (args.caption) media.caption = args.caption;
+    if (args.mediaType === "document" && args.filename) {
+      media.filename = args.filename;
+    }
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: args.mediaType,
+      [args.mediaType]: media,
     });
     return { providerMessageId: unwrapMessageId(res) };
   },

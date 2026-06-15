@@ -1,6 +1,7 @@
 import { prisma, WhatsAppProviderKey, WhatsAppSendKind } from "@nexaflow/db";
 import type {
   SendContext,
+  SendMediaArgs,
   SendResult,
   SendTemplateArgs,
   SendTextArgs,
@@ -52,6 +53,7 @@ function bindContext(
     supportsMedia: adapter.supportsMedia,
     sendText: (args) => adapter.sendText(args, ctx),
     sendTemplate: (args) => adapter.sendTemplate(args, ctx),
+    sendMedia: (args) => adapter.sendMedia(args, ctx),
   };
 }
 
@@ -291,4 +293,39 @@ export async function sendWhatsAppTemplate(
   return result.providerMessageId;
 }
 
-export type { WhatsAppProvider, SendTextArgs, SendTemplateArgs, SendResult };
+/** Back-compat: forwards through the factory. */
+export async function sendWhatsAppMedia(
+  args: SendMediaArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    // WhatsAppSendKind has no MEDIA variant; media is a content message, so
+    // its provider-health sample is bucketed under TEXT (avoids a migration).
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendMedia({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        mediaType: args.mediaType,
+        link: args.link,
+        caption: args.caption,
+        filename: args.filename,
+      }),
+  });
+  return result.providerMessageId;
+}
+
+export type {
+  WhatsAppProvider,
+  SendTextArgs,
+  SendTemplateArgs,
+  SendMediaArgs,
+  SendResult,
+};

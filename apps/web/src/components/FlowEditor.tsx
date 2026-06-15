@@ -83,6 +83,9 @@ const NODE_PILL_STYLES: Record<string, string> = {
   START: "bg-emerald-600 text-white",
   END: "bg-slate-600 text-white",
   MESSAGE: "bg-blue-600 text-white",
+  IMAGE: "bg-sky-600 text-white",
+  VIDEO: "bg-fuchsia-600 text-white",
+  DOCUMENT: "bg-amber-700 text-white",
   SEND_TEMPLATE: "bg-indigo-600 text-white",
   CREATE_LEAD: "bg-teal-600 text-white",
   CONDITION: "bg-amber-600 text-white",
@@ -402,7 +405,11 @@ export function FlowEditor({
       const defaultConfig: Record<string, unknown> =
         type === "MESSAGE"
           ? { text: "Hello!" }
-          : type === "SEND_TEMPLATE"
+          : type === "IMAGE" || type === "VIDEO"
+            ? { mediaUrl: "", caption: "" }
+            : type === "DOCUMENT"
+              ? { mediaUrl: "", caption: "", filename: "" }
+              : type === "SEND_TEMPLATE"
             ? { templateName: "", languageCode: "en", bodyParams: [] }
             : type === "CREATE_LEAD"
               ? { title: "New lead from workflow" }
@@ -943,6 +950,11 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "autoSend": false }';
       case "AI_AGENT":
         return '{ "agentId": "cuid...", "replyVar": "aiAgentReply", "historyLookback": 12 }';
+      case "IMAGE":
+      case "VIDEO":
+        return '{ "mediaUrl": "https://…/file.jpg", "caption": "optional" }';
+      case "DOCUMENT":
+        return '{ "mediaUrl": "https://…/file.pdf", "caption": "optional", "filename": "brochure.pdf" }';
       default:
         return null;
     }
@@ -1102,6 +1114,43 @@ function NodeConfigForm({
           </label>
         </div>
       );
+    case "IMAGE":
+    case "VIDEO":
+    case "DOCUMENT": {
+      const kind = type === "IMAGE" ? "Image" : type === "VIDEO" ? "Video" : "Document";
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            {kind} URL (public https link)
+            <input
+              value={str("mediaUrl")}
+              onChange={(e) => patch({ mediaUrl: e.target.value })}
+              placeholder="https://example.com/file"
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Caption (optional)
+            <input
+              value={str("caption")}
+              onChange={(e) => patch({ caption: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          {type === "DOCUMENT" && (
+            <label className="block text-xs font-medium text-slate-600">
+              Filename (optional)
+              <input
+                value={str("filename")}
+                onChange={(e) => patch({ filename: e.target.value })}
+                placeholder="brochure.pdf"
+                className={fieldInput}
+              />
+            </label>
+          )}
+        </div>
+      );
+    }
     default:
       return null;
   }

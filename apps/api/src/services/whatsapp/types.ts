@@ -29,6 +29,24 @@ export interface SendTemplateArgs {
   bodyParams?: string[];
 }
 
+/** image | video | document — the link-based media kinds the flow builder
+ *  can send. (Audio/sticker are intentionally out of scope here.) */
+export type WhatsAppMediaKind = "image" | "video" | "document";
+
+export interface SendMediaArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  /** Recipient phone (E.164, no leading "+"). */
+  to: string;
+  mediaType: WhatsAppMediaKind;
+  /** Public HTTPS URL of the media (link-based send, not an uploaded id). */
+  link: string;
+  /** Optional caption — image / video / document all accept one. */
+  caption?: string;
+  /** Optional filename — document only; ignored for image/video. */
+  filename?: string;
+}
+
 /**
  * Stable, provider-agnostic shape returned by every send. Today only the
  * provider's own message id matters; quoted shape leaves room for future
@@ -66,4 +84,5 @@ export interface SendContext {
 export interface WhatsAppProvider extends ProviderCapabilities {
   sendText(args: SendTextArgs, ctx?: SendContext): Promise<SendResult>;
   sendTemplate(args: SendTemplateArgs, ctx?: SendContext): Promise<SendResult>;
+  sendMedia(args: SendMediaArgs, ctx?: SendContext): Promise<SendResult>;
 }
