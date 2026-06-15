@@ -473,6 +473,274 @@ export async function planCampaignAutopilot(
 }
 
 // ============================================================================
+// WhatsApp Template AI Helpers
+// ============================================================================
+
+export type TemplateCategory = "MARKETING" | "UTILITY" | "AUTHENTICATION";
+
+export interface TemplateVariant {
+  headerText: string | null;
+  bodyText: string;
+  footerText: string | null;
+  rationale: string;
+}
+
+export interface GenerateTemplateInput {
+  industry: string;
+  goal: string;
+  language?: string;
+  category?: TemplateCategory;
+  tone?: string;
+  samples?: string[];
+  placeholders?: string[];
+}
+
+export interface PredictApprovalInput {
+  category: TemplateCategory;
+  language?: string;
+  headerText?: string | null;
+  bodyText: string;
+  footerText?: string | null;
+}
+
+export interface PredictApprovalResult {
+  score: number;
+  verdict: "likely_approve" | "uncertain" | "likely_reject";
+  reasons: string[];
+}
+
+const META_HEADER_MAX = 60;
+const META_BODY_MAX = 1024;
+const META_FOOTER_MAX = 60;
+
+function clampTemplateText(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return trimmed.length > max ? `${trimmed.slice(0, max - 1)}...` : trimmed;
+}
+
+function fallbackTemplateVariants(input: GenerateTemplateInput): TemplateVariant[] {
+  const industry = input.industry?.trim() || "your business";
+  const goal = input.goal?.trim() || "share an important update";
+  const firstPlaceholder = input.placeholders?.[0]?.trim();
+  const greeting = firstPlaceholder ? "Hi {{1}}, " : "Hi, ";
+
+  return [
+    {
+      headerText: "Quick update",
+      bodyText: `${greeting}${industry} has an update for you: ${goal}. Reply here if you would like help with the next step.`,
+      footerText: "Reply STOP to opt out",
+      rationale:
+        "Rule-based fallback because the AI provider is not configured; short, clear, and includes opt-out language.",
+    },
+    {
+      headerText: "New from us",
+      bodyText: `${greeting}we wanted to share this with you: ${goal}. Reply when you are ready and our team will help.`,
+      footerText: "NexaFlow",
+      rationale:
+        "Rule-based fallback focused on a softer CTA and simple review-friendly wording.",
+    },
+    {
+      headerText: "Can we help?",
+      bodyText: `${greeting}checking in from ${industry}. ${goal}. Would you like us to send more details?`,
+      footerText: "Reply STOP to opt out",
+      rationale:
+        "Rule-based fallback with a question-style CTA suitable for WhatsApp conversations.",
+    },
+  ].map((variant) => ({
+    headerText: clampTemplateText(variant.headerText, META_HEADER_MAX),
+    bodyText:
+      clampTemplateText(variant.bodyText, META_BODY_MAX) ??
+      "Hi, we have an update for you. Reply here if you would like help.",
+    footerText: clampTemplateText(variant.footerText, META_FOOTER_MAX),
+    rationale: variant.rationale,
+  }));
+}
+
+export async function generateWhatsAppTemplate(
+  tenantId: string,
+  input: GenerateTemplateInput,
+): Promise<TemplateVariant[]> {
+  if (!hasConfiguredAiClient()) {
+    return fallbackTemplateVariants(input);
+  }
+
+  const language = (input.language ?? "en").trim() || "en";
+  const category: TemplateCategory = input.category ?? "MARKETING";
+  const tone = (input.tone ?? "friendly, concise").trim();
+  const samples = (input.samples ?? [])
+    .filter((sample): sample is string => typeof sample === "string")
+    .map((sample) => sample.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+  const placeholders = (input.placeholders ?? [])
+    .filter((placeholder): placeholder is string => typeof placeholder === "string")
+    .map((placeholder) => placeholder.trim())
+    .filter((placeholder) => /^[A-Za-z][A-Za-z0-9_]*$/.test(placeholder))
+    .slice(0, 10);
+
+  const parsed = await callLlmJson<{ variants: unknown }>({
+    tenantId,
+    feature: "template_ai_generate",
+    system:
+      "You are a senior WhatsApp Business template strategist. Return strict JSON only.",
+    prompt: [
+      "Generate exactly 3 distinct WhatsApp Business message template variants.",
+      `Category: ${category}`,
+      `Language: ${language}`,
+      `Industry: ${input.industry || "general business"}`,
+      `Goal: ${input.goal || "drive engagement"}`,
+      `Tone: ${tone}`,
+      placeholders.length
+        ? `Use numbered placeholders for: ${placeholders.join(", ")}`
+        : "Do not use placeholders unless essential.",
+      samples.length
+        ? `Examples:\n${samples.map((sample, i) => `${i + 1}. ${sample}`).join("\n")}`
+        : "",
+      "",
+      "Limits: header <= 60 chars, body <= 1024 chars, footer <= 60 chars.",
+      "Avoid link shorteners, all-caps shouting, unsupported claims, and emoji walls.",
+      "",
+      'Return JSON: {"variants":[{"headerText":"..."|null,"bodyText":"...","footerText":"..."|null,"rationale":"..."}]}',
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    maxTokens: 1400,
+    temperature: 0.7,
+  });
+
+  if (!Array.isArray(parsed?.variants)) {
+    return fallbackTemplateVariants(input);
+  }
+
+  const variants: TemplateVariant[] = [];
+  for (const raw of parsed.variants) {
+    if (!raw || typeof raw !== "object") continue;
+    const record = raw as Record<string, unknown>;
+    const bodyText = clampTemplateText(record.bodyText, META_BODY_MAX);
+    if (!bodyText) continue;
+    variants.push({
+      headerText: clampTemplateText(record.headerText, META_HEADER_MAX),
+      bodyText,
+      footerText: clampTemplateText(record.footerText, META_FOOTER_MAX),
+      rationale:
+        clampTemplateText(record.rationale, 220) ??
+        "Generated variant. Review before saving.",
+    });
+    if (variants.length >= 3) break;
+  }
+
+  return variants.length > 0 ? variants : fallbackTemplateVariants(input);
+}
+
+function heuristicApprovalResult(input: PredictApprovalInput): PredictApprovalResult {
+  const reasons: string[] = [];
+  const body = input.bodyText.trim();
+  let score = 0.88;
+
+  if (!body) {
+    return { score: 0, verdict: "likely_reject", reasons: ["Template body is empty."] };
+  }
+  if (body.length > META_BODY_MAX) {
+    score -= 0.5;
+    reasons.push(`Body exceeds ${META_BODY_MAX} characters.`);
+  }
+  if (/(bit\.ly|tinyurl\.com|t\.co|goo\.gl|rebrand\.ly)/i.test(body)) {
+    score -= 0.25;
+    reasons.push("Shortened links are commonly rejected by Meta review.");
+  }
+  const letters = body.replace(/[^A-Za-z]/g, "");
+  const upper = letters.replace(/[^A-Z]/g, "");
+  if (letters.length >= 20 && upper.length / letters.length > 0.45) {
+    score -= 0.18;
+    reasons.push("All-caps density is high and may look like shouting.");
+  }
+  if (/(guaranteed|100%|risk free|miracle|cure|instant result)/i.test(body)) {
+    score -= 0.2;
+    reasons.push("Avoid guaranteed-result or restricted-claim language.");
+  }
+  if (
+    input.category === "UTILITY" &&
+    /(sale|discount|offer|limited time|buy now)/i.test(body)
+  ) {
+    score -= 0.22;
+    reasons.push("Promotional wording should use MARKETING, not UTILITY.");
+  }
+  if (
+    input.category === "MARKETING" &&
+    !/(stop|opt out|unsubscribe)/i.test(`${body} ${input.footerText ?? ""}`)
+  ) {
+    score -= 0.08;
+    reasons.push("Marketing templates should include clear opt-out language.");
+  }
+
+  score = Math.min(1, Math.max(0, Number(score.toFixed(3))));
+  const verdict: PredictApprovalResult["verdict"] =
+    score >= 0.75 ? "likely_approve" : score >= 0.4 ? "uncertain" : "likely_reject";
+
+  if (reasons.length === 0) {
+    reasons.push("No obvious policy risks found by heuristic review.");
+  }
+
+  return { score, verdict, reasons };
+}
+
+export async function predictTemplateApproval(
+  tenantId: string,
+  input: PredictApprovalInput,
+): Promise<PredictApprovalResult> {
+  const fallback = heuristicApprovalResult(input);
+  if (!hasConfiguredAiClient()) {
+    return fallback;
+  }
+
+  const parsed = await callLlmJson<{
+    score: unknown;
+    verdict: unknown;
+    reasons: unknown;
+  }>({
+    tenantId,
+    feature: "template_ai_predict_approval",
+    system:
+      "You are a WhatsApp Business template reviewer. Score like Meta review and return strict JSON only.",
+    prompt: [
+      "Score this WhatsApp Business template for first-pass Meta approval.",
+      `Category: ${input.category}`,
+      `Language: ${input.language ?? "en"}`,
+      `Header: ${input.headerText?.trim() || "(none)"}`,
+      `Body: ${input.bodyText.trim()}`,
+      `Footer: ${input.footerText?.trim() || "(none)"}`,
+      "",
+      "Common risks: wrong category, short links, all-caps shouting, unsupported claims, medical/financial promises, weak placeholder fit.",
+      'Return JSON: {"score":0.0,"verdict":"likely_approve|uncertain|likely_reject","reasons":["..."]}',
+    ].join("\n"),
+    maxTokens: 600,
+    temperature: 0,
+  });
+
+  const score =
+    typeof parsed?.score === "number" && Number.isFinite(parsed.score)
+      ? Math.min(1, Math.max(0, parsed.score))
+      : fallback.score;
+  const reasons = Array.isArray(parsed?.reasons)
+    ? parsed.reasons
+        .filter((reason): reason is string => typeof reason === "string")
+        .map((reason) => reason.trim())
+        .filter(Boolean)
+        .slice(0, 8)
+    : fallback.reasons;
+  const verdict: PredictApprovalResult["verdict"] =
+    score >= 0.75 ? "likely_approve" : score >= 0.4 ? "uncertain" : "likely_reject";
+
+  return {
+    score: Number(score.toFixed(3)),
+    verdict,
+    reasons: reasons.length > 0 ? reasons : fallback.reasons,
+  };
+}
+
+// ============================================================================
 // NEW (V2): AI Follow-up Recommendations for Leads
 // ============================================================================
 
