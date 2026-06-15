@@ -7,6 +7,8 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CreateDripModal } from "./CreateDripModal";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -98,6 +100,7 @@ export default function DripSequencesPage() {
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
 
+  const router = useRouter();
   const [sequences, setSequences] = useState<DripSequence[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [busy, setBusy] = useState(false);
@@ -464,12 +467,11 @@ export default function DripSequencesPage() {
       </section>
 
       {showCreate && (
-        <CreateDialog
-          templates={templates}
+        <CreateDripModal
           onClose={() => setShowCreate(false)}
-          onCreated={async () => {
+          onCreated={(id) => {
             setShowCreate(false);
-            await refresh();
+            router.push(`/drip-sequences/${id}/edit`);
           }}
         />
       )}

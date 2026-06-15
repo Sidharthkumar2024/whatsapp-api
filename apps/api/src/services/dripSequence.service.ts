@@ -62,7 +62,9 @@ export const createDripSequenceSchema = z.object({
   description: z.string().max(800).optional(),
   trigger: z.nativeEnum(DripSequenceTrigger).default(DripSequenceTrigger.MANUAL),
   triggerTag: z.string().trim().min(1).max(80).optional(),
-  steps: dripStepsSchema,
+  // Empty allowed: the reference flow creates the campaign (name + uploaded
+  // contacts) first, then authors steps in the visual builder.
+  steps: z.array(dripStepSchema).max(20).default([]),
 });
 
 export const updateDripSequenceSchema = createDripSequenceSchema
