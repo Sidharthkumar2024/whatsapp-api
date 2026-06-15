@@ -17,14 +17,34 @@ import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
 
+interface TemplateButtonLite {
+  type: string;
+  text: string;
+}
 interface TemplateLite {
   id: string;
   name: string;
   category: string;
   language: string;
   status: string;
+  headerType?: string | null;
+  headerText?: string | null;
+  headerMediaUrl?: string | null;
   bodyText: string;
+  footerText?: string | null;
+  buttons?: TemplateButtonLite[] | null;
 }
+
+const BTN_ICON: Record<string, string> = {
+  URL: "🔗 ",
+  PHONE_NUMBER: "📞 ",
+  COPY_CODE: "📋 ",
+  FLOW: "➡️ ",
+  CATALOG: "🛍️ ",
+  MPM: "🛍️ ",
+  ORDER_DETAILS: "🧾 ",
+  OTP: "🔑 ",
+};
 
 const STEPS = [
   { key: "name", label: "Broadcast Name" },
@@ -395,10 +415,42 @@ export default function CreateBroadcastPage() {
             </div>
             <div className="mx-auto min-h-[180px] max-w-xs rounded-2xl bg-[#e5ddd5] p-3">
               {selectedTemplate ? (
-                <div className="rounded-lg rounded-tl-none bg-white p-2.5 text-[13px] leading-snug text-slate-800 shadow-sm">
-                  <div dangerouslySetInnerHTML={{ __html: renderBody(selectedTemplate.bodyText) }} />
-                  <div className="mt-1 text-right text-[9px] text-slate-400">12:30 PM</div>
-                </div>
+                <>
+                  <div className="rounded-lg rounded-tl-none bg-white p-2.5 text-[13px] leading-snug text-slate-800 shadow-sm">
+                    {selectedTemplate.headerType === "TEXT" && selectedTemplate.headerText && (
+                      <div className="mb-1 font-semibold text-slate-900">{selectedTemplate.headerText}</div>
+                    )}
+                    {selectedTemplate.headerType &&
+                      selectedTemplate.headerType !== "NONE" &&
+                      selectedTemplate.headerType !== "TEXT" && (
+                        <div className="mb-1.5 grid h-20 place-items-center rounded-md bg-slate-100 text-[10px] text-slate-400">
+                          {selectedTemplate.headerType === "IMAGE"
+                            ? "🖼️  Image"
+                            : selectedTemplate.headerType === "VIDEO"
+                              ? "🎬  Video"
+                              : "📄  Document"}
+                        </div>
+                      )}
+                    <div dangerouslySetInnerHTML={{ __html: renderBody(selectedTemplate.bodyText) }} />
+                    {selectedTemplate.footerText && (
+                      <div className="mt-1 text-[11px] text-slate-400">{selectedTemplate.footerText}</div>
+                    )}
+                    <div className="mt-1 text-right text-[9px] text-slate-400">12:30 PM</div>
+                  </div>
+                  {selectedTemplate.buttons && selectedTemplate.buttons.length > 0 && (
+                    <div className="mt-1.5 space-y-1">
+                      {selectedTemplate.buttons.map((b, i) => (
+                        <div
+                          key={i}
+                          className="rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-[#1f8aff] shadow-sm"
+                        >
+                          {BTN_ICON[b.type] ?? ""}
+                          {b.text || "Button"}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
               ) : (
                 <p className="mt-12 text-center text-[11px] text-slate-400">
                   Pick a template to preview the message.
