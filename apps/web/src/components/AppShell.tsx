@@ -141,6 +141,15 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/campaigns"],
       },
       {
+        href: "/broadcast",
+        label: "Broadcast",
+        icon: MessageSquare,
+        roles: BUSINESS_ROLES,
+        feature: "campaigns",
+        product: "campaigns",
+        activeRoutes: ["/broadcast"],
+      },
+      {
         href: "/dashboard/templates",
         label: "Templates",
         icon: FileText,
