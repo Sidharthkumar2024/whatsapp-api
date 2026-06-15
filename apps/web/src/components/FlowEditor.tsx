@@ -865,9 +865,17 @@ export function FlowEditor({
               </div>
             )}
 
+            {selectedNode.type !== "AI_AGENT" && (
+              <NodeConfigForm
+                type={selectedNode.type}
+                config={selectedNode.config as Record<string, unknown>}
+                patch={patchSelectedConfig}
+              />
+            )}
+
             <div>
               <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Config (JSON)
+                Advanced — raw config (JSON)
               </label>
               <textarea
                 rows={12}
@@ -950,4 +958,151 @@ function ConfigHint({ type }: { type: string }) {
       </pre>
     </div>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Friendly per-node config form — the common node types get real fields
+// instead of forcing operators to hand-edit JSON (which stays below as an
+// "advanced" escape hatch). Unknown types render nothing here.
+// ---------------------------------------------------------------------------
+
+const fieldInput =
+  "mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs focus:border-emerald-500 focus:outline-none";
+
+function NodeConfigForm({
+  type,
+  config,
+  patch,
+}: {
+  type: string;
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const str = (k: string, d = "") =>
+    typeof config[k] === "string" ? (config[k] as string) : d;
+  const num = (k: string, d = 0) =>
+    typeof config[k] === "number" ? (config[k] as number) : d;
+
+  switch (type) {
+    case "MESSAGE":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Message text
+          <textarea
+            rows={4}
+            value={str("text")}
+            onChange={(e) => patch({ text: e.target.value })}
+            placeholder="Hi {{contactName}}, …"
+            className={fieldInput}
+          />
+        </label>
+      );
+    case "SEND_TEMPLATE": {
+      const params = Array.isArray(config.bodyParams)
+        ? (config.bodyParams as unknown[]).map(String).join(", ")
+        : "";
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Template name
+            <input
+              value={str("templateName")}
+              onChange={(e) => patch({ templateName: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Language code
+            <input
+              value={str("languageCode", "en")}
+              onChange={(e) => patch({ languageCode: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Body params (comma-separated)
+            <input
+              value={params}
+              onChange={(e) =>
+                patch({
+                  bodyParams: e.target.value
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                })
+              }
+              placeholder="{{name}}, {{date}}"
+              className={fieldInput}
+            />
+          </label>
+        </div>
+      );
+    }
+    case "DELAY":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Wait (seconds)
+          <input
+            type="number"
+            min={0}
+            value={num("seconds", 60)}
+            onChange={(e) => patch({ seconds: Number(e.target.value) })}
+            className={fieldInput}
+          />
+        </label>
+      );
+    case "ADD_TAG":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Tag
+          <input
+            value={str("tag")}
+            onChange={(e) => patch({ tag: e.target.value })}
+            placeholder="vip"
+            className={fieldInput}
+          />
+        </label>
+      );
+    case "CREATE_LEAD":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Lead title
+          <input
+            value={str("title")}
+            onChange={(e) => patch({ title: e.target.value })}
+            placeholder="Inquiry from {{contactName}}"
+            className={fieldInput}
+          />
+        </label>
+      );
+    case "WEBHOOK":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            URL
+            <input
+              value={str("url", "https://")}
+              onChange={(e) => patch({ url: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Method
+            <select
+              value={str("method", "POST")}
+              onChange={(e) => patch({ method: e.target.value })}
+              className={fieldInput}
+            >
+              {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      );
+    default:
+      return null;
+  }
 }
