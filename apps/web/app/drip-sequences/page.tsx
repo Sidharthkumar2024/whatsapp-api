@@ -303,14 +303,13 @@ export default function DripSequencesPage() {
                       </button>
                     </div>
                     <div className="flex items-center justify-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(seq.id)}
-                        title="View enrollments"
+                      <Link
+                        href={`/drip-sequences/${seq.id}/edit`}
+                        title="Edit steps"
                         className="grid h-7 w-7 place-items-center rounded-md bg-amber-50 text-amber-600 hover:bg-amber-100"
                       >
                         ✎
-                      </button>
+                      </Link>
                       {seq.status !== "ACTIVE" && seq.status !== "ARCHIVED" && (
                         <button
                           type="button"
