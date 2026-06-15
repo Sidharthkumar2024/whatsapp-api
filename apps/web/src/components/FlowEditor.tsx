@@ -5,6 +5,7 @@ import {
   ReactFlow,
   Controls,
   Background,
+  MiniMap,
   applyNodeChanges,
   applyEdgeChanges,
   addEdge,
@@ -14,6 +15,7 @@ import {
   type EdgeChange,
   type Connection,
   type NodeTypes,
+  type ReactFlowInstance,
   Handle,
   Position,
   MarkerType,
@@ -306,6 +308,7 @@ export function FlowEditor({
   const [agentOptions, setAgentOptions] = useState<AiAgentOption[]>([]);
   const [agentLoadError, setAgentLoadError] = useState<string | null>(null);
   const nodeCounter = useRef(initialNodes.length);
+  const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
 
   const selectedNode = useMemo(
     () => nexaNodes.find((n) => n.id === selectedId) ?? null,
@@ -393,7 +396,7 @@ export function FlowEditor({
   }, []);
 
   const addNodeOfType = useCallback(
-    (type: string) => {
+    (type: string, dropPosition?: { x: number; y: number }) => {
       nodeCounter.current += 1;
       const newId = `n_${nodeCounter.current}_${Date.now().toString(36)}`;
       const defaultConfig: Record<string, unknown> =
@@ -464,7 +467,7 @@ export function FlowEditor({
                                         : type === "FILTER"
                                           ? { requireTag: "" }
                                           : {};
-      const position = { x: 200, y: 200 + nodeCounter.current * 30 };
+      const position = dropPosition ?? { x: 200, y: 200 + nodeCounter.current * 30 };
       const newNode: NexaNode = {
         id: newId,
         type,
@@ -629,8 +632,13 @@ export function FlowEditor({
             {availableNodeTypes.map((nt) => (
               <button
                 key={nt.type}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("application/reactflow", nt.type);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
                 onClick={() => addNodeOfType(nt.type)}
-                className={`block w-full rounded-md border border-slate-200 px-2 py-1.5 text-left text-xs hover:bg-slate-50`}
+                className={`block w-full cursor-grab rounded-md border border-slate-200 px-2 py-1.5 text-left text-xs hover:bg-slate-50 active:cursor-grabbing`}
               >
                 <span
                   className={`mr-1.5 inline-block rounded px-1 py-0.5 text-[9px] font-medium ${
@@ -645,13 +653,30 @@ export function FlowEditor({
           </div>
         </div>
         <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] text-slate-600">
-          Drag nodes to position. Drag from the bottom dot of one node onto the
-          top dot of another to connect them.
+          Drag a node from here onto the canvas to add it (or click it). Drag a
+          placed node to reposition it, and drag from the bottom dot of one node
+          onto the top dot of another to connect them.
         </div>
       </div>
 
       {/* Canvas */}
-      <div className="relative flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+      <div
+        className="relative flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const type = e.dataTransfer.getData("application/reactflow");
+          if (!type || !rfInstance) return;
+          const position = rfInstance.screenToFlowPosition({
+            x: e.clientX,
+            y: e.clientY,
+          });
+          addNodeOfType(type, position);
+        }}
+      >
         <ReactFlow
           nodes={rfNodes}
           edges={rfEdges}
@@ -660,10 +685,12 @@ export function FlowEditor({
           onConnect={onConnect}
           onNodeClick={onNodeClick}
           onPaneClick={() => setSelectedId(null)}
+          onInit={setRfInstance}
           nodeTypes={nodeTypes}
           fitView
         >
           <Background gap={20} size={1} />
+          <MiniMap pannable zoomable className="!bg-white" />
           <Controls />
         </ReactFlow>
         <div className="absolute right-3 top-3 flex items-center gap-2">
