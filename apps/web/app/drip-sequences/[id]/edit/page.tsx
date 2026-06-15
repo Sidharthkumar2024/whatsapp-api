@@ -1,30 +1,43 @@
 "use client";
 
-// Drip Campaign step builder (modeled on the reference's visual canvas):
-// a vertical chain of "Template Message" nodes — each picks a template and a
-// delay — with a Configure side panel and Save. Persists to the sequence's
-// steps[] via PATCH /api/v1/drip-sequences/:id.
+// Drip Campaign visual builder — a real drag-and-drop canvas (React Flow /
+// @xyflow/react, same stack as src/components/FlowEditor.tsx).
 //
-// Backend stores delay as integer HOURS, so units here are Hours / Days
-// (both map cleanly). Finer (minutes/seconds) delays need a backend
-// delaySeconds field — a separate slice.
+// Each node is a "Template Message" step (template + delay). The user drags
+// nodes to position them and connects them bottom-dot -> top-dot to define the
+// send order. A drip sequence is a LINEAR chain, so on save we derive the
+// ordered steps[] by walking the connected chain from its root; if the graph
+// isn't a single clean chain we fall back to top-to-bottom vertical order.
+//
+// Backend stores delay as integer HOURS, so units here are Hours / Days (both
+// map cleanly). Finer (minutes) delays need a backend delaySeconds field.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import {
+  ReactFlow,
+  Background,
+  Controls,
+  applyNodeChanges,
+  applyEdgeChanges,
+  addEdge,
+  Handle,
+  Position,
+  MarkerType,
+  type Node as RFNode,
+  type Edge as RFEdge,
+  type NodeChange,
+  type EdgeChange,
+  type Connection,
+  type NodeTypes,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../../src/lib/api";
 
 type DelayUnit = "Hours" | "Days";
-
-interface StepDraft {
-  key: number;
-  messageName: string;
-  templateId: string;
-  delayValue: number;
-  delayUnit: DelayUnit;
-}
 
 interface TemplateLite {
   id: string;
@@ -39,6 +52,15 @@ interface SequenceDetail {
   steps: Array<{ delayHours: number; templateId: string; languageCode?: string }>;
 }
 
+interface DripNodeData {
+  messageName: string;
+  templateId: string;
+  templateName: string;
+  templateLanguage: string;
+  delayValue: number;
+  delayUnit: DelayUnit;
+}
+
 function fromHours(h: number): { value: number; unit: DelayUnit } {
   if (h > 0 && h % 24 === 0) return { value: h / 24, unit: "Days" };
   return { value: h, unit: "Hours" };
@@ -47,6 +69,75 @@ function toHours(value: number, unit: DelayUnit): number {
   const v = Math.max(0, Math.floor(Number.isFinite(value) ? value : 0));
   return unit === "Days" ? v * 24 : v;
 }
+
+const nodeData = (n: RFNode): DripNodeData => n.data as unknown as DripNodeData;
+
+// Derive the linear send order: walk the connected chain from its single root;
+// fall back to top-to-bottom vertical position if it isn't one clean chain.
+function orderedNodeIds(nodes: RFNode[], edges: RFEdge[]): string[] {
+  if (nodes.length === 0) return [];
+  const ids = new Set(nodes.map((n) => n.id));
+  const valid = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+  const targets = new Set(valid.map((e) => e.target));
+  const nextOf = new Map<string, string>();
+  for (const e of valid) if (!nextOf.has(e.source)) nextOf.set(e.source, e.target);
+  const roots = nodes.filter((n) => !targets.has(n.id));
+  if (roots.length === 1) {
+    const order: string[] = [];
+    const seen = new Set<string>();
+    let cur: string | undefined = roots[0].id;
+    while (cur && ids.has(cur) && !seen.has(cur)) {
+      order.push(cur);
+      seen.add(cur);
+      cur = nextOf.get(cur);
+    }
+    if (order.length === nodes.length) return order;
+  }
+  return [...nodes].sort((a, b) => a.position.y - b.position.y).map((n) => n.id);
+}
+
+// ---------------------------------------------------------------------------
+// Custom React Flow node
+// ---------------------------------------------------------------------------
+
+function DripStepNode({ data, selected }: { data: DripNodeData; selected: boolean }) {
+  const hours = toHours(data.delayValue, data.delayUnit);
+  return (
+    <div
+      className={`min-w-[220px] rounded-xl border bg-white shadow-sm transition-all ${
+        selected ? "border-blue-400 ring-1 ring-blue-300" : "border-slate-200"
+      }`}
+    >
+      <Handle type="target" position={Position.Top} className="!h-2.5 !w-2.5 !bg-slate-400" />
+      <div className="flex items-center gap-1.5 rounded-t-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-slate-700">
+        💬 {data.messageName?.trim() ? data.messageName : "Template Message"}
+      </div>
+      <div className="space-y-2 px-3 py-2 text-xs">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Template</div>
+          <div className={data.templateName ? "font-medium text-slate-800" : "text-slate-400"}>
+            {data.templateName
+              ? `${data.templateName}${data.templateLanguage ? ` (${data.templateLanguage})` : ""}`
+              : "No template selected"}
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">⏱ Delay</div>
+          <div className="text-slate-700">
+            {hours === 0 ? "Immediately" : `${data.delayValue} ${data.delayUnit.toLowerCase()}`}
+          </div>
+        </div>
+      </div>
+      <Handle type="source" position={Position.Bottom} className="!h-2.5 !w-2.5 !bg-slate-400" />
+    </div>
+  );
+}
+
+const nodeTypes: NodeTypes = { dripStep: DripStepNode };
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
 
 export default function DripBuilderPage() {
   const { user, features, loading, signOut } = useAuth({
@@ -59,12 +150,14 @@ export default function DripBuilderPage() {
 
   const [name, setName] = useState("");
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
-  const [steps, setSteps] = useState<StepDraft[]>([]);
-  const [selectedKey, setSelectedKey] = useState<number | null>(null);
-  const [nextKey, setNextKey] = useState(1);
+  const [rfNodes, setRfNodes] = useState<RFNode[]>([]);
+  const [rfEdges, setRfEdges] = useState<RFEdge[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const counter = useRef(0);
 
   useEffect(() => {
     if (!user || !id) return;
@@ -76,53 +169,133 @@ export default function DripBuilderPage() {
         ]);
         setName(seq.name);
         setTemplates(tmpls);
-        let k = 1;
-        const loaded: StepDraft[] = (seq.steps ?? []).map((s) => {
+        const list = seq.steps?.length ? seq.steps : [{ delayHours: 0, templateId: "" }];
+        const nodes: RFNode[] = [];
+        const edges: RFEdge[] = [];
+        list.forEach((s, i) => {
+          const nid = `step_${i + 1}`;
           const { value, unit } = fromHours(s.delayHours);
-          return { key: k++, messageName: "", templateId: s.templateId, delayValue: value, delayUnit: unit };
+          const tmpl = tmpls.find((t) => t.id === s.templateId);
+          nodes.push({
+            id: nid,
+            type: "dripStep",
+            position: { x: 260, y: 60 + i * 170 },
+            data: {
+              messageName: "",
+              templateId: s.templateId,
+              templateName: tmpl?.name ?? "",
+              templateLanguage: tmpl?.language ?? "",
+              delayValue: value,
+              delayUnit: unit,
+            },
+          });
+          if (i > 0)
+            edges.push({
+              id: `e_step_${i}_step_${i + 1}`,
+              source: `step_${i}`,
+              target: nid,
+              markerEnd: { type: MarkerType.ArrowClosed },
+            });
         });
-        if (loaded.length === 0) {
-          loaded.push({ key: k++, messageName: "", templateId: "", delayValue: 0, delayUnit: "Hours" });
-        }
-        setSteps(loaded);
-        setNextKey(k);
-        setSelectedKey(loaded[0]?.key ?? null);
+        counter.current = list.length;
+        setRfNodes(nodes);
+        setRfEdges(edges);
+        setSelectedId(nodes[0]?.id ?? null);
       } catch (e) {
         setErr(e instanceof ApiClientError ? e.message : "Failed to load campaign.");
       }
     })();
   }, [user, id]);
 
-  const selected = useMemo(() => steps.find((s) => s.key === selectedKey) ?? null, [steps, selectedKey]);
+  const selectedData = useMemo(() => {
+    const n = rfNodes.find((x) => x.id === selectedId);
+    return n ? nodeData(n) : null;
+  }, [rfNodes, selectedId]);
 
-  function addStep() {
-    const k = nextKey;
-    setNextKey(k + 1);
-    setSteps((cur) => [...cur, { key: k, messageName: "", templateId: "", delayValue: 0, delayUnit: "Hours" }]);
-    setSelectedKey(k);
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    setRfNodes((nds) => applyNodeChanges(changes, nds));
+    if (changes.some((c) => c.type === "position" && c.dragging === false)) setDirty(true);
+  }, []);
+
+  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
+    setRfEdges((eds) => applyEdgeChanges(changes, eds));
+    if (changes.some((c) => c.type === "remove")) setDirty(true);
+  }, []);
+
+  const onConnect = useCallback((conn: Connection) => {
+    setRfEdges((eds) => addEdge({ ...conn, markerEnd: { type: MarkerType.ArrowClosed } }, eds));
+    setDirty(true);
+  }, []);
+
+  const onNodeClick = useCallback((_: unknown, node: RFNode) => setSelectedId(node.id), []);
+
+  const addStep = useCallback(() => {
+    counter.current += 1;
+    const nid = `step_${counter.current}_${Date.now().toString(36)}`;
+    const tail = rfNodes.reduce<RFNode | null>((a, b) => (!a || b.position.y > a.position.y ? b : a), null);
+    const newNode: RFNode = {
+      id: nid,
+      type: "dripStep",
+      position: { x: tail?.position.x ?? 260, y: tail ? tail.position.y + 170 : 60 },
+      data: {
+        messageName: "",
+        templateId: "",
+        templateName: "",
+        templateLanguage: "",
+        delayValue: 0,
+        delayUnit: "Hours",
+      },
+    };
+    setRfNodes((prev) => [...prev, newNode]);
+    if (tail)
+      setRfEdges((prev) =>
+        addEdge(
+          { id: `e_${tail.id}_${nid}`, source: tail.id, target: nid, markerEnd: { type: MarkerType.ArrowClosed } },
+          prev,
+        ),
+      );
+    setSelectedId(nid);
+    setDirty(true);
+  }, [rfNodes]);
+
+  function patchSelected(patch: Partial<DripNodeData>) {
+    if (!selectedId) return;
+    setRfNodes((prev) =>
+      prev.map((n) => (n.id === selectedId ? { ...n, data: { ...(n.data as object), ...patch } } : n)),
+    );
+    setDirty(true);
   }
-  function updateStep(key: number, patch: Partial<StepDraft>) {
-    setSteps((cur) => cur.map((s) => (s.key === key ? { ...s, ...patch } : s)));
+
+  function selectTemplate(templateId: string) {
+    const t = templates.find((x) => x.id === templateId);
+    patchSelected({ templateId, templateName: t?.name ?? "", templateLanguage: t?.language ?? "" });
   }
-  function removeStep(key: number) {
-    setSteps((cur) => (cur.length <= 1 ? cur : cur.filter((s) => s.key !== key)));
-    if (selectedKey === key) setSelectedKey(null);
+
+  function deleteSelected() {
+    if (!selectedId) return;
+    setRfNodes((prev) => prev.filter((n) => n.id !== selectedId));
+    setRfEdges((prev) => prev.filter((e) => e.source !== selectedId && e.target !== selectedId));
+    setSelectedId(null);
+    setDirty(true);
   }
 
   async function save() {
     setErr(null);
     setNotice(null);
-    if (steps.some((s) => !s.templateId)) {
+    const order = orderedNodeIds(rfNodes, rfEdges);
+    const ordered = order
+      .map((nid) => rfNodes.find((n) => n.id === nid))
+      .filter((n): n is RFNode => Boolean(n));
+    if (ordered.length === 0) return setErr("Add at least one message node.");
+    const data = ordered.map(nodeData);
+    if (data.some((d) => !d.templateId)) {
       return setErr("Every message node needs a template selected.");
     }
-    const payloadSteps = steps.map((s) => {
-      const tmpl = templates.find((t) => t.id === s.templateId);
-      return {
-        delayHours: toHours(s.delayValue, s.delayUnit),
-        templateId: s.templateId,
-        languageCode: tmpl?.language ?? "en_US",
-      };
-    });
+    const payloadSteps = data.map((d) => ({
+      delayHours: toHours(d.delayValue, d.delayUnit),
+      templateId: d.templateId,
+      languageCode: d.templateLanguage || "en_US",
+    }));
     setBusy(true);
     try {
       await api.patch(`/api/v1/drip-sequences/${id}`, { steps: payloadSteps });
@@ -148,155 +321,137 @@ export default function DripBuilderPage() {
               Drip Campaign
             </Link>{" "}
             <span className="px-1">•</span>
-            <span className="text-slate-600">Create Campaign</span>
+            <span className="text-slate-600">Visual Builder</span>
           </nav>
-          <h1 className="text-2xl font-semibold tracking-tight">{name || "Create Campaign"}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{name || "Drip Campaign"}</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={busy}
-          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
-        >
-          {busy ? "Saving…" : "☁ Save Campaign"}
-        </button>
+        <div className="flex items-center gap-2">
+          {dirty && (
+            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+              unsaved
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={busy}
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+          >
+            {busy ? "Saving…" : "☁ Save Campaign"}
+          </button>
+        </div>
       </header>
 
       {(err || notice) && (
         <div
           className={`mb-4 rounded-md px-3 py-2 text-sm ${
-            err ? "border border-red-200 bg-red-50 text-red-700" : "border border-emerald-200 bg-emerald-50 text-emerald-700"
+            err
+              ? "border border-red-200 bg-red-50 text-red-700"
+              : "border border-emerald-200 bg-emerald-50 text-emerald-700"
           }`}
         >
           {err ?? notice}
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr,340px]">
-        {/* Canvas: vertical node chain */}
-        <section className="rounded-lg border border-slate-200 bg-[radial-gradient(circle,#e2e8f0_1px,transparent_1px)] [background-size:16px_16px] p-6">
-          <div className="mx-auto flex max-w-sm flex-col items-center">
-            {steps.map((s, i) => {
-              const tmpl = templates.find((t) => t.id === s.templateId);
-              const hours = toHours(s.delayValue, s.delayUnit);
-              return (
-                <div key={s.key} className="flex w-full flex-col items-center">
-                  {i > 0 && <div className="h-6 w-px border-l border-dashed border-slate-300" />}
-                  <div
-                    className={`w-full rounded-xl border bg-white shadow-sm ${
-                      selectedKey === s.key ? "border-blue-400 ring-1 ring-blue-300" : "border-slate-200"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between rounded-t-xl bg-blue-50 px-3 py-2">
-                      <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-                        💬 Template Message
-                      </span>
-                      {steps.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeStep(s.key)}
-                          className="rounded p-0.5 text-red-500 hover:bg-red-50"
-                          title="Remove"
-                        >
-                          🗑
-                        </button>
-                      )}
-                    </div>
-                    <div className="space-y-2 px-3 py-3 text-xs">
-                      <div>
-                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                          🅑 Template
-                        </div>
-                        <div className={tmpl ? "font-medium text-slate-800" : "text-slate-400"}>
-                          {tmpl ? `${tmpl.name} (${tmpl.language})` : "No template selected"}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">⏱ Delay</div>
-                        <div className="text-slate-700">
-                          {hours === 0 ? "Immediately" : `${s.delayValue} ${s.delayUnit.toLowerCase()}`}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedKey(s.key)}
-                        className="w-full rounded-md bg-blue-50 py-1.5 text-center text-[11px] font-medium text-blue-700 hover:bg-blue-100"
-                      >
-                        ✎ Click to configure
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-            <div className="h-6 w-px border-l border-dashed border-slate-300" />
-            <button
-              type="button"
-              onClick={addStep}
-              className="grid h-10 w-10 place-items-center rounded-full bg-emerald-500 text-xl text-white shadow hover:bg-emerald-600"
-              title="Add message"
-            >
-              +
-            </button>
+      <div className="flex h-[68vh] gap-4">
+        {/* Palette */}
+        <div className="w-48 shrink-0 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Add node</div>
+          <button
+            type="button"
+            onClick={addStep}
+            className="flex w-full items-center gap-2 rounded-md border border-slate-200 px-2 py-2 text-left text-xs hover:bg-slate-50"
+          >
+            <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium text-white">＋</span>
+            <span className="text-slate-700">Template Message</span>
+          </button>
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] leading-4 text-slate-600">
+            Drag a card to reposition it. Drag from the bottom dot of one card onto the top dot of the next to
+            connect them. The send order follows the connections, top to bottom.
           </div>
-        </section>
+        </div>
 
-        {/* Configure panel */}
-        <aside className="lg:sticky lg:top-4 lg:self-start">
-          <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-            <h2 className="text-sm font-semibold text-slate-800">Configure Template</h2>
-            {!selected ? (
-              <p className="mt-3 text-xs text-slate-400">Select a message node to configure it.</p>
-            ) : (
-              <div className="mt-3 space-y-3">
-                <label className="block text-xs font-medium text-slate-600">
-                  Message Name
+        {/* Canvas */}
+        <div className="relative flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+          <ReactFlow
+            nodes={rfNodes}
+            edges={rfEdges}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodeClick={onNodeClick}
+            onPaneClick={() => setSelectedId(null)}
+            nodeTypes={nodeTypes}
+            fitView
+          >
+            <Background gap={16} size={1} />
+            <Controls />
+          </ReactFlow>
+        </div>
+
+        {/* Configure drawer */}
+        <aside className="w-[320px] shrink-0 overflow-y-auto rounded-lg border border-slate-200 bg-white p-4">
+          <h2 className="text-sm font-semibold text-slate-800">Configure Template</h2>
+          {!selectedData ? (
+            <p className="mt-3 text-xs text-slate-400">Select a message node to configure it.</p>
+          ) : (
+            <div className="mt-3 space-y-3">
+              <label className="block text-xs font-medium text-slate-600">
+                Message Name
+                <input
+                  value={selectedData.messageName}
+                  onChange={(e) => patchSelected({ messageName: e.target.value })}
+                  placeholder="Enter message name"
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                />
+              </label>
+              <label className="block text-xs font-medium text-slate-600">
+                Select Template
+                <select
+                  value={selectedData.templateId}
+                  onChange={(e) => selectTemplate(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                >
+                  <option value="">Select template…</option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.language}){t.status !== "APPROVED" ? ` · ${t.status}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div>
+                <span className="text-xs font-medium text-slate-600">Delay After This Message</span>
+                <div className="mt-1 grid grid-cols-2 gap-2">
                   <input
-                    value={selected.messageName}
-                    onChange={(e) => updateStep(selected.key, { messageName: e.target.value })}
-                    placeholder="Enter message name"
-                    className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                    type="number"
+                    min={0}
+                    value={selectedData.delayValue}
+                    onChange={(e) => patchSelected({ delayValue: Number(e.target.value) })}
+                    className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
                   />
-                </label>
-                <label className="block text-xs font-medium text-slate-600">
-                  Select Template
                   <select
-                    value={selected.templateId}
-                    onChange={(e) => updateStep(selected.key, { templateId: e.target.value })}
-                    className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+                    value={selectedData.delayUnit}
+                    onChange={(e) => patchSelected({ delayUnit: e.target.value as DelayUnit })}
+                    className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
                   >
-                    <option value="">Select template…</option>
-                    {templates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.language}){t.status !== "APPROVED" ? ` · ${t.status}` : ""}
-                      </option>
-                    ))}
+                    <option value="Hours">Hours</option>
+                    <option value="Days">Days</option>
                   </select>
-                </label>
-                <div>
-                  <span className="text-xs font-medium text-slate-600">Delay After This Message</span>
-                  <div className="mt-1 grid grid-cols-2 gap-2">
-                    <input
-                      type="number"
-                      min={0}
-                      value={selected.delayValue}
-                      onChange={(e) => updateStep(selected.key, { delayValue: Number(e.target.value) })}
-                      className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-                    />
-                    <select
-                      value={selected.delayUnit}
-                      onChange={(e) => updateStep(selected.key, { delayUnit: e.target.value as DelayUnit })}
-                      className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
-                    >
-                      <option value="Hours">Hours</option>
-                      <option value="Days">Days</option>
-                    </select>
-                  </div>
-                  <p className="mt-1 text-[10px] text-slate-400">Wait this long before sending this message.</p>
                 </div>
+                <p className="mt-1 text-[10px] text-slate-400">Wait this long before sending this message.</p>
               </div>
-            )}
-          </div>
+
+              <button
+                type="button"
+                onClick={deleteSelected}
+                className="w-full rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+              >
+                🗑 Delete node
+              </button>
+            </div>
+          )}
         </aside>
       </div>
     </DashboardShell>
