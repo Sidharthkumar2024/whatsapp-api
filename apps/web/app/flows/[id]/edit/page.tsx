@@ -30,6 +30,15 @@ interface NodeTypeMeta {
   label: string;
 }
 
+const FLOW_TRIGGERS = [
+  { value: "keyword", label: "Keyword (WhatsApp)" },
+  { value: "message_received", label: "Any inbound message" },
+  { value: "lead_created", label: "Lead created" },
+  { value: "tag_added", label: "Tag added to contact" },
+  { value: "appointment_booked", label: "Appointment booked" },
+  { value: "manual", label: "Manual / API only" },
+] as const;
+
 export default function FlowEditPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
@@ -44,6 +53,8 @@ export default function FlowEditPage() {
   const [timeoutMinutes, setTimeoutMinutes] = useState(5);
   const [fallbackMessage, setFallbackMessage] = useState("");
   const [isPublished, setIsPublished] = useState(false);
+  const [trigger, setTrigger] = useState("keyword");
+  const [keywords, setKeywords] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -59,6 +70,8 @@ export default function FlowEditPage() {
         setTimeoutMinutes(f.timeoutMinutes ?? 5);
         setFallbackMessage(f.fallbackMessage ?? "");
         setIsPublished(f.isPublished ?? false);
+        setTrigger(f.trigger ?? "keyword");
+        setKeywords(f.triggerKeywords.join(", "));
       })
       .catch((e) => setErr(e instanceof ApiClientError ? e.message : "Load failed"));
   }, [user, id]);
@@ -97,6 +110,11 @@ export default function FlowEditPage() {
       await api.patch(`/api/v1/flows/${flow.id}`, {
         timeoutMinutes,
         fallbackMessage,
+        trigger,
+        triggerKeywords: keywords
+          .split(",")
+          .map((k) => k.trim())
+          .filter(Boolean),
       });
       setNotice("Settings saved.");
     } catch (e) {
@@ -175,6 +193,31 @@ export default function FlowEditPage() {
       )}
 
       <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-3">
+        <label className="text-xs font-medium text-slate-600">
+          Trigger
+          <select
+            value={trigger}
+            onChange={(e) => setTrigger(e.target.value)}
+            className="mt-1 block w-48 rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+          >
+            {FLOW_TRIGGERS.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {(trigger === "keyword" || trigger === "tag_added") && (
+          <label className="min-w-[12rem] flex-1 text-xs font-medium text-slate-600">
+            {trigger === "tag_added" ? "Tags (comma-separated)" : "Keywords (comma-separated)"}
+            <input
+              value={keywords}
+              onChange={(e) => setKeywords(e.target.value)}
+              placeholder="book, price, vip"
+              className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+          </label>
+        )}
         <label className="text-xs font-medium text-slate-600">
           Bot timeout (minutes)
           <input
