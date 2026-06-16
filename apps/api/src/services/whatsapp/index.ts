@@ -1,6 +1,8 @@
 import { prisma, WhatsAppProviderKey, WhatsAppSendKind } from "@nexaflow/db";
 import type {
+  SendButtonsArgs,
   SendContext,
+  SendListArgs,
   SendMediaArgs,
   SendResult,
   SendTemplateArgs,
@@ -54,6 +56,8 @@ function bindContext(
     sendText: (args) => adapter.sendText(args, ctx),
     sendTemplate: (args) => adapter.sendTemplate(args, ctx),
     sendMedia: (args) => adapter.sendMedia(args, ctx),
+    sendButtons: (args) => adapter.sendButtons(args, ctx),
+    sendList: (args) => adapter.sendList(args, ctx),
   };
 }
 
@@ -322,10 +326,70 @@ export async function sendWhatsAppMedia(
   return result.providerMessageId;
 }
 
+/** Back-compat: forwards through the factory. Interactive reply buttons. */
+export async function sendWhatsAppButtons(
+  args: SendButtonsArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    // No INTERACTIVE variant in WhatsAppSendKind; bucket under TEXT (a
+    // content message) to avoid a migration — see sendWhatsAppMedia.
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendButtons({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        buttons: args.buttons,
+        header: args.header,
+        footer: args.footer,
+      }),
+  });
+  return result.providerMessageId;
+}
+
+/** Back-compat: forwards through the factory. Interactive list menu. */
+export async function sendWhatsAppList(
+  args: SendListArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendList({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        buttonLabel: args.buttonLabel,
+        rows: args.rows,
+        header: args.header,
+        footer: args.footer,
+        sectionTitle: args.sectionTitle,
+      }),
+  });
+  return result.providerMessageId;
+}
+
 export type {
   WhatsAppProvider,
   SendTextArgs,
   SendTemplateArgs,
   SendMediaArgs,
+  SendButtonsArgs,
+  SendListArgs,
   SendResult,
 };

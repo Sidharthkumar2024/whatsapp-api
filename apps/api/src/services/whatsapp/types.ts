@@ -47,6 +47,49 @@ export interface SendMediaArgs {
   filename?: string;
 }
 
+export interface InteractiveButton {
+  /** Stable id echoed back on the reply webhook (≤ 256 chars). */
+  id: string;
+  /** Button label shown to the user (≤ 20 chars). */
+  title: string;
+}
+
+export interface InteractiveRow {
+  /** Stable id echoed back on the reply webhook (≤ 200 chars). */
+  id: string;
+  /** Row title (≤ 24 chars). */
+  title: string;
+  /** Optional row description (≤ 72 chars). */
+  description?: string;
+}
+
+export interface SendButtonsArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  /** Body text shown above the buttons. */
+  body: string;
+  /** 1–3 reply buttons. */
+  buttons: InteractiveButton[];
+  header?: string;
+  footer?: string;
+}
+
+export interface SendListArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  body: string;
+  /** Label on the button that opens the list (≤ 20 chars). */
+  buttonLabel: string;
+  /** 1–10 selectable rows (single section). */
+  rows: InteractiveRow[];
+  header?: string;
+  footer?: string;
+  /** Optional section heading. */
+  sectionTitle?: string;
+}
+
 /**
  * Stable, provider-agnostic shape returned by every send. Today only the
  * provider's own message id matters; quoted shape leaves room for future
@@ -85,4 +128,6 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendText(args: SendTextArgs, ctx?: SendContext): Promise<SendResult>;
   sendTemplate(args: SendTemplateArgs, ctx?: SendContext): Promise<SendResult>;
   sendMedia(args: SendMediaArgs, ctx?: SendContext): Promise<SendResult>;
+  sendButtons(args: SendButtonsArgs, ctx?: SendContext): Promise<SendResult>;
+  sendList(args: SendListArgs, ctx?: SendContext): Promise<SendResult>;
 }

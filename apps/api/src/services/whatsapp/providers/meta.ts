@@ -1,6 +1,8 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
+  SendButtonsArgs,
   SendContext,
+  SendListArgs,
   SendMediaArgs,
   SendResult,
   SendTemplateArgs,
@@ -115,6 +117,57 @@ export const metaProvider: WhatsAppProvider = {
       to: args.to,
       type: args.mediaType,
       [args.mediaType]: media,
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendButtons(args: SendButtonsArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "button",
+        ...(args.header ? { header: { type: "text", text: args.header } } : {}),
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          buttons: args.buttons.map((b) => ({
+            type: "reply",
+            reply: { id: b.id, title: b.title },
+          })),
+        },
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendList(args: SendListArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "list",
+        ...(args.header ? { header: { type: "text", text: args.header } } : {}),
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          button: args.buttonLabel,
+          sections: [
+            {
+              title: args.sectionTitle ?? "Options",
+              rows: args.rows.map((r) => ({
+                id: r.id,
+                title: r.title,
+                ...(r.description ? { description: r.description } : {}),
+              })),
+            },
+          ],
+        },
+      },
     });
     return { providerMessageId: unwrapMessageId(res) };
   },

@@ -4,8 +4,14 @@ import {
   sendWhatsAppText,
   sendWhatsAppTemplate,
   sendWhatsAppMedia,
+  sendWhatsAppButtons,
+  sendWhatsAppList,
 } from "../whatsapp.service";
-import type { WhatsAppMediaKind } from "../whatsapp/types";
+import type {
+  WhatsAppMediaKind,
+  InteractiveButton,
+  InteractiveRow,
+} from "../whatsapp/types";
 import { emitWebhookEvent } from "../webhook.service";
 import { canSendNow, recordSend } from "../sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "../billing.service";
@@ -14,6 +20,7 @@ import { pickNextAgent } from "../routing.service";
 import { suggestReplies } from "../ai.service";
 import {
   FlowNode,
+  FlowExecutionContext,
   NodeHandler,
   NodeRunResult,
   FlowRuntimeError,
@@ -614,9 +621,133 @@ const webhookHandler: NodeHandler = {
 };
 
 // ----------------------------------------------------------------------------
+// Outbound content nodes (media + interactive) share one send pipeline:
+// opt-out / WABA / throttle / wallet / send / debit / conversation-log. The
+// caller supplies the type-specific provider `send`; everything else is common.
+// ----------------------------------------------------------------------------
+
+async function sendContentNode(
+  node: FlowNode,
+  ctx: FlowExecutionContext,
+  opts: {
+    nodeType: string;
+    /** Text stored on the logged outbound Message row. */
+    logContent: string;
+    /** Vars merged into the run context on success. */
+    vars?: Record<string, unknown>;
+    /** Extra trail metadata on success. */
+    trail?: Record<string, unknown>;
+    /** Type-specific provider send; resolves to the provider message id. */
+    send: (creds: {
+      tenantId: string;
+      phoneNumberId: string;
+      accessToken: string;
+      to: string;
+    }) => Promise<string>;
+  },
+): Promise<NodeRunResult> {
+  if (!ctx.contactId) {
+    throw new FlowRuntimeError(`${opts.nodeType} requires a contactId`, node.id);
+  }
+  const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId } });
+  if (!contact || contact.optedOut) {
+    return { nextNodeId: node.next ?? null, trail: { skipped: "contact opted out or missing" } };
+  }
+
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: ctx.tenantId },
+    select: { wabaPhoneNumber: true, wabaAccessToken: true },
+  });
+  if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
+    return { nextNodeId: node.next ?? null, trail: { skipped: "WABA not configured" } };
+  }
+
+  const gate = await canSendNow(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+  if (!gate.allowed) {
+    return { nextNodeId: node.next ?? null, trail: { skipped: `throttled: ${gate.reason}` } };
+  }
+
+  try {
+    await assertCanAffordMessage(ctx.tenantId);
+  } catch (err) {
+    if (err instanceof ApiError && err.statusCode === 402) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: `unfunded: ${err.message}` } };
+    }
+    throw err;
+  }
+
+  try {
+    const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+    if (!accessToken) {
+      return {
+        nextNodeId: node.next ?? null,
+        trail: { skipped: "WABA access token failed to decrypt" },
+      };
+    }
+    const metaMessageId = await opts.send({
+      tenantId: ctx.tenantId,
+      phoneNumberId: tenant.wabaPhoneNumber,
+      accessToken,
+      to: contact.phoneNumber.replace(/^\+/, ""),
+    });
+    await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+    await debitMessage(ctx.tenantId, metaMessageId, {
+      reason: `Flow ${opts.nodeType} node ${node.id}`,
+    });
+
+    const convo =
+      ctx.conversationId ??
+      (
+        await prisma.conversation.upsert({
+          where: {
+            id:
+              (
+                await prisma.conversation.findFirst({
+                  where: {
+                    tenantId: ctx.tenantId,
+                    contactId: contact.id,
+                    isActive: true,
+                  },
+                  select: { id: true },
+                })
+              )?.id ?? "____none____",
+          },
+          update: { lastMessageAt: new Date() },
+          create: {
+            tenantId: ctx.tenantId,
+            contactId: contact.id,
+            isActive: true,
+            lastMessageAt: new Date(),
+          },
+        })
+      ).id;
+
+    await prisma.message.create({
+      data: {
+        conversationId: convo,
+        direction: MessageDirection.OUTBOUND,
+        status: MessageStatus.SENT,
+        content: opts.logContent,
+        metaMessageId,
+        aiGenerated: false,
+      },
+    });
+
+    return {
+      nextNodeId: node.next ?? null,
+      vars: opts.vars,
+      trail: { sent: true, ...(opts.trail ?? {}) },
+    };
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return { nextNodeId: node.next ?? null, trail: { error: err.message, code: err.code } };
+    }
+    throw err;
+  }
+}
+
+// ----------------------------------------------------------------------------
 // IMAGE / VIDEO / DOCUMENT — send a link-based WhatsApp media message.
-// One factory, three node types; mirrors MESSAGE's send/throttle/wallet/log
-// plumbing but with a media payload instead of text.
 // ----------------------------------------------------------------------------
 
 function makeMediaHandler(
@@ -638,118 +769,23 @@ function makeMediaHandler(
         mediaType === "document"
           ? getConfig<string>(node, "filename", "").trim() || undefined
           : undefined;
-
-      if (!ctx.contactId) {
-        throw new FlowRuntimeError(`${type} requires a contactId`, node.id);
-      }
-      const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId } });
-      if (!contact || contact.optedOut) {
-        return {
-          nextNodeId: node.next ?? null,
-          trail: { skipped: "contact opted out or missing" },
-        };
-      }
-
-      const tenant = await prisma.tenant.findUnique({
-        where: { id: ctx.tenantId },
-        select: { wabaPhoneNumber: true, wabaAccessToken: true },
+      return sendContentNode(node, ctx, {
+        nodeType: type,
+        logContent: caption ?? `[${mediaType}] ${link}`,
+        vars: { lastMediaUrl: link },
+        trail: { mediaType },
+        send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+          sendWhatsAppMedia({
+            tenantId,
+            phoneNumberId,
+            accessToken,
+            to,
+            mediaType,
+            link,
+            caption,
+            filename,
+          }),
       });
-      if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
-        return { nextNodeId: node.next ?? null, trail: { skipped: "WABA not configured" } };
-      }
-
-      const gate = await canSendNow(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
-      if (!gate.allowed) {
-        return { nextNodeId: node.next ?? null, trail: { skipped: `throttled: ${gate.reason}` } };
-      }
-
-      try {
-        await assertCanAffordMessage(ctx.tenantId);
-      } catch (err) {
-        if (err instanceof ApiError && err.statusCode === 402) {
-          return {
-            nextNodeId: node.next ?? null,
-            trail: { skipped: `unfunded: ${err.message}` },
-          };
-        }
-        throw err;
-      }
-
-      try {
-        const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-        if (!accessToken) {
-          return {
-            nextNodeId: node.next ?? null,
-            trail: { skipped: "WABA access token failed to decrypt" },
-          };
-        }
-        const metaMessageId = await sendWhatsAppMedia({
-          tenantId: ctx.tenantId,
-          phoneNumberId: tenant.wabaPhoneNumber,
-          accessToken,
-          to: contact.phoneNumber.replace(/^\+/, ""),
-          mediaType,
-          link,
-          caption,
-          filename,
-        });
-        await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
-        await debitMessage(ctx.tenantId, metaMessageId, {
-          reason: `Flow ${type} node ${node.id}`,
-        });
-
-        const convo =
-          ctx.conversationId ??
-          (
-            await prisma.conversation.upsert({
-              where: {
-                id:
-                  (
-                    await prisma.conversation.findFirst({
-                      where: {
-                        tenantId: ctx.tenantId,
-                        contactId: contact.id,
-                        isActive: true,
-                      },
-                      select: { id: true },
-                    })
-                  )?.id ?? "____none____",
-              },
-              update: { lastMessageAt: new Date() },
-              create: {
-                tenantId: ctx.tenantId,
-                contactId: contact.id,
-                isActive: true,
-                lastMessageAt: new Date(),
-              },
-            })
-          ).id;
-
-        await prisma.message.create({
-          data: {
-            conversationId: convo,
-            direction: MessageDirection.OUTBOUND,
-            status: MessageStatus.SENT,
-            content: caption ?? `[${mediaType}] ${link}`,
-            metaMessageId,
-            aiGenerated: false,
-          },
-        });
-
-        return {
-          nextNodeId: node.next ?? null,
-          vars: { lastMediaUrl: link },
-          trail: { sent: true, mediaType },
-        };
-      } catch (err) {
-        if (err instanceof ApiError) {
-          return {
-            nextNodeId: node.next ?? null,
-            trail: { error: err.message, code: err.code },
-          };
-        }
-        throw err;
-      }
     },
   };
 }
@@ -757,6 +793,105 @@ function makeMediaHandler(
 const imageHandler = makeMediaHandler("IMAGE", "image", "Send image");
 const videoHandler = makeMediaHandler("VIDEO", "video", "Send video");
 const documentHandler = makeMediaHandler("DOCUMENT", "document", "Send document");
+
+// ----------------------------------------------------------------------------
+// BUTTONS — interactive reply buttons (1–3). LIST — single-choice menu (1–10).
+// WhatsApp enforces tight length caps, so ids/titles are clamped defensively.
+// ----------------------------------------------------------------------------
+
+const buttonsHandler: NodeHandler = {
+  type: "BUTTONS",
+  label: "Send reply buttons",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("BUTTONS node missing 'body' config", node.id);
+    }
+    const raw = getConfig<Array<{ id?: string; title?: string }>>(node, "buttons", []);
+    const buttons: InteractiveButton[] = raw
+      .map((b, i) => ({
+        id: (typeof b.id === "string" && b.id ? b.id : `btn_${i + 1}`).slice(0, 256),
+        title: interpolate(String(b.title ?? ""), ctx.vars).trim().slice(0, 20),
+      }))
+      .filter((b) => b.title)
+      .slice(0, 3);
+    if (buttons.length === 0) {
+      throw new FlowRuntimeError("BUTTONS node needs at least one button with a title", node.id);
+    }
+    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "BUTTONS",
+      logContent: body,
+      trail: { buttons: buttons.length },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppButtons({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          buttons,
+          header,
+          footer,
+        }),
+    });
+  },
+};
+
+const listHandler: NodeHandler = {
+  type: "LIST",
+  label: "Send list menu",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("LIST node missing 'body' config", node.id);
+    }
+    const buttonLabel =
+      interpolate(getConfig<string>(node, "buttonLabel", "Menu"), ctx.vars).trim().slice(0, 20) ||
+      "Menu";
+    const raw = getConfig<Array<{ id?: string; title?: string; description?: string }>>(
+      node,
+      "rows",
+      [],
+    );
+    const rows: InteractiveRow[] = raw
+      .map((r, i) => ({
+        id: (typeof r.id === "string" && r.id ? r.id : `row_${i + 1}`).slice(0, 200),
+        title: interpolate(String(r.title ?? ""), ctx.vars).trim().slice(0, 24),
+        description: r.description
+          ? interpolate(String(r.description), ctx.vars).trim().slice(0, 72) || undefined
+          : undefined,
+      }))
+      .filter((r) => r.title)
+      .slice(0, 10);
+    if (rows.length === 0) {
+      throw new FlowRuntimeError("LIST node needs at least one row with a title", node.id);
+    }
+    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    const sectionTitle =
+      interpolate(getConfig<string>(node, "sectionTitle", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "LIST",
+      logContent: body,
+      trail: { rows: rows.length },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppList({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          buttonLabel,
+          rows,
+          header,
+          footer,
+          sectionTitle,
+        }),
+    });
+  },
+};
 
 // ----------------------------------------------------------------------------
 // Registry
@@ -769,6 +904,8 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   IMAGE: imageHandler,
   VIDEO: videoHandler,
   DOCUMENT: documentHandler,
+  BUTTONS: buttonsHandler,
+  LIST: listHandler,
   SEND_TEMPLATE: sendTemplateHandler,
   CREATE_LEAD: createLeadHandler,
   CONDITION: conditionHandler,

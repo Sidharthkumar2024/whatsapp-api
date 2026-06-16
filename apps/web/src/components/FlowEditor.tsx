@@ -86,6 +86,8 @@ const NODE_PILL_STYLES: Record<string, string> = {
   IMAGE: "bg-sky-600 text-white",
   VIDEO: "bg-fuchsia-600 text-white",
   DOCUMENT: "bg-amber-700 text-white",
+  BUTTONS: "bg-rose-600 text-white",
+  LIST: "bg-emerald-700 text-white",
   SEND_TEMPLATE: "bg-indigo-600 text-white",
   CREATE_LEAD: "bg-teal-600 text-white",
   CONDITION: "bg-amber-600 text-white",
@@ -409,7 +411,11 @@ export function FlowEditor({
             ? { mediaUrl: "", caption: "" }
             : type === "DOCUMENT"
               ? { mediaUrl: "", caption: "", filename: "" }
-              : type === "SEND_TEMPLATE"
+              : type === "BUTTONS"
+                ? { body: "", buttons: [{ id: "btn_1", title: "" }] }
+                : type === "LIST"
+                  ? { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] }
+                  : type === "SEND_TEMPLATE"
             ? { templateName: "", languageCode: "en", bodyParams: [] }
             : type === "CREATE_LEAD"
               ? { title: "New lead from workflow" }
@@ -955,6 +961,10 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "mediaUrl": "https://…/file.jpg", "caption": "optional" }';
       case "DOCUMENT":
         return '{ "mediaUrl": "https://…/file.pdf", "caption": "optional", "filename": "brochure.pdf" }';
+      case "BUTTONS":
+        return '{ "body": "Pick one", "buttons": [{ "id": "yes", "title": "Yes" }] }';
+      case "LIST":
+        return '{ "body": "Choose", "buttonLabel": "Menu", "rows": [{ "id": "a", "title": "Option A" }] }';
       default:
         return null;
     }
@@ -1151,7 +1161,154 @@ function NodeConfigForm({
         </div>
       );
     }
+    case "BUTTONS":
+      return <ButtonsForm config={config} patch={patch} />;
+    case "LIST":
+      return <ListForm config={config} patch={patch} />;
     default:
       return null;
   }
+}
+
+function ButtonsForm({
+  config,
+  patch,
+}: {
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const body = typeof config.body === "string" ? config.body : "";
+  const buttons = Array.isArray(config.buttons)
+    ? (config.buttons as Array<{ id?: string; title?: string }>)
+    : [];
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-medium text-slate-600">
+        Body text
+        <textarea
+          rows={3}
+          value={body}
+          onChange={(e) => patch({ body: e.target.value })}
+          className={fieldInput}
+        />
+      </label>
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        Buttons (max 3)
+      </div>
+      {buttons.map((b, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <input
+            value={typeof b.title === "string" ? b.title : ""}
+            maxLength={20}
+            placeholder={`Button ${i + 1}`}
+            onChange={(e) =>
+              patch({
+                buttons: buttons.map((x, idx) =>
+                  idx === i ? { ...x, title: e.target.value } : x,
+                ),
+              })
+            }
+            className={fieldInput}
+          />
+          <button
+            type="button"
+            onClick={() => patch({ buttons: buttons.filter((_, idx) => idx !== i) })}
+            className="rounded p-1 text-red-500 hover:bg-red-50"
+            title="Remove"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      {buttons.length < 3 && (
+        <button
+          type="button"
+          onClick={() =>
+            patch({ buttons: [...buttons, { id: `btn_${buttons.length + 1}`, title: "" }] })
+          }
+          className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+        >
+          + Add button
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ListForm({
+  config,
+  patch,
+}: {
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const body = typeof config.body === "string" ? config.body : "";
+  const buttonLabel = typeof config.buttonLabel === "string" ? config.buttonLabel : "Menu";
+  const rows = Array.isArray(config.rows)
+    ? (config.rows as Array<{ id?: string; title?: string; description?: string }>)
+    : [];
+  const setRow = (i: number, p: Record<string, unknown>) =>
+    patch({ rows: rows.map((x, idx) => (idx === i ? { ...x, ...p } : x)) });
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-medium text-slate-600">
+        Body text
+        <textarea
+          rows={3}
+          value={body}
+          onChange={(e) => patch({ body: e.target.value })}
+          className={fieldInput}
+        />
+      </label>
+      <label className="block text-xs font-medium text-slate-600">
+        List button label
+        <input
+          value={buttonLabel}
+          maxLength={20}
+          onChange={(e) => patch({ buttonLabel: e.target.value })}
+          className={fieldInput}
+        />
+      </label>
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        Rows (max 10)
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} className="space-y-1 rounded-md border border-slate-200 p-2">
+          <div className="flex items-center gap-1">
+            <input
+              value={typeof r.title === "string" ? r.title : ""}
+              maxLength={24}
+              placeholder={`Row ${i + 1} title`}
+              onChange={(e) => setRow(i, { title: e.target.value })}
+              className={fieldInput}
+            />
+            <button
+              type="button"
+              onClick={() => patch({ rows: rows.filter((_, idx) => idx !== i) })}
+              className="rounded p-1 text-red-500 hover:bg-red-50"
+              title="Remove"
+            >
+              ✕
+            </button>
+          </div>
+          <input
+            value={typeof r.description === "string" ? r.description : ""}
+            maxLength={72}
+            placeholder="Description (optional)"
+            onChange={(e) => setRow(i, { description: e.target.value })}
+            className={fieldInput}
+          />
+        </div>
+      ))}
+      {rows.length < 10 && (
+        <button
+          type="button"
+          onClick={() => patch({ rows: [...rows, { id: `row_${rows.length + 1}`, title: "" }] })}
+          className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+        >
+          + Add row
+        </button>
+      )}
+    </div>
+  );
 }

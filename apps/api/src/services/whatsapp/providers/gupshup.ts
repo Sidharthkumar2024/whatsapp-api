@@ -1,6 +1,8 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
+  SendButtonsArgs,
   SendContext,
+  SendListArgs,
   SendMediaArgs,
   SendResult,
   SendTemplateArgs,
@@ -176,5 +178,24 @@ export const gupshupProvider: WhatsAppProvider = {
     });
     const res = await postToGupshup("/msg", creds.apiKey, body);
     return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  // Interactive (reply buttons / list) sends use a different Gupshup payload
+  // shape that isn't wired up yet. Fail loudly rather than ship a guessed wire
+  // format — tenants needing interactive nodes should route through Meta Cloud.
+  async sendButtons(_args: SendButtonsArgs, _ctx?: SendContext): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Interactive reply buttons are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
+  },
+
+  async sendList(_args: SendListArgs, _ctx?: SendContext): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Interactive list menus are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
   },
 };
