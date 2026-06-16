@@ -53,6 +53,18 @@ function getConfig<T>(node: FlowNode, key: string, fallback?: T): T {
   return (v === undefined ? fallback : v) as T;
 }
 
+// Read a dot-path (e.g. "data.reply.text") out of a parsed JSON value.
+// Returns undefined if any segment is missing. Exported for unit testing.
+export function getPath(obj: unknown, path: string): unknown {
+  if (!path) return obj;
+  return path.split(".").reduce<unknown>((cur, key) => {
+    if (cur && typeof cur === "object" && key in (cur as Record<string, unknown>)) {
+      return (cur as Record<string, unknown>)[key];
+    }
+    return undefined;
+  }, obj);
+}
+
 // ----------------------------------------------------------------------------
 // START — no-op, just routes to next
 // ----------------------------------------------------------------------------
@@ -932,6 +944,81 @@ const ctaUrlHandler: NodeHandler = {
   },
 };
 
+// API_CONTROLLED_MESSAGE — call an external API and send its returned text as
+// a WhatsApp message. The API response is the message content (optionally
+// drilled into via responsePath). Outbound fetch is SSRF-guarded + time-boxed.
+const apiControlledMessageHandler: NodeHandler = {
+  type: "API_CONTROLLED_MESSAGE",
+  label: "API-controlled message",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const rawUrl = getConfig<string>(node, "url", "");
+    if (!rawUrl) {
+      throw new FlowRuntimeError("API_CONTROLLED_MESSAGE node missing 'url' config", node.id);
+    }
+    const url = interpolate(rawUrl, ctx.vars);
+    const method = (getConfig<string>(node, "method", "GET") || "GET").toUpperCase();
+    const headers = getConfig<Record<string, string>>(node, "headers", {});
+    const responsePath = getConfig<string>(node, "responsePath", "").trim();
+    const timeout = Math.min(getConfig<number>(node, "timeoutMs", 5000) || 5000, 15000);
+
+    let messageText = "";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      await assertSafeOutboundUrl(url);
+      const rawBody = getConfig<unknown>(node, "body", undefined);
+      const body =
+        method === "GET" || method === "DELETE"
+          ? undefined
+          : typeof rawBody === "string"
+            ? interpolate(rawBody, ctx.vars)
+            : rawBody
+              ? JSON.stringify(rawBody)
+              : JSON.stringify({ vars: ctx.vars, contactId: ctx.contactId });
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json", ...headers },
+        body,
+        signal: controller.signal,
+      });
+      const ct = res.headers.get("content-type") ?? "";
+      if (ct.includes("application/json")) {
+        const json = (await res.json().catch(() => null)) as unknown;
+        const picked = getPath(json, responsePath);
+        messageText =
+          typeof picked === "string"
+            ? picked
+            : picked == null
+              ? ""
+              : JSON.stringify(picked);
+      } else {
+        messageText = (await res.text().catch(() => "")) ?? "";
+      }
+    } catch (err) {
+      return {
+        nextNodeId: node.next ?? null,
+        trail: { error: `api fetch failed: ${(err as Error).message}` },
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+
+    messageText = messageText.trim().slice(0, 4096);
+    if (!messageText) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: "API returned empty message" } };
+    }
+
+    return sendContentNode(node, ctx, {
+      nodeType: "API_CONTROLLED_MESSAGE",
+      logContent: messageText,
+      vars: { apiMessage: messageText },
+      trail: { apiControlled: true },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppText({ tenantId, phoneNumberId, accessToken, to, body: messageText }),
+    });
+  },
+};
+
 // ----------------------------------------------------------------------------
 // Registry
 // ----------------------------------------------------------------------------
@@ -946,6 +1033,7 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   BUTTONS: buttonsHandler,
   LIST: listHandler,
   CTA_URL: ctaUrlHandler,
+  API_CONTROLLED_MESSAGE: apiControlledMessageHandler,
   SEND_TEMPLATE: sendTemplateHandler,
   CREATE_LEAD: createLeadHandler,
   CONDITION: conditionHandler,

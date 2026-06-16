@@ -89,6 +89,7 @@ const NODE_PILL_STYLES: Record<string, string> = {
   BUTTONS: "bg-rose-600 text-white",
   LIST: "bg-emerald-700 text-white",
   CTA_URL: "bg-blue-700 text-white",
+  API_CONTROLLED_MESSAGE: "bg-orange-700 text-white",
   SEND_TEMPLATE: "bg-indigo-600 text-white",
   CREATE_LEAD: "bg-teal-600 text-white",
   CONDITION: "bg-amber-600 text-white",
@@ -418,7 +419,9 @@ export function FlowEditor({
                   ? { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] }
                   : type === "CTA_URL"
                     ? { body: "", displayText: "Open", url: "https://" }
-                    : type === "SEND_TEMPLATE"
+                    : type === "API_CONTROLLED_MESSAGE"
+                      ? { url: "https://", method: "GET", responsePath: "" }
+                      : type === "SEND_TEMPLATE"
             ? { templateName: "", languageCode: "en", bodyParams: [] }
             : type === "CREATE_LEAD"
               ? { title: "New lead from workflow" }
@@ -970,6 +973,8 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "body": "Choose", "buttonLabel": "Menu", "rows": [{ "id": "a", "title": "Option A" }] }';
       case "CTA_URL":
         return '{ "body": "Visit us", "displayText": "Open", "url": "https://example.com" }';
+      case "API_CONTROLLED_MESSAGE":
+        return '{ "url": "https://api.example.com/reply", "method": "POST", "responsePath": "data.message" }';
       default:
         return null;
     }
@@ -1200,6 +1205,45 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
+        </div>
+      );
+    case "API_CONTROLLED_MESSAGE":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            API URL
+            <input
+              value={str("url", "https://")}
+              onChange={(e) => patch({ url: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Method
+            <select
+              value={str("method", "GET")}
+              onChange={(e) => patch({ method: e.target.value })}
+              className={fieldInput}
+            >
+              {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Response text path (dot path, optional)
+            <input
+              value={str("responsePath")}
+              onChange={(e) => patch({ responsePath: e.target.value })}
+              placeholder="data.reply"
+              className={fieldInput}
+            />
+          </label>
+          <p className="text-[10px] text-slate-400">
+            Headers / request body can be set in the advanced JSON below.
+          </p>
         </div>
       );
     default:
