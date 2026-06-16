@@ -90,6 +90,7 @@ const NODE_PILL_STYLES: Record<string, string> = {
   LIST: "bg-emerald-700 text-white",
   CTA_URL: "bg-blue-700 text-white",
   CATALOG: "bg-teal-700 text-white",
+  LINK_BOT: "bg-slate-700 text-white",
   API_CONTROLLED_MESSAGE: "bg-orange-700 text-white",
   SEND_TEMPLATE: "bg-indigo-600 text-white",
   CREATE_LEAD: "bg-teal-600 text-white",
@@ -315,6 +316,7 @@ export function FlowEditor({
   const [dirty, setDirty] = useState(false);
   const [agentOptions, setAgentOptions] = useState<AiAgentOption[]>([]);
   const [agentLoadError, setAgentLoadError] = useState<string | null>(null);
+  const [flowOptions, setFlowOptions] = useState<Array<{ id: string; name: string }>>([]);
   const nodeCounter = useRef(initialNodes.length);
   const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
 
@@ -341,6 +343,22 @@ export function FlowEditor({
         setAgentLoadError(
           err instanceof Error ? err.message : "Could not load active AI agents.",
         );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load the tenant's bots for the LINK_BOT picker.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<Array<{ id: string; name: string }>>("/api/v1/flows")
+      .then((rows) => {
+        if (!cancelled) setFlowOptions(rows.map((r) => ({ id: r.id, name: r.name })));
+      })
+      .catch(() => {
+        /* non-fatal: the LINK_BOT picker just shows no options */
       });
     return () => {
       cancelled = true;
@@ -422,7 +440,9 @@ export function FlowEditor({
                     ? { body: "", displayText: "Open", url: "https://" }
                     : type === "CATALOG"
                       ? { body: "", thumbnailProductId: "" }
-                      : type === "API_CONTROLLED_MESSAGE"
+                      : type === "LINK_BOT"
+                        ? { flowId: "" }
+                        : type === "API_CONTROLLED_MESSAGE"
                       ? { url: "https://", method: "GET", responsePath: "" }
                       : type === "SEND_TEMPLATE"
             ? { templateName: "", languageCode: "en", bodyParams: [] }
@@ -892,6 +912,7 @@ export function FlowEditor({
                 type={selectedNode.type}
                 config={selectedNode.config as Record<string, unknown>}
                 patch={patchSelectedConfig}
+                flows={flowOptions}
               />
             )}
 
@@ -980,6 +1001,8 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "url": "https://api.example.com/reply", "method": "POST", "responsePath": "data.message" }';
       case "CATALOG":
         return '{ "body": "Browse our catalog", "thumbnailProductId": "SKU-123" }';
+      case "LINK_BOT":
+        return '{ "flowId": "cuid-of-target-bot" }';
       default:
         return null;
     }
@@ -1010,10 +1033,12 @@ function NodeConfigForm({
   type,
   config,
   patch,
+  flows = [],
 }: {
   type: string;
   config: Record<string, unknown>;
   patch: (p: Record<string, unknown>) => void;
+  flows?: Array<{ id: string; name: string }>;
 }) {
   const str = (k: string, d = "") =>
     typeof config[k] === "string" ? (config[k] as string) : d;
@@ -1234,6 +1259,24 @@ function NodeConfigForm({
             />
           </label>
         </div>
+      );
+    case "LINK_BOT":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Target bot
+          <select
+            value={str("flowId")}
+            onChange={(e) => patch({ flowId: e.target.value })}
+            className={fieldInput}
+          >
+            <option value="">Choose a bot…</option>
+            {flows.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </label>
       );
     case "API_CONTROLLED_MESSAGE":
       return (

@@ -1056,6 +1056,26 @@ const apiControlledMessageHandler: NodeHandler = {
   },
 };
 
+// LINK_BOT — hand off the conversation to another bot (flow). The node just
+// emits the target id; the engine completes this run and starts the target
+// flow for the same contact (with a depth guard against handoff cycles).
+const linkBotHandler: NodeHandler = {
+  type: "LINK_BOT",
+  label: "Link to another bot",
+  async run(node): Promise<NodeRunResult> {
+    const flowId = getConfig<string>(node, "flowId", "").trim();
+    if (!flowId) {
+      throw new FlowRuntimeError("LINK_BOT node missing 'flowId' config", node.id);
+    }
+    return {
+      nextNodeId: null,
+      status: "COMPLETED",
+      linkToFlowId: flowId,
+      trail: { linkToFlowId: flowId },
+    };
+  },
+};
+
 // ----------------------------------------------------------------------------
 // Registry
 // ----------------------------------------------------------------------------
@@ -1071,6 +1091,7 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   LIST: listHandler,
   CTA_URL: ctaUrlHandler,
   CATALOG: catalogHandler,
+  LINK_BOT: linkBotHandler,
   API_CONTROLLED_MESSAGE: apiControlledMessageHandler,
   SEND_TEMPLATE: sendTemplateHandler,
   CREATE_LEAD: createLeadHandler,
