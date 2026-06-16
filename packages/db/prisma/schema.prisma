@@ -110,6 +110,15 @@ model Tenant {
   customCss   String?
   customFont  String?
 
+  // Onboarding intake (reference parity): business profile captured by the
+  // first-login wizard, before the activation checklist. onboardingProfileAt
+  // is null until the wizard is submitted (drives the gate).
+  website             String?
+  industry            String?
+  referralSource      String?
+  businessCountry     String?
+  onboardingProfileAt DateTime?
+
   // WhatsApp Configuration
   metaBusinessId          String? // Parent Meta Business Manager id (T-004)
   wabaId                  String? // WhatsApp Business Account ID

@@ -1,10 +1,14 @@
 import { Router, Response, NextFunction } from "express";
+import { z } from "zod";
 import {
   requireAuth,
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { getOnboardingStatus } from "../services/onboarding.service";
+import {
+  getOnboardingStatus,
+  saveOnboardingProfile,
+} from "../services/onboarding.service";
 
 // GET-only — onboarding status is computed from existing tables, so
 // the only operation is reading it. The dashboard polls this to show
@@ -24,6 +28,30 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const status = await getOnboardingStatus(req.tenantId!);
+      res.json({ success: true, data: status });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /profile — the first-login intake wizard (business name / website /
+// country / referral / industry). Persists to the Tenant and marks the
+// profile complete.
+const profileSchema = z.object({
+  businessName: z.string().trim().min(1).max(120).optional(),
+  website: z.string().trim().max(300).optional(),
+  country: z.string().trim().max(80).optional(),
+  referralSource: z.string().trim().max(120).optional(),
+  industry: z.string().trim().max(80).optional(),
+});
+
+router.post(
+  "/profile",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = profileSchema.parse(req.body);
+      const status = await saveOnboardingProfile(req.tenantId!, body);
       res.json({ success: true, data: status });
     } catch (err) {
       next(err);

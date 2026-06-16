@@ -31,11 +31,21 @@ interface OnboardingStep {
   detail: string | null;
 }
 
+interface OnboardingProfile {
+  complete: boolean;
+  name: string;
+  website: string | null;
+  industry: string | null;
+  referralSource: string | null;
+  country: string | null;
+}
+
 interface OnboardingStatus {
   steps: OnboardingStep[];
   completedSteps: number;
   totalSteps: number;
   completed: boolean;
+  profile: OnboardingProfile;
 }
 
 export default function OnboardingPage() {
@@ -82,7 +92,11 @@ export default function OnboardingPage() {
         </div>
       )}
 
-      {status && (
+      {status && !status.profile.complete && (
+        <IntakeWizard initial={status.profile} onDone={() => void refresh()} />
+      )}
+
+      {status && status.profile.complete && (
         <>
           {/* Progress bar */}
           <div className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
@@ -233,6 +247,205 @@ function CompletionCard() {
           </div>
         </Link>
       </div>
+    </div>
+  );
+}
+
+// First-login intake wizard (reference parity): business profile → industry,
+// then the checklist takes over once profile.complete flips true.
+const intakeInput =
+  "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none";
+const INTAKE_COUNTRIES = [
+  "India",
+  "United States",
+  "United Kingdom",
+  "UAE",
+  "Australia",
+  "Singapore",
+  "Canada",
+  "Other",
+];
+const INTAKE_REFERRALS = [
+  "Google search",
+  "Social media",
+  "Friend or colleague",
+  "YouTube",
+  "Event / webinar",
+  "Other",
+];
+const INTAKE_INDUSTRIES = [
+  "Education",
+  "Real Estate",
+  "Travel",
+  "Healthcare",
+  "Finance",
+  "Professional Services",
+  "E-Commerce",
+  "Automotive",
+  "Other Industry",
+];
+
+function IntakeWizard({
+  initial,
+  onDone,
+}: {
+  initial: OnboardingProfile;
+  onDone: () => void;
+}) {
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState(initial.name ?? "");
+  const [website, setWebsite] = useState(initial.website ?? "");
+  const [country, setCountry] = useState(initial.country ?? "India");
+  const [referral, setReferral] = useState(initial.referralSource ?? "");
+  const [industry, setIndustry] = useState(initial.industry ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const canNext =
+    name.trim().length > 0 &&
+    website.trim().length > 0 &&
+    country.trim().length > 0 &&
+    referral.trim().length > 0;
+
+  async function submit() {
+    if (!industry) {
+      setErr("Please pick an industry.");
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post("/api/v1/onboarding/profile", {
+        businessName: name.trim(),
+        website: website.trim(),
+        country,
+        referralSource: referral,
+        industry,
+      });
+      onDone();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Failed to save.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-lg rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="mb-5 flex gap-1.5">
+        <span className={`h-1.5 flex-1 rounded-full ${step >= 1 ? "bg-blue-600" : "bg-slate-200"}`} />
+        <span className={`h-1.5 flex-1 rounded-full ${step >= 2 ? "bg-blue-600" : "bg-slate-200"}`} />
+      </div>
+
+      {err && (
+        <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {err}
+        </div>
+      )}
+
+      {step === 1 ? (
+        <>
+          <h2 className="text-lg font-semibold text-slate-900">Tell us about your business</h2>
+          <div className="mt-4 space-y-3">
+            <label className="block text-xs font-medium text-slate-600">
+              Business name *
+              <input
+                value={name}
+                maxLength={120}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Enter business name"
+                className={intakeInput}
+              />
+            </label>
+            <label className="block text-xs font-medium text-slate-600">
+              Website *
+              <input
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="https://example.com"
+                className={intakeInput}
+              />
+            </label>
+            <label className="block text-xs font-medium text-slate-600">
+              Where is your business located? *
+              <select
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                className={intakeInput}
+              >
+                {INTAKE_COUNTRIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-slate-600">
+              How did you hear about us? *
+              <select
+                value={referral}
+                onChange={(e) => setReferral(e.target.value)}
+                className={intakeInput}
+              >
+                <option value="">Select…</option>
+                {INTAKE_REFERRALS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="mt-6 flex justify-end">
+            <button
+              type="button"
+              disabled={!canNext}
+              onClick={() => setStep(2)}
+              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <h2 className="text-lg font-semibold text-slate-900">
+            Almost there — what industry are you in?
+          </h2>
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {INTAKE_INDUSTRIES.map((ind) => (
+              <button
+                key={ind}
+                type="button"
+                onClick={() => setIndustry(ind)}
+                className={`rounded-lg border p-3 text-left text-sm transition ${
+                  industry === ind
+                    ? "border-blue-500 bg-blue-50 ring-1 ring-blue-300"
+                    : "border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {ind}
+              </button>
+            ))}
+          </div>
+          <div className="mt-6 flex justify-between">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={busy || !industry}
+              onClick={() => void submit()}
+              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy ? "Saving…" : "Finish setup"}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

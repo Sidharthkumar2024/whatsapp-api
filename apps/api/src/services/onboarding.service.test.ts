@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   tenantFindUnique: vi.fn(),
+  tenantUpdate: vi.fn(),
   contactCount: vi.fn(),
   aiAgentCount: vi.fn(),
   messageCount: vi.fn(),
@@ -9,14 +10,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
-    tenant: { findUnique: mocks.tenantFindUnique },
+    tenant: { findUnique: mocks.tenantFindUnique, update: mocks.tenantUpdate },
     contact: { count: mocks.contactCount },
     aiAgent: { count: mocks.aiAgentCount },
     message: { count: mocks.messageCount },
   },
 }));
 
-import { getOnboardingStatus } from "./onboarding.service";
+import { getOnboardingStatus, saveOnboardingProfile } from "./onboarding.service";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -178,5 +179,62 @@ describe("getOnboardingStatus", () => {
     const status = await getOnboardingStatus("nonexistent");
     expect(status.steps[0].done).toBe(false);
     expect(status.completed).toBe(false);
+  });
+});
+
+describe("onboarding profile", () => {
+  it("surfaces an incomplete profile by default", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({
+      wabaAccessToken: null,
+      wabaPhoneNumber: null,
+      name: "Acme",
+      website: null,
+      industry: null,
+      referralSource: null,
+      businessCountry: null,
+      onboardingProfileAt: null,
+    });
+    mocks.contactCount.mockResolvedValue(0);
+    mocks.aiAgentCount.mockResolvedValue(0);
+    mocks.messageCount.mockResolvedValue(0);
+
+    const status = await getOnboardingStatus("t1");
+    expect(status.profile.complete).toBe(false);
+    expect(status.profile.name).toBe("Acme");
+  });
+
+  it("saveOnboardingProfile writes fields + stamps completion", async () => {
+    mocks.tenantUpdate.mockResolvedValue({});
+    mocks.tenantFindUnique.mockResolvedValue({
+      wabaAccessToken: null,
+      wabaPhoneNumber: null,
+      name: "Acme Corp",
+      website: "https://acme.test",
+      industry: "E-Commerce",
+      referralSource: "Google search",
+      businessCountry: "India",
+      onboardingProfileAt: new Date(),
+    });
+    mocks.contactCount.mockResolvedValue(0);
+    mocks.aiAgentCount.mockResolvedValue(0);
+    mocks.messageCount.mockResolvedValue(0);
+
+    const status = await saveOnboardingProfile("t1", {
+      businessName: "Acme Corp",
+      website: "https://acme.test",
+      country: "India",
+      referralSource: "Google search",
+      industry: "E-Commerce",
+    });
+
+    expect(mocks.tenantUpdate).toHaveBeenCalledTimes(1);
+    const arg = mocks.tenantUpdate.mock.calls[0][0];
+    expect(arg.where).toEqual({ id: "t1" });
+    expect(arg.data.name).toBe("Acme Corp");
+    expect(arg.data.industry).toBe("E-Commerce");
+    expect(arg.data.businessCountry).toBe("India");
+    expect(arg.data.onboardingProfileAt).toBeInstanceOf(Date);
+    expect(status.profile.complete).toBe(true);
+    expect(status.profile.industry).toBe("E-Commerce");
   });
 });
