@@ -93,6 +93,89 @@ export async function createStripePaymentIntent(
 }
 
 /**
+ * Charge a saved payment method (for auto-recharge).
+ * Creates and confirms a PaymentIntent in one step.
+ *
+ * @param params - Charge parameters
+ * @returns Charge result with ID or error
+ */
+export async function chargeSavedPaymentMethod(params: {
+  amount: number; // in cents
+  currency: string;
+  paymentMethodId: string;
+  customerId?: string;
+  description: string;
+  metadata?: Record<string, string>;
+}): Promise<{
+  success: boolean;
+  chargeId?: string;
+  error?: string;
+}> {
+  if (!isStripeConfigured()) {
+    console.warn("[stripe] stub mode — not charging");
+    return { success: true, chargeId: `ch_stub_${Date.now()}` };
+  }
+
+  try {
+    const form = new URLSearchParams();
+    form.set("amount", String(params.amount));
+    form.set("currency", params.currency.toLowerCase());
+    form.set("payment_method", params.paymentMethodId);
+    form.set("confirm", "true"); // Auto-confirm (charge immediately)
+    form.set("off_session", "true"); // Required for server-side charges
+    form.set("description", params.description);
+    
+    if (params.customerId) {
+      form.set("customer", params.customerId);
+    }
+    
+    if (params.metadata) {
+      for (const [k, v] of Object.entries(params.metadata)) {
+        form.set(`metadata[${k}]`, v);
+      }
+    }
+
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    };
+
+    const res = await fetch("https://api.stripe.com/v1/payment_intents", {
+      method: "POST",
+      headers,
+      body: form.toString(),
+    });
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      return {
+        success: false,
+        error: data.error?.message ?? "Payment failed",
+      };
+    }
+
+    if (data.status === "succeeded") {
+      return {
+        success: true,
+        chargeId: data.id,
+      };
+    }
+
+    return {
+      success: false,
+      error: `Payment intent status: ${data.status}`,
+    };
+  } catch (error) {
+    console.error("[stripe] charge error:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    };
+  }
+}
+
+/**
  * Verifies the `Stripe-Signature` header. Returns true iff the v1
  * signature matches an HMAC-SHA256 of `{ts}.{rawBody}` with the
  * webhook secret.

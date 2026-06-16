@@ -12,6 +12,8 @@ import {
   type WalletReconciliationJobData,
 } from "../lib/queue";
 import { adjustWallet } from "./wallet.service";
+import { chargeWithSavedToken } from "../lib/razorpay";
+import { chargeSavedPaymentMethod } from "../lib/stripe";
 
 // T-021: wallet auto-recharge.
 //
@@ -65,7 +67,7 @@ interface ChargeCandidate {
  * audit trail and isn't surprised by a silent no-op.
  */
 async function chargeViaRazorpay(
-  _c: ChargeCandidate,
+  c: ChargeCandidate,
 ): Promise<ChargeResult> {
   if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
     return {
@@ -74,16 +76,38 @@ async function chargeViaRazorpay(
         "Razorpay not configured (set RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET).",
     };
   }
-  // TODO: real Razorpay subscription charge / order create.
-  // Tracking issue: T-021b (live payments integration).
+
+  // Convert credits to paise (assuming 1 credit = 1 INR = 100 paise)
+  const amountInPaise = c.amountCredits * 100;
+
+  const result = await chargeWithSavedToken({
+    amount: amountInPaise,
+    currency: "INR",
+    token: c.paymentMethodToken,
+    receipt: `autorecharge_${c.tenantId}_${Date.now()}`,
+    notes: {
+      tenantId: c.tenantId,
+      walletId: c.walletId,
+      trigger: "auto_recharge",
+    },
+  });
+
+  if (!result.success) {
+    return {
+      ok: false,
+      reason: result.error ?? "Razorpay charge failed",
+    };
+  }
+
   return {
-    ok: false,
-    reason: "Razorpay integration is a stub — T-021b is not yet shipped.",
+    ok: true,
+    providerChargeId: result.paymentId!,
+    amountCredits: c.amountCredits,
   };
 }
 
 async function chargeViaStripe(
-  _c: ChargeCandidate,
+  c: ChargeCandidate,
 ): Promise<ChargeResult> {
   if (!process.env.STRIPE_SECRET_KEY) {
     return {
@@ -91,10 +115,33 @@ async function chargeViaStripe(
       reason: "Stripe not configured (set STRIPE_SECRET_KEY).",
     };
   }
-  // TODO: real Stripe PaymentIntent create + capture.
+
+  // Convert credits to cents (assuming 1 credit = 1 USD = 100 cents)
+  const amountInCents = c.amountCredits * 100;
+
+  const result = await chargeSavedPaymentMethod({
+    amount: amountInCents,
+    currency: "USD",
+    paymentMethodId: c.paymentMethodToken,
+    description: `Auto-recharge for tenant ${c.tenantId}`,
+    metadata: {
+      tenantId: c.tenantId,
+      walletId: c.walletId,
+      trigger: "auto_recharge",
+    },
+  });
+
+  if (!result.success) {
+    return {
+      ok: false,
+      reason: result.error ?? "Stripe charge failed",
+    };
+  }
+
   return {
-    ok: false,
-    reason: "Stripe integration is a stub — T-021b is not yet shipped.",
+    ok: true,
+    providerChargeId: result.chargeId!,
+    amountCredits: c.amountCredits,
   };
 }
 

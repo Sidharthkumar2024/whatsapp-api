@@ -17,6 +17,7 @@ import {
   authMiddleware,
   blockDangerousImpersonationActions,
 } from "./middleware/auth";
+import { requestLoggerMiddleware, logger } from "./lib/logger";
 import authRoutes from "./routes/auth.routes";
 import tenantsRoutes from "./routes/tenants.routes";
 import contactsRoutes from "./routes/contacts.routes";
@@ -219,7 +220,31 @@ function getAllowedWebOrigins(): string[] {
   return Array.from(new Set(origins.map((origin) => origin.trim()).filter(Boolean)));
 }
 
-const allowedWebOrigins = getAllowedWebOrigins();
+/**
+ * Validates that an origin is a properly formatted URL with http/https protocol.
+ * In production, also blocks localhost origins for security.
+ */
+function isValidOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    // Only allow http/https protocols
+    if (!["http:", "https:"].includes(url.protocol)) {
+      return false;
+    }
+    // Block localhost in production
+    if (
+      process.env.NODE_ENV === "production" &&
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1")
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const allowedWebOrigins = getAllowedWebOrigins().filter(isValidOrigin);
 
 app.set("trust proxy", 1);
 app.use(helmet());
@@ -239,6 +264,10 @@ app.use((req, res, next) => {
 // RED metrics — runs before all route handlers so it captures every
 // request, including 404s and rate-limited bounces.
 app.use(httpMetricsMiddleware);
+
+// Structured request logging with correlation IDs
+app.use(requestLoggerMiddleware());
+
 app.use(
   cors({
     origin(origin, callback) {
@@ -246,6 +275,7 @@ app.use(
         callback(null, true);
         return;
       }
+      logger.warn({ origin }, "CORS request from unauthorized origin");
       callback(new Error(`Origin ${origin} is not allowed by CORS`));
     },
     credentials: true,
@@ -478,17 +508,21 @@ function stopWorkers(): void {
 
 if (START_HTTP) {
   server = app.listen(PORT, () => {
-    console.log(`🚀 NexaFlow API listening on http://localhost:${PORT}`);
-    console.log(`   Mode:          ${APP_MODE}`);
-    console.log(`   Health:        http://localhost:${PORT}/api/v1/health`);
-    console.log(`   Readiness:     http://localhost:${PORT}/api/v1/ready`);
-    console.log(`   Webhook:       http://localhost:${PORT}/webhooks/whatsapp`);
-    console.log(`   Auth:          /api/v1/auth/{signup,login,refresh,logout,me}`);
-    console.log(`   Tenants:       /api/v1/tenants (SuperAdmin)`);
-    console.log(`   Contacts:      /api/v1/contacts`);
-    console.log(`   Campaigns:     /api/v1/campaigns`);
-    console.log(`   AI Copy:       /api/v1/ai/copy`);
-    console.log(`   Realtime:      ws://localhost:${PORT}/realtime`);
+    logger.info({
+      port: PORT,
+      mode: APP_MODE,
+      nodeEnv: process.env.NODE_ENV,
+    }, "🚀 NexaFlow API started");
+    
+    logger.info({ url: `http://localhost:${PORT}/api/v1/health` }, "Health endpoint");
+    logger.info({ url: `http://localhost:${PORT}/api/v1/ready` }, "Readiness endpoint");
+    logger.info({ url: `http://localhost:${PORT}/webhooks/whatsapp` }, "Webhook endpoint");
+    logger.info({ routes: "/api/v1/auth/{signup,login,refresh,logout,me}" }, "Auth routes");
+    logger.info({ routes: "/api/v1/tenants (SuperAdmin)" }, "Tenant routes");
+    logger.info({ routes: "/api/v1/contacts" }, "Contact routes");
+    logger.info({ routes: "/api/v1/campaigns" }, "Campaign routes");
+    logger.info({ routes: "/api/v1/ai/copy" }, "AI routes");
+    logger.info({ url: `ws://localhost:${PORT}/realtime` }, "Realtime WebSocket");
   });
   // Attach Socket.io once the HTTP server is bound. attachRealtime is
   // idempotent — calling it again is a no-op.
@@ -498,15 +532,14 @@ if (START_HTTP) {
 if (START_WORKERS) {
   void startWorkers();
   if (!START_HTTP) {
-    console.log("⚙️  NexaFlow worker process started");
-    console.log(`   Mode: ${APP_MODE}`);
+    logger.info({ mode: APP_MODE }, "⚙️ NexaFlow worker process started");
   }
 }
 
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[shutdown] received ${signal}`);
+  logger.info({ signal }, "[shutdown] received signal");
   stopWorkers();
 
   await new Promise<void>((resolve) => {
@@ -521,13 +554,13 @@ async function shutdown(signal: string): Promise<void> {
 }
 
 process.on("unhandledRejection", (reason) => {
-  console.error("Unhandled Rejection:", reason);
+  logger.error({ reason }, "Unhandled Rejection");
   captureException(reason instanceof Error ? reason : new Error(String(reason)), {
     source: "unhandledRejection",
   });
 });
 process.on("uncaughtException", (error) => {
-  console.error("Uncaught Exception:", error);
+  logger.error({ error }, "Uncaught Exception");
   captureException(error, { source: "uncaughtException" });
   process.exit(1);
 });

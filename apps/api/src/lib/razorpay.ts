@@ -99,6 +99,72 @@ export async function createRazorpayOrder(
 }
 
 /**
+ * Charge a customer using their saved payment token (for auto-recharge).
+ * This creates and captures a payment in one step.
+ *
+ * @param params - Charge parameters
+ * @returns Payment result with ID or error
+ */
+export async function chargeWithSavedToken(params: {
+  amount: number; // in paise (INR cents)
+  currency: string;
+  token: string; // customer's saved payment method token
+  receipt: string;
+  notes?: Record<string, string>;
+}): Promise<{
+  success: boolean;
+  paymentId?: string;
+  error?: string;
+}> {
+  if (!isRazorpayConfigured()) {
+    console.warn("[razorpay] stub mode — not charging");
+    return { success: true, paymentId: `stub_${Date.now()}` };
+  }
+
+  try {
+    const auth = Buffer.from(
+      `${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`,
+    ).toString("base64");
+
+    const res = await fetch("https://api.razorpay.com/v1/payments", {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${auth}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        amount: params.amount,
+        currency: params.currency,
+        token: params.token,
+        receipt: params.receipt,
+        notes: params.notes ?? {},
+        capture: true, // Auto-capture (not just authorize)
+      }),
+    });
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      return {
+        success: false,
+        error: data.error?.description ?? "Payment failed",
+      };
+    }
+
+    return {
+      success: true,
+      paymentId: data.id,
+    };
+  } catch (error) {
+    console.error("[razorpay] charge error:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    };
+  }
+}
+
+/**
  * Verifies the X-Razorpay-Signature header against the raw request
  * body using HMAC-SHA256 with the webhook secret. Returns true iff
  * the signature matches.
