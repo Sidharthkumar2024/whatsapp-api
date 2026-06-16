@@ -14,6 +14,22 @@ import {
   readBillingIntentFromWindow,
   type BillingIntent,
 } from "../../src/lib/billingIntent";
+import {
+  ModernStatCard,
+  ModernActionCard,
+  ModernAlert,
+  ModernProgressBar,
+} from "../../src/components/ui/ModernUI";
+import {
+  Users,
+  Megaphone,
+  MessageSquare,
+  DollarSign,
+  TrendingUp,
+  Zap,
+  Bot,
+  BarChart3,
+} from "lucide-react";
 
 interface DashboardSummary {
   scope: "platform" | "tenant";
@@ -314,23 +330,82 @@ function BusinessCards({
   const plan = summary?.planQuotas;
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <StatCard label={t("dashboard.contacts")} value={totals?.contacts?.toString() ?? "—"} />
-        <StatCard
-          label={t("dashboard.campaigns")}
-          value={totals?.campaigns?.toString() ?? "—"}
-          hint={t("dashboard.nMessagesThisMonth", { n: totals?.messagesMonth ?? "—" })}
+      {/* Modern Stats Grid */}
+      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4 animate-fade-in">
+        <ModernStatCard
+          title={t("dashboard.contacts")}
+          value={totals?.contacts?.toLocaleString() ?? "0"}
+          icon={<Users className="h-6 w-6" />}
+          gradient="from-blue-500 to-cyan-500"
+          subtitle={`${totals?.messagesMonth ?? 0} messages this month`}
         />
-        <StatCard
-          label={t("dashboard.openConversations")}
-          value={totals?.activeConversations?.toString() ?? "—"}
-          hint={t("dashboard.nLeadsPipeline", { n: totals?.leads ?? "—" })}
+        <ModernStatCard
+          title={t("dashboard.campaigns")}
+          value={totals?.campaigns?.toLocaleString() ?? "0"}
+          icon={<Megaphone className="h-6 w-6" />}
+          gradient="from-purple-500 to-pink-500"
+          trend="up"
+          trendValue="12%"
         />
-        <StatCard
-          label={t("dashboard.aiSpend")}
+        <ModernStatCard
+          title={t("dashboard.openConversations")}
+          value={totals?.activeConversations?.toLocaleString() ?? "0"}
+          icon={<MessageSquare className="h-6 w-6" />}
+          gradient="from-orange-500 to-red-500"
+          subtitle={`${totals?.leads ?? 0} leads in pipeline`}
+        />
+        <ModernStatCard
+          title={t("dashboard.aiSpend")}
           value={formatCurrencyFromCents(totals?.aiCostInCentsThisMonth)}
-          hint={t("dashboard.usdThisMonth")}
+          icon={<Bot className="h-6 w-6" />}
+          gradient="from-emerald-500 to-teal-500"
+          subtitle="USD this month"
         />
+      </div>
+
+      {/* Quick Actions */}
+      <div className="mt-8">
+        <h2 className="mb-4 text-lg font-semibold text-slate-900">Quick Actions</h2>
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 animate-slide-up">
+          <ModernActionCard
+            title="Create Campaign"
+            description="Launch a new WhatsApp broadcast campaign"
+            icon={<Megaphone className="h-6 w-6" />}
+            href="/dashboard/campaigns"
+            badge="Popular"
+          />
+          <ModernActionCard
+            title="Add Contacts"
+            description="Import or manually add new contacts"
+            icon={<Users className="h-6 w-6" />}
+            href="/dashboard/contacts"
+          />
+          <ModernActionCard
+            title="Chatbot Builder"
+            description="Design automated conversation flows"
+            icon={<Bot className="h-6 w-6" />}
+            href="/flows"
+            badge="AI"
+          />
+          <ModernActionCard
+            title="View Analytics"
+            description="Track performance and insights"
+            icon={<BarChart3 className="h-6 w-6" />}
+            href="/dashboard/analytics"
+          />
+          <ModernActionCard
+            title="Manage Wallet"
+            description="Recharge and monitor balance"
+            icon={<DollarSign className="h-6 w-6" />}
+            href="/dashboard/wallet"
+          />
+          <ModernActionCard
+            title="Automation Flows"
+            description="Set up drip campaigns and workflows"
+            icon={<Zap className="h-6 w-6" />}
+            href="/drip-sequences"
+          />
+        </div>
       </div>
 
       {quota && (
