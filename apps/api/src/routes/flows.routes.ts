@@ -13,6 +13,7 @@ import { startFlowRun } from "../services/flow/engine";
 import { listNodeTypes, nodeRegistry } from "../services/flow/nodes";
 import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
+import { summarizeFlowRuns } from "../services/flowAnalytics.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("flows"));
@@ -395,6 +396,61 @@ router.get(
         take: 25,
       });
       res.json({ success: true, data: runs });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// GET /flows/:id/analytics — session analytics summary + recent sessions
+router.get(
+  "/:id/analytics",
+  requirePermission(Permissions.FLOW_PUBLISH),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const flow = await prisma.chatbotFlow.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
+        select: { id: true, name: true },
+      });
+      if (!flow) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
+      }
+      const runs = await prisma.flowRun.findMany({
+        where: { tenantId: req.tenantId, flowId: flow.id },
+        orderBy: { startedAt: "desc" },
+        take: 1000,
+        select: {
+          id: true,
+          status: true,
+          contactId: true,
+          startedAt: true,
+          completedAt: true,
+          trail: true,
+        },
+      });
+      const summary = summarizeFlowRuns(runs);
+      const sessions = runs.slice(0, 50).map((r) => {
+        let steps = 0;
+        try {
+          steps = (JSON.parse(r.trail) as unknown[]).length;
+        } catch {
+          steps = 0;
+        }
+        return {
+          id: r.id,
+          contactId: r.contactId,
+          startedAt: r.startedAt,
+          status: r.status,
+          steps,
+          durationSec: r.completedAt
+            ? Math.max(
+                0,
+                Math.round((r.completedAt.getTime() - r.startedAt.getTime()) / 1000),
+              )
+            : null,
+        };
+      });
+      res.json({ success: true, data: { flow, summary, sessions } });
     } catch (err) {
       next(err);
     }

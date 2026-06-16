@@ -439,6 +439,13 @@ export default function FlowsPage() {
                         >
                           ✎
                         </Link>
+                        <Link
+                          href={`/flows/${f.id}/analytics`}
+                          className="rounded p-1 text-slate-500 hover:bg-slate-100"
+                          title="Analytics"
+                        >
+                          📊
+                        </Link>
                         <button
                           onClick={() => setSelectedId(f.id)}
                           className="rounded p-1 text-slate-500 hover:bg-slate-100"
