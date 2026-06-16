@@ -129,7 +129,17 @@ router.get("/", requirePermission(Permissions.FLOW_PUBLISH), async (req: Request
         createdAt: true,
       },
     });
-    res.json({ success: true, data: items });
+    // Interactions = number of FlowRuns per bot (no FK relation, so group).
+    const counts = await prisma.flowRun.groupBy({
+      by: ["flowId"],
+      where: { tenantId: req.tenantId },
+      _count: { _all: true },
+    });
+    const interactions = new Map(counts.map((c) => [c.flowId, c._count._all]));
+    res.json({
+      success: true,
+      data: items.map((f) => ({ ...f, interactions: interactions.get(f.id) ?? 0 })),
+    });
   } catch (err) {
     next(err);
   }

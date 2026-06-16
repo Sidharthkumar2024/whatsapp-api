@@ -13,6 +13,7 @@ interface FlowSummary {
   isActive: boolean;
   isPublished: boolean;
   timeoutMinutes: number;
+  interactions: number;
   trigger: string;
   triggerKeywords: string[];
   updatedAt: string;
@@ -355,70 +356,114 @@ export default function FlowsPage() {
         </section>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        {/* Flow list */}
-        <div className="space-y-2 lg:col-span-1">
-          {flows.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
-              No flows yet. Tap "+ Starter flow" to create a price-inquiry
-              auto-reply you can edit.
-            </div>
-          ) : (
-            flows.map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setSelectedId(f.id)}
-                className={`block w-full rounded-lg border p-4 text-left transition-colors ${
-                  selectedId === f.id
-                    ? "border-emerald-400 bg-emerald-50"
-                    : "border-slate-200 bg-white hover:bg-slate-50"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium">{f.name}</span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                        f.isPublished
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {f.isPublished ? "PUBLISHED" : "DRAFT"}
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        f.isActive
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {f.isActive ? "Active" : "Off"}
-                    </span>
-                  </span>
-                </div>
-                {f.description && (
-                  <p className="mt-1 line-clamp-2 text-xs text-slate-600">
-                    {f.description}
-                  </p>
-                )}
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {f.triggerKeywords.slice(0, 5).map((kw) => (
-                    <span
-                      key={kw}
-                      className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono"
-                    >
-                      /{kw}
-                    </span>
-                  ))}
-                </div>
-              </button>
-            ))
-          )}
-        </div>
+      <div className="space-y-4">
+        {/* Bots table — reference Bot list layout */}
+        {flows.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
+            No bots yet. Generate one above, install a template, or tap "+ Starter
+            flow" to create a price-inquiry auto-reply you can edit.
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="px-4 py-3 font-medium">Bot Name</th>
+                  <th className="px-4 py-3 font-medium">Interactions</th>
+                  <th className="px-4 py-3 font-medium">Bot Timeout</th>
+                  <th className="px-4 py-3 font-medium">State</th>
+                  <th className="px-4 py-3 font-medium">Active</th>
+                  <th className="px-4 py-3 text-right font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {flows.map((f) => (
+                  <tr
+                    key={f.id}
+                    className={`border-b border-slate-50 last:border-0 ${
+                      selectedId === f.id ? "bg-emerald-50/50" : "hover:bg-slate-50"
+                    }`}
+                  >
+                    <td className="px-4 py-3">
+                      <button
+                        onClick={() => setSelectedId(f.id)}
+                        className="font-medium text-emerald-700 hover:underline"
+                      >
+                        {f.name}
+                      </button>
+                      {f.triggerKeywords.length > 0 && (
+                        <div className="mt-0.5 font-mono text-[11px] text-slate-400">
+                          /{f.triggerKeywords.slice(0, 3).join(", /")}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">{f.interactions ?? 0}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                      ⏱ {f.timeoutMinutes} Minutes
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          f.isPublished
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {f.isPublished ? "PUBLISHED" : "DRAFT"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={f.isActive}
+                        onClick={() => toggleActive(f)}
+                        title={f.isActive ? "Active" : "Inactive"}
+                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                          f.isActive ? "bg-emerald-500" : "bg-slate-300"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            f.isActive ? "translate-x-4" : "translate-x-0.5"
+                          }`}
+                        />
+                      </button>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Link
+                          href={`/flows/${f.id}/edit`}
+                          className="rounded p-1 text-slate-500 hover:bg-slate-100"
+                          title="Edit"
+                        >
+                          ✎
+                        </Link>
+                        <button
+                          onClick={() => setSelectedId(f.id)}
+                          className="rounded p-1 text-slate-500 hover:bg-slate-100"
+                          title="Details"
+                        >
+                          ⌄
+                        </button>
+                        <button
+                          onClick={() => remove(f.id)}
+                          className="rounded p-1 text-red-500 hover:bg-red-50"
+                          title="Delete"
+                        >
+                          🗑
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-        {/* Detail panel */}
-        <div className="lg:col-span-2">
+        {/* Detail panel (selected bot) */}
+        <div>
           {detail ? (
             <div className="space-y-4">
               <div className="rounded-lg border border-slate-200 bg-white p-5">
