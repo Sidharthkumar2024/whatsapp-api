@@ -85,6 +85,7 @@ import adminLanguagesRoutes from "./routes/admin-languages.routes";
 import adminPartnerOverviewRoutes from "./routes/admin-partner-overview.routes";
 import adminPlanPricingRoutes from "./routes/admin-plan-pricing.routes";
 import adminGoogleConfigRoutes from "./routes/admin-google-config.routes";
+import adminSmtpRoutes from "./routes/admin-smtp.routes";
 import adminAiTemplateCategoriesRoutes from "./routes/admin-ai-template-categories.routes";
 import adminAiRoutingRoutes from "./routes/admin-ai-routing.routes";
 import { primeGoogleOAuthCache } from "./services/googleOAuthConfig.service";
@@ -360,6 +361,7 @@ app.use("/api/v1/admin/ai-prompts", adminAiPromptsRoutes);
 app.use("/api/v1/admin/partner-overview", adminPartnerOverviewRoutes);
 app.use("/api/v1/admin/plan-pricing", adminPlanPricingRoutes);
 app.use("/api/v1/admin/google-config", adminGoogleConfigRoutes);
+app.use("/api/v1/admin/smtp-config", adminSmtpRoutes);
 app.use("/api/v1/admin/ai-template-categories", adminAiTemplateCategoriesRoutes);
 app.use("/api/v1/admin/ai-routing", adminAiRoutingRoutes);
 // Best-effort: warm the Google OAuth config cache so gmbGoogle prefers stored

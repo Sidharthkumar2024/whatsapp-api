@@ -4376,6 +4376,27 @@ model GoogleOAuthConfig {
   updatedAt       DateTime @updatedAt
 }
 
+// SuperAdmin "Email / SMTP — Platform Configuration". Single-row platform SMTP
+// credentials (host/port/secure/user/pass, default from). Password is
+// envelope-encrypted at rest and never returned raw. When enabled, platform
+// email (incl. 2FA email OTP) sends through this instead of env SMTP.
+model SmtpConfig {
+  id             String  @id @default(cuid())
+  host           String  @default("")
+  port           Int     @default(587)
+  secure         Boolean @default(false)
+  username       String  @default("")
+  passwordCipher String?
+  passwordLast4  String?
+  fromEmail      String  @default("")
+  fromName       String  @default("NexaFlow AI")
+  enabled        Boolean @default(false)
+
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
 // SuperAdmin "AI Template Categories" (AI Center): managed category groups for
 // reusable AI prompt templates. Distinct from the free-form
 // AiPromptTemplate.category string — these carry an icon, description and an

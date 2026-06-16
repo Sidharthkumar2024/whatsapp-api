@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { normalizeSmtpInput, toSafeSmtpConfig } from "./smtpConfig.service";
+
+describe("normalizeSmtpInput", () => {
+  it("trims + defaults port and fromName", () => {
+    const n = normalizeSmtpInput({
+      host: "  smtp.test  ",
+      username: " u ",
+      fromEmail: " a@b.c ",
+    });
+    expect(n.host).toBe("smtp.test");
+    expect(n.username).toBe("u");
+    expect(n.fromEmail).toBe("a@b.c");
+    expect(n.port).toBe(587);
+    expect(n.fromName).toBe("NexaFlow AI");
+    expect(n.secure).toBe(false);
+    expect(n.enabled).toBe(false);
+  });
+
+  it("keeps a valid port + flags", () => {
+    const n = normalizeSmtpInput({
+      port: 465,
+      secure: true,
+      enabled: true,
+      fromName: "Acme",
+    });
+    expect(n.port).toBe(465);
+    expect(n.secure).toBe(true);
+    expect(n.enabled).toBe(true);
+    expect(n.fromName).toBe("Acme");
+  });
+
+  it("falls back to 587 for an invalid port", () => {
+    expect(normalizeSmtpInput({ port: 0 }).port).toBe(587);
+    expect(normalizeSmtpInput({ port: -5 }).port).toBe(587);
+  });
+});
+
+describe("toSafeSmtpConfig", () => {
+  it("masks the password (cipher never returned raw)", () => {
+    const safe = toSafeSmtpConfig({
+      host: "smtp.test",
+      port: 465,
+      secure: true,
+      username: "u",
+      fromEmail: "a@b.c",
+      fromName: "Acme",
+      enabled: true,
+      passwordCipher: "cipher-blob",
+      passwordLast4: "1234",
+    });
+    expect(safe.hasPassword).toBe(true);
+    expect(safe.passwordLast4).toBe("1234");
+    expect(JSON.stringify(safe)).not.toContain("cipher-blob");
+  });
+
+  it("reports hasPassword=false when no cipher", () => {
+    const safe = toSafeSmtpConfig({
+      host: "",
+      port: 587,
+      secure: false,
+      username: "",
+      fromEmail: "",
+      fromName: "NexaFlow AI",
+      enabled: false,
+      passwordCipher: null,
+      passwordLast4: null,
+    });
+    expect(safe.hasPassword).toBe(false);
+    expect(safe.passwordLast4).toBeNull();
+  });
+});
