@@ -8,6 +8,7 @@ import {
   sendWhatsAppList,
   sendWhatsAppCtaUrl,
   sendWhatsAppCatalog,
+  sendWhatsAppOrderDetails,
 } from "../whatsapp.service";
 import type {
   WhatsAppMediaKind,
@@ -1056,6 +1057,67 @@ const apiControlledMessageHandler: NodeHandler = {
   },
 };
 
+// PAYMENT — WhatsApp Pay order_details request (line items + a payment
+// configuration set up in Business Manager). Requires a payments-enabled WABA.
+const paymentHandler: NodeHandler = {
+  type: "PAYMENT",
+  label: "Send payment request",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("PAYMENT node missing 'body' config", node.id);
+    }
+    const paymentConfiguration = getConfig<string>(node, "paymentConfiguration", "").trim();
+    if (!paymentConfiguration) {
+      throw new FlowRuntimeError(
+        "PAYMENT node missing 'paymentConfiguration' config",
+        node.id,
+      );
+    }
+    const currency =
+      (getConfig<string>(node, "currency", "INR").trim() || "INR").toUpperCase();
+    const referenceId =
+      getConfig<string>(node, "referenceId", "").trim() || `order_${Date.now().toString(36)}`;
+    const rawItems = getConfig<Array<{ name?: string; amount?: unknown; quantity?: unknown }>>(
+      node,
+      "items",
+      [],
+    );
+    const items = rawItems
+      .map((it) => ({
+        name: interpolate(String(it.name ?? ""), ctx.vars).trim(),
+        amount: Number(it.amount) || 0,
+        quantity: Math.max(1, Math.floor(Number(it.quantity) || 1)),
+      }))
+      .filter((it) => it.name && it.amount > 0);
+    if (items.length === 0) {
+      throw new FlowRuntimeError(
+        "PAYMENT node needs at least one item with a name and amount",
+        node.id,
+      );
+    }
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "PAYMENT",
+      logContent: body,
+      trail: { payment: true, items: items.length },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppOrderDetails({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          footer,
+          referenceId,
+          currency,
+          paymentConfiguration,
+          items,
+        }),
+    });
+  },
+};
+
 // LINK_BOT — hand off the conversation to another bot (flow). The node just
 // emits the target id; the engine completes this run and starts the target
 // flow for the same contact (with a depth guard against handoff cycles).
@@ -1091,6 +1153,7 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   LIST: listHandler,
   CTA_URL: ctaUrlHandler,
   CATALOG: catalogHandler,
+  PAYMENT: paymentHandler,
   LINK_BOT: linkBotHandler,
   API_CONTROLLED_MESSAGE: apiControlledMessageHandler,
   SEND_TEMPLATE: sendTemplateHandler,

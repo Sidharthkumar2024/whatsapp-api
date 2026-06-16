@@ -126,4 +126,38 @@ describe("metaProvider interactive", () => {
       parameters: { thumbnail_product_retailer_id: "SKU-123" },
     });
   });
+
+  it("sendOrderDetails emits an order_details payload with minor-unit amounts", async () => {
+    fetchMock.mockResolvedValue(okResponse({ messages: [{ id: "wamid.pay" }] }));
+    const { metaProvider } = await import("./meta");
+
+    await metaProvider.sendOrderDetails({
+      phoneNumberId: "PN1",
+      accessToken: "tok",
+      to: "919999999999",
+      body: "Pay for your plan",
+      referenceId: "ord-1",
+      currency: "INR",
+      paymentConfiguration: "cfg-1",
+      items: [{ name: "Pro plan", amount: 499, quantity: 2 }],
+    });
+
+    const [, init] = fetchMock.mock.calls[0];
+    const body = JSON.parse(init?.body as string);
+    expect(body.interactive.type).toBe("order_details");
+    expect(body.interactive.action.name).toBe("review_and_pay");
+    const params = body.interactive.action.parameters;
+    expect(params.reference_id).toBe("ord-1");
+    expect(params.payment_configuration).toBe("cfg-1");
+    expect(params.currency).toBe("INR");
+    // 499 * 100 = 49900 per unit, qty 2 → 99800 total
+    expect(params.total_amount).toEqual({ value: 99800, offset: 100 });
+    expect(params.order.items[0]).toEqual({
+      retailer_id: "item_1",
+      name: "Pro plan",
+      amount: { value: 49900, offset: 100 },
+      quantity: 2,
+    });
+    expect(params.order.subtotal).toEqual({ value: 99800, offset: 100 });
+  });
 });

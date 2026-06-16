@@ -6,6 +6,7 @@ import type {
   SendCtaUrlArgs,
   SendListArgs,
   SendMediaArgs,
+  SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
   SendTextArgs,
@@ -207,6 +208,51 @@ export const metaProvider: WhatsAppProvider = {
         action: {
           name: "catalog_message",
           parameters: { thumbnail_product_retailer_id: args.thumbnailProductId },
+        },
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendOrderDetails(
+    args: SendOrderDetailsArgs,
+    _ctx?: SendContext,
+  ): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const OFFSET = 100; // WhatsApp money is integer minor units with this offset
+    const items = args.items.map((it, i) => ({
+      retailer_id: it.retailerId || `item_${i + 1}`,
+      name: it.name,
+      amount: { value: Math.round(it.amount * OFFSET), offset: OFFSET },
+      quantity: it.quantity,
+    }));
+    const totalValue = items.reduce(
+      (sum, it) => sum + it.amount.value * it.quantity,
+      0,
+    );
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "order_details",
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          name: "review_and_pay",
+          parameters: {
+            reference_id: args.referenceId,
+            type: "digital-goods",
+            payment_type: args.paymentType ?? "upi",
+            payment_configuration: args.paymentConfiguration,
+            currency: args.currency,
+            total_amount: { value: totalValue, offset: OFFSET },
+            order: {
+              status: "pending",
+              items,
+              subtotal: { value: totalValue, offset: OFFSET },
+            },
+          },
         },
       },
     });

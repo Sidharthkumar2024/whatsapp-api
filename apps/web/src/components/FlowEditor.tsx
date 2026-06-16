@@ -90,6 +90,7 @@ const NODE_PILL_STYLES: Record<string, string> = {
   LIST: "bg-emerald-700 text-white",
   CTA_URL: "bg-blue-700 text-white",
   CATALOG: "bg-teal-700 text-white",
+  PAYMENT: "bg-green-700 text-white",
   LINK_BOT: "bg-slate-700 text-white",
   API_CONTROLLED_MESSAGE: "bg-orange-700 text-white",
   SEND_TEMPLATE: "bg-indigo-600 text-white",
@@ -442,7 +443,14 @@ export function FlowEditor({
                       ? { body: "", thumbnailProductId: "" }
                       : type === "LINK_BOT"
                         ? { flowId: "" }
-                        : type === "API_CONTROLLED_MESSAGE"
+                        : type === "PAYMENT"
+                          ? {
+                              body: "",
+                              currency: "INR",
+                              paymentConfiguration: "",
+                              items: [{ name: "", amount: 0, quantity: 1 }],
+                            }
+                          : type === "API_CONTROLLED_MESSAGE"
                       ? { url: "https://", method: "GET", responsePath: "" }
                       : type === "SEND_TEMPLATE"
             ? { templateName: "", languageCode: "en", bodyParams: [] }
@@ -1003,6 +1011,8 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "body": "Browse our catalog", "thumbnailProductId": "SKU-123" }';
       case "LINK_BOT":
         return '{ "flowId": "cuid-of-target-bot" }';
+      case "PAYMENT":
+        return '{ "body": "Pay for your order", "currency": "INR", "paymentConfiguration": "my-config", "items": [{ "name": "Plan", "amount": 499, "quantity": 1 }] }';
       default:
         return null;
     }
@@ -1278,6 +1288,8 @@ function NodeConfigForm({
           </select>
         </label>
       );
+    case "PAYMENT":
+      return <PaymentForm config={config} patch={patch} />;
     case "API_CONTROLLED_MESSAGE":
       return (
         <div className="space-y-2">
@@ -1461,6 +1473,114 @@ function ListForm({
           + Add row
         </button>
       )}
+    </div>
+  );
+}
+
+function PaymentForm({
+  config,
+  patch,
+}: {
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const str = (k: string, d = "") => (typeof config[k] === "string" ? (config[k] as string) : d);
+  const items = Array.isArray(config.items)
+    ? (config.items as Array<{ name?: string; amount?: number; quantity?: number }>)
+    : [];
+  const setItem = (i: number, p: Record<string, unknown>) =>
+    patch({ items: items.map((x, idx) => (idx === i ? { ...x, ...p } : x)) });
+  const total = items.reduce(
+    (s, it) => s + (Number(it.amount) || 0) * (Number(it.quantity) || 1),
+    0,
+  );
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-medium text-slate-600">
+        Body text
+        <textarea
+          rows={2}
+          value={str("body")}
+          onChange={(e) => patch({ body: e.target.value })}
+          className={fieldInput}
+        />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block text-xs font-medium text-slate-600">
+          Currency
+          <input
+            value={str("currency", "INR")}
+            onChange={(e) => patch({ currency: e.target.value })}
+            className={fieldInput}
+          />
+        </label>
+        <label className="block text-xs font-medium text-slate-600">
+          Reference ID
+          <input
+            value={str("referenceId")}
+            onChange={(e) => patch({ referenceId: e.target.value })}
+            placeholder="auto"
+            className={fieldInput}
+          />
+        </label>
+      </div>
+      <label className="block text-xs font-medium text-slate-600">
+        Payment configuration (Business Manager)
+        <input
+          value={str("paymentConfiguration")}
+          onChange={(e) => patch({ paymentConfiguration: e.target.value })}
+          placeholder="my-payment-config"
+          className={fieldInput}
+        />
+      </label>
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        Items (total {total})
+      </div>
+      {items.map((it, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <input
+            value={typeof it.name === "string" ? it.name : ""}
+            placeholder={`Item ${i + 1}`}
+            onChange={(e) => setItem(i, { name: e.target.value })}
+            className={fieldInput}
+          />
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            value={Number(it.amount) || 0}
+            onChange={(e) => setItem(i, { amount: Number(e.target.value) })}
+            title="Unit amount"
+            className="w-20 rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+          />
+          <input
+            type="number"
+            min={1}
+            value={Number(it.quantity) || 1}
+            onChange={(e) => setItem(i, { quantity: Number(e.target.value) })}
+            title="Quantity"
+            className="w-14 rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+          />
+          <button
+            type="button"
+            onClick={() => patch({ items: items.filter((_, idx) => idx !== i) })}
+            className="rounded p-1 text-red-500 hover:bg-red-50"
+            title="Remove"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => patch({ items: [...items, { name: "", amount: 0, quantity: 1 }] })}
+        className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+      >
+        + Add item
+      </button>
+      <p className="text-[10px] text-slate-400">
+        Requires a payments-enabled WABA and a configured payment.
+      </p>
     </div>
   );
 }

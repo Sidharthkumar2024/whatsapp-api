@@ -114,6 +114,31 @@ export interface SendCatalogArgs {
   footer?: string;
 }
 
+export interface OrderItem {
+  name: string;
+  /** Unit price in MAJOR units (e.g. rupees); converted to minor (offset 100). */
+  amount: number;
+  quantity: number;
+  retailerId?: string;
+}
+
+export interface SendOrderDetailsArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  body: string;
+  footer?: string;
+  /** Merchant order reference echoed back on the payment webhook. */
+  referenceId: string;
+  /** ISO currency, e.g. "INR". */
+  currency: string;
+  /** Named payment configuration set up in WhatsApp Business Manager. */
+  paymentConfiguration: string;
+  /** Defaults to "upi" (India WhatsApp Pay). */
+  paymentType?: string;
+  items: OrderItem[];
+}
+
 /**
  * Stable, provider-agnostic shape returned by every send. Today only the
  * provider's own message id matters; quoted shape leaves room for future
@@ -156,4 +181,5 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendList(args: SendListArgs, ctx?: SendContext): Promise<SendResult>;
   sendCtaUrl(args: SendCtaUrlArgs, ctx?: SendContext): Promise<SendResult>;
   sendCatalog(args: SendCatalogArgs, ctx?: SendContext): Promise<SendResult>;
+  sendOrderDetails(args: SendOrderDetailsArgs, ctx?: SendContext): Promise<SendResult>;
 }

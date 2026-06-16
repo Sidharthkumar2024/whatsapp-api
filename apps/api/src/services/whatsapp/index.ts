@@ -6,6 +6,7 @@ import type {
   SendCtaUrlArgs,
   SendListArgs,
   SendMediaArgs,
+  SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
   SendTextArgs,
@@ -62,6 +63,7 @@ function bindContext(
     sendList: (args) => adapter.sendList(args, ctx),
     sendCtaUrl: (args) => adapter.sendCtaUrl(args, ctx),
     sendCatalog: (args) => adapter.sendCatalog(args, ctx),
+    sendOrderDetails: (args) => adapter.sendOrderDetails(args, ctx),
   };
 }
 
@@ -442,6 +444,36 @@ export async function sendWhatsAppCatalog(
   return result.providerMessageId;
 }
 
+/** Back-compat: forwards through the factory. WhatsApp Pay order_details. */
+export async function sendWhatsAppOrderDetails(
+  args: SendOrderDetailsArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendOrderDetails({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        footer: args.footer,
+        referenceId: args.referenceId,
+        currency: args.currency,
+        paymentConfiguration: args.paymentConfiguration,
+        paymentType: args.paymentType,
+        items: args.items,
+      }),
+  });
+  return result.providerMessageId;
+}
+
 export type {
   WhatsAppProvider,
   SendTextArgs,
@@ -451,5 +483,6 @@ export type {
   SendListArgs,
   SendCtaUrlArgs,
   SendCatalogArgs,
+  SendOrderDetailsArgs,
   SendResult,
 };

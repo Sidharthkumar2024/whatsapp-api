@@ -6,6 +6,7 @@ import type {
   SendCtaUrlArgs,
   SendListArgs,
   SendMediaArgs,
+  SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
   SendTextArgs,
@@ -214,6 +215,17 @@ export const gupshupProvider: WhatsAppProvider = {
       ErrorCodes.BAD_REQUEST,
       400,
       "Catalog messages are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
+  },
+
+  async sendOrderDetails(
+    _args: SendOrderDetailsArgs,
+    _ctx?: SendContext,
+  ): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Payment (order_details) messages are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
     );
   },
 };

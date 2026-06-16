@@ -11,6 +11,7 @@ export {
   sendWhatsAppList,
   sendWhatsAppCtaUrl,
   sendWhatsAppCatalog,
+  sendWhatsAppOrderDetails,
   getWhatsAppProvider,
   type WhatsAppProvider,
 } from "./whatsapp";
