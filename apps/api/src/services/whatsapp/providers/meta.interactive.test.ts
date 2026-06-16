@@ -104,4 +104,26 @@ describe("metaProvider interactive", () => {
       parameters: { display_text: "Open", url: "https://example.com/pricing" },
     });
   });
+
+  it("sendCatalog emits a catalog_message payload", async () => {
+    fetchMock.mockResolvedValue(okResponse({ messages: [{ id: "wamid.cat" }] }));
+    const { metaProvider } = await import("./meta");
+
+    await metaProvider.sendCatalog({
+      phoneNumberId: "PN1",
+      accessToken: "tok",
+      to: "919999999999",
+      body: "Browse our catalog",
+      thumbnailProductId: "SKU-123",
+    });
+
+    const [, init] = fetchMock.mock.calls[0];
+    const body = JSON.parse(init?.body as string);
+    expect(body.interactive.type).toBe("catalog_message");
+    expect(body.interactive.body).toEqual({ text: "Browse our catalog" });
+    expect(body.interactive.action).toEqual({
+      name: "catalog_message",
+      parameters: { thumbnail_product_retailer_id: "SKU-123" },
+    });
+  });
 });

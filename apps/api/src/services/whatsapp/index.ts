@@ -1,6 +1,7 @@
 import { prisma, WhatsAppProviderKey, WhatsAppSendKind } from "@nexaflow/db";
 import type {
   SendButtonsArgs,
+  SendCatalogArgs,
   SendContext,
   SendCtaUrlArgs,
   SendListArgs,
@@ -60,6 +61,7 @@ function bindContext(
     sendButtons: (args) => adapter.sendButtons(args, ctx),
     sendList: (args) => adapter.sendList(args, ctx),
     sendCtaUrl: (args) => adapter.sendCtaUrl(args, ctx),
+    sendCatalog: (args) => adapter.sendCatalog(args, ctx),
   };
 }
 
@@ -414,6 +416,32 @@ export async function sendWhatsAppCtaUrl(
   return result.providerMessageId;
 }
 
+/** Back-compat: forwards through the factory. Full-catalog message. */
+export async function sendWhatsAppCatalog(
+  args: SendCatalogArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendCatalog({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        thumbnailProductId: args.thumbnailProductId,
+        footer: args.footer,
+      }),
+  });
+  return result.providerMessageId;
+}
+
 export type {
   WhatsAppProvider,
   SendTextArgs,
@@ -422,5 +450,6 @@ export type {
   SendButtonsArgs,
   SendListArgs,
   SendCtaUrlArgs,
+  SendCatalogArgs,
   SendResult,
 };

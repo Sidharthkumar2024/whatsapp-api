@@ -7,6 +7,7 @@ import {
   sendWhatsAppButtons,
   sendWhatsAppList,
   sendWhatsAppCtaUrl,
+  sendWhatsAppCatalog,
 } from "../whatsapp.service";
 import type {
   WhatsAppMediaKind,
@@ -944,6 +945,42 @@ const ctaUrlHandler: NodeHandler = {
   },
 };
 
+// CATALOG — send the full product catalog (Meta catalog_message) with a
+// thumbnail product.
+const catalogHandler: NodeHandler = {
+  type: "CATALOG",
+  label: "Send product catalog",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("CATALOG node missing 'body' config", node.id);
+    }
+    const thumbnailProductId = getConfig<string>(node, "thumbnailProductId", "").trim();
+    if (!thumbnailProductId) {
+      throw new FlowRuntimeError(
+        "CATALOG node missing 'thumbnailProductId' config",
+        node.id,
+      );
+    }
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "CATALOG",
+      logContent: body,
+      trail: { catalog: true },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppCatalog({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          thumbnailProductId,
+          footer,
+        }),
+    });
+  },
+};
+
 // API_CONTROLLED_MESSAGE — call an external API and send its returned text as
 // a WhatsApp message. The API response is the message content (optionally
 // drilled into via responsePath). Outbound fetch is SSRF-guarded + time-boxed.
@@ -1033,6 +1070,7 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   BUTTONS: buttonsHandler,
   LIST: listHandler,
   CTA_URL: ctaUrlHandler,
+  CATALOG: catalogHandler,
   API_CONTROLLED_MESSAGE: apiControlledMessageHandler,
   SEND_TEMPLATE: sendTemplateHandler,
   CREATE_LEAD: createLeadHandler,

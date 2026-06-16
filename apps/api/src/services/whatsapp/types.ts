@@ -103,6 +103,17 @@ export interface SendCtaUrlArgs {
   footer?: string;
 }
 
+export interface SendCatalogArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  body: string;
+  /** Retailer id of the product used as the catalog thumbnail (required by
+   *  Meta's catalog_message). */
+  thumbnailProductId: string;
+  footer?: string;
+}
+
 /**
  * Stable, provider-agnostic shape returned by every send. Today only the
  * provider's own message id matters; quoted shape leaves room for future
@@ -144,4 +155,5 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendButtons(args: SendButtonsArgs, ctx?: SendContext): Promise<SendResult>;
   sendList(args: SendListArgs, ctx?: SendContext): Promise<SendResult>;
   sendCtaUrl(args: SendCtaUrlArgs, ctx?: SendContext): Promise<SendResult>;
+  sendCatalog(args: SendCatalogArgs, ctx?: SendContext): Promise<SendResult>;
 }

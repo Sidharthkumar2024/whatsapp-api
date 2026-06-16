@@ -89,6 +89,7 @@ const NODE_PILL_STYLES: Record<string, string> = {
   BUTTONS: "bg-rose-600 text-white",
   LIST: "bg-emerald-700 text-white",
   CTA_URL: "bg-blue-700 text-white",
+  CATALOG: "bg-teal-700 text-white",
   API_CONTROLLED_MESSAGE: "bg-orange-700 text-white",
   SEND_TEMPLATE: "bg-indigo-600 text-white",
   CREATE_LEAD: "bg-teal-600 text-white",
@@ -419,7 +420,9 @@ export function FlowEditor({
                   ? { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] }
                   : type === "CTA_URL"
                     ? { body: "", displayText: "Open", url: "https://" }
-                    : type === "API_CONTROLLED_MESSAGE"
+                    : type === "CATALOG"
+                      ? { body: "", thumbnailProductId: "" }
+                      : type === "API_CONTROLLED_MESSAGE"
                       ? { url: "https://", method: "GET", responsePath: "" }
                       : type === "SEND_TEMPLATE"
             ? { templateName: "", languageCode: "en", bodyParams: [] }
@@ -975,6 +978,8 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "body": "Visit us", "displayText": "Open", "url": "https://example.com" }';
       case "API_CONTROLLED_MESSAGE":
         return '{ "url": "https://api.example.com/reply", "method": "POST", "responsePath": "data.message" }';
+      case "CATALOG":
+        return '{ "body": "Browse our catalog", "thumbnailProductId": "SKU-123" }';
       default:
         return null;
     }
@@ -1202,6 +1207,29 @@ function NodeConfigForm({
               value={str("url", "https://")}
               onChange={(e) => patch({ url: e.target.value })}
               placeholder="https://example.com"
+              className={fieldInput}
+            />
+          </label>
+        </div>
+      );
+    case "CATALOG":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Body text
+            <textarea
+              rows={3}
+              value={str("body")}
+              onChange={(e) => patch({ body: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Thumbnail product retailer ID
+            <input
+              value={str("thumbnailProductId")}
+              onChange={(e) => patch({ thumbnailProductId: e.target.value })}
+              placeholder="SKU-123"
               className={fieldInput}
             />
           </label>
