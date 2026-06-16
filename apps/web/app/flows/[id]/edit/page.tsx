@@ -17,6 +17,9 @@ interface FlowDetail {
   name: string;
   description: string | null;
   isActive: boolean;
+  isPublished: boolean;
+  timeoutMinutes: number;
+  fallbackMessage: string | null;
   trigger: string;
   triggerKeywords: string[];
   definition: { nodes: NexaNode[]; edges?: NexaEdge[] } | null;
@@ -38,6 +41,11 @@ export default function FlowEditPage() {
   const [flow, setFlow] = useState<FlowDetail | null>(null);
   const [nodeTypes, setNodeTypes] = useState<NodeTypeMeta[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [timeoutMinutes, setTimeoutMinutes] = useState(5);
+  const [fallbackMessage, setFallbackMessage] = useState("");
+  const [isPublished, setIsPublished] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user || !id) return;
@@ -48,6 +56,9 @@ export default function FlowEditPage() {
       .then(([f, nt]) => {
         setFlow(f);
         setNodeTypes(nt);
+        setTimeoutMinutes(f.timeoutMinutes ?? 5);
+        setFallbackMessage(f.fallbackMessage ?? "");
+        setIsPublished(f.isPublished ?? false);
       })
       .catch((e) => setErr(e instanceof ApiClientError ? e.message : "Load failed"));
   }, [user, id]);
@@ -78,17 +89,58 @@ export default function FlowEditPage() {
     });
   };
 
+  const saveSettings = async () => {
+    if (!flow) return;
+    setSavingSettings(true);
+    setNotice(null);
+    try {
+      await api.patch(`/api/v1/flows/${flow.id}`, {
+        timeoutMinutes,
+        fallbackMessage,
+      });
+      setNotice("Settings saved.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Save failed");
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const togglePublish = async () => {
+    if (!flow) return;
+    const next = !isPublished;
+    setNotice(null);
+    try {
+      await api.patch(`/api/v1/flows/${flow.id}`, { isPublished: next });
+      setIsPublished(next);
+      setNotice(next ? "Published." : "Moved back to draft.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Publish failed");
+    }
+  };
+
   const initialNodes = flow.definition?.nodes ?? [];
   const initialEdges = flow.definition?.edges ?? [];
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-4 flex items-center justify-between">
+      <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link href="/flows" className="text-xs text-slate-500 hover:underline">
             ← Flows
           </Link>
-          <h1 className="mt-0.5 text-xl font-semibold">{flow.name}</h1>
+          <div className="mt-0.5 flex items-center gap-2">
+            <h1 className="text-xl font-semibold">{flow.name}</h1>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                isPublished
+                  ? "bg-emerald-100 text-emerald-700"
+                  : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {isPublished ? "PUBLISHED" : "DRAFT"}
+            </span>
+          </div>
           <p className="text-xs text-slate-500">
             Trigger: <b>{flow.trigger}</b>
             {flow.triggerKeywords.length > 0 &&
@@ -96,13 +148,61 @@ export default function FlowEditPage() {
             {flow.isActive ? " · active" : " · paused"}
           </p>
         </div>
-        <button
-          onClick={() => router.push(`/flows`)}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
-        >
-          Done
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => void togglePublish()}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+              isPublished
+                ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                : "bg-emerald-600 text-white hover:bg-emerald-700"
+            }`}
+          >
+            {isPublished ? "Unpublish" : "Publish"}
+          </button>
+          <button
+            onClick={() => router.push(`/flows`)}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
+          >
+            Done
+          </button>
+        </div>
       </header>
+
+      {notice && (
+        <div className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
+          {notice}
+        </div>
+      )}
+
+      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-3">
+        <label className="text-xs font-medium text-slate-600">
+          Bot timeout (minutes)
+          <input
+            type="number"
+            min={1}
+            max={1440}
+            value={timeoutMinutes}
+            onChange={(e) => setTimeoutMinutes(Number(e.target.value))}
+            className="mt-1 block w-28 rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+          />
+        </label>
+        <label className="min-w-[16rem] flex-1 text-xs font-medium text-slate-600">
+          Fallback message (sent when no node matches)
+          <input
+            value={fallbackMessage}
+            onChange={(e) => setFallbackMessage(e.target.value)}
+            placeholder="Sorry, I didn't get that. Type 'menu' to start over."
+            className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+          />
+        </label>
+        <button
+          onClick={() => void saveSettings()}
+          disabled={savingSettings}
+          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+        >
+          {savingSettings ? "Saving…" : "Save settings"}
+        </button>
+      </div>
 
       <FlowEditor
         initialNodes={initialNodes}

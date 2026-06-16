@@ -55,6 +55,9 @@ const createFlowSchema = z.object({
   triggerKeywords: z.array(z.string().min(1).max(40)).max(20).default([]),
   definition: flowDefinitionSchema,
   isActive: z.boolean().default(false),
+  isPublished: z.boolean().default(false),
+  timeoutMinutes: z.number().int().min(1).max(1440).default(5),
+  fallbackMessage: z.string().max(2000).optional(),
 });
 
 const updateFlowSchema = createFlowSchema.partial();
@@ -118,6 +121,8 @@ router.get("/", requirePermission(Permissions.FLOW_PUBLISH), async (req: Request
         name: true,
         description: true,
         isActive: true,
+        isPublished: true,
+        timeoutMinutes: true,
         trigger: true,
         triggerKeywords: true,
         updatedAt: true,
@@ -237,6 +242,9 @@ router.post(
           name: body.name,
           description: body.description,
           isActive: body.isActive,
+          isPublished: body.isPublished,
+          timeoutMinutes: body.timeoutMinutes,
+          fallbackMessage: body.fallbackMessage,
           trigger: body.trigger,
           triggerKeywords: body.triggerKeywords,
           nodes: JSON.stringify(body.definition.nodes),
@@ -283,6 +291,9 @@ router.patch(
           name: body.name,
           description: body.description,
           isActive: body.isActive,
+          isPublished: body.isPublished,
+          timeoutMinutes: body.timeoutMinutes,
+          fallbackMessage: body.fallbackMessage,
           trigger: body.trigger,
           triggerKeywords: body.triggerKeywords,
           nodes: body.definition

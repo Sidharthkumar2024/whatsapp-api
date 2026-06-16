@@ -1453,6 +1453,13 @@ model ChatbotFlow {
   description String?
   isActive    Boolean @default(false)
 
+  // Chat-Bot Builder settings (reference parity): publish state shown as
+  // DRAFT/PUBLISHED, per-bot session timeout in minutes, and the fallback
+  // message sent when no node matches the inbound reply.
+  isPublished     Boolean @default(false)
+  timeoutMinutes  Int     @default(5)
+  fallbackMessage String?
+
   trigger         String // "message_received", "keyword", "button_click"
   triggerKeywords String[] // JSON array
 

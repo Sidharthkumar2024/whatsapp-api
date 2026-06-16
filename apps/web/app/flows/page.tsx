@@ -11,6 +11,8 @@ interface FlowSummary {
   name: string;
   description: string | null;
   isActive: boolean;
+  isPublished: boolean;
+  timeoutMinutes: number;
   trigger: string;
   triggerKeywords: string[];
   updatedAt: string;
@@ -374,14 +376,25 @@ export default function FlowsPage() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-medium">{f.name}</span>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${
-                      f.isActive
-                        ? "bg-emerald-100 text-emerald-700"
-                        : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {f.isActive ? "Active" : "Off"}
+                  <span className="flex shrink-0 items-center gap-1">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        f.isPublished
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {f.isPublished ? "PUBLISHED" : "DRAFT"}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs ${
+                        f.isActive
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {f.isActive ? "Active" : "Off"}
+                    </span>
                   </span>
                 </div>
                 {f.description && (
