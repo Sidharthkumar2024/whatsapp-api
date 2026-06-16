@@ -88,6 +88,7 @@ const NODE_PILL_STYLES: Record<string, string> = {
   DOCUMENT: "bg-amber-700 text-white",
   BUTTONS: "bg-rose-600 text-white",
   LIST: "bg-emerald-700 text-white",
+  CTA_URL: "bg-blue-700 text-white",
   SEND_TEMPLATE: "bg-indigo-600 text-white",
   CREATE_LEAD: "bg-teal-600 text-white",
   CONDITION: "bg-amber-600 text-white",
@@ -415,7 +416,9 @@ export function FlowEditor({
                 ? { body: "", buttons: [{ id: "btn_1", title: "" }] }
                 : type === "LIST"
                   ? { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] }
-                  : type === "SEND_TEMPLATE"
+                  : type === "CTA_URL"
+                    ? { body: "", displayText: "Open", url: "https://" }
+                    : type === "SEND_TEMPLATE"
             ? { templateName: "", languageCode: "en", bodyParams: [] }
             : type === "CREATE_LEAD"
               ? { title: "New lead from workflow" }
@@ -965,6 +968,8 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "body": "Pick one", "buttons": [{ "id": "yes", "title": "Yes" }] }';
       case "LIST":
         return '{ "body": "Choose", "buttonLabel": "Menu", "rows": [{ "id": "a", "title": "Option A" }] }';
+      case "CTA_URL":
+        return '{ "body": "Visit us", "displayText": "Open", "url": "https://example.com" }';
       default:
         return null;
     }
@@ -1165,6 +1170,38 @@ function NodeConfigForm({
       return <ButtonsForm config={config} patch={patch} />;
     case "LIST":
       return <ListForm config={config} patch={patch} />;
+    case "CTA_URL":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Body text
+            <textarea
+              rows={3}
+              value={str("body")}
+              onChange={(e) => patch({ body: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Button label
+            <input
+              value={str("displayText", "Open")}
+              maxLength={20}
+              onChange={(e) => patch({ displayText: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            URL
+            <input
+              value={str("url", "https://")}
+              onChange={(e) => patch({ url: e.target.value })}
+              placeholder="https://example.com"
+              className={fieldInput}
+            />
+          </label>
+        </div>
+      );
     default:
       return null;
   }

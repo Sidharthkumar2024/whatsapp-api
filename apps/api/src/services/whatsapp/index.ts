@@ -2,6 +2,7 @@ import { prisma, WhatsAppProviderKey, WhatsAppSendKind } from "@nexaflow/db";
 import type {
   SendButtonsArgs,
   SendContext,
+  SendCtaUrlArgs,
   SendListArgs,
   SendMediaArgs,
   SendResult,
@@ -58,6 +59,7 @@ function bindContext(
     sendMedia: (args) => adapter.sendMedia(args, ctx),
     sendButtons: (args) => adapter.sendButtons(args, ctx),
     sendList: (args) => adapter.sendList(args, ctx),
+    sendCtaUrl: (args) => adapter.sendCtaUrl(args, ctx),
   };
 }
 
@@ -384,6 +386,34 @@ export async function sendWhatsAppList(
   return result.providerMessageId;
 }
 
+/** Back-compat: forwards through the factory. Interactive CTA-URL button. */
+export async function sendWhatsAppCtaUrl(
+  args: SendCtaUrlArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendCtaUrl({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        displayText: args.displayText,
+        url: args.url,
+        header: args.header,
+        footer: args.footer,
+      }),
+  });
+  return result.providerMessageId;
+}
+
 export type {
   WhatsAppProvider,
   SendTextArgs,
@@ -391,5 +421,6 @@ export type {
   SendMediaArgs,
   SendButtonsArgs,
   SendListArgs,
+  SendCtaUrlArgs,
   SendResult,
 };

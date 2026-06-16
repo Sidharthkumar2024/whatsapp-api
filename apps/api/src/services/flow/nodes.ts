@@ -6,6 +6,7 @@ import {
   sendWhatsAppMedia,
   sendWhatsAppButtons,
   sendWhatsAppList,
+  sendWhatsAppCtaUrl,
 } from "../whatsapp.service";
 import type {
   WhatsAppMediaKind,
@@ -893,6 +894,44 @@ const listHandler: NodeHandler = {
   },
 };
 
+// CTA_URL — interactive message with a single button that opens a URL.
+const ctaUrlHandler: NodeHandler = {
+  type: "CTA_URL",
+  label: "Send URL button",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("CTA_URL node missing 'body' config", node.id);
+    }
+    const displayText =
+      interpolate(getConfig<string>(node, "displayText", "Open"), ctx.vars).trim().slice(0, 20) ||
+      "Open";
+    const url = interpolate(getConfig<string>(node, "url", ""), ctx.vars).trim();
+    if (!url) {
+      throw new FlowRuntimeError("CTA_URL node missing 'url' config", node.id);
+    }
+    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "CTA_URL",
+      logContent: `${body} (${displayText} → ${url})`,
+      trail: { url },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppCtaUrl({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          displayText,
+          url,
+          header,
+          footer,
+        }),
+    });
+  },
+};
+
 // ----------------------------------------------------------------------------
 // Registry
 // ----------------------------------------------------------------------------
@@ -906,6 +945,7 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   DOCUMENT: documentHandler,
   BUTTONS: buttonsHandler,
   LIST: listHandler,
+  CTA_URL: ctaUrlHandler,
   SEND_TEMPLATE: sendTemplateHandler,
   CREATE_LEAD: createLeadHandler,
   CONDITION: conditionHandler,

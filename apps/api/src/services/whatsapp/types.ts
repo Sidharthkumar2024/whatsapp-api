@@ -90,6 +90,19 @@ export interface SendListArgs {
   sectionTitle?: string;
 }
 
+export interface SendCtaUrlArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  body: string;
+  /** Visible label on the URL button (≤ 20 chars). */
+  displayText: string;
+  /** Destination URL opened when the button is tapped. */
+  url: string;
+  header?: string;
+  footer?: string;
+}
+
 /**
  * Stable, provider-agnostic shape returned by every send. Today only the
  * provider's own message id matters; quoted shape leaves room for future
@@ -130,4 +143,5 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendMedia(args: SendMediaArgs, ctx?: SendContext): Promise<SendResult>;
   sendButtons(args: SendButtonsArgs, ctx?: SendContext): Promise<SendResult>;
   sendList(args: SendListArgs, ctx?: SendContext): Promise<SendResult>;
+  sendCtaUrl(args: SendCtaUrlArgs, ctx?: SendContext): Promise<SendResult>;
 }

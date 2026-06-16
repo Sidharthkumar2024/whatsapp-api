@@ -2,6 +2,7 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
   SendButtonsArgs,
   SendContext,
+  SendCtaUrlArgs,
   SendListArgs,
   SendMediaArgs,
   SendResult,
@@ -196,6 +197,14 @@ export const gupshupProvider: WhatsAppProvider = {
       ErrorCodes.BAD_REQUEST,
       400,
       "Interactive list menus are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
+  },
+
+  async sendCtaUrl(_args: SendCtaUrlArgs, _ctx?: SendContext): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Interactive CTA-URL buttons are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
     );
   },
 };

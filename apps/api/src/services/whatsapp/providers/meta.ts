@@ -2,6 +2,7 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
   SendButtonsArgs,
   SendContext,
+  SendCtaUrlArgs,
   SendListArgs,
   SendMediaArgs,
   SendResult,
@@ -166,6 +167,26 @@ export const metaProvider: WhatsAppProvider = {
               })),
             },
           ],
+        },
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendCtaUrl(args: SendCtaUrlArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "cta_url",
+        ...(args.header ? { header: { type: "text", text: args.header } } : {}),
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          name: "cta_url",
+          parameters: { display_text: args.displayText, url: args.url },
         },
       },
     });

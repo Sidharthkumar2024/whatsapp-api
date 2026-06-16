@@ -80,4 +80,28 @@ describe("metaProvider interactive", () => {
       ],
     });
   });
+
+  it("sendCtaUrl emits a cta_url interactive payload", async () => {
+    fetchMock.mockResolvedValue(okResponse({ messages: [{ id: "wamid.cta" }] }));
+    const { metaProvider } = await import("./meta");
+
+    const result = await metaProvider.sendCtaUrl({
+      phoneNumberId: "PN1",
+      accessToken: "tok",
+      to: "919999999999",
+      body: "See our pricing",
+      displayText: "Open",
+      url: "https://example.com/pricing",
+    });
+
+    expect(result.providerMessageId).toBe("wamid.cta");
+    const [, init] = fetchMock.mock.calls[0];
+    const body = JSON.parse(init?.body as string);
+    expect(body.interactive.type).toBe("cta_url");
+    expect(body.interactive.body).toEqual({ text: "See our pricing" });
+    expect(body.interactive.action).toEqual({
+      name: "cta_url",
+      parameters: { display_text: "Open", url: "https://example.com/pricing" },
+    });
+  });
 });
