@@ -45,6 +45,7 @@ RUN cd packages/shared && npx tsc
 # `output: 'standalone'` writes a self-contained bundle to
 # apps/web/.next/standalone with its own minimal node_modules and server.js
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_IGNORE_INCORRECT_LOCKFILE=1
 RUN cd apps/web && npm run build
 
 # -----------------------------------------------------------------------------
