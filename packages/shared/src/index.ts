@@ -738,6 +738,15 @@ export interface MetaWebhookEntry {
         timestamp: string;
         text?: { body: string };
         type: string;
+        // Interactive replies (reply buttons / list selections). The `id` is
+        // the stable payload a flow branches on; `title` is the shown label.
+        interactive?: {
+          type: string;
+          button_reply?: { id: string; title: string };
+          list_reply?: { id: string; title: string };
+        };
+        // Legacy quick-reply button (template button taps).
+        button?: { payload?: string; text?: string };
       }>;
       statuses?: Array<{
         id: string;
