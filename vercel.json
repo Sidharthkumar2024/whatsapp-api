@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "installCommand": "npm ci --legacy-peer-deps",
+  "buildCommand": "npm run build --workspace=@nexaflow/shared --workspace=@nexaflow/db --workspace=@nexaflow/ui && npm run build --workspace=@nexaflow/web",
+  "outputDirectory": "apps/web/.next",
+  "env": {
+    "NEXT_IGNORE_INCORRECT_LOCKFILE": "1"
+  },
+  "buildEnvironment": {
+    "NODE_VERSION": "20"
+  }
+}
