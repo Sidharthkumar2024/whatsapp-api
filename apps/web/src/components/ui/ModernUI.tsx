@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { cn } from "../lib/utils";
+import { cn } from "@/lib/utils";
 
 // Modern Stat Card with gradient backgrounds
 export function ModernStatCard({
@@ -349,9 +349,4 @@ export function ModernAlert({
       </div>
     </div>
   );
-}
-
-// Helper function for class names
-function cn(...classes: Array<string | false | null | undefined>) {
-  return classes.filter(Boolean).join(" ");
 }
