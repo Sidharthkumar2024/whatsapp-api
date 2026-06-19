@@ -33,7 +33,11 @@ import {
   buildWelcomeEmail,
 } from "../services/email.service";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { gateTwoFactor, verifyUserToken } from "../services/twoFactor.service";
+import {
+  gateTwoFactor,
+  verifyUserToken,
+  maybeSendLoginOtp,
+} from "../services/twoFactor.service";
 
 const router = Router();
 
@@ -439,6 +443,9 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
         : false;
       const gate = gateTwoFactor(true, twoFactorCode, codeValid);
       if (gate !== "ok") {
+        // Email-OTP method: when no code was supplied, mail one now so the
+        // client can resubmit. No-op for TOTP (the authenticator app has it).
+        if (gate === "code_required") await maybeSendLoginOtp(user.id);
         throw new ApiError(
           ErrorCodes.TWO_FACTOR_REQUIRED,
           401,

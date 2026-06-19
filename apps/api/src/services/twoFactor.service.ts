@@ -1,7 +1,15 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createHmac,
+  createHash,
+  randomBytes,
+  randomInt,
+  timingSafeEqual,
+} from "node:crypto";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken, decryptToken } from "../lib/tokenCrypto";
+import { renderOtpEmail, getSafeSmtpConfig } from "./smtpConfig.service";
+import { sendEmail } from "./email.service";
 
 // =====================================================================
 // Two-Factor Authentication (TOTP, RFC 6238) — Complete Planning PDF §28
@@ -131,17 +139,29 @@ export function buildOtpauthUrl(
 export interface TwoFactorStatus {
   enabled: boolean;
   pending: boolean;
+  method: "TOTP" | "EMAIL";
 }
 
 export async function getStatus(userId: string): Promise<TwoFactorStatus> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { twoFactorEnabled: true, twoFactorSecret: true },
+    select: {
+      twoFactorEnabled: true,
+      twoFactorSecret: true,
+      twoFactorMethod: true,
+      emailOtpExpiresAt: true,
+    },
   });
   if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
+  const pending =
+    !user.twoFactorEnabled &&
+    (user.twoFactorMethod === "EMAIL"
+      ? Boolean(user.emailOtpExpiresAt)
+      : Boolean(user.twoFactorSecret));
   return {
     enabled: user.twoFactorEnabled,
-    pending: !user.twoFactorEnabled && Boolean(user.twoFactorSecret),
+    pending,
+    method: user.twoFactorMethod,
   };
 }
 
@@ -187,7 +207,7 @@ export async function confirmEnrollment(
   });
   if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
   if (user.twoFactorEnabled) {
-    return { enabled: true, pending: false };
+    return { enabled: true, pending: false, method: "TOTP" };
   }
   if (!user.twoFactorSecret) {
     throw new ApiError(
@@ -202,9 +222,9 @@ export async function confirmEnrollment(
   }
   await prisma.user.update({
     where: { id: userId },
-    data: { twoFactorEnabled: true },
+    data: { twoFactorEnabled: true, twoFactorMethod: "TOTP" },
   });
-  return { enabled: true, pending: false };
+  return { enabled: true, pending: false, method: "TOTP" };
 }
 
 /** Disable 2FA after verifying a current code; clears the secret. */
@@ -214,21 +234,29 @@ export async function disable(
 ): Promise<TwoFactorStatus> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { twoFactorSecret: true, twoFactorEnabled: true },
+    select: { twoFactorEnabled: true },
   });
   if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
-  if (!user.twoFactorEnabled || !user.twoFactorSecret) {
-    return { enabled: false, pending: false };
+  if (!user.twoFactorEnabled) {
+    return { enabled: false, pending: false, method: "TOTP" };
   }
-  const secret = decryptToken(user.twoFactorSecret);
-  if (!verifyTotp(secret, token)) {
+  // verifyUserToken is method-aware (TOTP code or emailed OTP) and consumes
+  // the email code on success.
+  if (!(await verifyUserToken(userId, token))) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid verification code.");
   }
   await prisma.user.update({
     where: { id: userId },
-    data: { twoFactorEnabled: false, twoFactorSecret: null },
+    data: {
+      twoFactorEnabled: false,
+      twoFactorSecret: null,
+      twoFactorMethod: "TOTP",
+      emailOtpCodeHash: null,
+      emailOtpExpiresAt: null,
+      emailOtpAttempts: 0,
+    },
   });
-  return { enabled: false, pending: false };
+  return { enabled: false, pending: false, method: "TOTP" };
 }
 
 /**
@@ -242,9 +270,15 @@ export async function verifyUserToken(
 ): Promise<boolean> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { twoFactorEnabled: true, twoFactorSecret: true },
+    select: {
+      twoFactorEnabled: true,
+      twoFactorMethod: true,
+      twoFactorSecret: true,
+    },
   });
-  if (!user || !user.twoFactorEnabled || !user.twoFactorSecret) return true;
+  if (!user || !user.twoFactorEnabled) return true;
+  if (user.twoFactorMethod === "EMAIL") return verifyEmailOtp(userId, token);
+  if (!user.twoFactorSecret) return true;
   return verifyTotp(decryptToken(user.twoFactorSecret), token);
 }
 
@@ -263,4 +297,199 @@ export function gateTwoFactor(
   if (!enabled) return "not_required";
   if (!code || !code.trim()) return "code_required";
   return codeValid ? "ok" : "invalid_code";
+}
+
+// =====================================================================
+// Email-OTP second factor — a one-time numeric code mailed via the
+// platform SMTP (smtpConfig) using the admin-editable OTP template. The
+// code is stored only as a SHA-256 hash with a short TTL + attempt cap;
+// verifying a correct code consumes it. EMAIL is an alternative to TOTP:
+// User.twoFactorMethod selects which factor verifyUserToken checks.
+// =====================================================================
+
+const EMAIL_OTP_DIGITS = 6;
+const EMAIL_OTP_TTL_MIN = 10;
+const EMAIL_OTP_MAX_ATTEMPTS = 5;
+const EMAIL_OTP_RESEND_COOLDOWN_SEC = 30;
+
+/** Cryptographically-random numeric OTP (unbiased; node:crypto randomInt). */
+export function generateNumericOtp(digits = EMAIL_OTP_DIGITS): string {
+  let out = "";
+  for (let i = 0; i < digits; i++) out += String(randomInt(0, 10));
+  return out;
+}
+
+/** SHA-256 hex of a code — codes are stored hashed, never raw. */
+export function hashOtp(code: string): string {
+  return createHash("sha256").update((code ?? "").trim()).digest("hex");
+}
+
+export type EmailOtpResult = "ok" | "none" | "expired" | "locked" | "invalid";
+
+/**
+ * Pure decision for an email OTP attempt — no DB. Returns "ok" only for a
+ * well-formed, unexpired, unlocked code matching the stored hash. Exported
+ * for unit testing.
+ */
+export function evaluateEmailOtp(
+  state: { hash: string | null; expiresAt: Date | null; attempts: number },
+  code: string,
+  now: number = Date.now(),
+): EmailOtpResult {
+  if (!state.hash || !state.expiresAt) return "none";
+  if (now > state.expiresAt.getTime()) return "expired";
+  if (state.attempts >= EMAIL_OTP_MAX_ATTEMPTS) return "locked";
+  const candidate = (code ?? "").trim();
+  if (!new RegExp(`^\\d{${EMAIL_OTP_DIGITS}}$`).test(candidate)) return "invalid";
+  const a = Buffer.from(hashOtp(candidate), "hex");
+  const b = Buffer.from(state.hash, "hex");
+  if (a.length === b.length && timingSafeEqual(a, b)) return "ok";
+  return "invalid";
+}
+
+/** Verify + consume an email OTP for a user. Bumps attempts on a wrong code. */
+async function verifyEmailOtp(userId: string, code: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      emailOtpCodeHash: true,
+      emailOtpExpiresAt: true,
+      emailOtpAttempts: true,
+    },
+  });
+  if (!user) return false;
+  const result = evaluateEmailOtp(
+    {
+      hash: user.emailOtpCodeHash,
+      expiresAt: user.emailOtpExpiresAt,
+      attempts: user.emailOtpAttempts,
+    },
+    code,
+  );
+  if (result === "ok") {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { emailOtpCodeHash: null, emailOtpExpiresAt: null, emailOtpAttempts: 0 },
+    });
+    return true;
+  }
+  if (result === "invalid") {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { emailOtpAttempts: { increment: 1 } },
+    });
+  }
+  return false;
+}
+
+/**
+ * Generate a fresh email OTP, store its hash (TTL + reset attempts), and mail
+ * it via the platform SMTP using the admin OTP template. `force` skips the
+ * resend cooldown (used for explicit user-triggered sends / enrollment).
+ */
+export async function issueAndSendEmailOtp(
+  userId: string,
+  force = false,
+): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, emailOtpExpiresAt: true },
+  });
+  if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
+  if (!force && user.emailOtpExpiresAt) {
+    const issuedAt = user.emailOtpExpiresAt.getTime() - EMAIL_OTP_TTL_MIN * 60_000;
+    if (Date.now() - issuedAt < EMAIL_OTP_RESEND_COOLDOWN_SEC * 1000) return;
+  }
+  const code = generateNumericOtp();
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      emailOtpCodeHash: hashOtp(code),
+      emailOtpExpiresAt: new Date(Date.now() + EMAIL_OTP_TTL_MIN * 60_000),
+      emailOtpAttempts: 0,
+    },
+  });
+  const cfg = await getSafeSmtpConfig();
+  const rendered = renderOtpEmail(
+    { subject: cfg.otpSubject, body: cfg.otpTemplate },
+    { code, minutes: EMAIL_OTP_TTL_MIN, appName: cfg.fromName || "NexaFlow" },
+  );
+  await sendEmail({
+    to: user.email,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
+  });
+}
+
+/** Begin email-OTP enrollment: switch the method to EMAIL + send a code. */
+export async function beginEmailEnrollment(userId: string): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { twoFactorEnabled: true },
+  });
+  if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
+  if (user.twoFactorEnabled) {
+    throw new ApiError(
+      ErrorCodes.CONFLICT,
+      409,
+      "Two-factor authentication is already enabled. Disable it first to re-enroll.",
+    );
+  }
+  await prisma.user.update({
+    where: { id: userId },
+    data: { twoFactorMethod: "EMAIL", twoFactorSecret: null },
+  });
+  await issueAndSendEmailOtp(userId, true);
+}
+
+/** Confirm email-OTP enrollment by verifying a mailed code; enables 2FA. */
+export async function confirmEmailEnrollment(
+  userId: string,
+  code: string,
+): Promise<TwoFactorStatus> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { twoFactorEnabled: true },
+  });
+  if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
+  if (user.twoFactorEnabled) return { enabled: true, pending: false, method: "EMAIL" };
+  if (!(await verifyEmailOtp(userId, code))) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Invalid or expired verification code.",
+    );
+  }
+  await prisma.user.update({
+    where: { id: userId },
+    data: { twoFactorEnabled: true, twoFactorMethod: "EMAIL" },
+  });
+  return { enabled: true, pending: false, method: "EMAIL" };
+}
+
+/** Explicit (re)send for the current user — only valid when EMAIL is the method. */
+export async function sendEmailOtpForUser(userId: string): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { twoFactorMethod: true },
+  });
+  if (!user || user.twoFactorMethod !== "EMAIL") {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Email OTP is not the active two-factor method.",
+    );
+  }
+  await issueAndSendEmailOtp(userId, true);
+}
+
+/** If the user's active factor is EMAIL, issue+send a login OTP. No-op for TOTP. */
+export async function maybeSendLoginOtp(userId: string): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { twoFactorEnabled: true, twoFactorMethod: true },
+  });
+  if (!user || !user.twoFactorEnabled || user.twoFactorMethod !== "EMAIL") return;
+  await issueAndSendEmailOtp(userId);
 }

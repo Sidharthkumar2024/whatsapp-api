@@ -890,6 +890,13 @@ enum UserStatus {
   DELETED
 }
 
+// The second factor a user has chosen. TOTP = authenticator app (secret in
+// twoFactorSecret); EMAIL = one-time code mailed via the platform SMTP.
+enum TwoFactorMethod {
+  TOTP
+  EMAIL
+}
+
 model User {
   id               String     @id @default(cuid())
   email            String
@@ -900,6 +907,11 @@ model User {
   emailVerified    DateTime?
   twoFactorEnabled Boolean    @default(false)
   twoFactorSecret  String? // For TOTP
+  twoFactorMethod  TwoFactorMethod @default(TOTP)
+  // Email-OTP second factor: short-lived hashed code + expiry + attempt counter.
+  emailOtpCodeHash  String?
+  emailOtpExpiresAt DateTime?
+  emailOtpAttempts  Int       @default(0)
 
   // Multi-tenant scoping
   tenantId String?

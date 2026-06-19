@@ -4,9 +4,12 @@ import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   beginEnrollment,
+  beginEmailEnrollment,
   confirmEnrollment,
+  confirmEmailEnrollment,
   disable,
   getStatus,
+  sendEmailOtpForUser,
 } from "../services/twoFactor.service";
 
 // Two-Factor Authentication routes (Complete Planning PDF §28 "2FA").
@@ -42,6 +45,46 @@ router.post("/enroll/confirm", async (req: RequestWithAuth, res: Response, next:
   try {
     const { token } = tokenSchema.parse(req.body);
     const data = await confirmEnrollment(req.userId!, token);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "TWO_FACTOR_ENABLED",
+      resource: "User",
+      resourceId: req.userId!,
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- Email-OTP method ---------------------------------------------------
+
+// Begin email enrollment: set EMAIL as the method and mail the first code.
+router.post("/enroll/email", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    await beginEmailEnrollment(req.userId!);
+    res.json({ success: true, data: { sent: true } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Resend an email OTP (during enrollment, or to obtain a code for disable).
+router.post("/email/send-code", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    await sendEmailOtpForUser(req.userId!);
+    res.json({ success: true, data: { sent: true } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/enroll/email/confirm", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { token } = tokenSchema.parse(req.body);
+    const data = await confirmEmailEnrollment(req.userId!, token);
     await logAudit({
       tenantId: req.tenantId!,
       userId: req.userId!,

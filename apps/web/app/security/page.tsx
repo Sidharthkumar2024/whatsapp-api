@@ -13,6 +13,7 @@ import { api, ApiClientError } from "../../src/lib/api";
 interface TwoFactorStatus {
   enabled: boolean;
   pending: boolean;
+  method: "TOTP" | "EMAIL";
 }
 
 interface EnrollmentChallenge {
@@ -28,6 +29,7 @@ export default function SecurityPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [emailEnrolling, setEmailEnrolling] = useState(false);
 
   async function refresh() {
     try {
@@ -73,8 +75,67 @@ export default function SecurityPage() {
     }
   }
 
+  async function beginEmailEnroll() {
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await api.post("/api/v1/2fa/enroll/email", {});
+      setEmailEnrolling(true);
+      setNotice("We emailed you a 6-digit code. Enter it below to finish.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to start email enrolment.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmEmailEnroll(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      const next = await api.post<TwoFactorStatus>("/api/v1/2fa/enroll/email/confirm", {
+        token: code.trim(),
+      });
+      setStatus(next);
+      setEmailEnrolling(false);
+      setCode("");
+      setNotice("Email two-factor authentication is now enabled.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Invalid verification code.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendEmailCode() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post("/api/v1/2fa/email/send-code", {});
+      setNotice("A new code has been emailed.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to resend code.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function disable() {
-    const token = window.prompt("Enter a current 6-digit code to disable two-factor authentication:");
+    // Email method: mail a fresh code first so the user has one to enter.
+    if (status?.method === "EMAIL") {
+      try {
+        await api.post("/api/v1/2fa/email/send-code", {});
+      } catch {
+        // ignore — a previously emailed code may still be valid
+      }
+    }
+    const token = window.prompt(
+      status?.method === "EMAIL"
+        ? "We emailed you a code. Enter it to disable two-factor authentication:"
+        : "Enter a current 6-digit code to disable two-factor authentication:",
+    );
     if (!token) return;
     setBusy(true);
     setErr(null);
@@ -100,8 +161,8 @@ export default function SecurityPage() {
         <p className="text-sm font-medium text-emerald-700">Security</p>
         <h1 className="text-2xl font-semibold text-slate-950">Two-factor authentication</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          Add a second step at login using an authenticator app (Google Authenticator,
-          Authy, 1Password, etc.).
+          Add a second step at login — using an authenticator app (Google Authenticator,
+          Authy, 1Password) or a one-time code emailed to you.
         </p>
       </div>
 
@@ -122,7 +183,9 @@ export default function SecurityPage() {
             <div className="font-semibold text-slate-950">Status</div>
             <p className="mt-1 text-sm text-slate-500">
               {status?.enabled
-                ? "Enabled — a code is required at every login."
+                ? status.method === "EMAIL"
+                  ? "Enabled — an emailed code is required at every login."
+                  : "Enabled — an authenticator code is required at every login."
                 : status?.pending
                   ? "Enrolment started but not yet confirmed."
                   : "Not enabled."}
@@ -139,15 +202,25 @@ export default function SecurityPage() {
           </span>
         </div>
 
-        {!status?.enabled && !challenge && (
-          <button
-            type="button"
-            onClick={() => void beginEnroll()}
-            disabled={busy}
-            className="mt-5 rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-          >
-            {busy ? "Starting..." : "Enable two-factor"}
-          </button>
+        {!status?.enabled && !challenge && !emailEnrolling && (
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void beginEnroll()}
+              disabled={busy}
+              className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {busy ? "Starting..." : "Use authenticator app"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void beginEmailEnroll()}
+              disabled={busy}
+              className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {busy ? "Starting..." : "Use email code"}
+            </button>
+          </div>
         )}
 
         {status?.enabled && (
@@ -202,6 +275,57 @@ export default function SecurityPage() {
                   type="button"
                   onClick={() => {
                     setChallenge(null);
+                    setCode("");
+                  }}
+                  className="rounded-md border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {emailEnrolling && (
+          <div className="mt-5 border-t border-slate-100 pt-5">
+            <div className="text-sm font-semibold text-slate-950">Check your email</div>
+            <p className="mt-1 text-xs text-slate-500">
+              We sent a 6-digit code to {user.email}. Enter it below to enable email
+              two-factor authentication.
+            </p>
+            <form onSubmit={confirmEmailEnroll} className="mt-4">
+              <label className="block text-sm font-medium text-slate-700">
+                Verification code
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  required
+                  className="mt-1 w-40 rounded-md border border-slate-300 px-3 py-2 font-mono text-lg tracking-widest outline-none focus:border-slate-900"
+                />
+              </label>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={busy || code.trim().length !== 6}
+                  className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {busy ? "Verifying..." : "Confirm & enable"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void resendEmailCode()}
+                  disabled={busy}
+                  className="rounded-md border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Resend code
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmailEnrolling(false);
                     setCode("");
                   }}
                   className="rounded-md border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"

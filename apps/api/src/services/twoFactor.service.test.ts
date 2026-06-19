@@ -3,8 +3,11 @@ import {
   base32Decode,
   base32Encode,
   buildOtpauthUrl,
+  evaluateEmailOtp,
   gateTwoFactor,
+  generateNumericOtp,
   generateSecret,
+  hashOtp,
   totp,
   verifyTotp,
 } from "./twoFactor.service";
@@ -96,5 +99,41 @@ describe("generateSecret + otpauth", () => {
     expect(url).toContain("issuer=NexaFlow");
     expect(url).toContain("digits=6");
     expect(url).toContain("period=30");
+  });
+});
+
+describe("email OTP", () => {
+  it("generateNumericOtp returns the requested number of digits", () => {
+    expect(generateNumericOtp()).toMatch(/^\d{6}$/);
+    expect(generateNumericOtp(8)).toMatch(/^\d{8}$/);
+  });
+
+  it("hashOtp is deterministic, trims, and is sha256 hex", () => {
+    expect(hashOtp("123456")).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashOtp("123456 ")).toBe(hashOtp("123456"));
+    expect(hashOtp("123456")).not.toBe(hashOtp("654321"));
+  });
+
+  describe("evaluateEmailOtp", () => {
+    const now = 1_700_000_000_000;
+    const hash = hashOtp("123456");
+    const live = { hash, expiresAt: new Date(now + 60_000), attempts: 0 };
+
+    it("accepts the matching code", () => {
+      expect(evaluateEmailOtp(live, "123456", now)).toBe("ok");
+    });
+    it("rejects a wrong or malformed code", () => {
+      expect(evaluateEmailOtp(live, "654321", now)).toBe("invalid");
+      expect(evaluateEmailOtp(live, "12ab", now)).toBe("invalid");
+    });
+    it("returns 'none' with no stored code", () => {
+      expect(evaluateEmailOtp({ hash: null, expiresAt: null, attempts: 0 }, "123456", now)).toBe("none");
+    });
+    it("returns 'expired' past the TTL", () => {
+      expect(evaluateEmailOtp({ ...live, expiresAt: new Date(now - 1) }, "123456", now)).toBe("expired");
+    });
+    it("returns 'locked' once attempts hit the cap (even for a correct code)", () => {
+      expect(evaluateEmailOtp({ ...live, attempts: 5 }, "123456", now)).toBe("locked");
+    });
   });
 });
