@@ -10,6 +10,9 @@ import { encryptToken, decryptToken } from "../lib/tokenCrypto";
 // =====================================================================
 
 const CONFIG_ID = "default";
+const DEFAULT_OTP_SUBJECT = "Your NexaFlow verification code";
+const DEFAULT_OTP_TEMPLATE =
+  "Your verification code is {{code}}. It expires in {{minutes}} minutes. If you did not request this, ignore this email.";
 
 export interface SmtpConfigInput {
   host?: string;
@@ -20,6 +23,8 @@ export interface SmtpConfigInput {
   password?: string;
   fromEmail?: string;
   fromName?: string;
+  otpSubject?: string;
+  otpTemplate?: string;
   enabled?: boolean;
 }
 
@@ -30,6 +35,8 @@ export interface SafeSmtpConfig {
   username: string;
   fromEmail: string;
   fromName: string;
+  otpSubject: string;
+  otpTemplate: string;
   enabled: boolean;
   hasPassword: boolean;
   passwordLast4: string | null;
@@ -55,6 +62,8 @@ export function normalizeSmtpInput(input: SmtpConfigInput): {
   username: string;
   fromEmail: string;
   fromName: string;
+  otpSubject: string;
+  otpTemplate: string;
   enabled: boolean;
 } {
   const port = Number(input.port);
@@ -65,8 +74,32 @@ export function normalizeSmtpInput(input: SmtpConfigInput): {
     username: (input.username ?? "").trim(),
     fromEmail: (input.fromEmail ?? "").trim(),
     fromName: (input.fromName ?? "").trim() || "NexaFlow AI",
+    otpSubject: (input.otpSubject ?? "").trim() || DEFAULT_OTP_SUBJECT,
+    otpTemplate: (input.otpTemplate ?? "").trim() || DEFAULT_OTP_TEMPLATE,
     enabled: Boolean(input.enabled),
   };
+}
+
+/**
+ * Pure: render the 2FA OTP email from the admin template. Substitutes
+ * {{code}} / {{minutes}} / {{appName}}; returns subject + text + a minimal
+ * html wrapper (passes through html templates untouched). Exported for tests.
+ */
+export function renderOtpEmail(
+  template: { subject: string; body: string },
+  vars: { code: string; minutes?: number; appName?: string },
+): { subject: string; text: string; html: string } {
+  const subst = (s: string) =>
+    s
+      .replace(/\{\{\s*code\s*\}\}/g, vars.code)
+      .replace(/\{\{\s*minutes\s*\}\}/g, String(vars.minutes ?? 10))
+      .replace(/\{\{\s*appName\s*\}\}/g, vars.appName ?? "NexaFlow");
+  const subject = subst(template.subject).trim() || DEFAULT_OTP_SUBJECT;
+  const body = subst(template.body || DEFAULT_OTP_TEMPLATE);
+  const html = body.includes("<")
+    ? body
+    : `<p>${body.replace(/\n/g, "<br/>")}</p>`;
+  return { subject, text: body, html };
 }
 
 interface ConfigRow {
@@ -76,6 +109,8 @@ interface ConfigRow {
   username: string;
   fromEmail: string;
   fromName: string;
+  otpSubject: string;
+  otpTemplate: string;
   enabled: boolean;
   passwordCipher: string | null;
   passwordLast4: string | null;
@@ -89,6 +124,8 @@ export function toSafeSmtpConfig(row: ConfigRow): SafeSmtpConfig {
     username: row.username,
     fromEmail: row.fromEmail,
     fromName: row.fromName,
+    otpSubject: row.otpSubject,
+    otpTemplate: row.otpTemplate,
     enabled: row.enabled,
     hasPassword: Boolean(row.passwordCipher),
     passwordLast4: row.passwordLast4 ?? null,
@@ -102,6 +139,8 @@ const EMPTY: SafeSmtpConfig = {
   username: "",
   fromEmail: "",
   fromName: "NexaFlow AI",
+  otpSubject: DEFAULT_OTP_SUBJECT,
+  otpTemplate: DEFAULT_OTP_TEMPLATE,
   enabled: false,
   hasPassword: false,
   passwordLast4: null,

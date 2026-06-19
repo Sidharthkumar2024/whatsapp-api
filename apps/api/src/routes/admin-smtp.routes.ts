@@ -28,6 +28,8 @@ const saveSchema = z.object({
   password: z.string().max(500).optional(),
   fromEmail: z.string().trim().max(255).optional(),
   fromName: z.string().trim().max(120).optional(),
+  otpSubject: z.string().trim().max(200).optional(),
+  otpTemplate: z.string().max(5000).optional(),
   enabled: z.boolean().optional(),
 });
 

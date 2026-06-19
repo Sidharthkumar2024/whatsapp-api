@@ -17,6 +17,8 @@ interface SafeSmtpConfig {
   username: string;
   fromEmail: string;
   fromName: string;
+  otpSubject: string;
+  otpTemplate: string;
   enabled: boolean;
   hasPassword: boolean;
   passwordLast4: string | null;
@@ -31,6 +33,8 @@ export default function SmtpConfigPage() {
   const [password, setPassword] = useState("");
   const [fromEmail, setFromEmail] = useState("");
   const [fromName, setFromName] = useState("NexaFlow AI");
+  const [otpSubject, setOtpSubject] = useState("");
+  const [otpTemplate, setOtpTemplate] = useState("");
   const [enabled, setEnabled] = useState(false);
   const [hasPassword, setHasPassword] = useState(false);
   const [passwordLast4, setPasswordLast4] = useState<string | null>(null);
@@ -47,6 +51,8 @@ export default function SmtpConfigPage() {
     setUsername(c.username);
     setFromEmail(c.fromEmail);
     setFromName(c.fromName);
+    setOtpSubject(c.otpSubject);
+    setOtpTemplate(c.otpTemplate);
     setEnabled(c.enabled);
     setHasPassword(c.hasPassword);
     setPasswordLast4(c.passwordLast4);
@@ -81,6 +87,8 @@ export default function SmtpConfigPage() {
         username: username.trim(),
         fromEmail: fromEmail.trim(),
         fromName: fromName.trim(),
+        otpSubject: otpSubject.trim(),
+        otpTemplate: otpTemplate,
         enabled,
       };
       if (password.trim()) body.password = password.trim();
@@ -184,6 +192,30 @@ export default function SmtpConfigPage() {
           <label className="block text-sm font-medium text-slate-700">
             From name
             <input value={fromName} onChange={(e) => setFromName(e.target.value)} className={inputCls} />
+          </label>
+        </div>
+
+        <div className="mt-6 rounded-md border border-slate-200 p-4">
+          <p className="text-sm font-semibold text-slate-800">2FA email OTP template</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Sent for email-based two-factor codes. Placeholders:{" "}
+            <code className="rounded bg-slate-100 px-1">{"{{code}}"}</code>{" "}
+            <code className="rounded bg-slate-100 px-1">{"{{minutes}}"}</code>{" "}
+            <code className="rounded bg-slate-100 px-1">{"{{appName}}"}</code>. HTML is allowed.
+          </p>
+          <label className="mt-3 block text-sm font-medium text-slate-700">
+            Subject
+            <input value={otpSubject} onChange={(e) => setOtpSubject(e.target.value)} className={inputCls} />
+          </label>
+          <label className="mt-3 block text-sm font-medium text-slate-700">
+            Body
+            <textarea
+              rows={5}
+              value={otpTemplate}
+              onChange={(e) => setOtpTemplate(e.target.value)}
+              placeholder="Your verification code is {{code}}. It expires in {{minutes}} minutes."
+              className={`${inputCls} font-mono`}
+            />
           </label>
         </div>
 

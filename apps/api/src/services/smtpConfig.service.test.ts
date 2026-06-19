@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeSmtpInput, toSafeSmtpConfig } from "./smtpConfig.service";
+import {
+  normalizeSmtpInput,
+  renderOtpEmail,
+  toSafeSmtpConfig,
+} from "./smtpConfig.service";
 
 describe("normalizeSmtpInput", () => {
   it("trims + defaults port and fromName", () => {
@@ -68,5 +72,30 @@ describe("toSafeSmtpConfig", () => {
     });
     expect(safe.hasPassword).toBe(false);
     expect(safe.passwordLast4).toBeNull();
+  });
+});
+
+describe("renderOtpEmail", () => {
+  it("substitutes code/minutes/appName and wraps plain text as html", () => {
+    const r = renderOtpEmail(
+      { subject: "{{appName}} code", body: "Code {{code}}, expires {{minutes}}m." },
+      { code: "123456", minutes: 5, appName: "Acme" },
+    );
+    expect(r.subject).toBe("Acme code");
+    expect(r.text).toBe("Code 123456, expires 5m.");
+    expect(r.html).toBe("<p>Code 123456, expires 5m.</p>");
+  });
+
+  it("defaults minutes=10 and appName=NexaFlow", () => {
+    const r = renderOtpEmail(
+      { subject: "x", body: "{{code}} {{minutes}} {{appName}}" },
+      { code: "999" },
+    );
+    expect(r.text).toBe("999 10 NexaFlow");
+  });
+
+  it("passes an html template body through untouched", () => {
+    const r = renderOtpEmail({ subject: "s", body: "<b>{{code}}</b>" }, { code: "42" });
+    expect(r.html).toBe("<b>42</b>");
   });
 });
