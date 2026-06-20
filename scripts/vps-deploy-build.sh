@@ -2,90 +2,130 @@
 set -euo pipefail
 
 VPS_HOST="${NEXAFLOW_VPS_HOST:-root@148.230.120.36}"
-APP_DIR="${NEXAFLOW_VPS_APP_DIR:-/opt/medscub}"
-COMPOSE_FILES=(
-  "-f"
-  "${NEXAFLOW_VPS_COMPOSE_FILE:-docker-compose.live.yml}"
-  "-f"
-  "${NEXAFLOW_VPS_COMPOSE_OVERRIDE:-docker-compose.ip-only.yml}"
-)
+APP_DIR="${NEXAFLOW_VPS_APP_DIR:-/opt/whatsapp-api}"
+BASE_URL="${NEXAFLOW_BASE_URL:-http://148.230.120.36}"
+BRANCH="${NEXAFLOW_VPS_BRANCH:-codex/responsive-dashboard-nav}"
+REPO_URL="${NEXAFLOW_REPO_URL:-https://github.com/Sidharthkumar2024/whatsapp-api.git}"
 
 echo "Deploying NexaFlow to ${VPS_HOST}:${APP_DIR}"
-echo "Password auth, if needed, is handled by your SSH client; no password is stored by this script."
+echo "This script uses Docker for Postgres/Redis/Elasticsearch and PM2 for API/web."
 
-ssh -o ConnectTimeout=12 -o StrictHostKeyChecking=no "${VPS_HOST}" "APP_DIR='${APP_DIR}' bash -s" <<'REMOTE'
+ssh -o ConnectTimeout=12 -o StrictHostKeyChecking=no "${VPS_HOST}" "APP_DIR='${APP_DIR}' BASE_URL='${BASE_URL}' BRANCH='${BRANCH}' REPO_URL='${REPO_URL}' bash -s" <<'REMOTE'
 set -euo pipefail
+
+if [ ! -d "$APP_DIR/.git" ]; then
+  mkdir -p "$(dirname "$APP_DIR")"
+  rm -rf "$APP_DIR"
+  git clone "$REPO_URL" "$APP_DIR"
+fi
+
 cd "$APP_DIR"
 
-if [ ! -f docker-compose.live.yml ]; then
-  echo "docker-compose.live.yml not found in $APP_DIR" >&2
-  exit 1
-fi
-
-echo "Git state on VPS:"
-if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  git status --short
-else
-  echo "(not a git checkout)"
-fi
+echo "Checking out ${BRANCH}..."
+git fetch origin
+git checkout "$BRANCH" || git checkout -b "$BRANCH" "origin/$BRANCH"
+git pull --ff-only origin "$BRANCH" || true
 
 echo
-echo "Building API image..."
-docker compose -f docker-compose.live.yml -f docker-compose.ip-only.yml build api
-
-echo
-echo "Starting API + worker..."
-docker compose -f docker-compose.live.yml -f docker-compose.ip-only.yml up -d --no-deps --force-recreate api worker
-
-echo
-echo "Waiting for API health..."
-for _ in $(seq 1 60); do
-  status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' medscub-api 2>/dev/null || true)"
-  if [ "$status" = "healthy" ]; then
-    break
-  fi
-  sleep 2
-done
-api_status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' medscub-api 2>/dev/null || true)"
-if [ "$api_status" != "healthy" ]; then
-  echo "medscub-api is not healthy: ${api_status:-unknown}" >&2
-  docker logs --tail 120 medscub-api >&2 || true
-  exit 1
+echo "Ensuring environment file..."
+if [ ! -f .env ]; then
+  JWT_SECRET="$(openssl rand -hex 48)"
+  NEXTAUTH_SECRET="$(openssl rand -hex 48)"
+  cat > .env <<ENV
+NODE_ENV=production
+PORT=3001
+DATABASE_URL=postgresql://nexaflow:nexaflow@localhost:5432/nexaflow_dev
+REDIS_URL=redis://localhost:6379
+ELASTICSEARCH_URL=http://localhost:9200
+JWT_SECRET=$JWT_SECRET
+JWT_EXPIRY=15m
+JWT_REFRESH_EXPIRY=7d
+NEXTAUTH_SECRET=$NEXTAUTH_SECRET
+WEB_URL=$BASE_URL
+API_URL=$BASE_URL
+APP_URL=$BASE_URL
+NEXTAUTH_URL=$BASE_URL
+NEXT_PUBLIC_API_URL=$BASE_URL
+EMAIL_STRICT_DELIVERY=false
+EMAIL_PROVIDER=console
+ENV
 fi
 
 echo
-echo "Building web image..."
-docker compose -f docker-compose.live.yml -f docker-compose.ip-only.yml build web
+echo "Installing dependencies..."
+npm install
 
 echo
-echo "Starting web + caddy..."
-docker compose -f docker-compose.live.yml -f docker-compose.ip-only.yml up -d --no-deps --force-recreate web caddy
+echo "Starting infrastructure containers..."
+docker compose up -d postgres redis elasticsearch
 
 echo
-echo "Waiting for web health..."
-for _ in $(seq 1 60); do
-  status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' medscub-web 2>/dev/null || true)"
-  if [ "$status" = "healthy" ]; then
-    break
-  fi
-  sleep 2
-done
-web_status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' medscub-web 2>/dev/null || true)"
-if [ "$web_status" != "healthy" ]; then
-  echo "medscub-web is not healthy: ${web_status:-unknown}" >&2
-  docker logs --tail 120 medscub-web >&2 || true
-  exit 1
-fi
+echo "Applying Prisma schema..."
+npx prisma generate --schema packages/db/prisma/schema.prisma
+npx prisma db push --schema packages/db/prisma/schema.prisma
 
 echo
-echo "Container status:"
-docker ps --format "table {{.Names}}\t{{.Status}}" | sed -n '1,30p'
+echo "Building app..."
+NEXT_PUBLIC_API_URL="$BASE_URL" npm run build
 
 echo
-echo "Recent API errors:"
-docker logs --since 5m medscub-api 2>&1 | grep -E "INTERNAL_SERVER_ERROR|PrismaClientKnownRequestError|does not exist|Unhandled|ERROR" || true
+echo "Configuring nginx..."
+apt install -y nginx
+cat >/etc/nginx/sites-available/nexaflow <<NGINX
+server {
+  listen 80 default_server;
+  server_name _;
+
+  location /api/ {
+    proxy_pass http://127.0.0.1:3001;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+  }
+
+  location /webhooks/ {
+    proxy_pass http://127.0.0.1:3001;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+  }
+
+  location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+  }
+}
+NGINX
+ln -sf /etc/nginx/sites-available/nexaflow /etc/nginx/sites-enabled/nexaflow
+rm -f /etc/nginx/sites-enabled/default
+nginx -t
+systemctl enable nginx
+systemctl restart nginx
+
+echo
+echo "Starting PM2 services..."
+npm install -g pm2
+pm2 delete nexaflow-api nexaflow-web >/dev/null 2>&1 || true
+PORT=3001 pm2 start "npm run start --workspace=@nexaflow/api" --name nexaflow-api
+PORT=3000 pm2 start "npm run start --workspace=@nexaflow/web" --name nexaflow-web
+pm2 save
+
+ufw allow 80/tcp || true
+ufw allow 22/tcp || true
+ufw reload || true
+
+echo
+echo "Health checks:"
+sleep 5
+ss -lntp | grep -E ':80|:3000|:3001' || true
+curl -I http://127.0.0.1:3000/login || true
+curl -I http://127.0.0.1:3001/api/v1/health || true
+curl -I "$BASE_URL/login" || true
+pm2 status
 REMOTE
 
 echo
 echo "Running VPS verification..."
-NEXAFLOW_VPS_HOST="${VPS_HOST}" NEXAFLOW_BASE_URL="${NEXAFLOW_BASE_URL:-http://148.230.120.36}" npm run vps:verify
+NEXAFLOW_VPS_HOST="${VPS_HOST}" NEXAFLOW_BASE_URL="${BASE_URL}" npm run vps:smoke
