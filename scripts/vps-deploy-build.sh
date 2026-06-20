@@ -28,28 +28,40 @@ git pull --ff-only origin "$BRANCH" || true
 
 echo
 echo "Ensuring environment file..."
-if [ ! -f .env ]; then
-  JWT_SECRET="$(openssl rand -hex 48)"
-  NEXTAUTH_SECRET="$(openssl rand -hex 48)"
-  cat > .env <<ENV
-NODE_ENV=production
-PORT=3001
-DATABASE_URL=postgresql://nexaflow:nexaflow@localhost:5432/nexaflow_dev
-REDIS_URL=redis://localhost:6379
-ELASTICSEARCH_URL=http://localhost:9200
-JWT_SECRET=$JWT_SECRET
-JWT_EXPIRY=15m
-JWT_REFRESH_EXPIRY=7d
-NEXTAUTH_SECRET=$NEXTAUTH_SECRET
-WEB_URL=$BASE_URL
-API_URL=$BASE_URL
-APP_URL=$BASE_URL
-NEXTAUTH_URL=$BASE_URL
-NEXT_PUBLIC_API_URL=$BASE_URL
-EMAIL_STRICT_DELIVERY=false
-EMAIL_PROVIDER=console
-ENV
-fi
+touch .env
+
+ensure_env_key() {
+  key="$1"
+  value="$2"
+  if ! grep -Eq "^${key}=.+" .env; then
+    sed -i "/^${key}=/d" .env
+    printf "%s=%s\n" "$key" "$value" >> .env
+  fi
+}
+
+upsert_env_key() {
+  key="$1"
+  value="$2"
+  sed -i "/^${key}=/d" .env
+  printf "%s=%s\n" "$key" "$value" >> .env
+}
+
+ensure_env_key JWT_SECRET "$(openssl rand -hex 48)"
+ensure_env_key NEXTAUTH_SECRET "$(openssl rand -hex 48)"
+ensure_env_key DATABASE_URL "postgresql://nexaflow:nexaflow@localhost:5432/nexaflow_dev"
+ensure_env_key REDIS_URL "redis://localhost:6379"
+ensure_env_key ELASTICSEARCH_URL "http://localhost:9200"
+ensure_env_key JWT_EXPIRY "15m"
+ensure_env_key JWT_REFRESH_EXPIRY "7d"
+ensure_env_key EMAIL_STRICT_DELIVERY "false"
+ensure_env_key EMAIL_PROVIDER "console"
+upsert_env_key NODE_ENV "production"
+upsert_env_key PORT "3001"
+upsert_env_key WEB_URL "$BASE_URL"
+upsert_env_key API_URL "$BASE_URL"
+upsert_env_key APP_URL "$BASE_URL"
+upsert_env_key NEXTAUTH_URL "$BASE_URL"
+upsert_env_key NEXT_PUBLIC_API_URL "$BASE_URL"
 
 echo
 echo "Installing dependencies..."
