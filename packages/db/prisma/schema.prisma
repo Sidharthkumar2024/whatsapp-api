@@ -897,6 +897,19 @@ enum TwoFactorMethod {
   EMAIL
 }
 
+// Single-use 2FA recovery codes (hashed). Issued when 2FA is enabled; one is
+// consumed when a user logs in with it instead of their TOTP/email code.
+model TwoFactorRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
 model User {
   id               String     @id @default(cuid())
   email            String
@@ -912,6 +925,7 @@ model User {
   emailOtpCodeHash  String?
   emailOtpExpiresAt DateTime?
   emailOtpAttempts  Int       @default(0)
+  twoFactorRecoveryCodes TwoFactorRecoveryCode[]
 
   // Multi-tenant scoping
   tenantId String?

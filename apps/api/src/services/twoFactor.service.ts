@@ -140,6 +140,12 @@ export interface TwoFactorStatus {
   enabled: boolean;
   pending: boolean;
   method: "TOTP" | "EMAIL";
+  recoveryCodesRemaining: number;
+}
+
+/** Returned when 2FA is enabled — carries the one-time-visible recovery codes. */
+export interface EnableResult extends TwoFactorStatus {
+  recoveryCodes: string[];
 }
 
 export async function getStatus(userId: string): Promise<TwoFactorStatus> {
@@ -158,10 +164,14 @@ export async function getStatus(userId: string): Promise<TwoFactorStatus> {
     (user.twoFactorMethod === "EMAIL"
       ? Boolean(user.emailOtpExpiresAt)
       : Boolean(user.twoFactorSecret));
+  const recoveryCodesRemaining = user.twoFactorEnabled
+    ? await prisma.twoFactorRecoveryCode.count({ where: { userId, usedAt: null } })
+    : 0;
   return {
     enabled: user.twoFactorEnabled,
     pending,
     method: user.twoFactorMethod,
+    recoveryCodesRemaining,
   };
 }
 
@@ -200,14 +210,23 @@ export async function beginEnrollment(userId: string): Promise<EnrollmentChallen
 export async function confirmEnrollment(
   userId: string,
   token: string,
-): Promise<TwoFactorStatus> {
+): Promise<EnableResult> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { twoFactorSecret: true, twoFactorEnabled: true },
   });
   if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
   if (user.twoFactorEnabled) {
-    return { enabled: true, pending: false, method: "TOTP" };
+    const remaining = await prisma.twoFactorRecoveryCode.count({
+      where: { userId, usedAt: null },
+    });
+    return {
+      enabled: true,
+      pending: false,
+      method: "TOTP",
+      recoveryCodesRemaining: remaining,
+      recoveryCodes: [],
+    };
   }
   if (!user.twoFactorSecret) {
     throw new ApiError(
@@ -224,7 +243,14 @@ export async function confirmEnrollment(
     where: { id: userId },
     data: { twoFactorEnabled: true, twoFactorMethod: "TOTP" },
   });
-  return { enabled: true, pending: false, method: "TOTP" };
+  const recoveryCodes = await issueRecoveryCodes(userId);
+  return {
+    enabled: true,
+    pending: false,
+    method: "TOTP",
+    recoveryCodesRemaining: recoveryCodes.length,
+    recoveryCodes,
+  };
 }
 
 /** Disable 2FA after verifying a current code; clears the secret. */
@@ -238,10 +264,10 @@ export async function disable(
   });
   if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
   if (!user.twoFactorEnabled) {
-    return { enabled: false, pending: false, method: "TOTP" };
+    return { enabled: false, pending: false, method: "TOTP", recoveryCodesRemaining: 0 };
   }
-  // verifyUserToken is method-aware (TOTP code or emailed OTP) and consumes
-  // the email code on success.
+  // verifyUserToken is method-aware (TOTP code, emailed OTP, or a recovery
+  // code) and consumes the email code / recovery code on success.
   if (!(await verifyUserToken(userId, token))) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid verification code.");
   }
@@ -256,7 +282,8 @@ export async function disable(
       emailOtpAttempts: 0,
     },
   });
-  return { enabled: false, pending: false, method: "TOTP" };
+  await prisma.twoFactorRecoveryCode.deleteMany({ where: { userId } });
+  return { enabled: false, pending: false, method: "TOTP", recoveryCodesRemaining: 0 };
 }
 
 /**
@@ -277,9 +304,15 @@ export async function verifyUserToken(
     },
   });
   if (!user || !user.twoFactorEnabled) return true;
-  if (user.twoFactorMethod === "EMAIL") return verifyEmailOtp(userId, token);
+  const candidate = (token ?? "").trim();
+  // A 6-digit value is a primary-factor code; anything else is treated as a
+  // recovery code (which is consumed on a match).
+  if (!/^\d{6}$/.test(candidate)) {
+    return consumeRecoveryCode(userId, candidate);
+  }
+  if (user.twoFactorMethod === "EMAIL") return verifyEmailOtp(userId, candidate);
   if (!user.twoFactorSecret) return true;
-  return verifyTotp(decryptToken(user.twoFactorSecret), token);
+  return verifyTotp(decryptToken(user.twoFactorSecret), candidate);
 }
 
 export type TwoFactorGate = "not_required" | "code_required" | "invalid_code" | "ok";
@@ -447,13 +480,24 @@ export async function beginEmailEnrollment(userId: string): Promise<void> {
 export async function confirmEmailEnrollment(
   userId: string,
   code: string,
-): Promise<TwoFactorStatus> {
+): Promise<EnableResult> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { twoFactorEnabled: true },
   });
   if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
-  if (user.twoFactorEnabled) return { enabled: true, pending: false, method: "EMAIL" };
+  if (user.twoFactorEnabled) {
+    const remaining = await prisma.twoFactorRecoveryCode.count({
+      where: { userId, usedAt: null },
+    });
+    return {
+      enabled: true,
+      pending: false,
+      method: "EMAIL",
+      recoveryCodesRemaining: remaining,
+      recoveryCodes: [],
+    };
+  }
   if (!(await verifyEmailOtp(userId, code))) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
@@ -465,7 +509,14 @@ export async function confirmEmailEnrollment(
     where: { id: userId },
     data: { twoFactorEnabled: true, twoFactorMethod: "EMAIL" },
   });
-  return { enabled: true, pending: false, method: "EMAIL" };
+  const recoveryCodes = await issueRecoveryCodes(userId);
+  return {
+    enabled: true,
+    pending: false,
+    method: "EMAIL",
+    recoveryCodesRemaining: recoveryCodes.length,
+    recoveryCodes,
+  };
 }
 
 /** Explicit (re)send for the current user — only valid when EMAIL is the method. */
@@ -492,4 +543,76 @@ export async function maybeSendLoginOtp(userId: string): Promise<void> {
   });
   if (!user || !user.twoFactorEnabled || user.twoFactorMethod !== "EMAIL") return;
   await issueAndSendEmailOtp(userId);
+}
+
+// =====================================================================
+// 2FA recovery codes — single-use fallbacks shown once at enable time and
+// stored hashed. Logging in with one (instead of a TOTP / email code)
+// consumes it, so losing the device no longer means losing the account.
+// =====================================================================
+
+const RECOVERY_CODE_COUNT = 10;
+
+/** Generate N formatted recovery codes (e.g. "a1b2c-d3e4f"). Plaintext — show once. */
+export function generateRecoveryCodes(count = RECOVERY_CODE_COUNT): string[] {
+  const codes: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const hex = randomBytes(5).toString("hex"); // 10 hex chars
+    codes.push(`${hex.slice(0, 5)}-${hex.slice(5)}`);
+  }
+  return codes;
+}
+
+/** Normalize input: lowercase + strip non-alphanumerics (dash/space tolerant). */
+export function normalizeRecoveryCode(input: string): string {
+  return (input ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** SHA-256 of the normalized code — codes are stored hashed, never raw. */
+export function hashRecoveryCode(input: string): string {
+  return createHash("sha256").update(normalizeRecoveryCode(input)).digest("hex");
+}
+
+/** Replace any existing recovery codes with a fresh set; returns the plaintext. */
+export async function issueRecoveryCodes(userId: string): Promise<string[]> {
+  const codes = generateRecoveryCodes();
+  await prisma.twoFactorRecoveryCode.deleteMany({ where: { userId } });
+  await prisma.twoFactorRecoveryCode.createMany({
+    data: codes.map((c) => ({ userId, codeHash: hashRecoveryCode(c) })),
+  });
+  return codes;
+}
+
+/** Regenerate recovery codes (invalidates the old set). Requires 2FA enabled. */
+export async function regenerateRecoveryCodes(userId: string): Promise<string[]> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { twoFactorEnabled: true },
+  });
+  if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
+  if (!user.twoFactorEnabled) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Enable two-factor authentication before generating recovery codes.",
+    );
+  }
+  return issueRecoveryCodes(userId);
+}
+
+/** Consume one matching unused recovery code; true if one was spent. */
+async function consumeRecoveryCode(userId: string, input: string): Promise<boolean> {
+  if (!normalizeRecoveryCode(input)) return false;
+  const codeHash = hashRecoveryCode(input);
+  const match = await prisma.twoFactorRecoveryCode.findFirst({
+    where: { userId, codeHash, usedAt: null },
+    select: { id: true },
+  });
+  if (!match) return false;
+  // Mark used; the usedAt filter guards against a double-spend race.
+  const res = await prisma.twoFactorRecoveryCode.updateMany({
+    where: { id: match.id, usedAt: null },
+    data: { usedAt: new Date() },
+  });
+  return res.count === 1;
 }

@@ -14,6 +14,11 @@ interface TwoFactorStatus {
   enabled: boolean;
   pending: boolean;
   method: "TOTP" | "EMAIL";
+  recoveryCodesRemaining: number;
+}
+
+interface EnableResult extends TwoFactorStatus {
+  recoveryCodes: string[];
 }
 
 interface EnrollmentChallenge {
@@ -30,6 +35,7 @@ export default function SecurityPage() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [emailEnrolling, setEmailEnrolling] = useState(false);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
 
   async function refresh() {
     try {
@@ -63,10 +69,11 @@ export default function SecurityPage() {
     setBusy(true);
     setErr(null);
     try {
-      const next = await api.post<TwoFactorStatus>("/api/v1/2fa/enroll/confirm", { token: code.trim() });
+      const next = await api.post<EnableResult>("/api/v1/2fa/enroll/confirm", { token: code.trim() });
       setStatus(next);
       setChallenge(null);
       setCode("");
+      if (next.recoveryCodes?.length) setRecoveryCodes(next.recoveryCodes);
       setNotice("Two-factor authentication is now enabled.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Invalid verification code.");
@@ -95,12 +102,13 @@ export default function SecurityPage() {
     setBusy(true);
     setErr(null);
     try {
-      const next = await api.post<TwoFactorStatus>("/api/v1/2fa/enroll/email/confirm", {
+      const next = await api.post<EnableResult>("/api/v1/2fa/enroll/email/confirm", {
         token: code.trim(),
       });
       setStatus(next);
       setEmailEnrolling(false);
       setCode("");
+      if (next.recoveryCodes?.length) setRecoveryCodes(next.recoveryCodes);
       setNotice("Email two-factor authentication is now enabled.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Invalid verification code.");
@@ -117,6 +125,30 @@ export default function SecurityPage() {
       setNotice("A new code has been emailed.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to resend code.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function regenerateRecoveryCodes() {
+    if (
+      !window.confirm(
+        "Generate a new set of recovery codes? Your existing codes will stop working.",
+      )
+    )
+      return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const data = await api.post<{ recoveryCodes: string[] }>(
+        "/api/v1/2fa/recovery-codes/regenerate",
+        {},
+      );
+      setRecoveryCodes(data.recoveryCodes);
+      await refresh();
+      setNotice("New recovery codes generated — save them now.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to regenerate recovery codes.");
     } finally {
       setBusy(false);
     }
@@ -201,6 +233,63 @@ export default function SecurityPage() {
             {status?.enabled ? "ON" : "OFF"}
           </span>
         </div>
+
+        {recoveryCodes && (
+          <div className="mt-5 rounded-md border border-amber-300 bg-amber-50 p-4">
+            <div className="text-sm font-semibold text-amber-900">Save your recovery codes</div>
+            <p className="mt-1 text-xs text-amber-800">
+              Store these somewhere safe. Each works once if you lose access to your
+              {status?.method === "EMAIL" ? " email" : " authenticator"}. They won&apos;t be
+              shown again.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2 font-mono text-sm text-slate-900">
+              {recoveryCodes.map((c) => (
+                <div
+                  key={c}
+                  className="rounded border border-amber-200 bg-white px-2 py-1 text-center tracking-widest"
+                >
+                  {c}
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(recoveryCodes.join("\n"));
+                  setNotice("Recovery codes copied to clipboard.");
+                }}
+                className="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                Copy all
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecoveryCodes(null)}
+                className="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+              >
+                I&apos;ve saved them
+              </button>
+            </div>
+          </div>
+        )}
+
+        {status?.enabled && !recoveryCodes && (
+          <div className="mt-4 flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+            <span className="text-xs text-slate-600">
+              {status.recoveryCodesRemaining} recovery code
+              {status.recoveryCodesRemaining === 1 ? "" : "s"} remaining
+            </span>
+            <button
+              type="button"
+              onClick={() => void regenerateRecoveryCodes()}
+              disabled={busy}
+              className="text-xs font-semibold text-emerald-700 hover:underline disabled:opacity-50"
+            >
+              Regenerate
+            </button>
+          </div>
+        )}
 
         {!status?.enabled && !challenge && !emailEnrolling && (
           <div className="mt-5 flex flex-wrap gap-2">

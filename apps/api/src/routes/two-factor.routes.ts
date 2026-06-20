@@ -9,6 +9,7 @@ import {
   confirmEmailEnrollment,
   disable,
   getStatus,
+  regenerateRecoveryCodes,
   sendEmailOtpForUser,
 } from "../services/twoFactor.service";
 
@@ -21,6 +22,11 @@ router.use(requireAuth);
 
 const tokenSchema = z.object({
   token: z.string().trim().regex(/^\d{6}$/, "A 6-digit code is required."),
+});
+
+// Disable accepts either a 6-digit primary code or a recovery code.
+const codeOrRecoverySchema = z.object({
+  token: z.string().trim().min(6).max(32),
 });
 
 router.get("/status", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
@@ -101,7 +107,7 @@ router.post("/enroll/email/confirm", async (req: RequestWithAuth, res: Response,
 
 router.post("/disable", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const { token } = tokenSchema.parse(req.body);
+    const { token } = codeOrRecoverySchema.parse(req.body);
     const data = await disable(req.userId!, token);
     await logAudit({
       tenantId: req.tenantId!,
@@ -112,6 +118,24 @@ router.post("/disable", async (req: RequestWithAuth, res: Response, next: NextFu
       ...extractRequestMeta(req),
     });
     res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Regenerate recovery codes (invalidates the prior set). Returned once.
+router.post("/recovery-codes/regenerate", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const recoveryCodes = await regenerateRecoveryCodes(req.userId!);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "TWO_FACTOR_RECOVERY_REGENERATED",
+      resource: "User",
+      resourceId: req.userId!,
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: { recoveryCodes } });
   } catch (err) {
     next(err);
   }

@@ -51,7 +51,7 @@ const loginSchema = z.object({
   email: z.string().email("Invalid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   // Optional TOTP code; required only when the account has 2FA enabled.
-  twoFactorCode: z.string().trim().max(10).optional(),
+  twoFactorCode: z.string().trim().max(32).optional(),
 });
 
 const signupSchema = z.object({

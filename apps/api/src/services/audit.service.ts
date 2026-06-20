@@ -33,7 +33,8 @@ export type AuditAction =
   | "PROPOSAL_STATUS_CHANGED"
   | "SECRET_REVEAL"
   | "TWO_FACTOR_ENABLED"
-  | "TWO_FACTOR_DISABLED";
+  | "TWO_FACTOR_DISABLED"
+  | "TWO_FACTOR_RECOVERY_REGENERATED";
 
 export interface AuditInput {
   tenantId: string;

@@ -6,8 +6,11 @@ import {
   evaluateEmailOtp,
   gateTwoFactor,
   generateNumericOtp,
+  generateRecoveryCodes,
   generateSecret,
   hashOtp,
+  hashRecoveryCode,
+  normalizeRecoveryCode,
   totp,
   verifyTotp,
 } from "./twoFactor.service";
@@ -135,5 +138,26 @@ describe("email OTP", () => {
     it("returns 'locked' once attempts hit the cap (even for a correct code)", () => {
       expect(evaluateEmailOtp({ ...live, attempts: 5 }, "123456", now)).toBe("locked");
     });
+  });
+});
+
+describe("recovery codes", () => {
+  it("generates the requested count, all unique and well-formed", () => {
+    const codes = generateRecoveryCodes();
+    expect(codes).toHaveLength(10);
+    expect(new Set(codes).size).toBe(10);
+    for (const c of codes) expect(c).toMatch(/^[0-9a-f]{5}-[0-9a-f]{5}$/);
+    expect(generateRecoveryCodes(3)).toHaveLength(3);
+  });
+
+  it("normalizes formatting (case, dashes, spaces)", () => {
+    expect(normalizeRecoveryCode("AB12c-DE34f")).toBe("ab12cde34f");
+    expect(normalizeRecoveryCode("  a1 b2 ")).toBe("a1b2");
+  });
+
+  it("hashes deterministically and ignores formatting", () => {
+    expect(hashRecoveryCode("ab12c-de34f")).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashRecoveryCode("ab12c-de34f")).toBe(hashRecoveryCode("AB12C DE34F"));
+    expect(hashRecoveryCode("ab12c-de34f")).not.toBe(hashRecoveryCode("00000-00000"));
   });
 });
