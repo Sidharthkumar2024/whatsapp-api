@@ -29,6 +29,21 @@ interface ConnectedAccount {
   linkedAt: string;
 }
 
+interface LoginActivity {
+  id: string;
+  action: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  at: string;
+}
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  LOGIN: "Signed in",
+  LOGIN_FAILED: "Failed sign-in",
+  LOGIN_THROTTLED: "Sign-in throttled",
+  LOGOUT: "Signed out",
+};
+
 interface EnrollmentChallenge {
   secret: string;
   otpauthUrl: string;
@@ -45,6 +60,7 @@ export default function SecurityPage() {
   const [emailEnrolling, setEmailEnrolling] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
+  const [activity, setActivity] = useState<LoginActivity[]>([]);
 
   async function refresh() {
     try {
@@ -58,6 +74,14 @@ export default function SecurityPage() {
   async function loadAccounts() {
     try {
       setAccounts(await api.get<ConnectedAccount[]>("/api/v1/auth/connected-accounts"));
+    } catch {
+      // non-fatal — leave the list empty
+    }
+  }
+
+  async function loadActivity() {
+    try {
+      setActivity(await api.get<LoginActivity[]>("/api/v1/auth/login-activity"));
     } catch {
       // non-fatal — leave the list empty
     }
@@ -88,6 +112,7 @@ export default function SecurityPage() {
     if (!user) return;
     void refresh();
     void loadAccounts();
+    void loadActivity();
   }, [user]);
 
   async function beginEnroll() {
@@ -497,6 +522,34 @@ export default function SecurityPage() {
           </ul>
         )}
       </section>
+
+      {activity.length > 0 && (
+        <section className="mt-6 max-w-xl rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="font-semibold text-slate-950">Recent sign-in activity</div>
+          <p className="mt-1 text-sm text-slate-500">
+            Recent authentication events on your account. See something you don&apos;t
+            recognize? Change your password and review your two-factor settings.
+          </p>
+          <ul className="mt-4 divide-y divide-slate-100">
+            {activity.map((a) => (
+              <li key={a.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-900">
+                    {ACTIVITY_LABELS[a.action] ?? a.action}
+                  </div>
+                  <div className="truncate text-xs text-slate-500">
+                    {a.ipAddress ?? "unknown IP"}
+                    {a.userAgent ? ` · ${a.userAgent}` : ""}
+                  </div>
+                </div>
+                <time className="shrink-0 text-xs text-slate-400" dateTime={a.at}>
+                  {new Date(a.at).toLocaleString()}
+                </time>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </DashboardShell>
   );
 }

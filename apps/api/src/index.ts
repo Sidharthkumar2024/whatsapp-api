@@ -89,6 +89,7 @@ import adminGoogleConfigRoutes from "./routes/admin-google-config.routes";
 import adminGoogleLoginRoutes from "./routes/admin-google-login.routes";
 import googleAuthRoutes from "./routes/google-auth.routes";
 import connectedAccountsRoutes from "./routes/connected-accounts.routes";
+import loginActivityRoutes from "./routes/login-activity.routes";
 import adminSmtpRoutes from "./routes/admin-smtp.routes";
 import adminAiTemplateCategoriesRoutes from "./routes/admin-ai-template-categories.routes";
 import adminAiRoutingRoutes from "./routes/admin-ai-routing.routes";
@@ -356,6 +357,7 @@ app.get(["/ready", "/api/v1/ready"], async (_req: Request, res: Response) => {
 
 app.use("/api/v1/auth/google", googleAuthRoutes);
 app.use("/api/v1/auth/connected-accounts", connectedAccountsRoutes);
+app.use("/api/v1/auth/login-activity", loginActivityRoutes);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/pricing", pricingRoutes);
 app.use("/api/v1/billing", billingRoutes);
