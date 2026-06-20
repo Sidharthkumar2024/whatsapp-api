@@ -132,9 +132,9 @@ function checkSsh() {
       sshHost,
       [
         'set -e',
-        'docker ps --format "{{.Names}} {{.Status}}"',
+        'pm2 status --no-color || true',
         'echo "--- recent api errors ---"',
-        'docker logs --since 3m medscub-api 2>&1 | grep -E "INTERNAL_SERVER_ERROR|PrismaClientKnownRequestError|does not exist|Unhandled|ERROR" || true',
+        'pm2 logs nexaflow-api --lines 120 --nostream 2>&1 | grep -E "INTERNAL_SERVER_ERROR|PrismaClientKnownRequestError|does not exist|Unhandled|ERROR|JWT_SECRET|Cannot find module" || true',
       ].join('; '),
     ],
     { encoding: 'utf8' },
@@ -151,7 +151,7 @@ function checkSsh() {
 
   const recentErrors = output.split('--- recent api errors ---')[1]?.trim();
   if (recentErrors) {
-    failures.push(`recent medscub-api errors found:\n${recentErrors}`);
+    failures.push(`recent API errors found:\n${recentErrors}`);
   }
 }
 
