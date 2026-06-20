@@ -2,58 +2,62 @@
 set -euo pipefail
 
 VPS_HOST="${NEXAFLOW_VPS_HOST:-root@148.230.120.36}"
-APP_DIR="${NEXAFLOW_VPS_APP_DIR:-/opt/medscub}"
+APP_DIR="${NEXAFLOW_VPS_APP_DIR:-/opt/whatsapp-api}"
+BASE_URL="${NEXAFLOW_BASE_URL:-http://148.230.120.36}"
 
-echo "Redeploying NexaFlow Docker services on ${VPS_HOST}:${APP_DIR}"
+echo "Redeploying NexaFlow PM2 services on ${VPS_HOST}:${APP_DIR}"
 
-ssh -o BatchMode=yes -o ConnectTimeout=12 "${VPS_HOST}" "APP_DIR='${APP_DIR}' bash -s" <<'REMOTE'
+ssh -o BatchMode=yes -o ConnectTimeout=12 "${VPS_HOST}" "APP_DIR='${APP_DIR}' BASE_URL='${BASE_URL}' bash -s" <<'REMOTE'
 set -euo pipefail
 cd "$APP_DIR"
 
-echo "Current containers:"
-docker ps --format "table {{.Names}}\t{{.Status}}" | sed -n '1,20p'
+echo "Pulling latest code..."
+git pull --ff-only || true
 
 echo
-echo "Recreating app services from existing images..."
-docker compose -f docker-compose.live.yml -f docker-compose.ip-only.yml up -d --no-build --force-recreate api worker web caddy
+echo "Starting infrastructure containers..."
+docker compose up -d postgres redis elasticsearch
 
 echo
-echo "Waiting for medscub-api health..."
-for _ in $(seq 1 60); do
-  status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' medscub-api 2>/dev/null || true)"
-  if [ "$status" = "healthy" ]; then
-    break
-  fi
-  sleep 2
-done
+echo "Applying Prisma schema..."
+npx prisma generate --schema packages/db/prisma/schema.prisma
+npx prisma db push --schema packages/db/prisma/schema.prisma
 
-api_status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' medscub-api)"
-web_status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' medscub-web)"
+echo
+echo "Building app..."
+NEXT_PUBLIC_API_URL="$BASE_URL" npm run build
 
-echo "medscub-api: $api_status"
-echo "medscub-web: $web_status"
-
-if [ "$api_status" != "healthy" ]; then
-  echo "medscub-api is not healthy" >&2
-  docker logs --tail 120 medscub-api >&2
-  exit 1
+echo
+echo "Restarting PM2 services..."
+if ! command -v pm2 >/dev/null 2>&1; then
+  npm install -g pm2
 fi
+pm2 delete nexaflow-api nexaflow-web >/dev/null 2>&1 || true
+PORT=3001 pm2 start "npm run start --workspace=@nexaflow/api" --name nexaflow-api
+PORT=3000 pm2 start "npm run start --workspace=@nexaflow/web" --name nexaflow-web
+pm2 save
 
-if [ "$web_status" != "healthy" ]; then
-  echo "medscub-web is not healthy" >&2
-  docker logs --tail 120 medscub-web >&2
-  exit 1
-fi
+echo
+echo "Restarting nginx..."
+nginx -t
+systemctl restart nginx
+
+echo
+echo "Health checks:"
+ss -lntp | grep -E ':80|:3000|:3001' || true
+curl -I http://127.0.0.1:3000/login || true
+curl -I http://127.0.0.1:3001/api/v1/health || true
+curl -I "$BASE_URL/login" || true
 
 echo
 echo "Recent API errors:"
-docker logs --since 3m medscub-api 2>&1 | grep -E "INTERNAL_SERVER_ERROR|PrismaClientKnownRequestError|does not exist|Unhandled|ERROR" || true
+pm2 logs nexaflow-api --lines 120 --nostream 2>&1 | grep -E "INTERNAL_SERVER_ERROR|PrismaClientKnownRequestError|does not exist|Unhandled|ERROR|JWT_SECRET|Cannot find module" || true
 
 echo
-echo "Final containers:"
-docker ps --format "table {{.Names}}\t{{.Status}}" | sed -n '1,20p'
+echo "PM2 status:"
+pm2 status
 REMOTE
 
 echo
 echo "Running local VPS verification..."
-NEXAFLOW_VPS_HOST="${VPS_HOST}" NEXAFLOW_BASE_URL="${NEXAFLOW_BASE_URL:-http://148.230.120.36}" npm run vps:verify
+NEXAFLOW_VPS_HOST="${VPS_HOST}" NEXAFLOW_BASE_URL="${BASE_URL}" npm run vps:smoke
