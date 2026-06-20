@@ -6,8 +6,5 @@
   "outputDirectory": "apps/web/.next",
   "env": {
     "NEXT_IGNORE_INCORRECT_LOCKFILE": "1"
-  },
-  "buildEnvironment": {
-    "NODE_VERSION": "20"
   }
 }
