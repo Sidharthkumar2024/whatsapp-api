@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
+import { ReportsTabs } from "../../../src/components/ReportsTabs";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 
@@ -53,6 +54,7 @@ export default function ReportsOverviewPage() {
           A live snapshot of your open conversations.
         </p>
       </div>
+      <ReportsTabs />
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
