@@ -2,10 +2,10 @@
 
 import { spawnSync } from 'node:child_process';
 
-const baseUrl = normalizeBaseUrl(process.env.NEXAFLOW_BASE_URL || 'http://187.127.172.138');
+const baseUrl = normalizeBaseUrl(process.env.NEXAFLOW_BASE_URL || 'http://148.230.120.36');
 const adminEmail = process.env.NEXAFLOW_ADMIN_EMAIL;
 const adminPassword = process.env.NEXAFLOW_ADMIN_PASSWORD;
-const sshHost = process.env.NEXAFLOW_VPS_HOST || 'root@187.127.172.138';
+const sshHost = process.env.NEXAFLOW_VPS_HOST || 'root@148.230.120.36';
 const skipSsh = process.env.NEXAFLOW_SKIP_SSH === '1';
 
 const publicRoutes = [
