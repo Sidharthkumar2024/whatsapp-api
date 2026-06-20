@@ -250,6 +250,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
       {
+        href: "/reports/overview",
+        label: "Inbox Reports",
+        icon: BarChart3,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+        activeRoutes: ["/reports"],
+      },
+      {
         href: "/dashboard/integrations",
         label: "Integrations",
         icon: Plug,
