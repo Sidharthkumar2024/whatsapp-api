@@ -10,7 +10,7 @@
     "build": "tsc",
     "start": "DOTENV_CONFIG_PATH=../../.env tsx dist/index.js",
     "lint": "eslint src --ext .ts",
-    "test": "vitest"
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.16.0",
