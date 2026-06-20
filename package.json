@@ -16,7 +16,9 @@
     "vps:smoke": "node scripts/vps-smoke-check.mjs",
     "vps:schema-check": "node scripts/vps-schema-gap-check.mjs",
     "vps:verify": "npm run vps:schema-check && npm run vps:smoke",
-    "vps:redeploy": "bash scripts/vps-redeploy-no-build.sh"
+    "vps:redeploy": "bash scripts/vps-redeploy-no-build.sh",
+    "vps:deploy": "bash scripts/vps-deploy-build.sh",
+    "vps:preflight": "node scripts/vps-preflight.mjs"
   },
   "keywords": [
     "whatsapp",
