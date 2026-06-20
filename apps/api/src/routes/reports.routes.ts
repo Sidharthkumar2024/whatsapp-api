@@ -9,6 +9,7 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { getConversationOverview } from "../services/reportsOverview.service";
 import { getSlaReport } from "../services/reportsSla.service";
+import { getConversationsReport } from "../services/reportsConversations.service";
 
 const router = Router();
 router.use(requireAuth);
@@ -42,6 +43,26 @@ router.get("/sla", async (req: RequestWithAuth, res: Response, next: NextFunctio
     const days = daysSchema.parse(req.query.days ?? 7);
     const since = new Date(Date.now() - days * 86_400_000);
     res.json({ success: true, data: { ...(await getSlaReport(req.tenantId, since)), days } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/conversations", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    const days = daysSchema.parse(req.query.days ?? 7);
+    const since = new Date(Date.now() - days * 86_400_000);
+    res.json({
+      success: true,
+      data: { ...(await getConversationsReport(req.tenantId, since)), days },
+    });
   } catch (err) {
     next(err);
   }
