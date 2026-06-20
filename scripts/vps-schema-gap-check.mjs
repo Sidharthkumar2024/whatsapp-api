@@ -3,8 +3,8 @@
 import { spawnSync } from 'node:child_process';
 
 const sshHost = process.env.NEXAFLOW_VPS_HOST || 'root@148.230.120.36';
-const appDir = process.env.NEXAFLOW_VPS_APP_DIR || '/opt/medscub';
-const postgresContainer = process.env.NEXAFLOW_POSTGRES_CONTAINER || 'medscub-postgres';
+const appDir = process.env.NEXAFLOW_VPS_APP_DIR || '/opt/whatsapp-api';
+const postgresContainer = process.env.NEXAFLOW_POSTGRES_CONTAINER || 'nexaflow-postgres';
 const postgresUser = process.env.NEXAFLOW_POSTGRES_USER || 'nexaflow';
 const postgresDb = process.env.NEXAFLOW_POSTGRES_DB || 'nexaflow_dev';
 
