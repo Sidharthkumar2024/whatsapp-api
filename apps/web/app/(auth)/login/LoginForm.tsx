@@ -1,9 +1,9 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { login, resendVerification, ApiClientError } from "../../../src/lib/api";
+import { login, resendVerification, ApiClientError, API_BASE } from "../../../src/lib/api";
 import { roleHome } from "../../../src/hooks/useAuth";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import {
@@ -47,6 +47,16 @@ function explainLoginError(err: unknown): LoginError {
   };
 }
 
+const GOOGLE_LOGIN_ERRORS: Record<string, string> = {
+  google_disabled: "Google sign-in isn't enabled for this workspace.",
+  google_denied: "Google sign-in was cancelled.",
+  google_state: "Google sign-in expired. Please try again.",
+  google_unverified: "Your Google email address isn't verified.",
+  google_domain: "Your Google account's domain isn't allowed here.",
+  google_no_account: "No account matches that Google email. Ask an admin to invite you first.",
+  account_suspended: "This account is suspended. Contact support.",
+};
+
 export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
   const router = useRouter();
   const { t } = useI18n();
@@ -56,6 +66,17 @@ export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
   const [resendDone, setResendDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [resendBusy, setResendBusy] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void fetch(`${API_BASE}/api/v1/auth/google/enabled`)
+      .then((r) => r.json())
+      .then((j) => setGoogleEnabled(Boolean(j?.data?.enabled)))
+      .catch(() => undefined);
+    const code = new URLSearchParams(window.location.search).get("error");
+    if (code && GOOGLE_LOGIN_ERRORS[code]) setGoogleError(GOOGLE_LOGIN_ERRORS[code]);
+  }, []);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -97,6 +118,12 @@ export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
           {billingIntent.plan
             ? t("auth.login.continueWithPlan", { plan: billingIntent.plan })
             : t("auth.login.continueAfter")}
+        </div>
+      )}
+
+      {googleError && (
+        <div role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {googleError}
         </div>
       )}
 
@@ -165,6 +192,28 @@ export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
           {busy ? t("auth.login.submitting") : t("auth.login.submit")}
         </button>
       </form>
+
+      {googleEnabled && (
+        <>
+          <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-wide text-slate-400">
+            <span className="h-px flex-1 bg-slate-200" />
+            or
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
+          <a
+            href={`${API_BASE}/api/v1/auth/google/start`}
+            className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.71-1.57 2.68-3.89 2.68-6.62z" />
+              <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.81.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z" />
+              <path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33z" />
+              <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z" />
+            </svg>
+            Sign in with Google
+          </a>
+        </>
+      )}
 
       <div className="mt-6 flex justify-between text-sm">
         <Link href="/reset-password" className="text-slate-600 hover:text-slate-900">

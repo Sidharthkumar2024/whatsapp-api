@@ -4402,6 +4402,21 @@ model GoogleOAuthConfig {
   updatedAt       DateTime @updatedAt
 }
 
+// SuperAdmin "Sign in with Google" (SSO login) credentials — independent of
+// the GMB GoogleOAuthConfig above. The client secret is envelope-encrypted at
+// rest; allowedDomains (optional CSV) restricts which email domains may sign in.
+model GoogleLoginConfig {
+  id                 String   @id @default(cuid())
+  clientId           String   @default("")
+  clientSecretCipher String?
+  clientSecretLast4  String?
+  enabled            Boolean  @default(false)
+  allowedDomains     String   @default("")
+  updatedByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
 // SuperAdmin "Email / SMTP — Platform Configuration". Single-row platform SMTP
 // credentials (host/port/secure/user/pass, default from). Password is
 // envelope-encrypted at rest and never returned raw. When enabled, platform

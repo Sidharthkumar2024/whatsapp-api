@@ -86,6 +86,8 @@ import adminLanguagesRoutes from "./routes/admin-languages.routes";
 import adminPartnerOverviewRoutes from "./routes/admin-partner-overview.routes";
 import adminPlanPricingRoutes from "./routes/admin-plan-pricing.routes";
 import adminGoogleConfigRoutes from "./routes/admin-google-config.routes";
+import adminGoogleLoginRoutes from "./routes/admin-google-login.routes";
+import googleAuthRoutes from "./routes/google-auth.routes";
 import adminSmtpRoutes from "./routes/admin-smtp.routes";
 import adminAiTemplateCategoriesRoutes from "./routes/admin-ai-template-categories.routes";
 import adminAiRoutingRoutes from "./routes/admin-ai-routing.routes";
@@ -351,6 +353,7 @@ app.get(["/ready", "/api/v1/ready"], async (_req: Request, res: Response) => {
   });
 });
 
+app.use("/api/v1/auth/google", googleAuthRoutes);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/pricing", pricingRoutes);
 app.use("/api/v1/billing", billingRoutes);
@@ -391,6 +394,7 @@ app.use("/api/v1/admin/ai-prompts", adminAiPromptsRoutes);
 app.use("/api/v1/admin/partner-overview", adminPartnerOverviewRoutes);
 app.use("/api/v1/admin/plan-pricing", adminPlanPricingRoutes);
 app.use("/api/v1/admin/google-config", adminGoogleConfigRoutes);
+app.use("/api/v1/admin/google-login-config", adminGoogleLoginRoutes);
 app.use("/api/v1/admin/smtp-config", adminSmtpRoutes);
 app.use("/api/v1/admin/ai-template-categories", adminAiTemplateCategoriesRoutes);
 app.use("/api/v1/admin/ai-routing", adminAiRoutingRoutes);
