@@ -2,6 +2,7 @@ import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { sendSecurityAlert } from "../services/securityNotifications.service";
 import {
   beginEnrollment,
   beginEmailEnrollment,
@@ -59,6 +60,7 @@ router.post("/enroll/confirm", async (req: RequestWithAuth, res: Response, next:
       resourceId: req.userId!,
       ...extractRequestMeta(req),
     });
+    void sendSecurityAlert(req.userId!, "two_factor_enabled");
     res.json({ success: true, data });
   } catch (err) {
     next(err);
@@ -99,6 +101,7 @@ router.post("/enroll/email/confirm", async (req: RequestWithAuth, res: Response,
       resourceId: req.userId!,
       ...extractRequestMeta(req),
     });
+    void sendSecurityAlert(req.userId!, "two_factor_enabled");
     res.json({ success: true, data });
   } catch (err) {
     next(err);
@@ -117,6 +120,7 @@ router.post("/disable", async (req: RequestWithAuth, res: Response, next: NextFu
       resourceId: req.userId!,
       ...extractRequestMeta(req),
     });
+    void sendSecurityAlert(req.userId!, "two_factor_disabled");
     res.json({ success: true, data });
   } catch (err) {
     next(err);
@@ -135,6 +139,7 @@ router.post("/recovery-codes/regenerate", async (req: RequestWithAuth, res: Resp
       resourceId: req.userId!,
       ...extractRequestMeta(req),
     });
+    void sendSecurityAlert(req.userId!, "recovery_codes_regenerated");
     res.json({ success: true, data: { recoveryCodes } });
   } catch (err) {
     next(err);
