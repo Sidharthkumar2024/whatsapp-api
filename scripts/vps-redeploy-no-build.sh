@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VPS_HOST="${NEXAFLOW_VPS_HOST:-root@187.127.172.138}"
+VPS_HOST="${NEXAFLOW_VPS_HOST:-root@148.230.120.36}"
 APP_DIR="${NEXAFLOW_VPS_APP_DIR:-/opt/medscub}"
 
 echo "Redeploying NexaFlow Docker services on ${VPS_HOST}:${APP_DIR}"
@@ -56,4 +56,4 @@ REMOTE
 
 echo
 echo "Running local VPS verification..."
-npm run vps:verify
+NEXAFLOW_VPS_HOST="${VPS_HOST}" NEXAFLOW_BASE_URL="${NEXAFLOW_BASE_URL:-http://148.230.120.36}" npm run vps:verify
