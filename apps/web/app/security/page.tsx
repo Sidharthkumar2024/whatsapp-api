@@ -21,6 +21,14 @@ interface EnableResult extends TwoFactorStatus {
   recoveryCodes: string[];
 }
 
+interface ConnectedAccount {
+  id: string;
+  provider: string;
+  email: string | null;
+  name: string | null;
+  linkedAt: string;
+}
+
 interface EnrollmentChallenge {
   secret: string;
   otpauthUrl: string;
@@ -36,6 +44,7 @@ export default function SecurityPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [emailEnrolling, setEmailEnrolling] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
 
   async function refresh() {
     try {
@@ -46,8 +55,39 @@ export default function SecurityPage() {
     }
   }
 
+  async function loadAccounts() {
+    try {
+      setAccounts(await api.get<ConnectedAccount[]>("/api/v1/auth/connected-accounts"));
+    } catch {
+      // non-fatal — leave the list empty
+    }
+  }
+
+  async function disconnectAccount(id: string) {
+    if (
+      !window.confirm(
+        "Disconnect this account? You can still sign in with your email and password.",
+      )
+    )
+      return;
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await api.delete(`/api/v1/auth/connected-accounts/${id}`);
+      await loadAccounts();
+      setNotice("Account disconnected.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to disconnect account.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
-    if (user) void refresh();
+    if (!user) return;
+    void refresh();
+    void loadAccounts();
   }, [user]);
 
   async function beginEnroll() {
@@ -424,6 +464,37 @@ export default function SecurityPage() {
               </div>
             </form>
           </div>
+        )}
+      </section>
+
+      <section className="mt-6 max-w-xl rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="font-semibold text-slate-950">Connected accounts</div>
+        <p className="mt-1 text-sm text-slate-500">
+          Single sign-on providers linked to your account.
+        </p>
+        {accounts.length === 0 ? (
+          <p className="mt-4 text-sm text-slate-400">No connected accounts.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-slate-100">
+            {accounts.map((a) => (
+              <li key={a.id} className="flex items-center justify-between py-3">
+                <div>
+                  <div className="text-sm font-medium capitalize text-slate-900">{a.provider}</div>
+                  <div className="text-xs text-slate-500">
+                    {a.email ?? "—"} · linked {new Date(a.linkedAt).toLocaleDateString()}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void disconnectAccount(a.id)}
+                  disabled={busy}
+                  className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  Disconnect
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     </DashboardShell>
