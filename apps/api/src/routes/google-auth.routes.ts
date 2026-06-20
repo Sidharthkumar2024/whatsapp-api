@@ -8,7 +8,7 @@
 
 import { Router, Request, Response, NextFunction } from "express";
 import { prisma } from "@nexaflow/db";
-import { UserRole, UserStatus } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, UserRole, UserStatus } from "@nexaflow/shared";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import {
   getActiveGoogleLoginCreds,
@@ -20,7 +20,10 @@ import {
   exchangeCodeForGoogleUser,
   isEmailDomainAllowed,
   issueTokensForUser,
+  makePendingTwoFactorToken,
+  readPendingTwoFactorToken,
 } from "../services/googleLogin.service";
+import { verifyUserToken, maybeSendLoginOtp } from "../services/twoFactor.service";
 
 const router = Router();
 
@@ -72,7 +75,14 @@ router.get("/callback", async (req: Request, res: Response, next: NextFunction) 
 
     const user = await prisma.user.findFirst({
       where: { email: identity.email, status: { not: UserStatus.DELETED } },
-      select: { id: true, role: true, tenantId: true, status: true },
+      select: {
+        id: true,
+        role: true,
+        tenantId: true,
+        status: true,
+        twoFactorEnabled: true,
+        twoFactorMethod: true,
+      },
     });
     if (!user) return loginError(res, "google_no_account");
     if (user.status === UserStatus.SUSPENDED) return loginError(res, "account_suspended");
@@ -106,6 +116,18 @@ router.get("/callback", async (req: Request, res: Response, next: NextFunction) 
       },
     });
 
+    // Second-factor gate: a 2FA-enabled account must clear its second factor
+    // before we issue session tokens. Hand off to the SSO 2FA challenge with a
+    // short-lived pending token (which alone authorizes nothing).
+    if (user.twoFactorEnabled) {
+      await maybeSendLoginOtp(user.id); // emails a code for the EMAIL method; no-op for TOTP
+      const challenge = new URLSearchParams({
+        pending: makePendingTwoFactorToken(user.id),
+        method: user.twoFactorMethod,
+      });
+      return res.redirect(`${webBase()}/login/2fa#${challenge.toString()}`);
+    }
+
     const tokens = await issueTokensForUser(user.id, user.role as UserRole, user.tenantId);
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     if (user.tenantId) {
@@ -126,6 +148,69 @@ router.get("/callback", async (req: Request, res: Response, next: NextFunction) 
       expiresIn: String(tokens.expiresIn),
     });
     return res.redirect(`${webBase()}/auth/google/callback#${frag.toString()}`);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Complete SSO sign-in for a 2FA-enabled user: verify the second factor
+// (TOTP / email OTP / recovery code) against the pending token, then issue real
+// session tokens. Public — the short-lived pending token is the authorization.
+router.post("/2fa-verify", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pendingToken = typeof req.body?.pendingToken === "string" ? req.body.pendingToken : "";
+    const code = typeof req.body?.code === "string" ? req.body.code : "";
+    const userId = readPendingTwoFactorToken(pendingToken);
+    if (!userId) {
+      throw new ApiError(
+        ErrorCodes.INVALID_CREDENTIALS,
+        401,
+        "Your sign-in session expired. Please sign in again.",
+      );
+    }
+    if (!(await verifyUserToken(userId, code))) {
+      throw new ApiError(ErrorCodes.INVALID_CREDENTIALS, 401, "Invalid verification code.");
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true, tenantId: true, status: true },
+    });
+    if (!user || user.status === UserStatus.DELETED || user.status === UserStatus.SUSPENDED) {
+      throw new ApiError(ErrorCodes.INVALID_CREDENTIALS, 401, "Unable to complete sign-in.");
+    }
+    const tokens = await issueTokensForUser(user.id, user.role as UserRole, user.tenantId);
+    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    if (user.tenantId) {
+      await logAudit({
+        tenantId: user.tenantId,
+        userId: user.id,
+        action: "LOGIN",
+        resource: "User",
+        resourceId: user.id,
+        ...extractRequestMeta(req),
+      });
+    }
+    res.json({ success: true, data: tokens });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Resend the email OTP during SSO 2FA (no-op for TOTP). The pending token authorizes it.
+router.post("/2fa-resend", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = readPendingTwoFactorToken(
+      typeof req.body?.pendingToken === "string" ? req.body.pendingToken : "",
+    );
+    if (!userId) {
+      throw new ApiError(
+        ErrorCodes.INVALID_CREDENTIALS,
+        401,
+        "Your sign-in session expired. Please sign in again.",
+      );
+    }
+    await maybeSendLoginOtp(userId);
+    res.json({ success: true, data: { sent: true } });
   } catch (err) {
     next(err);
   }

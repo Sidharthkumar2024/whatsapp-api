@@ -179,6 +179,62 @@ export function checkLoginState(state: string): boolean {
   return verifyLoginState(stateSecret(), state, Date.now());
 }
 
+const PENDING_2FA_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Pure: sign a short-lived "2FA pending" token after SSO. It only authorizes
+ * SUBMITTING a second factor for `userId` — it is NOT a session token. Even if
+ * leaked, it grants nothing without a valid TOTP/email/recovery code.
+ */
+export function signPendingTwoFactor(secret: string, userId: string, issuedAt: number): string {
+  const payload = Buffer.from(JSON.stringify({ u: userId, t: issuedAt, p: "2fa" })).toString(
+    "base64url",
+  );
+  const sig = createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+/** Pure: verify a pending-2FA token; returns the userId only when valid + fresh. */
+export function verifyPendingTwoFactor(
+  secret: string,
+  token: string,
+  now: number,
+  ttlMs: number = PENDING_2FA_TTL_MS,
+): { valid: boolean; userId?: string } {
+  const parts = (token ?? "").split(".");
+  if (parts.length !== 2) return { valid: false };
+  const [payload, sig] = parts;
+  const expected = createHmac("sha256", secret).update(payload).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return { valid: false };
+  try {
+    const obj = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      u?: unknown;
+      t?: unknown;
+      p?: unknown;
+    };
+    if (obj.p !== "2fa" || typeof obj.u !== "string" || typeof obj.t !== "number") {
+      return { valid: false };
+    }
+    const age = now - obj.t;
+    if (age < -60_000 || age > ttlMs) return { valid: false };
+    return { valid: true, userId: obj.u };
+  } catch {
+    return { valid: false };
+  }
+}
+
+export function makePendingTwoFactorToken(userId: string): string {
+  return signPendingTwoFactor(stateSecret(), userId, Date.now());
+}
+
+/** Returns the userId for a valid, unexpired pending-2FA token, else null. */
+export function readPendingTwoFactorToken(token: string): string | null {
+  const r = verifyPendingTwoFactor(stateSecret(), token, Date.now());
+  return r.valid ? r.userId ?? null : null;
+}
+
 /** Pure: build the Google consent URL for SSO login. */
 export function buildGoogleLoginUrl(opts: {
   clientId: string;

@@ -5,7 +5,9 @@ import {
   normalizeGoogleLoginInput,
   parseAllowedDomains,
   signLoginState,
+  signPendingTwoFactor,
   verifyLoginState,
+  verifyPendingTwoFactor,
 } from "./googleLogin.service";
 
 describe("normalizeGoogleLoginInput", () => {
@@ -61,6 +63,31 @@ describe("buildGoogleLoginUrl", () => {
     expect(u.searchParams.get("scope")).toBe("openid email profile");
     expect(u.searchParams.get("state")).toBe("st");
     expect(u.searchParams.get("prompt")).toBe("select_account");
+  });
+});
+
+describe("pending 2FA token", () => {
+  const secret = "test-secret";
+  const now = 1_700_000_000_000;
+
+  it("round-trips and returns the userId", () => {
+    const t = signPendingTwoFactor(secret, "user_123", now);
+    expect(verifyPendingTwoFactor(secret, t, now)).toEqual({ valid: true, userId: "user_123" });
+    expect(verifyPendingTwoFactor(secret, t, now + 4 * 60_000).valid).toBe(true);
+  });
+
+  it("rejects expired, future-skewed, wrong-secret, and tampered tokens", () => {
+    const t = signPendingTwoFactor(secret, "user_123", now);
+    expect(verifyPendingTwoFactor(secret, t, now + 6 * 60_000).valid).toBe(false);
+    expect(verifyPendingTwoFactor(secret, t, now - 2 * 60_000).valid).toBe(false);
+    expect(verifyPendingTwoFactor("other", t, now).valid).toBe(false);
+    expect(verifyPendingTwoFactor(secret, t.slice(0, -1) + "Z", now).valid).toBe(false);
+    expect(verifyPendingTwoFactor(secret, "garbage", now).valid).toBe(false);
+  });
+
+  it("rejects a login-state token (purpose isolation)", () => {
+    const loginState = signLoginState(secret, "nonce", now);
+    expect(verifyPendingTwoFactor(secret, loginState, now).valid).toBe(false);
   });
 });
 
