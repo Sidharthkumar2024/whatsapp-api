@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 
 const sshHost = process.env.NEXAFLOW_VPS_HOST || 'root@148.230.120.36';
-const appDir = process.env.NEXAFLOW_VPS_APP_DIR || '/opt/medscub';
+const appDir = process.env.NEXAFLOW_VPS_APP_DIR || '/opt/whatsapp-api';
 const baseUrl = normalizeBaseUrl(process.env.NEXAFLOW_BASE_URL || 'http://148.230.120.36');
 
 const checks = [];
@@ -32,12 +32,11 @@ runCheck('Application directory exists', () => {
   };
 });
 
-runCheck('Live compose files exist', () => {
+runCheck('Compose file exists', () => {
   const result = ssh(
     [
       `cd ${shellQuote(appDir)}`,
-      '[ -f docker-compose.live.yml ]',
-      '[ -f docker-compose.ip-only.yml ]',
+      '[ -f docker-compose.yml ]',
       'printf "compose-ok"',
     ].join(' && '),
   );
