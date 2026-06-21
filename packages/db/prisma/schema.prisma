@@ -4549,3 +4549,22 @@ model GmbReportSchedule {
 
   @@index([enabled])
 }
+
+// ============================================================================
+// CSAT — customer-satisfaction survey responses (Reports → CSAT). One response
+// per conversation; contact/agent names are denormalized at submit time so the
+// report needs no joins (and no back-relations on other models).
+// ============================================================================
+
+model CsatResponse {
+  id             String   @id @default(cuid())
+  tenantId       String
+  conversationId String   @unique
+  contactName    String?
+  agentName      String?
+  rating         Int // 1..5
+  comment        String?
+  createdAt      DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+}
