@@ -50,7 +50,7 @@ services:
 
   api:
     # Pinned to the main branch image. Override by setting IMAGE_TAG.
-    image: ghcr.io/ishitapriya/nexaflow-api:${IMAGE_TAG:-main}
+    image: ghcr.io/${IMAGE_NAMESPACE:-sidharthkumar2024}/nexaflow-api:${IMAGE_TAG:-main}
     restart: unless-stopped
     environment:
       # Boot mode
@@ -125,7 +125,7 @@ services:
     networks: [internal]
 
   worker:
-    image: ghcr.io/ishitapriya/nexaflow-api:${IMAGE_TAG:-main}
+    image: ghcr.io/${IMAGE_NAMESPACE:-sidharthkumar2024}/nexaflow-api:${IMAGE_TAG:-main}
     restart: unless-stopped
     environment:
       # Same env as api except APP_MODE flips to worker. The 8 BullMQ

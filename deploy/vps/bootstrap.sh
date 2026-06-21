@@ -6,13 +6,13 @@
 # stack up.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/IshitaPriya/whatsapp-api/main/deploy/vps/bootstrap.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Sidharthkumar2024/whatsapp-api/main/deploy/vps/bootstrap.sh | bash
 # or, after cloning:
 #   cd /opt/nexaflow/whatsapp-api/deploy/vps && bash bootstrap.sh
 
 set -euo pipefail
 
-REPO_URL="https://github.com/IshitaPriya/whatsapp-api.git"
+REPO_URL="https://github.com/Sidharthkumar2024/whatsapp-api.git"
 REPO_BRANCH="main"
 INSTALL_DIR="/opt/nexaflow"
 APP_DIR="$INSTALL_DIR/whatsapp-api"
@@ -137,6 +137,7 @@ create_env_file() {
 DOMAIN_API=$DOMAIN_API
 DOMAIN_WEB=$DOMAIN_WEB
 IMAGE_TAG=main
+IMAGE_NAMESPACE=sidharthkumar2024
 
 POSTGRES_PASSWORD=$POSTGRES_PASSWORD
 JWT_SECRET=$JWT_SECRET
