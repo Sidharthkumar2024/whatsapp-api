@@ -4568,3 +4568,30 @@ model CsatResponse {
 
   @@index([tenantId, createdAt])
 }
+
+// ============================================================================
+// HELP CENTER — public-facing knowledge articles (Omnibox Help Center). One
+// row per article; status is a validated String (DRAFT|PUBLISHED|ARCHIVED) to
+// avoid an enum migration. Relation-free (tenantId scalar) like CsatResponse.
+// ============================================================================
+
+model HelpArticle {
+  id          String    @id @default(cuid())
+  tenantId    String
+  title       String
+  slug        String
+  category    String    @default("General")
+  locale      String    @default("en")
+  content     String
+  excerpt     String?
+  status      String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  authorName  String?
+  views       Int       @default(0)
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([tenantId, locale, slug])
+  @@index([tenantId, status])
+  @@index([tenantId, category])
+}

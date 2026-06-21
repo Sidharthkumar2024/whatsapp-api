@@ -18,6 +18,7 @@ import {
 import {
   BarChart3,
   Bell,
+  BookOpen,
   Bot,
   Building2,
   ArrowRightLeft,
@@ -293,6 +294,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "Canned Replies",
         icon: MessageSquare,
         roles: BUSINESS_ROLES,
+      },
+      {
+        href: "/help-center",
+        label: "Help Center",
+        icon: BookOpen,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
       {
         href: "/compliance",
