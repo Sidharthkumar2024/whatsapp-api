@@ -302,6 +302,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
       {
+        href: "/settings/teams",
+        label: "Teams",
+        icon: Users,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
         href: "/compliance",
         label: "Compliance",
         icon: Headphones,

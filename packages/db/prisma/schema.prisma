@@ -984,6 +984,9 @@ model Team {
   tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name        String
   description String?
+  // When enabled, new conversations assigned to this team can be auto-routed
+  // round-robin across its agents.
+  allowAutoAssign Boolean @default(true)
 
   // Relations
   agents        User[]
