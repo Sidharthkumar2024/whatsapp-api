@@ -6,8 +6,10 @@ import {
   WalletStatus,
   WalletTransactionDirection,
   WalletTransactionType,
+  WalletType,
 } from "@nexaflow/shared";
-import { adjustWalletIdempotent } from "./wallet.service";
+import { adjustWalletIdempotent, ensureWallet } from "./wallet.service";
+import { resolveCost, KNOWN_CREDIT_ACTIONS } from "./creditRule.service";
 
 /**
  * Per-message + per-AI-call billing hooks.
@@ -38,6 +40,22 @@ export function getMessageCostCredits(): number {
   return Number.isFinite(raw) && raw > 0 ? Math.ceil(raw) : 1;
 }
 
+/**
+ * DB-aware WhatsApp send cost: the SuperAdmin's `whatsapp.send` Credit Engine
+ * rule wins, then the env override, then the default — so per-send pricing is
+ * admin-controlled like AI costs. Falls back safely on any lookup error.
+ * (activeCreditRules + resolveCost are defined below with the AI resolver.)
+ */
+export async function resolveMessageCostCredits(): Promise<number> {
+  try {
+    const cost = resolveCost(await activeCreditRules(), "whatsapp.send");
+    if (cost != null && Number.isFinite(cost) && cost >= 0) return Math.ceil(cost);
+  } catch (err) {
+    console.warn("[billing] credit-rule lookup failed; using env/default message cost:", (err as Error).message);
+  }
+  return getMessageCostCredits();
+}
+
 function aiFeatureCostEnvKey(feature?: string): string | null {
   const suffix = feature
     ?.trim()
@@ -57,6 +75,77 @@ export function getAiCostCredits(feature?: string): number {
   return Number.isFinite(raw) && raw > 0 ? Math.ceil(raw) : 1;
 }
 
+// Maps internal AI feature keys → SuperAdmin Credit Engine catalog actions, so
+// the per-action costs configured at /credit-rules actually apply to charging.
+// Unmapped features fall through to the env/default cost (getAiCostCredits).
+export const AI_FEATURE_ACTION: Record<string, string> = {
+  gmb_review_reply: "ai.review_reply",
+  gmb_post_caption: "ai.post",
+  gmb_keyword_finder: "ai.keyword_ideas",
+  gmb_description_optimizer: "ai.description",
+  gmb_ranking_advisor: "ai.ranking_advice",
+  gmb_report: "ai.report",
+  gmb_image_generation: "ai.image",
+};
+
+// Short-lived cache of active credit rules so per-call cost lookups don't hit
+// the DB every time. The afford-check and the debit happen seconds apart in one
+// request, so a 60s TTL keeps them consistent without staleness risk.
+let creditRuleCache: { at: number; rules: { action: string; cost: number; isActive: boolean }[] } | null = null;
+const CREDIT_RULE_TTL_MS = 60_000;
+
+async function activeCreditRules(): Promise<{ action: string; cost: number; isActive: boolean }[]> {
+  const now = Date.now();
+  if (creditRuleCache && now - creditRuleCache.at < CREDIT_RULE_TTL_MS) {
+    return creditRuleCache.rules;
+  }
+  const rules = await prisma.creditRule.findMany({
+    where: { isActive: true },
+    select: { action: true, cost: true, isActive: true },
+  });
+  creditRuleCache = { at: now, rules };
+  return rules;
+}
+
+/**
+ * DB-aware AI cost resolution: the SuperAdmin's Credit Engine rule for the
+ * feature's mapped action wins, then the per-feature env override, then the
+ * flat default. This is what makes the admin Credit Engine actually control
+ * spend instead of being cosmetic.
+ */
+export async function resolveAiCostCredits(feature?: string): Promise<number> {
+  const action = feature ? AI_FEATURE_ACTION[feature] : undefined;
+  if (action) {
+    try {
+      const cost = resolveCost(await activeCreditRules(), action);
+      if (cost != null && Number.isFinite(cost) && cost >= 0) return Math.ceil(cost);
+    } catch (err) {
+      console.warn("[billing] credit-rule lookup failed; using env/default cost:", (err as Error).message);
+    }
+  }
+  return getAiCostCredits(feature);
+}
+
+/**
+ * The current per-action credit cost of each GMB AI feature, for customer-
+ * facing "this costs N credits" hints. Labels come from the Credit Engine
+ * catalog so admin renames flow through. When billing is disabled, costs are
+ * effectively 0 (nothing is charged).
+ */
+export async function listGmbAiCosts(): Promise<{ feature: string; label: string; credits: number }[]> {
+  const labelByAction = new Map(KNOWN_CREDIT_ACTIONS.map((a) => [a.action, a.label]));
+  const charging = billingEnabled();
+  const out: { feature: string; label: string; credits: number }[] = [];
+  for (const [feature, action] of Object.entries(AI_FEATURE_ACTION)) {
+    out.push({
+      feature,
+      label: labelByAction.get(action) ?? action,
+      credits: charging ? await resolveAiCostCredits(feature) : 0,
+    });
+  }
+  return out;
+}
+
 /**
  * Pre-check before a WhatsApp send. Throws 402 if the wallet can't afford it.
  * Always wallet-aware in postpaid mode: succeeds as long as creditLimit allows.
@@ -64,8 +153,15 @@ export function getAiCostCredits(feature?: string): number {
 export async function assertCanAffordMessage(tenantId: string): Promise<void> {
   if (!billingEnabled()) return;
 
-  const cost = getMessageCostCredits();
-  const wallet = await prisma.wallet.findUnique({ where: { tenantId } });
+  const cost = await resolveMessageCostCredits();
+  const wallet = await prisma.wallet.findUnique({
+    where: {
+      tenantId_type: {
+        tenantId,
+        type: WalletType.WHATSAPP_USAGE,
+      },
+    },
+  });
 
   // A tenant with no wallet row is treated as PREPAID with balance 0.
   // Default behavior after billing-enable: refuse sends until funded.
@@ -118,8 +214,9 @@ export async function debitMessage(
       tenantId,
       actorUserId: opts.actorUserId ?? null,
       type: WalletTransactionType.MESSAGE_DEBIT,
+      walletType: WalletType.WHATSAPP_USAGE,
       direction: WalletTransactionDirection.DEBIT,
-      amountCredits: getMessageCostCredits(),
+      amountCredits: await resolveMessageCostCredits(),
       reason: opts.reason ?? "WhatsApp message sent",
       referenceType: "Message",
       referenceId: metaMessageId,
@@ -140,13 +237,24 @@ export async function assertCanAffordAi(
 ): Promise<void> {
   if (!billingEnabled()) return;
 
-  const cost = getAiCostCredits(feature);
-  const wallet = await prisma.wallet.findUnique({ where: { tenantId } });
+  const cost = await resolveAiCostCredits(feature);
+  const wallet = await prisma.wallet.findUnique({
+    where: {
+      tenantId_type: {
+        tenantId,
+        type: WalletType.AI_CREDIT,
+      },
+    },
+  });
   if (!wallet) {
+    // Create a separate AI wallet row on first AI use, then fail with a
+    // clear "top up AI credits" message. This keeps WhatsApp credits
+    // isolated instead of silently spending them on model calls.
+    await ensureWallet(tenantId, WalletType.AI_CREDIT);
     throw new ApiError(
       ErrorCodes.QUOTA_EXCEEDED,
       402,
-      "No wallet allocated for this tenant. Top up before using AI features.",
+      "No AI credits available. Top up the AI Credit Wallet before using AI features.",
     );
   }
   if (wallet.status !== WalletStatus.ACTIVE) {
@@ -189,8 +297,9 @@ export async function debitAi(
     await adjustWalletIdempotent({
       tenantId,
       type: WalletTransactionType.AI_DEBIT,
+      walletType: WalletType.AI_CREDIT,
       direction: WalletTransactionDirection.DEBIT,
-      amountCredits: getAiCostCredits(args.feature),
+      amountCredits: await resolveAiCostCredits(args.feature),
       reason: args.reason ?? `AI call (${args.feature ?? "generic"})`,
       referenceType: "AiUsage",
       referenceId: args.aiUsageId ?? null,

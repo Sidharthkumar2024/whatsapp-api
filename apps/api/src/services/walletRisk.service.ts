@@ -6,6 +6,7 @@ import {
   type WalletRiskAssessment,
   type WalletTransactionDirection,
 } from "@nexaflow/db";
+import { WalletType } from "@nexaflow/shared";
 import {
   getQueueConnection,
   getWalletRiskQueue,
@@ -65,11 +66,13 @@ function percentile(sorted: number[], p: number): number {
 async function dailyBurnSeries(
   tenantId: string,
   now: Date,
+  walletId?: string,
 ): Promise<number[]> {
   const since = new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000);
   const debits = await prisma.walletTransaction.findMany({
     where: {
       tenantId,
+      ...(walletId ? { walletId } : {}),
       direction: "DEBIT" as WalletTransactionDirection,
       createdAt: { gte: since, lte: now },
     },
@@ -144,11 +147,12 @@ function classifyTier(input: {
 
 async function computeDeterministic(args: {
   tenantId: string;
+  walletId?: string;
   balanceCredits: number;
   lowBalanceThreshold: number;
 }): Promise<DeterministicResult> {
   const now = new Date();
-  const series = await dailyBurnSeries(args.tenantId, now);
+  const series = await dailyBurnSeries(args.tenantId, now, args.walletId);
   const totalBurn = series.reduce((sum, v) => sum + v, 0);
   const dailyBurnAvg = totalBurn / WINDOW_DAYS;
   const sortedAsc = [...series].sort((a, b) => a - b);
@@ -199,7 +203,6 @@ const VALID_ACTION_CODES: WalletRiskAction[] = [
   WalletRiskAction.ENABLE_AUTO_RECHARGE,
   WalletRiskAction.THROTTLE_CAMPAIGNS,
   WalletRiskAction.SWITCH_TO_POSTPAID,
-  WalletRiskAction.UPGRADE_PLAN,
 ];
 
 async function runLlmNarrative(args: {
@@ -208,7 +211,6 @@ async function runLlmNarrative(args: {
   deterministic: DeterministicResult;
   autoRechargeEnabled: boolean;
   billingMode: string;
-  messageQuotaPerMonth: number;
 }): Promise<{
   action: WalletRiskAction;
   amount: number | null;
@@ -228,7 +230,7 @@ async function runLlmNarrative(args: {
     `Tenant: ${args.tenantName}`,
     `Billing mode: ${args.billingMode}`,
     `Auto-recharge enabled: ${args.autoRechargeEnabled}`,
-    `Monthly message quota: ${args.messageQuotaPerMonth}`,
+    "WhatsApp volume is governed by wallet/rates and Meta/provider limits, not plan message quotas.",
     "",
     "Wallet snapshot:",
     `  balance_credits: ${d.balanceCredits}`,
@@ -244,7 +246,6 @@ async function runLlmNarrative(args: {
     "  ENABLE_AUTO_RECHARGE — they don't have it on, but should.",
     "  THROTTLE_CAMPAIGNS — burn is unsustainably high vs balance.",
     "  SWITCH_TO_POSTPAID — they're a stable high-volume tenant.",
-    "  UPGRADE_PLAN — they're hitting their monthly quota ceiling.",
     "",
     "If you recommend RECHARGE or ENABLE_AUTO_RECHARGE, suggest an amount",
     "(integer credits) sized to cover 30 days of avg burn rounded up to",
@@ -370,16 +371,20 @@ export async function assessTenantWalletRisk(
     select: {
       id: true,
       name: true,
-      messageQuotaPerMonth: true,
-      wallet: true,
+      wallets: {
+        where: { type: WalletType.WHATSAPP_USAGE },
+        take: 1,
+      },
     },
   });
-  if (!tenant?.wallet) return null;
+  const wallet = tenant?.wallets[0];
+  if (!tenant || !wallet) return null;
 
   const deterministic = await computeDeterministic({
     tenantId: tenant.id,
-    balanceCredits: tenant.wallet.balanceCredits,
-    lowBalanceThreshold: tenant.wallet.lowBalanceThreshold,
+    walletId: wallet.id,
+    balanceCredits: wallet.balanceCredits,
+    lowBalanceThreshold: wallet.lowBalanceThreshold,
   });
 
   let llm: Awaited<ReturnType<typeof runLlmNarrative>> | null = null;
@@ -388,16 +393,15 @@ export async function assessTenantWalletRisk(
       tenantId: tenant.id,
       tenantName: tenant.name,
       deterministic,
-      autoRechargeEnabled: tenant.wallet.autoRechargeEnabled,
-      billingMode: String(tenant.wallet.billingMode),
-      messageQuotaPerMonth: tenant.messageQuotaPerMonth,
+      autoRechargeEnabled: wallet.autoRechargeEnabled,
+      billingMode: String(wallet.billingMode),
     });
   }
 
   const dayKey = dayKeyUtc();
   const data = {
     tenantId: tenant.id,
-    walletId: tenant.wallet.id,
+    walletId: wallet.id,
     dayKey,
     balanceCredits: deterministic.balanceCredits,
     lowBalanceThreshold: deterministic.lowBalanceThreshold,
@@ -443,7 +447,7 @@ export async function getLatestAssessment(
 
 async function scanAllWallets(): Promise<{ assessed: number; skipped: number }> {
   const tenants = await prisma.tenant.findMany({
-    where: { wallet: { isNot: null } },
+    where: { wallets: { some: { type: WalletType.WHATSAPP_USAGE } } },
     select: { id: true },
     take: 1000,
   });

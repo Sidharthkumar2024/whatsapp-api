@@ -1,6 +1,12 @@
 import { prisma, WhatsAppProviderKey, WhatsAppSendKind } from "@nexaflow/db";
 import type {
+  SendButtonsArgs,
+  SendCatalogArgs,
   SendContext,
+  SendCtaUrlArgs,
+  SendListArgs,
+  SendMediaArgs,
+  SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
   SendTextArgs,
@@ -52,6 +58,12 @@ function bindContext(
     supportsMedia: adapter.supportsMedia,
     sendText: (args) => adapter.sendText(args, ctx),
     sendTemplate: (args) => adapter.sendTemplate(args, ctx),
+    sendMedia: (args) => adapter.sendMedia(args, ctx),
+    sendButtons: (args) => adapter.sendButtons(args, ctx),
+    sendList: (args) => adapter.sendList(args, ctx),
+    sendCtaUrl: (args) => adapter.sendCtaUrl(args, ctx),
+    sendCatalog: (args) => adapter.sendCatalog(args, ctx),
+    sendOrderDetails: (args) => adapter.sendOrderDetails(args, ctx),
   };
 }
 
@@ -291,4 +303,186 @@ export async function sendWhatsAppTemplate(
   return result.providerMessageId;
 }
 
-export type { WhatsAppProvider, SendTextArgs, SendTemplateArgs, SendResult };
+/** Back-compat: forwards through the factory. */
+export async function sendWhatsAppMedia(
+  args: SendMediaArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    // WhatsAppSendKind has no MEDIA variant; media is a content message, so
+    // its provider-health sample is bucketed under TEXT (avoids a migration).
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendMedia({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        mediaType: args.mediaType,
+        link: args.link,
+        caption: args.caption,
+        filename: args.filename,
+      }),
+  });
+  return result.providerMessageId;
+}
+
+/** Back-compat: forwards through the factory. Interactive reply buttons. */
+export async function sendWhatsAppButtons(
+  args: SendButtonsArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    // No INTERACTIVE variant in WhatsAppSendKind; bucket under TEXT (a
+    // content message) to avoid a migration — see sendWhatsAppMedia.
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendButtons({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        buttons: args.buttons,
+        header: args.header,
+        footer: args.footer,
+      }),
+  });
+  return result.providerMessageId;
+}
+
+/** Back-compat: forwards through the factory. Interactive list menu. */
+export async function sendWhatsAppList(
+  args: SendListArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendList({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        buttonLabel: args.buttonLabel,
+        rows: args.rows,
+        header: args.header,
+        footer: args.footer,
+        sectionTitle: args.sectionTitle,
+      }),
+  });
+  return result.providerMessageId;
+}
+
+/** Back-compat: forwards through the factory. Interactive CTA-URL button. */
+export async function sendWhatsAppCtaUrl(
+  args: SendCtaUrlArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendCtaUrl({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        displayText: args.displayText,
+        url: args.url,
+        header: args.header,
+        footer: args.footer,
+      }),
+  });
+  return result.providerMessageId;
+}
+
+/** Back-compat: forwards through the factory. Full-catalog message. */
+export async function sendWhatsAppCatalog(
+  args: SendCatalogArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendCatalog({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        thumbnailProductId: args.thumbnailProductId,
+        footer: args.footer,
+      }),
+  });
+  return result.providerMessageId;
+}
+
+/** Back-compat: forwards through the factory. WhatsApp Pay order_details. */
+export async function sendWhatsAppOrderDetails(
+  args: SendOrderDetailsArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendOrderDetails({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        footer: args.footer,
+        referenceId: args.referenceId,
+        currency: args.currency,
+        paymentConfiguration: args.paymentConfiguration,
+        paymentType: args.paymentType,
+        items: args.items,
+      }),
+  });
+  return result.providerMessageId;
+}
+
+export type {
+  WhatsAppProvider,
+  SendTextArgs,
+  SendTemplateArgs,
+  SendMediaArgs,
+  SendButtonsArgs,
+  SendListArgs,
+  SendCtaUrlArgs,
+  SendCatalogArgs,
+  SendOrderDetailsArgs,
+  SendResult,
+};

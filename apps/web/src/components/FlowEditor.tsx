@@ -5,6 +5,7 @@ import {
   ReactFlow,
   Controls,
   Background,
+  MiniMap,
   applyNodeChanges,
   applyEdgeChanges,
   addEdge,
@@ -14,6 +15,7 @@ import {
   type EdgeChange,
   type Connection,
   type NodeTypes,
+  type ReactFlowInstance,
   Handle,
   Position,
   MarkerType,
@@ -81,6 +83,16 @@ const NODE_PILL_STYLES: Record<string, string> = {
   START: "bg-emerald-600 text-white",
   END: "bg-slate-600 text-white",
   MESSAGE: "bg-blue-600 text-white",
+  IMAGE: "bg-sky-600 text-white",
+  VIDEO: "bg-fuchsia-600 text-white",
+  DOCUMENT: "bg-amber-700 text-white",
+  BUTTONS: "bg-rose-600 text-white",
+  LIST: "bg-emerald-700 text-white",
+  CTA_URL: "bg-blue-700 text-white",
+  CATALOG: "bg-teal-700 text-white",
+  PAYMENT: "bg-green-700 text-white",
+  LINK_BOT: "bg-slate-700 text-white",
+  API_CONTROLLED_MESSAGE: "bg-orange-700 text-white",
   SEND_TEMPLATE: "bg-indigo-600 text-white",
   CREATE_LEAD: "bg-teal-600 text-white",
   CONDITION: "bg-amber-600 text-white",
@@ -305,7 +317,9 @@ export function FlowEditor({
   const [dirty, setDirty] = useState(false);
   const [agentOptions, setAgentOptions] = useState<AiAgentOption[]>([]);
   const [agentLoadError, setAgentLoadError] = useState<string | null>(null);
+  const [flowOptions, setFlowOptions] = useState<Array<{ id: string; name: string }>>([]);
   const nodeCounter = useRef(initialNodes.length);
+  const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
 
   const selectedNode = useMemo(
     () => nexaNodes.find((n) => n.id === selectedId) ?? null,
@@ -330,6 +344,22 @@ export function FlowEditor({
         setAgentLoadError(
           err instanceof Error ? err.message : "Could not load active AI agents.",
         );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load the tenant's bots for the LINK_BOT picker.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<Array<{ id: string; name: string }>>("/api/v1/flows")
+      .then((rows) => {
+        if (!cancelled) setFlowOptions(rows.map((r) => ({ id: r.id, name: r.name })));
+      })
+      .catch(() => {
+        /* non-fatal: the LINK_BOT picker just shows no options */
       });
     return () => {
       cancelled = true;
@@ -393,13 +423,36 @@ export function FlowEditor({
   }, []);
 
   const addNodeOfType = useCallback(
-    (type: string) => {
+    (type: string, dropPosition?: { x: number; y: number }) => {
       nodeCounter.current += 1;
       const newId = `n_${nodeCounter.current}_${Date.now().toString(36)}`;
       const defaultConfig: Record<string, unknown> =
         type === "MESSAGE"
           ? { text: "Hello!" }
-          : type === "SEND_TEMPLATE"
+          : type === "IMAGE" || type === "VIDEO"
+            ? { mediaUrl: "", caption: "" }
+            : type === "DOCUMENT"
+              ? { mediaUrl: "", caption: "", filename: "" }
+              : type === "BUTTONS"
+                ? { body: "", buttons: [{ id: "btn_1", title: "" }] }
+                : type === "LIST"
+                  ? { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] }
+                  : type === "CTA_URL"
+                    ? { body: "", displayText: "Open", url: "https://" }
+                    : type === "CATALOG"
+                      ? { body: "", thumbnailProductId: "" }
+                      : type === "LINK_BOT"
+                        ? { flowId: "" }
+                        : type === "PAYMENT"
+                          ? {
+                              body: "",
+                              currency: "INR",
+                              paymentConfiguration: "",
+                              items: [{ name: "", amount: 0, quantity: 1 }],
+                            }
+                          : type === "API_CONTROLLED_MESSAGE"
+                      ? { url: "https://", method: "GET", responsePath: "" }
+                      : type === "SEND_TEMPLATE"
             ? { templateName: "", languageCode: "en", bodyParams: [] }
             : type === "CREATE_LEAD"
               ? { title: "New lead from workflow" }
@@ -464,7 +517,7 @@ export function FlowEditor({
                                         : type === "FILTER"
                                           ? { requireTag: "" }
                                           : {};
-      const position = { x: 200, y: 200 + nodeCounter.current * 30 };
+      const position = dropPosition ?? { x: 200, y: 200 + nodeCounter.current * 30 };
       const newNode: NexaNode = {
         id: newId,
         type,
@@ -629,8 +682,13 @@ export function FlowEditor({
             {availableNodeTypes.map((nt) => (
               <button
                 key={nt.type}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("application/reactflow", nt.type);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
                 onClick={() => addNodeOfType(nt.type)}
-                className={`block w-full rounded-md border border-slate-200 px-2 py-1.5 text-left text-xs hover:bg-slate-50`}
+                className={`block w-full cursor-grab rounded-md border border-slate-200 px-2 py-1.5 text-left text-xs hover:bg-slate-50 active:cursor-grabbing`}
               >
                 <span
                   className={`mr-1.5 inline-block rounded px-1 py-0.5 text-[9px] font-medium ${
@@ -645,13 +703,30 @@ export function FlowEditor({
           </div>
         </div>
         <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] text-slate-600">
-          Drag nodes to position. Drag from the bottom dot of one node onto the
-          top dot of another to connect them.
+          Drag a node from here onto the canvas to add it (or click it). Drag a
+          placed node to reposition it, and drag from the bottom dot of one node
+          onto the top dot of another to connect them.
         </div>
       </div>
 
       {/* Canvas */}
-      <div className="relative flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+      <div
+        className="relative flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const type = e.dataTransfer.getData("application/reactflow");
+          if (!type || !rfInstance) return;
+          const position = rfInstance.screenToFlowPosition({
+            x: e.clientX,
+            y: e.clientY,
+          });
+          addNodeOfType(type, position);
+        }}
+      >
         <ReactFlow
           nodes={rfNodes}
           edges={rfEdges}
@@ -660,10 +735,12 @@ export function FlowEditor({
           onConnect={onConnect}
           onNodeClick={onNodeClick}
           onPaneClick={() => setSelectedId(null)}
+          onInit={setRfInstance}
           nodeTypes={nodeTypes}
           fitView
         >
           <Background gap={20} size={1} />
+          <MiniMap pannable zoomable className="!bg-white" />
           <Controls />
         </ReactFlow>
         <div className="absolute right-3 top-3 flex items-center gap-2">
@@ -838,9 +915,18 @@ export function FlowEditor({
               </div>
             )}
 
+            {selectedNode.type !== "AI_AGENT" && (
+              <NodeConfigForm
+                type={selectedNode.type}
+                config={selectedNode.config as Record<string, unknown>}
+                patch={patchSelectedConfig}
+                flows={flowOptions}
+              />
+            )}
+
             <div>
               <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Config (JSON)
+                Advanced — raw config (JSON)
               </label>
               <textarea
                 rows={12}
@@ -908,6 +994,25 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "autoSend": false }';
       case "AI_AGENT":
         return '{ "agentId": "cuid...", "replyVar": "aiAgentReply", "historyLookback": 12 }';
+      case "IMAGE":
+      case "VIDEO":
+        return '{ "mediaUrl": "https://…/file.jpg", "caption": "optional" }';
+      case "DOCUMENT":
+        return '{ "mediaUrl": "https://…/file.pdf", "caption": "optional", "filename": "brochure.pdf" }';
+      case "BUTTONS":
+        return '{ "body": "Pick one", "buttons": [{ "id": "yes", "title": "Yes" }] }';
+      case "LIST":
+        return '{ "body": "Choose", "buttonLabel": "Menu", "rows": [{ "id": "a", "title": "Option A" }] }';
+      case "CTA_URL":
+        return '{ "body": "Visit us", "displayText": "Open", "url": "https://example.com" }';
+      case "API_CONTROLLED_MESSAGE":
+        return '{ "url": "https://api.example.com/reply", "method": "POST", "responsePath": "data.message" }';
+      case "CATALOG":
+        return '{ "body": "Browse our catalog", "thumbnailProductId": "SKU-123" }';
+      case "LINK_BOT":
+        return '{ "flowId": "cuid-of-target-bot" }';
+      case "PAYMENT":
+        return '{ "body": "Pay for your order", "currency": "INR", "paymentConfiguration": "my-config", "items": [{ "name": "Plan", "amount": 499, "quantity": 1 }] }';
       default:
         return null;
     }
@@ -921,6 +1026,561 @@ function ConfigHint({ type }: { type: string }) {
       <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] text-slate-700">
         {hint}
       </pre>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Friendly per-node config form — the common node types get real fields
+// instead of forcing operators to hand-edit JSON (which stays below as an
+// "advanced" escape hatch). Unknown types render nothing here.
+// ---------------------------------------------------------------------------
+
+const fieldInput =
+  "mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs focus:border-emerald-500 focus:outline-none";
+
+function NodeConfigForm({
+  type,
+  config,
+  patch,
+  flows = [],
+}: {
+  type: string;
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+  flows?: Array<{ id: string; name: string }>;
+}) {
+  const str = (k: string, d = "") =>
+    typeof config[k] === "string" ? (config[k] as string) : d;
+  const num = (k: string, d = 0) =>
+    typeof config[k] === "number" ? (config[k] as number) : d;
+
+  switch (type) {
+    case "MESSAGE":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Message text
+          <textarea
+            rows={4}
+            value={str("text")}
+            onChange={(e) => patch({ text: e.target.value })}
+            placeholder="Hi {{contactName}}, …"
+            className={fieldInput}
+          />
+        </label>
+      );
+    case "SEND_TEMPLATE": {
+      const params = Array.isArray(config.bodyParams)
+        ? (config.bodyParams as unknown[]).map(String).join(", ")
+        : "";
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Template name
+            <input
+              value={str("templateName")}
+              onChange={(e) => patch({ templateName: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Language code
+            <input
+              value={str("languageCode", "en")}
+              onChange={(e) => patch({ languageCode: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Body params (comma-separated)
+            <input
+              value={params}
+              onChange={(e) =>
+                patch({
+                  bodyParams: e.target.value
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                })
+              }
+              placeholder="{{name}}, {{date}}"
+              className={fieldInput}
+            />
+          </label>
+        </div>
+      );
+    }
+    case "DELAY":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Wait (seconds)
+          <input
+            type="number"
+            min={0}
+            value={num("seconds", 60)}
+            onChange={(e) => patch({ seconds: Number(e.target.value) })}
+            className={fieldInput}
+          />
+        </label>
+      );
+    case "ADD_TAG":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Tag
+          <input
+            value={str("tag")}
+            onChange={(e) => patch({ tag: e.target.value })}
+            placeholder="vip"
+            className={fieldInput}
+          />
+        </label>
+      );
+    case "CREATE_LEAD":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Lead title
+          <input
+            value={str("title")}
+            onChange={(e) => patch({ title: e.target.value })}
+            placeholder="Inquiry from {{contactName}}"
+            className={fieldInput}
+          />
+        </label>
+      );
+    case "WEBHOOK":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            URL
+            <input
+              value={str("url", "https://")}
+              onChange={(e) => patch({ url: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Method
+            <select
+              value={str("method", "POST")}
+              onChange={(e) => patch({ method: e.target.value })}
+              className={fieldInput}
+            >
+              {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      );
+    case "IMAGE":
+    case "VIDEO":
+    case "DOCUMENT": {
+      const kind = type === "IMAGE" ? "Image" : type === "VIDEO" ? "Video" : "Document";
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            {kind} URL (public https link)
+            <input
+              value={str("mediaUrl")}
+              onChange={(e) => patch({ mediaUrl: e.target.value })}
+              placeholder="https://example.com/file"
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Caption (optional)
+            <input
+              value={str("caption")}
+              onChange={(e) => patch({ caption: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          {type === "DOCUMENT" && (
+            <label className="block text-xs font-medium text-slate-600">
+              Filename (optional)
+              <input
+                value={str("filename")}
+                onChange={(e) => patch({ filename: e.target.value })}
+                placeholder="brochure.pdf"
+                className={fieldInput}
+              />
+            </label>
+          )}
+        </div>
+      );
+    }
+    case "BUTTONS":
+      return <ButtonsForm config={config} patch={patch} />;
+    case "LIST":
+      return <ListForm config={config} patch={patch} />;
+    case "CTA_URL":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Body text
+            <textarea
+              rows={3}
+              value={str("body")}
+              onChange={(e) => patch({ body: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Button label
+            <input
+              value={str("displayText", "Open")}
+              maxLength={20}
+              onChange={(e) => patch({ displayText: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            URL
+            <input
+              value={str("url", "https://")}
+              onChange={(e) => patch({ url: e.target.value })}
+              placeholder="https://example.com"
+              className={fieldInput}
+            />
+          </label>
+        </div>
+      );
+    case "CATALOG":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Body text
+            <textarea
+              rows={3}
+              value={str("body")}
+              onChange={(e) => patch({ body: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Thumbnail product retailer ID
+            <input
+              value={str("thumbnailProductId")}
+              onChange={(e) => patch({ thumbnailProductId: e.target.value })}
+              placeholder="SKU-123"
+              className={fieldInput}
+            />
+          </label>
+        </div>
+      );
+    case "LINK_BOT":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          Target bot
+          <select
+            value={str("flowId")}
+            onChange={(e) => patch({ flowId: e.target.value })}
+            className={fieldInput}
+          >
+            <option value="">Choose a bot…</option>
+            {flows.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      );
+    case "PAYMENT":
+      return <PaymentForm config={config} patch={patch} />;
+    case "API_CONTROLLED_MESSAGE":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            API URL
+            <input
+              value={str("url", "https://")}
+              onChange={(e) => patch({ url: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Method
+            <select
+              value={str("method", "GET")}
+              onChange={(e) => patch({ method: e.target.value })}
+              className={fieldInput}
+            >
+              {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Response text path (dot path, optional)
+            <input
+              value={str("responsePath")}
+              onChange={(e) => patch({ responsePath: e.target.value })}
+              placeholder="data.reply"
+              className={fieldInput}
+            />
+          </label>
+          <p className="text-[10px] text-slate-400">
+            Headers / request body can be set in the advanced JSON below.
+          </p>
+        </div>
+      );
+    default:
+      return null;
+  }
+}
+
+function ButtonsForm({
+  config,
+  patch,
+}: {
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const body = typeof config.body === "string" ? config.body : "";
+  const buttons = Array.isArray(config.buttons)
+    ? (config.buttons as Array<{ id?: string; title?: string }>)
+    : [];
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-medium text-slate-600">
+        Body text
+        <textarea
+          rows={3}
+          value={body}
+          onChange={(e) => patch({ body: e.target.value })}
+          className={fieldInput}
+        />
+      </label>
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        Buttons (max 3)
+      </div>
+      {buttons.map((b, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <input
+            value={typeof b.title === "string" ? b.title : ""}
+            maxLength={20}
+            placeholder={`Button ${i + 1}`}
+            onChange={(e) =>
+              patch({
+                buttons: buttons.map((x, idx) =>
+                  idx === i ? { ...x, title: e.target.value } : x,
+                ),
+              })
+            }
+            className={fieldInput}
+          />
+          <button
+            type="button"
+            onClick={() => patch({ buttons: buttons.filter((_, idx) => idx !== i) })}
+            className="rounded p-1 text-red-500 hover:bg-red-50"
+            title="Remove"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      {buttons.length < 3 && (
+        <button
+          type="button"
+          onClick={() =>
+            patch({ buttons: [...buttons, { id: `btn_${buttons.length + 1}`, title: "" }] })
+          }
+          className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+        >
+          + Add button
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ListForm({
+  config,
+  patch,
+}: {
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const body = typeof config.body === "string" ? config.body : "";
+  const buttonLabel = typeof config.buttonLabel === "string" ? config.buttonLabel : "Menu";
+  const rows = Array.isArray(config.rows)
+    ? (config.rows as Array<{ id?: string; title?: string; description?: string }>)
+    : [];
+  const setRow = (i: number, p: Record<string, unknown>) =>
+    patch({ rows: rows.map((x, idx) => (idx === i ? { ...x, ...p } : x)) });
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-medium text-slate-600">
+        Body text
+        <textarea
+          rows={3}
+          value={body}
+          onChange={(e) => patch({ body: e.target.value })}
+          className={fieldInput}
+        />
+      </label>
+      <label className="block text-xs font-medium text-slate-600">
+        List button label
+        <input
+          value={buttonLabel}
+          maxLength={20}
+          onChange={(e) => patch({ buttonLabel: e.target.value })}
+          className={fieldInput}
+        />
+      </label>
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        Rows (max 10)
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} className="space-y-1 rounded-md border border-slate-200 p-2">
+          <div className="flex items-center gap-1">
+            <input
+              value={typeof r.title === "string" ? r.title : ""}
+              maxLength={24}
+              placeholder={`Row ${i + 1} title`}
+              onChange={(e) => setRow(i, { title: e.target.value })}
+              className={fieldInput}
+            />
+            <button
+              type="button"
+              onClick={() => patch({ rows: rows.filter((_, idx) => idx !== i) })}
+              className="rounded p-1 text-red-500 hover:bg-red-50"
+              title="Remove"
+            >
+              ✕
+            </button>
+          </div>
+          <input
+            value={typeof r.description === "string" ? r.description : ""}
+            maxLength={72}
+            placeholder="Description (optional)"
+            onChange={(e) => setRow(i, { description: e.target.value })}
+            className={fieldInput}
+          />
+        </div>
+      ))}
+      {rows.length < 10 && (
+        <button
+          type="button"
+          onClick={() => patch({ rows: [...rows, { id: `row_${rows.length + 1}`, title: "" }] })}
+          className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+        >
+          + Add row
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PaymentForm({
+  config,
+  patch,
+}: {
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const str = (k: string, d = "") => (typeof config[k] === "string" ? (config[k] as string) : d);
+  const items = Array.isArray(config.items)
+    ? (config.items as Array<{ name?: string; amount?: number; quantity?: number }>)
+    : [];
+  const setItem = (i: number, p: Record<string, unknown>) =>
+    patch({ items: items.map((x, idx) => (idx === i ? { ...x, ...p } : x)) });
+  const total = items.reduce(
+    (s, it) => s + (Number(it.amount) || 0) * (Number(it.quantity) || 1),
+    0,
+  );
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-medium text-slate-600">
+        Body text
+        <textarea
+          rows={2}
+          value={str("body")}
+          onChange={(e) => patch({ body: e.target.value })}
+          className={fieldInput}
+        />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block text-xs font-medium text-slate-600">
+          Currency
+          <input
+            value={str("currency", "INR")}
+            onChange={(e) => patch({ currency: e.target.value })}
+            className={fieldInput}
+          />
+        </label>
+        <label className="block text-xs font-medium text-slate-600">
+          Reference ID
+          <input
+            value={str("referenceId")}
+            onChange={(e) => patch({ referenceId: e.target.value })}
+            placeholder="auto"
+            className={fieldInput}
+          />
+        </label>
+      </div>
+      <label className="block text-xs font-medium text-slate-600">
+        Payment configuration (Business Manager)
+        <input
+          value={str("paymentConfiguration")}
+          onChange={(e) => patch({ paymentConfiguration: e.target.value })}
+          placeholder="my-payment-config"
+          className={fieldInput}
+        />
+      </label>
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        Items (total {total})
+      </div>
+      {items.map((it, i) => (
+        <div key={i} className="flex items-center gap-1">
+          <input
+            value={typeof it.name === "string" ? it.name : ""}
+            placeholder={`Item ${i + 1}`}
+            onChange={(e) => setItem(i, { name: e.target.value })}
+            className={fieldInput}
+          />
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            value={Number(it.amount) || 0}
+            onChange={(e) => setItem(i, { amount: Number(e.target.value) })}
+            title="Unit amount"
+            className="w-20 rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+          />
+          <input
+            type="number"
+            min={1}
+            value={Number(it.quantity) || 1}
+            onChange={(e) => setItem(i, { quantity: Number(e.target.value) })}
+            title="Quantity"
+            className="w-14 rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+          />
+          <button
+            type="button"
+            onClick={() => patch({ items: items.filter((_, idx) => idx !== i) })}
+            className="rounded p-1 text-red-500 hover:bg-red-50"
+            title="Remove"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => patch({ items: [...items, { name: "", amount: 0, quantity: 1 }] })}
+        className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+      >
+        + Add item
+      </button>
+      <p className="text-[10px] text-slate-400">
+        Requires a payments-enabled WABA and a configured payment.
+      </p>
     </div>
   );
 }

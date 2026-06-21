@@ -6,56 +6,13 @@ import { ArrowRight } from "lucide-react";
 import { api, ApiClientError } from "../../lib/api";
 import { pricingSignupHref } from "../../lib/billingIntent";
 import { CheckList } from "./MarketingShell";
-import { fallbackPlans } from "./data";
-
-interface PublicPlan {
-  id: string;
-  name: string;
-  displayName: string;
-  description: string | null;
-  priceInPaisa: number;
-  billingCycle: string;
-  features: string[];
-  chatbotEnabled: boolean;
-  creativeStudioEnabled: boolean;
-  adsIntegrationEnabled: boolean;
-  apiAccessEnabled: boolean;
-}
-
-function fallbackToPublicPlan(index: number, plan: (typeof fallbackPlans)[number]): PublicPlan {
-  return {
-    id: `fallback-${plan.name}`,
-    name: plan.name.toUpperCase(),
-    displayName: plan.name,
-    description: plan.description,
-    priceInPaisa:
-      plan.price === "Custom"
-        ? 0
-        : Number(plan.price.replace(/[^\d]/g, "")) * 100,
-    billingCycle: "monthly",
-    features: plan.features,
-    chatbotEnabled: index > 0,
-    creativeStudioEnabled: index > 0,
-    adsIntegrationEnabled: index > 1,
-    apiAccessEnabled: index > 1,
-  };
-}
-
-function formatCurrencyFromPaisa(value: number) {
-  if (value <= 0) return "Custom";
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(value / 100);
-}
-
-function billingLabel(value: string) {
-  if (!value) return "month";
-  if (value === "monthly") return "month";
-  if (value === "annual") return "year";
-  return value;
-}
+import {
+  billingLabel,
+  fallbackPublicPlans,
+  formatCurrencyFromPaisa,
+  isCustomPlan,
+  type PublicPlan,
+} from "./pricingCatalog";
 
 export function PricingPlans({
   compact = false,
@@ -64,10 +21,7 @@ export function PricingPlans({
   compact?: boolean;
   showSourceNote?: boolean;
 }) {
-  const fallback = useMemo(
-    () => fallbackPlans.map((plan, index) => fallbackToPublicPlan(index, plan)),
-    [],
-  );
+  const fallback = useMemo(() => fallbackPublicPlans(), []);
   const [plans, setPlans] = useState<PublicPlan[]>(fallback);
   const [source, setSource] = useState<"live" | "fallback">("fallback");
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +54,13 @@ export function PricingPlans({
   }, []);
 
   const visiblePlans = compact ? plans.slice(0, 3) : plans;
-  const featuredIndex = Math.min(1, Math.max(0, visiblePlans.length - 1));
+  const preferredFeaturedIndex = visiblePlans.findIndex(
+    (plan) => plan.name === "PRO" || plan.displayName.toLowerCase() === "standard",
+  );
+  const featuredIndex =
+    preferredFeaturedIndex >= 0
+      ? preferredFeaturedIndex
+      : Math.min(1, Math.max(0, visiblePlans.length - 1));
 
   return (
     <div>
@@ -114,10 +74,17 @@ export function PricingPlans({
           {error ? <span className="text-amber-700">{error}</span> : null}
         </div>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div
+        className={
+          compact
+            ? "grid gap-4 lg:grid-cols-3"
+            : "grid gap-4 md:grid-cols-2 xl:grid-cols-5"
+        }
+      >
         {visiblePlans.map((plan, index) => {
           const featured = index === featuredIndex && visiblePlans.length > 1;
-          const custom = plan.priceInPaisa <= 0 || plan.name === "CUSTOM";
+          const custom = isCustomPlan(plan);
+          const price = formatCurrencyFromPaisa(plan.priceInPaisa);
           return (
             <div
               key={plan.id}
@@ -144,13 +111,18 @@ export function PricingPlans({
                 ) : null}
               </div>
               <div className="mt-6 text-3xl font-semibold tracking-tight text-slate-950">
-                {formatCurrencyFromPaisa(plan.priceInPaisa)}
-                {!custom ? (
+                {custom ? `${price}+` : price}
+                {custom ? (
+                  <span className="text-sm font-medium text-slate-500">
+                    {" "}
+                    starting
+                  </span>
+                ) : (
                   <span className="text-sm font-medium text-slate-500">
                     {" "}
                     /{billingLabel(plan.billingCycle)}
                   </span>
-                ) : null}
+                )}
               </div>
               <Link
                 href={pricingSignupHref(plan.name)}
@@ -160,7 +132,7 @@ export function PricingPlans({
                     : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
                 }`}
               >
-                {custom ? "Talk to us" : "Start now"}
+                {custom ? "Talk to sales" : plan.priceInPaisa === 0 ? "Start free" : "Start now"}
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <div className="mt-6">

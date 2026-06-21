@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
+import { startImpersonation } from "../../../src/lib/api";
 import { api, ApiClientError } from "../../../src/lib/api";
 
 interface TenantDetail {
@@ -12,6 +13,8 @@ interface TenantDetail {
   name: string;
   type: string;
   status: string;
+  partnerModel: PartnerModel | null;
+  partnerMarginEnabled: boolean;
   domain: string | null;
   logoUrl: string | null;
   brandColors: string | null;
@@ -39,6 +42,33 @@ interface BrandColors {
   primary?: string;
   secondary?: string;
   accent?: string;
+}
+
+type PartnerModel = "RESELLER" | "BRING_YOUR_OWN_META" | "HYBRID";
+
+interface CreditLine {
+  id: string;
+  limitCredits: number;
+  status: "ACTIVE" | "SUSPENDED" | "CLOSED";
+  dueDate: string | null;
+  approvedByUserId: string | null;
+  notes: string | null;
+  openedAt: string;
+  closedAt: string | null;
+  suspendedAt: string | null;
+}
+
+interface AdminTemplateRow {
+  id: string;
+  name: string;
+  category: string;
+  templateType: string | null;
+  language: string;
+  status: string;
+  bodyText: string;
+  aiScoreApprovalChance: number | null;
+  messageCount: number;
+  createdAt: string;
 }
 
 function parseColors(raw: string | null): BrandColors {
@@ -69,6 +99,16 @@ export default function TenantDetailPage() {
   const [features, setFeatures] = useState<Record<string, boolean>>({});
   const [featureSaving, setFeatureSaving] = useState(false);
 
+  // Credit-line panel state (Claude FINAL §4 slice 8/11).
+  const [creditLines, setCreditLines] = useState<CreditLine[]>([]);
+  const [newLineLimit, setNewLineLimit] = useState("");
+  const [newLineDueDate, setNewLineDueDate] = useState("");
+  const [newLineNotes, setNewLineNotes] = useState("");
+  const [creditLineBusy, setCreditLineBusy] = useState(false);
+
+  // WhatsApp templates oversight (read-only).
+  const [waTemplates, setWaTemplates] = useState<AdminTemplateRow[]>([]);
+
   const [form, setForm] = useState({
     name: "",
     status: "ACTIVE",
@@ -78,10 +118,12 @@ export default function TenantDetailPage() {
     secondary: "#1E293B",
     accent: "#F59E0B",
     customCss: "",
-    messageQuotaPerMonth: 10000,
+    messageQuotaPerMonth: 1_000_000,
     contactLimit: 1000,
     agentLimit: 5,
     aiCreditsPerMonth: 1000,
+    partnerModel: "RESELLER" as PartnerModel,
+    partnerMarginEnabled: false,
   });
 
   async function load() {
@@ -104,6 +146,8 @@ export default function TenantDetailPage() {
         contactLimit: data.contactLimit,
         agentLimit: data.agentLimit,
         aiCreditsPerMonth: data.aiCreditsPerMonth,
+        partnerModel: data.partnerModel ?? "RESELLER",
+        partnerMarginEnabled: data.partnerMarginEnabled,
       });
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to load tenant");
@@ -144,10 +188,104 @@ export default function TenantDetailPage() {
     }
   }
 
+  /**
+   * Loads every credit line ever issued to this tenant — the
+   * service-layer partial UNIQUE keeps only one ACTIVE row, but
+   * we want the full history for the audit panel.
+   */
+  async function loadCreditLines() {
+    if (!id) return;
+    try {
+      const lines = await api.get<CreditLine[]>(
+        `/api/v1/admin/credit-lines?tenantId=${id}&limit=50`,
+      );
+      setCreditLines(lines);
+    } catch {
+      setCreditLines([]);
+    }
+  }
+
+  async function loadTemplates() {
+    if (!id) return;
+    try {
+      const data = await api.get<{ templates: AdminTemplateRow[] }>(
+        `/api/v1/admin/tenants/${id}/templates`,
+      );
+      setWaTemplates(data.templates);
+    } catch {
+      setWaTemplates([]);
+    }
+  }
+
+  async function openCreditLine() {
+    if (!id) return;
+    const limit = Number(newLineLimit);
+    if (!Number.isInteger(limit) || limit < 1) {
+      setErr("Limit must be a positive integer (credits).");
+      return;
+    }
+    setCreditLineBusy(true);
+    setErr(null);
+    setInfo(null);
+    try {
+      const body: Record<string, unknown> = {
+        tenantId: id,
+        limitCredits: limit,
+      };
+      if (newLineDueDate) {
+        // datetime-local → ISO with timezone; gateway accepts both.
+        body.dueDate = new Date(newLineDueDate).toISOString();
+      }
+      if (newLineNotes.trim()) body.notes = newLineNotes.trim();
+      await api.post("/api/v1/admin/credit-lines", body);
+      setInfo("Credit line opened. Wallet flipped to POSTPAID.");
+      setNewLineLimit("");
+      setNewLineDueDate("");
+      setNewLineNotes("");
+      await loadCreditLines();
+    } catch (e) {
+      setErr(
+        e instanceof ApiClientError ? e.message : "Failed to open credit line.",
+      );
+    } finally {
+      setCreditLineBusy(false);
+    }
+  }
+
+  async function transitionCreditLine(
+    lineId: string,
+    kind: "suspend" | "reactivate" | "close",
+  ) {
+    setCreditLineBusy(true);
+    setErr(null);
+    setInfo(null);
+    try {
+      await api.post(`/api/v1/admin/credit-lines/${lineId}/${kind}`, {});
+      setInfo(
+        kind === "close"
+          ? "Credit line closed. Wallet reset to PREPAID."
+          : kind === "suspend"
+            ? "Credit line suspended. Wallet temporarily PREPAID."
+            : "Credit line reactivated. Wallet back to POSTPAID.",
+      );
+      await loadCreditLines();
+    } catch (e) {
+      setErr(
+        e instanceof ApiClientError
+          ? e.message
+          : `Failed to ${kind} credit line.`,
+      );
+    } finally {
+      setCreditLineBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (user && id) {
       load();
       loadFeatures();
+      loadCreditLines();
+      loadTemplates();
     }
   }, [user, id]);
 
@@ -161,7 +299,7 @@ export default function TenantDetailPage() {
     setInfo(null);
     setBusy(true);
     try {
-      await api.patch(`/api/v1/tenants/${id}`, {
+      const payload: Record<string, unknown> = {
         name: form.name,
         status: form.status,
         domain: form.domain || undefined,
@@ -176,7 +314,12 @@ export default function TenantDetailPage() {
         contactLimit: form.contactLimit,
         agentLimit: form.agentLimit,
         aiCreditsPerMonth: form.aiCreditsPerMonth,
-      });
+      };
+      if (tenant?.type === "WHITE_LABEL") {
+        payload.partnerModel = form.partnerModel;
+        payload.partnerMarginEnabled = form.partnerMarginEnabled;
+      }
+      await api.patch(`/api/v1/tenants/${id}`, payload);
       setInfo("Tenant updated.");
       await load();
     } catch (e) {
@@ -231,6 +374,35 @@ export default function TenantDetailPage() {
           </p>
         </div>
         <div className="flex gap-2">
+          {tenant?.status === "ACTIVE" && (
+            <button
+              onClick={async () => {
+                if (!tenant?.id) return;
+                const reason = window.prompt(
+                  "Reason for impersonating this tenant (audit log):",
+                  "",
+                );
+                if (reason === null) return; // cancelled
+                try {
+                  await startImpersonation({
+                    targetTenantId: tenant.id,
+                    reason: reason.trim() || undefined,
+                  });
+                  // Hard reload — every component needs to re-read the
+                  // new (impersonation) token from localStorage.
+                  window.location.href = "/dashboard";
+                } catch (e) {
+                  const msg =
+                    e instanceof Error ? e.message : "Failed to impersonate";
+                  setErr(msg);
+                }
+              }}
+              className="rounded-md border border-purple-300 bg-purple-50 px-3 py-2 text-sm font-medium text-purple-800 hover:bg-purple-100"
+              title="Step into this tenant as their BUSINESS_ADMIN to debug. All actions audited; destructive ops blocked."
+            >
+              👁 Impersonate
+            </button>
+          )}
           {tenant?.status === "ACTIVE" ? (
             <button
               onClick={suspend}
@@ -377,7 +549,10 @@ export default function TenantDetailPage() {
             Limits
           </h2>
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Messages / month">
+            <Field
+              label="WhatsApp safety cap / month"
+              hint="Optional operational guardrail only. Plans use wallet/rates and Meta/provider limits."
+            >
               <input
                 type="number"
                 min={0}
@@ -419,6 +594,61 @@ export default function TenantDetailPage() {
             </Field>
           </div>
         </section>
+
+        {tenant?.type === "WHITE_LABEL" && (
+          <section className="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
+              Partner commercial model
+            </h2>
+            <p className="mb-4 text-xs text-slate-500">
+              Controls how this white-label partner funds customers and how partner
+              margin is shown in billing reports.
+            </p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field
+                label="Partner model"
+                hint="Reseller uses platform-owned WABA, BYO Meta uses partner-owned provider credentials, Hybrid supports both."
+              >
+                <select
+                  value={form.partnerModel}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      partnerModel: e.target.value as PartnerModel,
+                    }))
+                  }
+                  className="input"
+                >
+                  <option value="RESELLER">Reseller</option>
+                  <option value="BRING_YOUR_OWN_META">Bring your own Meta</option>
+                  <option value="HYBRID">Hybrid</option>
+                </select>
+              </Field>
+              <label className="flex h-full cursor-pointer items-start justify-between gap-4 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm hover:bg-slate-100">
+                <div>
+                  <div className="font-medium text-slate-900">
+                    Enable partner margin
+                  </div>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">
+                    Allows partner-funded wallets and includes agency profit in
+                    partner billing dashboards.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={form.partnerMarginEnabled}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      partnerMarginEnabled: e.target.checked,
+                    }))
+                  }
+                  className="mt-1 h-4 w-4"
+                />
+              </label>
+            </div>
+          </section>
+        )}
 
         {featureRegistry.length > 0 && (
           <section className="rounded-lg border border-slate-200 bg-white p-5">
@@ -484,6 +714,71 @@ export default function TenantDetailPage() {
           </section>
         )}
 
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
+            WhatsApp Templates
+          </h2>
+          <p className="mb-4 text-xs text-slate-500">
+            Read-only oversight of this tenant&apos;s message templates ({waTemplates.length}).
+          </p>
+          {waTemplates.length === 0 ? (
+            <p className="text-sm text-slate-400">No templates for this tenant yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-400">
+                    <th className="py-2 pr-3">Name</th>
+                    <th className="py-2 pr-3">Category / Type</th>
+                    <th className="py-2 pr-3">Lang</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 pr-3">Sent</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {waTemplates.map((t) => (
+                    <tr key={t.id} className="border-b border-slate-50 align-top">
+                      <td className="py-2 pr-3">
+                        <div className="font-mono text-xs font-medium text-slate-800">{t.name}</div>
+                        <div className="mt-0.5 max-w-md truncate text-[11px] text-slate-400">
+                          {t.bodyText}
+                        </div>
+                      </td>
+                      <td className="py-2 pr-3 text-xs text-slate-600">
+                        {t.category}
+                        {t.templateType ? (
+                          <span className="text-slate-400"> · {t.templateType}</span>
+                        ) : null}
+                      </td>
+                      <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">{t.language}</td>
+                      <td className="py-2 pr-3">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            t.status === "APPROVED"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : t.status === "REJECTED"
+                                ? "bg-red-100 text-red-700"
+                                : t.status === "SUBMITTED"
+                                  ? "bg-blue-100 text-blue-700"
+                                  : t.status === "FLAGGED"
+                                    ? "bg-amber-100 text-amber-700"
+                                    : "bg-slate-200 text-slate-700"
+                          }`}
+                        >
+                          {t.status}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3 text-xs text-slate-600">
+                        {t.messageCount.toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
         <div className="flex justify-end gap-2">
           <Link
             href="/tenants"
@@ -516,6 +811,198 @@ export default function TenantDetailPage() {
           box-shadow: 0 0 0 1px rgb(16 185 129);
         }
       `}</style>
+
+      <section className="mt-8 rounded-lg border border-purple-200 bg-purple-50/40 p-5">
+        <header className="mb-4">
+          <h2 className="text-sm font-semibold text-purple-900">
+            Postpaid credit line
+          </h2>
+          <p className="mt-0.5 text-xs text-purple-800">
+            Only one ACTIVE line per tenant. Opening flips the wallet to
+            POSTPAID with this limit; closing or suspending resets it.
+          </p>
+        </header>
+
+        {(() => {
+          const active = creditLines.find((l) => l.status === "ACTIVE");
+          if (!active) {
+            return (
+              <div className="rounded-md border border-purple-200 bg-white p-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-purple-700">
+                  No active credit line
+                </p>
+                <p className="mt-1 text-xs text-slate-600">
+                  Open a new line below. The wallet stays PREPAID until you do.
+                </p>
+              </div>
+            );
+          }
+          return (
+            <div className="rounded-md border border-purple-300 bg-white p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-purple-700">
+                    Active
+                  </p>
+                  <p className="mt-1 text-lg font-semibold text-slate-950">
+                    {active.limitCredits.toLocaleString("en-IN")} credits limit
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Opened {new Date(active.openedAt).toLocaleDateString()}
+                    {active.dueDate
+                      ? ` · due ${new Date(active.dueDate).toLocaleDateString()}`
+                      : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void transitionCreditLine(active.id, "suspend")}
+                    disabled={creditLineBusy}
+                    className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                  >
+                    Suspend
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void transitionCreditLine(active.id, "close")}
+                    disabled={creditLineBusy}
+                    className="rounded-md border border-rose-300 bg-white px-3 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+              {active.notes && (
+                <p className="mt-2 text-xs italic text-slate-600">
+                  {active.notes}
+                </p>
+              )}
+            </div>
+          );
+        })()}
+
+        {!creditLines.some((l) => l.status === "ACTIVE") && (
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <label className="block">
+              <span className="text-[10px] font-medium uppercase tracking-wide text-purple-900">
+                Limit (credits)
+              </span>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={newLineLimit}
+                onChange={(e) => setNewLineLimit(e.target.value)}
+                className="mt-1 w-full rounded-md border border-purple-200 bg-white px-3 py-2 text-sm"
+                placeholder="100000"
+                disabled={creditLineBusy}
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-medium uppercase tracking-wide text-purple-900">
+                Due date (optional)
+              </span>
+              <input
+                type="datetime-local"
+                value={newLineDueDate}
+                onChange={(e) => setNewLineDueDate(e.target.value)}
+                className="mt-1 w-full rounded-md border border-purple-200 bg-white px-3 py-2 text-sm"
+                disabled={creditLineBusy}
+              />
+            </label>
+            <label className="block md:col-span-2">
+              <span className="text-[10px] font-medium uppercase tracking-wide text-purple-900">
+                Notes (audit trail — e.g. "Enterprise contract #1234")
+              </span>
+              <textarea
+                value={newLineNotes}
+                onChange={(e) => setNewLineNotes(e.target.value)}
+                rows={2}
+                maxLength={1024}
+                className="mt-1 w-full rounded-md border border-purple-200 bg-white px-3 py-2 text-sm"
+                disabled={creditLineBusy}
+              />
+            </label>
+            <div className="md:col-span-2">
+              <button
+                type="button"
+                onClick={() => void openCreditLine()}
+                disabled={creditLineBusy || !newLineLimit}
+                className="rounded-md bg-purple-700 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-600 disabled:opacity-50"
+              >
+                {creditLineBusy ? "Working…" : "Open credit line"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {creditLines.filter((l) => l.status !== "ACTIVE").length > 0 && (
+          <div className="mt-5">
+            <h3 className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              History
+            </h3>
+            <ul className="mt-2 divide-y divide-slate-100 rounded-md border border-slate-200 bg-white">
+              {creditLines
+                .filter((l) => l.status !== "ACTIVE")
+                .map((line) => (
+                  <li
+                    key={line.id}
+                    className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <span
+                        className={`mr-2 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wide ${
+                          line.status === "SUSPENDED"
+                            ? "bg-amber-50 text-amber-800"
+                            : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        {line.status}
+                      </span>
+                      <span className="font-medium text-slate-900">
+                        {line.limitCredits.toLocaleString("en-IN")} credits
+                      </span>
+                      <span className="ml-2 text-slate-500">
+                        opened{" "}
+                        {new Date(line.openedAt).toLocaleDateString()}
+                        {line.closedAt
+                          ? ` · closed ${new Date(line.closedAt).toLocaleDateString()}`
+                          : line.suspendedAt
+                            ? ` · suspended ${new Date(line.suspendedAt).toLocaleDateString()}`
+                            : ""}
+                      </span>
+                    </div>
+                    {line.status === "SUSPENDED" && (
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void transitionCreditLine(line.id, "reactivate")
+                          }
+                          disabled={creditLineBusy}
+                          className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          Reactivate
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void transitionCreditLine(line.id, "close")
+                          }
+                          disabled={creditLineBusy}
+                          className="rounded-md border border-rose-300 bg-white px-2 py-0.5 text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          Close
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+            </ul>
+          </div>
+        )}
+      </section>
     </DashboardShell>
   );
 }

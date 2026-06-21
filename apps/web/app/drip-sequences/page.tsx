@@ -5,8 +5,10 @@
 // (enrollments per sequence) is reachable from the row "View" action which
 // inlines an expandable enrollments panel.
 
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CreateDripModal } from "./CreateDripModal";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -98,12 +100,14 @@ export default function DripSequencesPage() {
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
 
+  const router = useRouter();
   const [sequences, setSequences] = useState<DripSequence[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [enrollmentsById, setEnrollmentsById] = useState<
     Record<string, Enrollment[]>
   >({});
@@ -187,45 +191,45 @@ export default function DripSequencesPage() {
     }
   }
 
+  async function deleteSequence(id: string) {
+    if (!window.confirm("Delete this campaign? This removes it and its enrollments.")) return;
+    try {
+      await api.delete(`/api/v1/drip-sequences/${id}`);
+      if (expandedId === id) setExpandedId(null);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Failed to delete campaign.");
+    }
+  }
+
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
   }
 
-  const stats = {
-    total: sequences.length,
-    active: sequences.filter((s) => s.status === "ACTIVE").length,
-    enrolled: sequences.reduce((sum, s) => sum + s._count.enrollments, 0),
-  };
+  const q = search.trim().toLowerCase();
+  const visible = q
+    ? sequences.filter((s) => s.name.toLowerCase().includes(q))
+    : sequences;
 
   return (
     <DashboardShell user={user} signOut={signOut}>
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Drip sequences
+            Drip Campaign
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Multi-step WhatsApp campaigns triggered by contact events. Each
-            contact moves through the steps on the schedule you set.
-          </p>
+          <nav className="mt-1 text-xs text-slate-400">
+            WhatsApp <span className="px-1">•</span>
+            <span className="text-slate-600">Drip Campaign</span>
+          </nav>
         </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={busy}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-          >
-            {busy ? "Refreshing…" : "Refresh"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
-          >
-            New sequence
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowCreate(true)}
+          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+        >
+          + Create Campaign
+        </button>
       </header>
 
       {err && (
@@ -234,108 +238,98 @@ export default function DripSequencesPage() {
         </div>
       )}
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-3">
-        <Stat label="Total sequences" value={stats.total} accent="slate" />
-        <Stat
-          label="Active"
-          value={stats.active}
-          accent={stats.active > 0 ? "emerald" : "slate"}
+      <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+        <span className="text-slate-400">🔍</span>
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search campaigns..."
+          className="w-full text-sm focus:outline-none"
         />
-        <Stat label="Total enrollments" value={stats.enrolled} accent="indigo" />
       </div>
 
       <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-        {sequences.length === 0 && !busy && (
+        <div className="grid grid-cols-[2fr,1fr,1fr,1fr,1fr] gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+          <span>Campaign Name</span>
+          <span className="text-center">Number Of Messages</span>
+          <span className="text-center">Times Initiated</span>
+          <span className="text-center">Status</span>
+          <span className="text-center">Actions</span>
+        </div>
+        {visible.length === 0 && !busy && (
           <div className="px-4 py-10 text-center text-sm text-slate-500">
-            No drip sequences yet. Click <strong>New sequence</strong> to build
-            your first multi-step WhatsApp flow.
+            No drip campaigns yet. Click <strong>Create Campaign</strong> to build one.
           </div>
         )}
-        {sequences.length > 0 && (
+        {visible.length > 0 && (
           <div className="divide-y divide-slate-100">
-            {sequences.map((seq) => {
+            {visible.map((seq) => {
               const expanded = expandedId === seq.id;
               const enrollments = enrollmentsById[seq.id];
               return (
                 <article key={seq.id} className="px-4 py-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h2 className="truncate text-base font-semibold text-slate-900">
-                          {seq.name}
-                        </h2>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${statusBadge(seq.status)}`}
-                        >
-                          {seq.status}
-                        </span>
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
-                          {seq.trigger === "TAG_ADDED"
-                            ? `Tag: ${seq.triggerTag ?? "—"}`
-                            : seq.trigger.replace("_", " ").toLowerCase()}
-                        </span>
-                      </div>
-                      {seq.description && (
-                        <p className="mt-1 text-xs text-slate-500">
-                          {seq.description}
-                        </p>
-                      )}
-                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-600">
-                        <span>
-                          {seq.steps.length} step
-                          {seq.steps.length === 1 ? "" : "s"}
-                        </span>
-                        <span>·</span>
-                        <span>
-                          {seq._count.enrollments} enrolled
-                        </span>
-                        <span>·</span>
-                        <span>Updated {fmtDate(seq.updatedAt)}</span>
-                      </div>
+                  <div className="grid grid-cols-[2fr,1fr,1fr,1fr,1fr] items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(seq.id)}
+                      className="truncate text-left font-semibold text-blue-600 hover:underline"
+                    >
+                      {seq.name}
+                    </button>
+                    <div className="text-center">
+                      <span className="inline-block min-w-[3rem] rounded-md bg-blue-50 px-3 py-1.5 text-center tabular-nums text-blue-700">
+                        {seq.steps.length}
+                      </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {seq.status === "DRAFT" && (
+                    <div className="text-center">
+                      <span className="inline-block min-w-[3rem] rounded-md bg-emerald-50 px-3 py-1.5 text-center tabular-nums text-emerald-700">
+                        {seq._count.enrollments}
+                      </span>
+                    </div>
+                    <div className="flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void patchStatus(seq.id, seq.status === "ACTIVE" ? "PAUSED" : "ACTIVE")
+                        }
+                        disabled={seq.status === "ARCHIVED"}
+                        aria-label="Toggle status"
+                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
+                          seq.status === "ACTIVE" ? "bg-emerald-500" : "bg-slate-300"
+                        } disabled:opacity-40`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                            seq.status === "ACTIVE" ? "translate-x-4" : "translate-x-0.5"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-center gap-1.5">
+                      <Link
+                        href={`/drip-sequences/${seq.id}/edit`}
+                        title="Edit steps"
+                        className="grid h-7 w-7 place-items-center rounded-md bg-amber-50 text-amber-600 hover:bg-amber-100"
+                      >
+                        ✎
+                      </Link>
+                      {seq.status !== "ACTIVE" && seq.status !== "ARCHIVED" && (
                         <button
                           type="button"
                           onClick={() => void patchStatus(seq.id, "ACTIVE")}
-                          className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                          title="Activate"
+                          className="grid h-7 w-7 place-items-center rounded-md bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
                         >
-                          Activate
-                        </button>
-                      )}
-                      {seq.status === "ACTIVE" && (
-                        <button
-                          type="button"
-                          onClick={() => void patchStatus(seq.id, "PAUSED")}
-                          className="rounded-md bg-amber-500 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-600"
-                        >
-                          Pause
-                        </button>
-                      )}
-                      {seq.status === "PAUSED" && (
-                        <button
-                          type="button"
-                          onClick={() => void patchStatus(seq.id, "ACTIVE")}
-                          className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
-                        >
-                          Resume
-                        </button>
-                      )}
-                      {seq.status !== "ARCHIVED" && (
-                        <button
-                          type="button"
-                          onClick={() => void patchStatus(seq.id, "ARCHIVED")}
-                          className="rounded-md border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          Archive
+                          ▶
                         </button>
                       )}
                       <button
                         type="button"
-                        onClick={() => toggleExpand(seq.id)}
-                        className="rounded-md border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                        onClick={() => void deleteSequence(seq.id)}
+                        title="Delete"
+                        className="grid h-7 w-7 place-items-center rounded-md bg-red-50 text-red-600 hover:bg-red-100"
                       >
-                        {expanded ? "Hide" : "Enrollments"}
+                        🗑
                       </button>
                     </div>
                   </div>
@@ -473,12 +467,11 @@ export default function DripSequencesPage() {
       </section>
 
       {showCreate && (
-        <CreateDialog
-          templates={templates}
+        <CreateDripModal
           onClose={() => setShowCreate(false)}
-          onCreated={async () => {
+          onCreated={(id) => {
             setShowCreate(false);
-            await refresh();
+            router.push(`/drip-sequences/${id}/edit`);
           }}
         />
       )}
@@ -508,259 +501,6 @@ function Stat({
       <div className="mt-1 font-mono text-2xl font-semibold">
         {value.toLocaleString()}
       </div>
-    </div>
-  );
-}
-
-interface CreateDialogProps {
-  templates: Template[];
-  onClose: () => void;
-  onCreated: () => void | Promise<void>;
-}
-
-function CreateDialog({ templates, onClose, onCreated }: CreateDialogProps) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [trigger, setTrigger] = useState<Trigger>("MANUAL");
-  const [triggerTag, setTriggerTag] = useState("");
-  const [steps, setSteps] = useState<DripStep[]>([
-    { delayHours: 0, templateId: templates[0]?.id ?? "", languageCode: "en_US" },
-  ]);
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  function patchStep(idx: number, patch: Partial<DripStep>) {
-    setSteps((prev) =>
-      prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)),
-    );
-  }
-
-  function removeStep(idx: number) {
-    setSteps((prev) => prev.filter((_, i) => i !== idx));
-  }
-
-  function addStep() {
-    setSteps((prev) => [
-      ...prev,
-      {
-        delayHours: 24,
-        templateId: templates[0]?.id ?? "",
-        languageCode: "en_US",
-      },
-    ]);
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!name.trim()) {
-      setErr("Name is required.");
-      return;
-    }
-    if (steps.some((s) => !s.templateId)) {
-      setErr("Every step needs a template.");
-      return;
-    }
-    if (trigger === "TAG_ADDED" && !triggerTag.trim()) {
-      setErr("Trigger tag is required for TAG_ADDED.");
-      return;
-    }
-    setSaving(true);
-    setErr(null);
-    try {
-      await api.post("/api/v1/drip-sequences", {
-        name: name.trim(),
-        description: description.trim() || undefined,
-        trigger,
-        triggerTag: trigger === "TAG_ADDED" ? triggerTag.trim() : undefined,
-        steps,
-      });
-      await onCreated();
-    } catch (e) {
-      setErr(
-        e instanceof ApiClientError ? e.message : "Failed to create sequence.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <form
-        onSubmit={handleSubmit}
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-5 shadow-xl"
-      >
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 className="text-lg font-semibold text-slate-900">
-            New drip sequence
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-700"
-          >
-            ✕
-          </button>
-        </div>
-
-        {err && (
-          <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-            {err}
-          </div>
-        )}
-
-        <div className="space-y-3">
-          <label className="block text-xs font-semibold text-slate-700">
-            Name
-            <input
-              required
-              maxLength={120}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Welcome sequence for new salon clients"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
-          </label>
-          <label className="block text-xs font-semibold text-slate-700">
-            Description
-            <textarea
-              maxLength={800}
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional. What goal does this sequence serve?"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
-          </label>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-slate-700">
-              Trigger
-              <select
-                value={trigger}
-                onChange={(e) => setTrigger(e.target.value as Trigger)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-              >
-                <option value="MANUAL">Manual (API/CSV)</option>
-                <option value="CONTACT_CREATED">When a contact is created</option>
-                <option value="TAG_ADDED">When a tag is added</option>
-              </select>
-            </label>
-            {trigger === "TAG_ADDED" && (
-              <label className="block text-xs font-semibold text-slate-700">
-                Trigger tag
-                <input
-                  value={triggerTag}
-                  onChange={(e) => setTriggerTag(e.target.value)}
-                  placeholder="e.g. spa-trial"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
-                />
-              </label>
-            )}
-          </div>
-
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Steps ({steps.length})
-              </h3>
-              <button
-                type="button"
-                onClick={addStep}
-                className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-              >
-                + Add step
-              </button>
-            </div>
-            <div className="space-y-2">
-              {steps.map((step, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-md border border-slate-200 bg-slate-50 p-3"
-                >
-                  <div className="mb-2 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700">
-                      Step #{idx + 1}
-                    </span>
-                    {steps.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeStep(idx)}
-                        className="text-red-700 hover:text-red-900"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-[120px_1fr_120px]">
-                    <label className="block text-[10px] font-semibold text-slate-600">
-                      Delay (hours)
-                      <input
-                        type="number"
-                        min={0}
-                        max={24 * 30}
-                        value={step.delayHours}
-                        onChange={(e) =>
-                          patchStep(idx, {
-                            delayHours: Number(e.target.value),
-                          })
-                        }
-                        className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm"
-                      />
-                    </label>
-                    <label className="block text-[10px] font-semibold text-slate-600">
-                      Template
-                      <select
-                        value={step.templateId}
-                        onChange={(e) =>
-                          patchStep(idx, { templateId: e.target.value })
-                        }
-                        className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm"
-                      >
-                        <option value="">— pick a template —</option>
-                        {templates.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} ({t.status})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block text-[10px] font-semibold text-slate-600">
-                      Language
-                      <input
-                        value={step.languageCode ?? "en_US"}
-                        onChange={(e) =>
-                          patchStep(idx, { languageCode: e.target.value })
-                        }
-                        maxLength={10}
-                        className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm font-mono"
-                      />
-                    </label>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-4">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="rounded-md border border-slate-300 px-4 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-md bg-emerald-600 px-5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
-          >
-            {saving ? "Saving…" : "Create as draft"}
-          </button>
-        </div>
-      </form>
     </div>
   );
 }

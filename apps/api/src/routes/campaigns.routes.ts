@@ -17,6 +17,7 @@ import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertCampaignQuota } from "../services/quota.service";
 import { enqueueCampaign } from "../services/campaign.service";
+import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
 import { requireFeature } from "../services/features.service";
 import {
   ComplianceScope,
@@ -29,6 +30,10 @@ router.use(requireAuth, requireTenantScope, requireFeature("campaigns"));
 const audienceSchema = z.object({
   contactIds: z.array(z.string().cuid()).optional(),
   tags: z.array(z.string()).optional(),
+  // Broadcast: raw recipient numbers uploaded via CSV.
+  numbers: z.array(z.string()).max(100_000).optional(),
+  allowDuplicates: z.boolean().optional(),
+  labels: z.array(z.string()).optional(),
 });
 
 const createSchema = z.object({
@@ -86,6 +91,16 @@ router.post(
       const scheduledFor = body.scheduledFor ? new Date(body.scheduledFor) : null;
       const status = scheduledFor ? CampaignStatus.SCHEDULED : CampaignStatus.DRAFT;
 
+      // Broadcast: normalize the uploaded numbers (dedupe unless allowed) and
+      // store the cleaned audience so the send path has a canonical list.
+      const cleanNumbers = body.audience.numbers
+        ? normalizeRecipientNumbers(body.audience.numbers, {
+            allowDuplicates: body.audience.allowDuplicates,
+          })
+        : undefined;
+      const audience = cleanNumbers ? { ...body.audience, numbers: cleanNumbers } : body.audience;
+      const totalContacts = (cleanNumbers?.length ?? 0) + (body.audience.contactIds?.length ?? 0);
+
       const campaign = await prisma.campaign.create({
         data: {
           tenantId: req.tenantId!,
@@ -94,7 +109,8 @@ router.post(
           type: body.type,
           status,
           templateId: template.id,
-          targetContacts: JSON.stringify(body.audience),
+          targetContacts: JSON.stringify(audience),
+          totalContacts,
           scheduledFor,
         },
       });

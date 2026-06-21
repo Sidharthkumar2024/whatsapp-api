@@ -15,6 +15,7 @@ import {
   type DripJobData,
 } from "../lib/queue";
 import { sendWhatsAppTemplate } from "./whatsapp.service";
+import { normalizeRecipientNumbers } from "./broadcastRecipients.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
@@ -61,7 +62,9 @@ export const createDripSequenceSchema = z.object({
   description: z.string().max(800).optional(),
   trigger: z.nativeEnum(DripSequenceTrigger).default(DripSequenceTrigger.MANUAL),
   triggerTag: z.string().trim().min(1).max(80).optional(),
-  steps: dripStepsSchema,
+  // Empty allowed: the reference flow creates the campaign (name + uploaded
+  // contacts) first, then authors steps in the visual builder.
+  steps: z.array(dripStepSchema).max(20).default([]),
 });
 
 export const updateDripSequenceSchema = createDripSequenceSchema
@@ -318,6 +321,47 @@ async function safeEnroll(args: {
       `[drip] auto-enroll skipped (${args.reason}) sequence=${args.sequenceId} contact=${args.contactId}: ${(err as Error).message}`,
     );
   }
+}
+
+/**
+ * Bulk-enroll a list of raw phone numbers (from a CSV upload) into a drip
+ * campaign: clean/dedupe the numbers, upsert a lightweight contact per number
+ * (reusing existing by the unique tenantId+phoneNumber key), then enroll each.
+ * Already-enrolled / opted-out contacts are skipped. Returns the counts.
+ */
+export async function bulkEnrollNumbers(
+  tenantId: string,
+  sequenceId: string,
+  rawNumbers: unknown,
+  opts: { allowDuplicates?: boolean } = {},
+): Promise<{ requested: number; enrolled: number }> {
+  const seq = await prisma.dripSequence.findFirst({
+    where: { id: sequenceId, tenantId },
+    select: { id: true },
+  });
+  if (!seq) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Drip campaign not found in tenant scope.");
+  }
+
+  const numbers = normalizeRecipientNumbers(rawNumbers, {
+    allowDuplicates: opts.allowDuplicates,
+  });
+  let enrolled = 0;
+  for (const phoneNumber of numbers) {
+    const contact = await prisma.contact.upsert({
+      where: { tenantId_phoneNumber: { tenantId, phoneNumber } },
+      update: {},
+      create: { tenantId, phoneNumber, name: phoneNumber, tags: [] },
+      select: { id: true },
+    });
+    try {
+      await enrollContact({ tenantId, sequenceId, contactId: contact.id });
+      enrolled += 1;
+    } catch {
+      // Already enrolled (unique sequenceId+contactId) or opted out — skip.
+    }
+  }
+  return { requested: numbers.length, enrolled };
 }
 
 /**

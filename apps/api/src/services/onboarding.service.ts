@@ -35,11 +35,22 @@ export interface OnboardingStep {
   detail: string | null;
 }
 
+export interface OnboardingProfile {
+  /** True once the intake wizard has been submitted. */
+  complete: boolean;
+  name: string;
+  website: string | null;
+  industry: string | null;
+  referralSource: string | null;
+  country: string | null;
+}
+
 export interface OnboardingStatus {
   steps: OnboardingStep[];
   completedSteps: number;
   totalSteps: number;
   completed: boolean;
+  profile: OnboardingProfile;
 }
 
 export async function getOnboardingStatus(
@@ -51,7 +62,16 @@ export async function getOnboardingStatus(
     await Promise.all([
       prisma.tenant.findUnique({
         where: { id: tenantId },
-        select: { wabaAccessToken: true, wabaPhoneNumber: true },
+        select: {
+          wabaAccessToken: true,
+          wabaPhoneNumber: true,
+          name: true,
+          website: true,
+          industry: true,
+          referralSource: true,
+          businessCountry: true,
+          onboardingProfileAt: true,
+        },
       }),
       prisma.contact.count({ where: { tenantId } }),
       prisma.aiAgent.count({
@@ -124,10 +144,52 @@ export async function getOnboardingStatus(
   ];
 
   const completedSteps = steps.filter((s) => s.done).length;
+  const profile: OnboardingProfile = {
+    complete: Boolean(tenant?.onboardingProfileAt),
+    name: tenant?.name ?? "",
+    website: tenant?.website ?? null,
+    industry: tenant?.industry ?? null,
+    referralSource: tenant?.referralSource ?? null,
+    country: tenant?.businessCountry ?? null,
+  };
   return {
     steps,
     completedSteps,
     totalSteps: steps.length,
     completed: completedSteps === steps.length,
+    profile,
   };
+}
+
+export interface SaveOnboardingProfileInput {
+  businessName?: string;
+  website?: string;
+  country?: string;
+  referralSource?: string;
+  industry?: string;
+}
+
+/**
+ * Persist the first-login intake wizard onto the Tenant. Sets
+ * onboardingProfileAt so the gate knows the wizard is done. Returns the
+ * refreshed status.
+ */
+export async function saveOnboardingProfile(
+  tenantId: string,
+  input: SaveOnboardingProfileInput,
+): Promise<OnboardingStatus> {
+  await prisma.tenant.update({
+    where: { id: tenantId },
+    data: {
+      ...(input.businessName?.trim()
+        ? { name: input.businessName.trim() }
+        : {}),
+      website: input.website?.trim() || null,
+      businessCountry: input.country?.trim() || null,
+      referralSource: input.referralSource?.trim() || null,
+      industry: input.industry?.trim() || null,
+      onboardingProfileAt: new Date(),
+    },
+  });
+  return getOnboardingStatus(tenantId);
 }

@@ -3,38 +3,63 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
+import {
+  fetchCurrencySettings,
+  fetchCustomerProductAccess,
+  fetchLanguageSettings,
+  updateCurrencyPreference,
+  updateLanguagePreference,
+  type CustomerProductAccessResponse,
+  type TenantCurrencySettings,
+  type TenantLanguageSettings,
+} from "../lib/api";
 import {
   BarChart3,
   Bell,
   Bot,
+  Building2,
+  ArrowRightLeft,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Coins,
   CreditCard,
   FileText,
+  Globe,
   Headphones,
   Inbox,
+  Languages,
   LayoutDashboard,
+  LayoutGrid,
   LifeBuoy,
   LogOut,
+  MapPin,
   Megaphone,
   Menu,
   MessageSquare,
+  Package,
   Plug,
   Plus,
   Search,
   Settings,
   Sparkles,
+  Star,
   UserCircle,
   Users,
   WalletCards,
   Workflow,
+  Zap,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { activeHrefFromPath, isActiveRoute } from "../lib/navActive";
+import { ImpersonationBanner } from "./ImpersonationBanner";
+import { LocaleSwitcher } from "./LocaleSwitcher";
+import { CurrencySwitcher } from "./CurrencySwitcher";
+import { useI18n } from "../i18n/I18nProvider";
 
 type RoleName =
   | "SUPER_ADMIN"
@@ -49,6 +74,7 @@ export interface AppNavItem {
   icon: LucideIcon;
   roles: RoleName[];
   feature?: string;
+  product?: string;
   activeRoutes?: string[];
 }
 
@@ -88,6 +114,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "Inbox",
         icon: Inbox,
         roles: INBOX_ROLES,
+        product: "inbox",
         activeRoutes: ["/inbox", "/agent/inbox"],
       },
       {
@@ -101,6 +128,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "Contacts",
         icon: Users,
         roles: BUSINESS_ROLES,
+        product: "contacts",
         activeRoutes: ["/contacts"],
       },
       {
@@ -109,13 +137,24 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: Megaphone,
         roles: BUSINESS_ROLES,
         feature: "campaigns",
+        product: "campaigns",
         activeRoutes: ["/campaigns"],
+      },
+      {
+        href: "/broadcast",
+        label: "Broadcast",
+        icon: MessageSquare,
+        roles: BUSINESS_ROLES,
+        feature: "campaigns",
+        product: "campaigns",
+        activeRoutes: ["/broadcast"],
       },
       {
         href: "/dashboard/templates",
         label: "Templates",
         icon: FileText,
         roles: BUSINESS_ROLES,
+        product: "templates",
         activeRoutes: ["/templates"],
       },
     ],
@@ -129,6 +168,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: MessageSquare,
         roles: BUSINESS_ROLES,
         feature: "flows",
+        product: "chatbot_builder",
         activeRoutes: ["/flows"],
       },
       {
@@ -136,6 +176,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "Workflow Builder",
         icon: Workflow,
         roles: BUSINESS_ROLES,
+        product: "workflow_builder",
         activeRoutes: ["/drip-sequences"],
       },
       {
@@ -144,6 +185,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: Bot,
         roles: BUSINESS_ROLES,
         feature: "aiAgents",
+        product: "ai_agents",
         activeRoutes: ["/ai-agents"],
       },
       {
@@ -152,7 +194,23 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: Sparkles,
         roles: BUSINESS_ROLES,
         feature: "aiStudio",
+        product: "ai_studio",
       },
+    ],
+  },
+  {
+    label: "Local SEO (GMB)",
+    items: [
+      { href: "/gmb-dashboard", label: "Home", icon: LayoutGrid, roles: BUSINESS_ROLES },
+      { href: "/gmb-reputation", label: "Reputation", icon: Star, roles: BUSINESS_ROLES },
+      { href: "/gmb-ranking", label: "Rankings", icon: Globe, roles: BUSINESS_ROLES },
+      // Content hub = GBP posts + the AI authoring tools (Descriptions/Images/Advisor) linked from that page.
+      { href: "/gmb", label: "Content", icon: Calendar, roles: BUSINESS_ROLES, activeRoutes: ["/gmb", "/gmb-descriptions", "/gmb-images", "/gmb-advisor"] },
+      { href: "/gmb-insights", label: "Insights", icon: BarChart3, roles: BUSINESS_ROLES },
+      { href: "/gmb-reports", label: "Reports", icon: FileText, roles: BUSINESS_ROLES },
+      { href: "/gmb-citations", label: "Citations", icon: MapPin, roles: BUSINESS_ROLES },
+      { href: "/managed-services", label: "Managed", icon: Zap, roles: BUSINESS_ROLES },
+      { href: "/gmb-locations", label: "Profile", icon: Building2, roles: BUSINESS_ROLES },
     ],
   },
   {
@@ -163,6 +221,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "Wallet / Recharge",
         icon: WalletCards,
         roles: ["SUPER_ADMIN", "WHITE_LABEL_ADMIN", "BUSINESS_ADMIN"],
+        product: "wallet",
         activeRoutes: ["/wallets"],
       },
       {
@@ -172,10 +231,17 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["WHITE_LABEL_ADMIN", "BUSINESS_ADMIN"],
       },
       {
+        href: "/dashboard/products",
+        label: "My Products",
+        icon: Package,
+        roles: BUSINESS_ROLES,
+      },
+      {
         href: "/dashboard/analytics",
         label: "Analytics",
         icon: BarChart3,
         roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
+        product: "analytics",
       },
       {
         href: "/team-performance",
@@ -184,10 +250,18 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
       {
+        href: "/reports/overview",
+        label: "Inbox Reports",
+        icon: BarChart3,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+        activeRoutes: ["/reports"],
+      },
+      {
         href: "/dashboard/integrations",
         label: "Integrations",
         icon: Plug,
         roles: BUSINESS_ROLES,
+        product: "developer_hub",
         activeRoutes: ["/developer", "/webhooks", "/whatsapp-settings"],
       },
       {
@@ -201,6 +275,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "Support",
         icon: LifeBuoy,
         roles: ALL_DASHBOARD_ROLES,
+        product: "support",
       },
     ],
   },
@@ -225,6 +300,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: Headphones,
         roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
         feature: "complianceFirewall",
+        product: "compliance",
       },
     ],
   },
@@ -238,9 +314,27 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["SUPER_ADMIN"],
       },
       {
+        href: "/partner-overview",
+        label: "Partners",
+        icon: Building2,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/plan-pricing",
+        label: "Pricing Defaults",
+        icon: CreditCard,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
         href: "/billing",
         label: "Plans & Billing",
         icon: CreditCard,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/products",
+        label: "Products",
+        icon: Package,
         roles: ["SUPER_ADMIN"],
       },
       {
@@ -255,6 +349,53 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: Bell,
         roles: ["SUPER_ADMIN"],
       },
+      {
+        href: "/recharge-requests",
+        label: "Recharge requests",
+        icon: WalletCards,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/payments",
+        label: "Payments",
+        icon: CreditCard,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/rates",
+        label: "WhatsApp rates",
+        icon: ClipboardList,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/currency-rates",
+        label: "Currency rates",
+        icon: Coins,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/languages",
+        label: "Languages",
+        icon: Languages,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/number-migrations",
+        label: "Number migrations",
+        icon: ArrowRightLeft,
+        roles: ["SUPER_ADMIN"],
+      },
+      { href: "/cms", label: "CMS Manager", icon: FileText, roles: ["SUPER_ADMIN"] },
+      { href: "/ai-prompts", label: "AI Prompts", icon: Sparkles, roles: ["SUPER_ADMIN"] },
+      { href: "/ai-template-categories", label: "AI Categories", icon: ClipboardList, roles: ["SUPER_ADMIN"] },
+      { href: "/ai-routing", label: "AI Routing", icon: Workflow, roles: ["SUPER_ADMIN"] },
+      { href: "/credit-rules", label: "Credit Engine", icon: Coins, roles: ["SUPER_ADMIN"] },
+      { href: "/google-monitor", label: "Google API Monitor", icon: Plug, roles: ["SUPER_ADMIN"] },
+      { href: "/secret-vault", label: "API Keys", icon: Settings, roles: ["SUPER_ADMIN"] },
+      { href: "/google-config", label: "Google API Config", icon: Globe, roles: ["SUPER_ADMIN"] },
+      { href: "/google-login-config", label: "Google Login (SSO)", icon: Globe, roles: ["SUPER_ADMIN"] },
+      { href: "/smtp-config", label: "Email / SMTP", icon: Inbox, roles: ["SUPER_ADMIN"] },
+      { href: "/managed-services", label: "Managed Services", icon: Package, roles: ["SUPER_ADMIN"] },
     ],
   },
   {
@@ -294,6 +435,20 @@ function cn(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
+// Maps a nav label to its i18n key (nav.<slug>). The data array keeps the
+// English label as the source of truth; the EN dictionary holds every
+// nav.<slug>, so any untranslated locale falls back to English. This keeps
+// the nav structure itself untouched (i18n lives only at the render sites).
+function navKey(label: string): string {
+  return "nav." + label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function translatedNavLabel(t: (key: string) => string, label: string): string {
+  const key = navKey(label);
+  const translated = t(key);
+  return translated === key ? label : translated;
+}
+
 // Route-match scoring lives in src/lib/navActive.ts so it can be
 // unit-tested in isolation — see navActive.test.ts for the pinned
 // rules (exact > prefix, longest-wins, /dashboard blocklist).
@@ -301,15 +456,20 @@ function cn(...classes: Array<string | false | null | undefined>) {
 function filterSections(
   user: AuthUserPublic,
   features?: Record<string, boolean> | null,
+  products?: Record<string, boolean> | null,
 ) {
   const isFeatureOn = (key?: string) =>
     !key || !features || features[key] !== false;
+  const isProductOn = (key?: string) =>
+    !key || !products || products[key] !== false;
 
   return APP_NAV_SECTIONS.map((section) => ({
     ...section,
     items: section.items.filter(
       (item) =>
-        item.roles.includes(user.role as RoleName) && isFeatureOn(item.feature),
+        item.roles.includes(user.role as RoleName) &&
+        isFeatureOn(item.feature) &&
+        isProductOn(item.product),
     ),
   })).filter((section) => section.items.length > 0);
 }
@@ -333,11 +493,13 @@ export function NavItem({
   collapsed?: boolean;
   onNavigate?: () => void;
 }) {
+  const { t } = useI18n();
   const Icon = item.icon;
+  const label = translatedNavLabel(t, item.label);
   return (
     <Link
       href={item.href}
-      title={collapsed ? item.label : undefined}
+      title={collapsed ? label : undefined}
       aria-current={active ? "page" : undefined}
       data-nav-href={item.href}
       data-nav-active={active ? "true" : "false"}
@@ -356,7 +518,7 @@ export function NavItem({
           active ? "text-emerald-300" : "text-slate-400 group-hover:text-slate-700",
         )}
       />
-      {!collapsed && <span className="truncate">{item.label}</span>}
+      {!collapsed && <span className="truncate">{label}</span>}
     </Link>
   );
 }
@@ -376,6 +538,7 @@ export function Sidebar({
   user: AuthUserPublic;
   signOut: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <aside
       className={cn(
@@ -427,7 +590,7 @@ export function Sidebar({
           <div key={section.label ?? sectionIndex}>
             {section.label && !collapsed && (
               <div className="px-3 pb-2 text-[11px] font-bold uppercase text-slate-400">
-                {section.label}
+                {translatedNavLabel(t, section.label)}
               </div>
             )}
             <div className="space-y-1">
@@ -505,6 +668,11 @@ export function MobileDrawer({
   onClose,
   user,
   signOut,
+  currencySettings,
+  onCurrencyChange,
+  currencyLocked,
+  onLocaleChange,
+  languageLocked,
 }: {
   open: boolean;
   sections: AppNavSection[];
@@ -512,7 +680,13 @@ export function MobileDrawer({
   onClose: () => void;
   user: AuthUserPublic;
   signOut: () => void;
+  currencySettings?: TenantCurrencySettings | null;
+  onCurrencyChange?: (currencyCode: string) => void;
+  currencyLocked?: boolean;
+  onLocaleChange?: (locale: string) => void;
+  languageLocked?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div
       className={cn(
@@ -532,7 +706,7 @@ export function MobileDrawer({
       />
       <aside
         className={cn(
-          "relative flex h-full w-[min(88vw,22rem)] flex-col bg-white shadow-2xl transition-transform duration-200",
+          "absolute left-0 top-0 flex h-full w-[min(88vw,22rem)] flex-col bg-white shadow-2xl transition-transform duration-200",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
@@ -558,7 +732,7 @@ export function MobileDrawer({
             <div key={section.label ?? sectionIndex}>
               {section.label && (
                 <div className="px-3 pb-2 text-[11px] font-bold uppercase text-slate-400">
-                  {section.label}
+                  {t(navKey(section.label))}
                 </div>
               )}
               <div className="space-y-1">
@@ -576,6 +750,26 @@ export function MobileDrawer({
         </nav>
 
         <div className="border-t border-slate-200 p-4">
+          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            <span className="text-xs font-semibold text-slate-600">Currency</span>
+            <CurrencySwitcher
+              value={currencySettings?.setting.currencyCode ?? "INR"}
+              currencies={currencySettings?.currencies ?? []}
+              onCurrencyChange={onCurrencyChange}
+              disabled={currencyLocked}
+              className="max-w-[9rem]"
+            />
+          </div>
+          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            <span className="text-xs font-semibold text-slate-600">
+              {t("common.language")}
+            </span>
+            <LocaleSwitcher
+              onLocaleChange={onLocaleChange}
+              disabled={languageLocked}
+              className="max-w-[9rem]"
+            />
+          </div>
           <div className="mb-3 text-xs text-slate-500">
             Signed in as <span className="font-semibold text-slate-800">{user.name}</span>
           </div>
@@ -601,12 +795,23 @@ export function Topbar({
   user,
   onOpenMenu,
   signOut,
+  currencySettings,
+  onCurrencyChange,
+  currencyLocked,
+  onLocaleChange,
+  languageLocked,
 }: {
   title: string;
   user: AuthUserPublic;
   onOpenMenu: () => void;
   signOut: () => void;
+  currencySettings?: TenantCurrencySettings | null;
+  onCurrencyChange?: (currencyCode: string) => void;
+  currencyLocked?: boolean;
+  onLocaleChange?: (locale: string) => void;
+  languageLocked?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <header className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50/90 backdrop-blur">
       <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
@@ -630,7 +835,7 @@ export function Topbar({
 
         <div className="hidden min-w-[15rem] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-500 shadow-sm lg:flex">
           <Search className="h-4 w-4 text-slate-400" />
-          <span>Search contacts, campaigns...</span>
+          <span>{t("common.searchPlaceholder")}</span>
         </div>
 
         <Link
@@ -646,7 +851,7 @@ export function Topbar({
           className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 hover:border-emerald-300 md:hidden"
         >
           <WalletCards className="h-4 w-4" />
-          Wallet
+          {currencySettings?.setting.currencyCode ?? "Wallet"}
         </Link>
 
         <button
@@ -656,6 +861,20 @@ export function Topbar({
         >
           <Bell className="h-4 w-4" />
         </button>
+
+        <LocaleSwitcher
+          onLocaleChange={onLocaleChange}
+          disabled={languageLocked}
+          className="hidden md:inline-flex"
+        />
+
+        <CurrencySwitcher
+          value={currencySettings?.setting.currencyCode ?? "INR"}
+          currencies={currencySettings?.currencies ?? []}
+          onCurrencyChange={onCurrencyChange}
+          disabled={currencyLocked}
+          className="hidden w-[5.75rem] md:inline-flex"
+        />
 
         <UserMenu user={user} signOut={signOut} />
       </div>
@@ -712,6 +931,7 @@ export function BottomNav({
   items: AppNavItem[];
   activeHref: string | null;
 }) {
+  const { t } = useI18n();
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(15,23,42,0.08)] backdrop-blur md:hidden">
       <div className="mx-auto grid h-16 max-w-md grid-cols-5">
@@ -734,7 +954,9 @@ export function BottomNav({
                   active ? "text-emerald-600" : "text-slate-400",
                 )}
               />
-              <span className="max-w-full truncate">{item.label.split(" ")[0]}</span>
+              <span className="max-w-full truncate">
+                {t(navKey(item.label)).split(" ")[0]}
+              </span>
             </Link>
           );
         })}
@@ -746,27 +968,154 @@ export function BottomNav({
 export function AppShell({
   user,
   features,
+  products,
   signOut,
   children,
 }: {
   user: AuthUserPublic;
   features?: Record<string, boolean> | null;
+  products?: Record<string, boolean> | null;
   signOut: () => void;
   children: ReactNode;
 }) {
+  const { t, configureLanguages } = useI18n();
   const pathname = usePathname() ?? "/";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const sections = useMemo(() => filterSections(user, features), [features, user]);
+  const [languageSettings, setLanguageSettings] =
+    useState<TenantLanguageSettings | null>(null);
+  const [currencySettings, setCurrencySettings] =
+    useState<TenantCurrencySettings | null>(null);
+  const [productAccess, setProductAccess] =
+    useState<CustomerProductAccessResponse | null>(null);
+  const resolvedFeatures = useMemo(
+    () => ({
+      ...(features ?? {}),
+      ...(productAccess?.features ?? {}),
+    }),
+    [features, productAccess?.features],
+  );
+  const resolvedProducts = productAccess?.productsByKey ?? products;
+  const sections = useMemo(
+    () => filterSections(user, resolvedFeatures, resolvedProducts),
+    [resolvedFeatures, resolvedProducts, user],
+  );
   const flatItems = sections.flatMap((section) => section.items);
-  const title = pageTitleFromPath(pathname, sections);
+  const title = t(navKey(pageTitleFromPath(pathname, sections)));
   const activeHref = activeHrefFromPath(pathname, sections);
   const bottomItems = BOTTOM_NAV_ITEMS.map((href) =>
     flatItems.find((item) => item.href === href),
   ).filter(Boolean) as AppNavItem[];
+  const languageLocked = languageSettings
+    ? !languageSettings.setting.canUpdatePreference
+    : false;
+  const currencyLocked = currencySettings
+    ? !currencySettings.setting.canUpdatePreference
+    : false;
+
+  useEffect(() => {
+    if (!user.tenantId) return;
+    let cancelled = false;
+    void fetchCustomerProductAccess()
+      .then((access) => {
+        if (!cancelled) setProductAccess(access);
+      })
+      .catch(() => {
+        // Product access is a navigation enhancement; legacy feature flags
+        // still keep the shell usable if this endpoint is temporarily down.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user.tenantId]);
+
+  useEffect(() => {
+    if (!user.tenantId) return;
+    let cancelled = false;
+    void fetchLanguageSettings()
+      .then((settings) => {
+        if (cancelled) return;
+        setLanguageSettings(settings);
+        configureLanguages({
+          languages: settings.languages,
+          preferredLocale:
+            settings.setting.locale || settings.setting.languageCode,
+        });
+      })
+      .catch(() => {
+        // Keep the build-time language list when tenant settings are unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [configureLanguages, user.tenantId]);
+
+  useEffect(() => {
+    if (!user.tenantId) return;
+    let cancelled = false;
+    void fetchCurrencySettings()
+      .then((settings) => {
+        if (cancelled) return;
+        setCurrencySettings(settings);
+      })
+      .catch(() => {
+        // Currency controls can stay hidden when tenant settings are unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user.tenantId]);
+
+  const handleLocaleChange = useCallback(
+    (locale: string) => {
+      if (!languageSettings?.setting.canUpdatePreference) return;
+      void updateLanguagePreference(locale, locale === "en" ? "en-IN" : locale)
+        .then((settings) => {
+          setLanguageSettings(settings);
+          configureLanguages({
+            languages: settings.languages,
+            preferredLocale:
+              settings.setting.locale || settings.setting.languageCode,
+          });
+        })
+        .catch(() => {
+          // The local switch already succeeded; a later reload will fall back
+          // to the last saved tenant preference if the save could not complete.
+        });
+    },
+    [configureLanguages, languageSettings?.setting.canUpdatePreference],
+  );
+
+  const handleCurrencyChange = useCallback(
+    (currencyCode: string) => {
+      if (!currencySettings?.setting.canUpdatePreference) return;
+      const previousSettings = currencySettings;
+      const nextCurrency = currencySettings.currencies.find(
+        (currency) => currency.code === currencyCode,
+      );
+      if (nextCurrency) {
+        setCurrencySettings({
+          ...currencySettings,
+          setting: {
+            ...currencySettings.setting,
+            currencyCode: nextCurrency.code,
+            symbol: nextCurrency.symbol,
+            minorUnit: nextCurrency.minorUnit,
+          },
+        });
+      }
+      void updateCurrencyPreference(currencyCode)
+        .then((settings) => setCurrencySettings(settings))
+        .catch(() => {
+          setCurrencySettings(previousSettings);
+        });
+    },
+    [currencySettings],
+  );
 
   return (
     <div className="min-h-screen bg-slate-50" data-active-href={activeHref ?? ""}>
+      <ImpersonationBanner />
       <Sidebar
         sections={sections}
         activeHref={activeHref}
@@ -782,6 +1131,11 @@ export function AppShell({
         onClose={() => setDrawerOpen(false)}
         user={user}
         signOut={signOut}
+        currencySettings={currencySettings}
+        onCurrencyChange={handleCurrencyChange}
+        currencyLocked={currencyLocked}
+        onLocaleChange={handleLocaleChange}
+        languageLocked={languageLocked}
       />
 
       <div className={cn("min-h-screen", sidebarCollapsed ? "md:pl-20" : "md:pl-72")}>
@@ -790,6 +1144,11 @@ export function AppShell({
           user={user}
           onOpenMenu={() => setDrawerOpen(true)}
           signOut={signOut}
+          currencySettings={currencySettings}
+          onCurrencyChange={handleCurrencyChange}
+          currencyLocked={currencyLocked}
+          onLocaleChange={handleLocaleChange}
+          languageLocked={languageLocked}
         />
         <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 sm:px-6 lg:px-8 md:pb-8">
           {children}

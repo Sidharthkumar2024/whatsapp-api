@@ -53,6 +53,8 @@ export interface NodeRunResult {
   waitForReply?: boolean;
   /** Status override (e.g. to mark a run COMPLETED early). */
   status?: "COMPLETED" | "FAILED" | "ABORTED";
+  /** Complete this run, then hand off to another flow (LINK_BOT node). */
+  linkToFlowId?: string;
   /** Free-form metadata for the trail. */
   trail?: Record<string, unknown>;
 }

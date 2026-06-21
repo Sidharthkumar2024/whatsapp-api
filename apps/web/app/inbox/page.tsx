@@ -123,6 +123,13 @@ export default function InboxPage() {
     },
   );
 
+  const [assignment, setAssignment] = useState<"all" | "mine" | "unassigned">("all");
+  const [counts, setCounts] = useState<{
+    mine: number;
+    unassigned: number;
+    all: number;
+  } | null>(null);
+
   // useInbox owns the fetch + realtime subscription + polling fallback.
   // It re-fetches automatically on message:received / message:sent /
   // conversation:updated WS events; falls back to 15s polling when the
@@ -130,10 +137,11 @@ export default function InboxPage() {
   const inboxEndpoint = useMemo(() => {
     const params = new URLSearchParams({ limit: "50" });
     if (user?.role === "AGENT") params.set("assignedToMe", "true");
+    else if (assignment !== "all") params.set("assignment", assignment);
     if (filterLabel) params.set("label", filterLabel);
     if (filterSlaBreached) params.set("slaBreached", "true");
     return `/api/v1/conversations?${params.toString()}`;
-  }, [user?.role, filterLabel, filterSlaBreached]);
+  }, [user?.role, assignment, filterLabel, filterSlaBreached]);
 
   const {
     data: convos,
@@ -145,6 +153,17 @@ export default function InboxPage() {
   useEffect(() => {
     if (inboxError) setErr(inboxError);
   }, [inboxError]);
+
+  // Tab badge counts (admins/managers). Refreshes when the list changes.
+  useEffect(() => {
+    if (!user || user.role === "AGENT") return;
+    api
+      .get<{ mine: number; unassigned: number; all: number }>(
+        "/api/v1/conversations/counts",
+      )
+      .then(setCounts)
+      .catch(() => setCounts(null));
+  }, [user, convos]);
 
   useEffect(() => {
     if (user) {
@@ -404,6 +423,36 @@ export default function InboxPage() {
         )}
         <span className="ml-auto text-slate-500">{convos.length} shown</span>
       </div>
+
+      {user?.role !== "AGENT" && (
+        <div className="flex items-center gap-1 border-b border-slate-200 text-sm">
+          {(
+            [
+              ["mine", "Mine", counts?.mine],
+              ["unassigned", "Unassigned", counts?.unassigned],
+              ["all", "All", counts?.all],
+            ] as const
+          ).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setAssignment(key)}
+              className={`-mb-px border-b-2 px-3 py-2 font-medium ${
+                assignment === key
+                  ? "border-emerald-600 text-emerald-700"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              {label}
+              {typeof count === "number" && (
+                <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
+                  {count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         {convos.map((c) => {

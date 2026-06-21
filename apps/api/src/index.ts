@@ -17,6 +17,7 @@ import {
   authMiddleware,
   blockDangerousImpersonationActions,
 } from "./middleware/auth";
+import { requestLoggerMiddleware, logger } from "./lib/logger";
 import authRoutes from "./routes/auth.routes";
 import tenantsRoutes from "./routes/tenants.routes";
 import contactsRoutes from "./routes/contacts.routes";
@@ -26,6 +27,8 @@ import campaignsRoutes from "./routes/campaigns.routes";
 import conversationsRoutes from "./routes/conversations.routes";
 import aiRoutes from "./routes/ai.routes";
 import analyticsRoutes from "./routes/analytics.routes";
+import reportsRoutes from "./routes/reports.routes";
+import csatRoutes from "./routes/csat.routes";
 import adminRoutes from "./routes/admin.routes";
 import impersonationRoutes from "./routes/impersonation.routes";
 import whatsappRoutes, { webhookRouter } from "./routes/whatsapp.routes";
@@ -42,10 +45,14 @@ import apiKeysRoutes from "./routes/api-keys.routes";
 import publicApiRoutes from "./routes/public-api.routes";
 import pricingRoutes from "./routes/pricing.routes";
 import billingRoutes from "./routes/billing.routes";
+import productsRoutes from "./routes/products.routes";
+import adminProductsRoutes from "./routes/admin-products.routes";
 import providerRoutesRoutes from "./routes/provider-routes.routes";
 import demoRoutes from "./routes/demo.routes";
 import proposalRoutes from "./routes/proposal.routes";
 import publicProposalRoutes from "./routes/public-proposals.routes";
+import publicLandingRoutes from "./routes/public-landing.routes";
+import publicCmsRoutes from "./routes/public-cms.routes";
 import retentionRoutes from "./routes/retention.routes";
 import auditLogsRoutes from "./routes/audit-logs.routes";
 import partnerRoutes from "./routes/partner.routes";
@@ -63,6 +70,43 @@ import walletRiskRoutes from "./routes/wallet-risk.routes";
 import platformMonitorRoutes from "./routes/platform-monitor.routes";
 import agentPerformanceRoutes from "./routes/agent-performance.routes";
 import followUpTasksRoutes from "./routes/follow-up-tasks.routes";
+import customerWalletsRoutes from "./routes/customer-wallets.routes";
+import razorpayWebhookRoutes from "./routes/razorpay-webhook.routes";
+import stripeWebhookRoutes from "./routes/stripe-webhook.routes";
+import adminRechargeRequestsRoutes from "./routes/admin-recharge-requests.routes";
+import creditLinesRoutes from "./routes/credit-lines.routes";
+import adminPaymentsRoutes from "./routes/admin-payments.routes";
+import adminRatesRoutes from "./routes/admin-rates.routes";
+import adminCurrencyRatesRoutes from "./routes/admin-currency-rates.routes";
+import adminCurrenciesRoutes from "./routes/admin-currencies.routes";
+import adminCmsRoutes from "./routes/admin-cms.routes";
+import adminManagedServicesRoutes from "./routes/admin-managed-services.routes";
+import adminCreditRulesRoutes from "./routes/admin-credit-rules.routes";
+import adminGoogleMonitorRoutes from "./routes/admin-google-monitor.routes";
+import adminAiPromptsRoutes from "./routes/admin-ai-prompts.routes";
+import adminLanguagesRoutes from "./routes/admin-languages.routes";
+import adminPartnerOverviewRoutes from "./routes/admin-partner-overview.routes";
+import adminPlanPricingRoutes from "./routes/admin-plan-pricing.routes";
+import adminGoogleConfigRoutes from "./routes/admin-google-config.routes";
+import adminGoogleLoginRoutes from "./routes/admin-google-login.routes";
+import googleAuthRoutes from "./routes/google-auth.routes";
+import connectedAccountsRoutes from "./routes/connected-accounts.routes";
+import loginActivityRoutes from "./routes/login-activity.routes";
+import adminSmtpRoutes from "./routes/admin-smtp.routes";
+import adminAiTemplateCategoriesRoutes from "./routes/admin-ai-template-categories.routes";
+import adminAiRoutingRoutes from "./routes/admin-ai-routing.routes";
+import { primeGoogleOAuthCache } from "./services/googleOAuthConfig.service";
+import currencySettingsRoutes from "./routes/currency-settings.routes";
+import languageSettingsRoutes from "./routes/language-settings.routes";
+import numberMigrationsRoutes from "./routes/number-migrations.routes";
+import secretVaultRoutes from "./routes/secret-vault.routes";
+import aiProvidersRoutes from "./routes/ai-providers.routes";
+import twoFactorRoutes from "./routes/two-factor.routes";
+import landingPagesRoutes from "./routes/landing-pages.routes";
+import gmbRoutes from "./routes/gmb.routes";
+import integrationsRoutes from "./routes/integrations.routes";
+import callingRoutes from "./routes/calling.routes";
+import cdpRoutes from "./routes/cdp.routes";
 import {
   startCampaignWorker,
   stopCampaignWorker,
@@ -85,6 +129,18 @@ import {
   startWabaTokenExpiryWorker,
   stopWabaTokenExpiryWorker,
 } from "./services/wabaTokenExpiry.service";
+import {
+  startGmbPostPublisherWorker,
+  stopGmbPostPublisherWorker,
+} from "./services/gmbPostPublisher.service";
+import {
+  startGmbReportScheduleWorker,
+  stopGmbReportScheduleWorker,
+} from "./services/gmbReportScheduler.service";
+import {
+  startTemplateStatusSyncWorker,
+  stopTemplateStatusSyncWorker,
+} from "./services/whatsappTemplateSync.service";
 import {
   startKnowledgeBaseEmbeddingWorker,
   stopKnowledgeBaseEmbeddingWorker,
@@ -133,6 +189,10 @@ import {
   startDomainHealthWorker,
   stopDomainHealthWorker,
 } from "./services/domainHealth.service";
+import {
+  startAnalyticsReportWorker,
+  stopAnalyticsReportWorker,
+} from "./services/analyticsReportSchedule.service";
 
 // Sentry init must run before any other module imports that throw, so
 // keep this as the first stateful side-effect after env load.
@@ -166,7 +226,31 @@ function getAllowedWebOrigins(): string[] {
   return Array.from(new Set(origins.map((origin) => origin.trim()).filter(Boolean)));
 }
 
-const allowedWebOrigins = getAllowedWebOrigins();
+/**
+ * Validates that an origin is a properly formatted URL with http/https protocol.
+ * In production, also blocks localhost origins for security.
+ */
+function isValidOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    // Only allow http/https protocols
+    if (!["http:", "https:"].includes(url.protocol)) {
+      return false;
+    }
+    // Block localhost in production
+    if (
+      process.env.NODE_ENV === "production" &&
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1")
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const allowedWebOrigins = getAllowedWebOrigins().filter(isValidOrigin);
 
 app.set("trust proxy", 1);
 app.use(helmet());
@@ -186,6 +270,10 @@ app.use((req, res, next) => {
 // RED metrics — runs before all route handlers so it captures every
 // request, including 404s and rate-limited bounces.
 app.use(httpMetricsMiddleware);
+
+// Structured request logging with correlation IDs
+app.use(requestLoggerMiddleware());
+
 app.use(
   cors({
     origin(origin, callback) {
@@ -193,6 +281,7 @@ app.use(
         callback(null, true);
         return;
       }
+      logger.warn({ origin }, "CORS request from unauthorized origin");
       callback(new Error(`Origin ${origin} is not allowed by CORS`));
     },
     credentials: true,
@@ -268,9 +357,13 @@ app.get(["/ready", "/api/v1/ready"], async (_req: Request, res: Response) => {
   });
 });
 
+app.use("/api/v1/auth/google", googleAuthRoutes);
+app.use("/api/v1/auth/connected-accounts", connectedAccountsRoutes);
+app.use("/api/v1/auth/login-activity", loginActivityRoutes);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/pricing", pricingRoutes);
 app.use("/api/v1/billing", billingRoutes);
+app.use("/api/v1/products", productsRoutes);
 app.use("/api/v1/tenants", tenantsRoutes);
 app.use("/api/v1/contacts", contactsRoutes);
 app.use("/api/v1/leads", leadsRoutes);
@@ -280,19 +373,63 @@ app.use("/api/v1/conversations", conversationsRoutes);
 app.use("/api/v1/whatsapp", whatsappRoutes);
 app.use("/api/v1/ai", aiRoutes);
 app.use("/api/v1/analytics", analyticsRoutes);
+app.use("/api/v1/reports", reportsRoutes);
+app.use("/api/v1/csat", csatRoutes);
 app.use("/api/v1/admin/impersonate", impersonationRoutes);
+app.use("/api/v1/admin/products", adminProductsRoutes);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/canned-replies", cannedRepliesRoutes);
 app.use("/api/v1/services", servicesRoutes);
 app.use("/api/v1/appointments", appointmentsRoutes);
 app.use("/api/v1/flows", flowsRoutes);
+// Razorpay webhook — public, HMAC-authenticated, and must be mounted
+// before the tenant-scoped /api/v1/webhooks router below. That router
+// has auth middleware at router level and would otherwise intercept
+// Razorpay callbacks before this handler can verify the signature.
+app.use("/api/v1/webhooks/razorpay", razorpayWebhookRoutes);
+app.use("/api/v1/webhooks/stripe", stripeWebhookRoutes);
+app.use("/api/v1/admin/recharge-requests", adminRechargeRequestsRoutes);
+app.use("/api/v1/admin/credit-lines", creditLinesRoutes);
+app.use("/api/v1/admin/payments", adminPaymentsRoutes);
+app.use("/api/v1/admin/rates", adminRatesRoutes);
+app.use("/api/v1/admin/currencies", adminCurrenciesRoutes);
+app.use("/api/v1/admin/cms", adminCmsRoutes);
+app.use("/api/v1/admin/managed-services", adminManagedServicesRoutes);
+app.use("/api/v1/admin/credit-rules", adminCreditRulesRoutes);
+app.use("/api/v1/admin/google-monitor", adminGoogleMonitorRoutes);
+app.use("/api/v1/admin/currency-rates", adminCurrencyRatesRoutes);
+app.use("/api/v1/admin/ai-prompts", adminAiPromptsRoutes);
+app.use("/api/v1/admin/partner-overview", adminPartnerOverviewRoutes);
+app.use("/api/v1/admin/plan-pricing", adminPlanPricingRoutes);
+app.use("/api/v1/admin/google-config", adminGoogleConfigRoutes);
+app.use("/api/v1/admin/google-login-config", adminGoogleLoginRoutes);
+app.use("/api/v1/admin/smtp-config", adminSmtpRoutes);
+app.use("/api/v1/admin/ai-template-categories", adminAiTemplateCategoriesRoutes);
+app.use("/api/v1/admin/ai-routing", adminAiRoutingRoutes);
+// Best-effort: warm the Google OAuth config cache so gmbGoogle prefers stored
+// creds over env. Never blocks startup (falls back to env on failure).
+void primeGoogleOAuthCache();
+app.use("/api/v1/admin/languages", adminLanguagesRoutes);
+app.use("/api/v1/currency-settings", currencySettingsRoutes);
+app.use("/api/v1/language-settings", languageSettingsRoutes);
+app.use("/api/v1/admin/number-migrations", numberMigrationsRoutes);
 app.use("/api/v1/webhooks", webhooksRoutes);
 app.use("/api/v1/domains", domainsRoutes);
 app.use("/api/v1/wallets", walletsRoutes);
 app.use("/api/v1/api-keys", apiKeysRoutes);
+app.use("/api/v1/secret-vault", secretVaultRoutes);
+app.use("/api/v1/ai-providers", aiProvidersRoutes);
+app.use("/api/v1/2fa", twoFactorRoutes);
+app.use("/api/v1/landing-pages", landingPagesRoutes);
+app.use("/api/v1/gmb", gmbRoutes);
+app.use("/api/v1/integrations", integrationsRoutes);
+app.use("/api/v1/calling", callingRoutes);
+app.use("/api/v1/cdp", cdpRoutes);
 app.use("/api/v1/admin/provider-routes", providerRoutesRoutes);
 app.use("/api/v1/partner/demo", demoRoutes);
 app.use("/api/v1/partner/proposals", proposalRoutes);
+app.use("/api/v1/public/landing", publicLandingRoutes);
+app.use("/api/v1/public/cms", publicCmsRoutes);
 app.use("/api/v1/public", publicProposalRoutes);
 app.use("/api/v1/partner/whitelabel", whitelabelRoutes);
 app.use("/api/v1/partner", partnerRoutes);
@@ -311,6 +448,7 @@ app.use("/api/v1/wallet-risk", walletRiskRoutes);
 app.use("/api/v1/admin/platform-monitor", platformMonitorRoutes);
 app.use("/api/v1/agent-performance", agentPerformanceRoutes);
 app.use("/api/v1/follow-up-tasks", followUpTasksRoutes);
+app.use("/api/v1/customer/wallets", customerWalletsRoutes);
 app.use("/api/public/v1", publicApiRoutes);
 
 app.use((req: Request, res: Response) => {
@@ -348,6 +486,10 @@ async function startWorkers(): Promise<void> {
   startCustomerHealthWorker();
   startContactRetentionWorker();
   await startDomainHealthWorker();
+  await startAnalyticsReportWorker();
+  await startGmbPostPublisherWorker();
+  await startGmbReportScheduleWorker();
+  await startTemplateStatusSyncWorker();
 }
 
 function stopWorkers(): void {
@@ -370,21 +512,29 @@ function stopWorkers(): void {
   stopCustomerHealthWorker();
   stopContactRetentionWorker();
   stopDomainHealthWorker();
+  stopAnalyticsReportWorker();
+  stopGmbPostPublisherWorker();
+  stopGmbReportScheduleWorker();
+  stopTemplateStatusSyncWorker();
 }
 
 if (START_HTTP) {
   server = app.listen(PORT, () => {
-    console.log(`🚀 NexaFlow API listening on http://localhost:${PORT}`);
-    console.log(`   Mode:          ${APP_MODE}`);
-    console.log(`   Health:        http://localhost:${PORT}/api/v1/health`);
-    console.log(`   Readiness:     http://localhost:${PORT}/api/v1/ready`);
-    console.log(`   Webhook:       http://localhost:${PORT}/webhooks/whatsapp`);
-    console.log(`   Auth:          /api/v1/auth/{signup,login,refresh,logout,me}`);
-    console.log(`   Tenants:       /api/v1/tenants (SuperAdmin)`);
-    console.log(`   Contacts:      /api/v1/contacts`);
-    console.log(`   Campaigns:     /api/v1/campaigns`);
-    console.log(`   AI Copy:       /api/v1/ai/copy`);
-    console.log(`   Realtime:      ws://localhost:${PORT}/realtime`);
+    logger.info({
+      port: PORT,
+      mode: APP_MODE,
+      nodeEnv: process.env.NODE_ENV,
+    }, "🚀 NexaFlow API started");
+    
+    logger.info({ url: `http://localhost:${PORT}/api/v1/health` }, "Health endpoint");
+    logger.info({ url: `http://localhost:${PORT}/api/v1/ready` }, "Readiness endpoint");
+    logger.info({ url: `http://localhost:${PORT}/webhooks/whatsapp` }, "Webhook endpoint");
+    logger.info({ routes: "/api/v1/auth/{signup,login,refresh,logout,me}" }, "Auth routes");
+    logger.info({ routes: "/api/v1/tenants (SuperAdmin)" }, "Tenant routes");
+    logger.info({ routes: "/api/v1/contacts" }, "Contact routes");
+    logger.info({ routes: "/api/v1/campaigns" }, "Campaign routes");
+    logger.info({ routes: "/api/v1/ai/copy" }, "AI routes");
+    logger.info({ url: `ws://localhost:${PORT}/realtime` }, "Realtime WebSocket");
   });
   // Attach Socket.io once the HTTP server is bound. attachRealtime is
   // idempotent — calling it again is a no-op.
@@ -394,15 +544,14 @@ if (START_HTTP) {
 if (START_WORKERS) {
   void startWorkers();
   if (!START_HTTP) {
-    console.log("⚙️  NexaFlow worker process started");
-    console.log(`   Mode: ${APP_MODE}`);
+    logger.info({ mode: APP_MODE }, "⚙️ NexaFlow worker process started");
   }
 }
 
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[shutdown] received ${signal}`);
+  logger.info({ signal }, "[shutdown] received signal");
   stopWorkers();
 
   await new Promise<void>((resolve) => {
@@ -417,13 +566,13 @@ async function shutdown(signal: string): Promise<void> {
 }
 
 process.on("unhandledRejection", (reason) => {
-  console.error("Unhandled Rejection:", reason);
+  logger.error({ reason }, "Unhandled Rejection");
   captureException(reason instanceof Error ? reason : new Error(String(reason)), {
     source: "unhandledRejection",
   });
 });
 process.on("uncaughtException", (error) => {
-  console.error("Uncaught Exception:", error);
+  logger.error({ error }, "Uncaught Exception");
   captureException(error, { source: "uncaughtException" });
   process.exit(1);
 });

@@ -145,6 +145,12 @@ export enum WalletBillingMode {
   POSTPAID = "POSTPAID",
 }
 
+export enum WalletType {
+  WHATSAPP_USAGE = "WHATSAPP_USAGE",
+  AI_CREDIT = "AI_CREDIT",
+  PARTNER_CREDIT = "PARTNER_CREDIT",
+}
+
 export enum WalletTransactionType {
   CREDIT_ALLOCATION = "CREDIT_ALLOCATION",
   CREDIT_REVERSAL = "CREDIT_REVERSAL",
@@ -163,9 +169,38 @@ export enum WalletTransactionDirection {
   DEBIT = "DEBIT",
 }
 
+export enum WhatsAppProviderKey {
+  META = "META",
+  GUPSHUP = "GUPSHUP",
+  DIALOG_360 = "DIALOG_360",
+  TWILIO = "TWILIO",
+  HAPTIK = "HAPTIK",
+}
+
+export enum WhatsAppUsageCategory {
+  MARKETING = "MARKETING",
+  UTILITY = "UTILITY",
+  AUTHENTICATION = "AUTHENTICATION",
+  SERVICE = "SERVICE",
+}
+
+export enum UsageEventKind {
+  WHATSAPP_MESSAGE = "WHATSAPP_MESSAGE",
+  AI_CALL = "AI_CALL",
+}
+
+export enum UsageEventStatus {
+  QUOTED = "QUOTED",
+  AUTHORIZED = "AUTHORIZED",
+  DEBITED = "DEBITED",
+  BLOCKED = "BLOCKED",
+  FAILED = "FAILED",
+}
+
 export interface Wallet {
   id: string;
   tenantId: string;
+  type: WalletType;
   status: WalletStatus;
   billingMode: WalletBillingMode;
   balanceCredits: number;
@@ -500,6 +535,7 @@ export const ErrorCodes = {
   EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
   INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
   IMPERSONATION_BLOCKED: "IMPERSONATION_BLOCKED",
+  TWO_FACTOR_REQUIRED: "TWO_FACTOR_REQUIRED",
 } as const;
 
 // ============================================================================
@@ -534,6 +570,12 @@ export const Permissions = {
   WALLET_MANAGE: "wallet:manage",
   WABA_CONFIGURE: "waba:configure",
   API_KEYS_MANAGE: "api_keys:manage",
+  SECRET_VAULT_MANAGE: "secret_vault:manage",
+  AI_PROVIDER_MANAGE: "ai_provider:manage",
+  LANDING_PAGE_MANAGE: "landing_page:manage",
+  GMB_MANAGE: "gmb:manage",
+  INTEGRATION_MANAGE: "integration:manage",
+  CALL_MANAGE: "call:manage",
   PROVIDER_ROUTE_MANAGE: "provider_route:manage",
   COMPLIANCE_REVIEW: "compliance:review",
   KNOWLEDGE_BASE_MANAGE: "knowledge_base:manage",
@@ -567,6 +609,8 @@ export const RolePermissions: Record<UserRole, Permission[]> = {
     Permissions.WALLET_VIEW,
     Permissions.WALLET_MANAGE,
     Permissions.CONTACT_READ,
+    Permissions.SECRET_VAULT_MANAGE,
+    Permissions.AI_PROVIDER_MANAGE,
     Permissions.SUPPORT_TICKET_VIEW,
     Permissions.SUPPORT_TICKET_MANAGE,
   ],
@@ -585,6 +629,12 @@ export const RolePermissions: Record<UserRole, Permission[]> = {
     Permissions.WALLET_VIEW,
     Permissions.WABA_CONFIGURE,
     Permissions.API_KEYS_MANAGE,
+    Permissions.SECRET_VAULT_MANAGE,
+    Permissions.AI_PROVIDER_MANAGE,
+    Permissions.LANDING_PAGE_MANAGE,
+    Permissions.GMB_MANAGE,
+    Permissions.INTEGRATION_MANAGE,
+    Permissions.CALL_MANAGE,
     Permissions.COMPLIANCE_REVIEW,
     Permissions.KNOWLEDGE_BASE_MANAGE,
     Permissions.AI_AGENT_MANAGE,
@@ -677,8 +727,10 @@ export interface MetaWebhookEntry {
   id: string;
   changes: Array<{
     value: {
-      messaging_product: "whatsapp";
-      metadata: { display_phone_number: string; phone_number_id: string };
+      // Present for message/status events; absent for WABA-level events
+      // (e.g. template status updates), so both are optional.
+      messaging_product?: "whatsapp";
+      metadata?: { display_phone_number: string; phone_number_id: string };
       contacts?: Array<{ profile: { name: string }; wa_id: string }>;
       messages?: Array<{
         from: string;
@@ -686,6 +738,15 @@ export interface MetaWebhookEntry {
         timestamp: string;
         text?: { body: string };
         type: string;
+        // Interactive replies (reply buttons / list selections). The `id` is
+        // the stable payload a flow branches on; `title` is the shown label.
+        interactive?: {
+          type: string;
+          button_reply?: { id: string; title: string };
+          list_reply?: { id: string; title: string };
+        };
+        // Legacy quick-reply button (template button taps).
+        button?: { payload?: string; text?: string };
       }>;
       statuses?: Array<{
         id: string;
@@ -693,8 +754,14 @@ export interface MetaWebhookEntry {
         timestamp: string;
         recipient_id: string;
       }>;
+      // Template status updates (field === "message_template_status_update").
+      message_template_id?: string | number;
+      message_template_name?: string;
+      message_template_language?: string;
+      event?: string;
+      reason?: string | null;
     };
-    field: "messages";
+    field: "messages" | "message_template_status_update";
   }>;
 }
 

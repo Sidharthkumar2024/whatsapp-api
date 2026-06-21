@@ -8,7 +8,9 @@ import {
   MessageStatus,
   MetaWebhookBody,
   Permissions,
+  TemplateStatus,
 } from "@nexaflow/shared";
+import { mapMetaTemplateStatus } from "../services/whatsappTemplate.service";
 import {
   requireAuth,
   requireTenantScope,
@@ -26,6 +28,7 @@ import { assertCanSend, recordSend } from "../services/sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "../services/billing.service";
 import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
+import { extractInboundReply } from "../services/flow/inboundReply";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { sendToTenant as sendPushToTenant } from "../services/pushNotification.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
@@ -89,6 +92,31 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
 
     for (const entry of body.entry) {
       for (const change of entry.changes ?? []) {
+        // Template approval/rejection updates are WABA-level (no phone number).
+        // Resolve the tenant by the WABA id (entry.id) and sync the local row.
+        if (change.field === "message_template_status_update") {
+          const v = change.value;
+          const tmplTenant = await prisma.tenant.findFirst({ where: { wabaId: entry.id } });
+          if (tmplTenant) {
+            const metaId = v.message_template_id != null ? String(v.message_template_id) : null;
+            const tmpl = await prisma.whatsAppTemplate.findFirst({
+              where: metaId
+                ? { tenantId: tmplTenant.id, metaTemplateId: metaId }
+                : { tenantId: tmplTenant.id, name: v.message_template_name ?? "__none__" },
+            });
+            if (tmpl) {
+              await prisma.whatsAppTemplate.update({
+                where: { id: tmpl.id },
+                data: {
+                  status: mapMetaTemplateStatus(v.event) as TemplateStatus,
+                  approvalReason: v.reason ?? null,
+                },
+              });
+            }
+          }
+          continue;
+        }
+
         const phoneNumberId = change.value?.metadata?.phone_number_id;
         if (!phoneNumberId) continue;
 
@@ -175,7 +203,10 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             },
           });
 
-          const inboundBody = msg.text?.body ?? `[${msg.type}]`;
+          // Interactive replies (tapped reply-buttons / list rows) and legacy
+          // template buttons are surfaced to the flow engine as their payload
+          // id so SWITCH/CONDITION can branch on the user's selection.
+          const { flowReplyText, inboundBody } = extractInboundReply(msg);
           const inboundMessage = await createInboundMessageOnce({
             conversationId: conversation.id,
             content: inboundBody,
@@ -266,7 +297,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
 
           // Flow trigger: if any active flow matches a keyword in the inbound,
           // start a run. Skipped if the contact just opted out (handled above).
-          if (msg.text?.body) {
+          if (flowReplyText) {
             const freshContact = await prisma.contact.findUnique({
               where: { id: contact.id },
               select: { optedOut: true },
@@ -276,13 +307,13 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
                 tenantId: tenant.id,
                 contactId: contact.id,
                 conversationId: conversation.id,
-                inboundText: msg.text.body,
+                inboundText: flowReplyText,
               });
               void dispatchInboundMessageFlows({
                 tenantId: tenant.id,
                 contactId: contact.id,
                 conversationId: conversation.id,
-                text: msg.text.body,
+                text: flowReplyText,
               });
             }
           }

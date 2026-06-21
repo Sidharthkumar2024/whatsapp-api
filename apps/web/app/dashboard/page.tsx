@@ -3,12 +3,33 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api } from "../../src/lib/api";
+import {
+  api,
+  fetchCustomerProductAccess,
+  type CustomerProductAccessResponse,
+} from "../../src/lib/api";
+import { useI18n } from "../../src/i18n/I18nProvider";
 import {
   billingIntentHref,
   readBillingIntentFromWindow,
   type BillingIntent,
 } from "../../src/lib/billingIntent";
+import {
+  ModernStatCard,
+  ModernActionCard,
+  ModernAlert,
+  ModernProgressBar,
+} from "../../src/components/ui/ModernUI";
+import {
+  Users,
+  Megaphone,
+  MessageSquare,
+  DollarSign,
+  TrendingUp,
+  Zap,
+  Bot,
+  BarChart3,
+} from "lucide-react";
 
 interface DashboardSummary {
   scope: "platform" | "tenant";
@@ -30,9 +51,10 @@ interface DashboardSummary {
   };
   sendQuota?: {
     monthlyUsed: number;
-    monthlyQuota: number;
+    monthlyQuota: number | null;
+    monthlySafetyCapEnabled: boolean;
     perSecondLimit: number;
-    percentUsed: number;
+    percentUsed: number | null;
   };
   planQuotas?: {
     contacts: { used: number; limit: number };
@@ -56,10 +78,13 @@ interface OnboardingSummary {
 }
 
 export default function DashboardPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { t } = useI18n();
+  const { user, features, products, loading, signOut } = useAuth({ required: true });
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [walletAlert, setWalletAlert] = useState<WalletAlert | null>(null);
   const [onboarding, setOnboarding] = useState<OnboardingSummary | null>(null);
+  const [marketplace, setMarketplace] =
+    useState<CustomerProductAccessResponse | null>(null);
   const [billingIntent, setBillingIntent] = useState<BillingIntent>({
     billing: false,
     plan: null,
@@ -86,23 +111,31 @@ export default function DashboardPage() {
         .get<OnboardingSummary>("/api/v1/onboarding/status")
         .then(setOnboarding)
         .catch(() => setOnboarding(null));
+      fetchCustomerProductAccess()
+        .then(setMarketplace)
+        .catch(() => setMarketplace(null));
     }
   }, [user]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
   }
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <DashboardShell
+      user={user}
+      features={features}
+      products={products}
+      signOut={signOut}
+    >
       <header className="mb-8">
         <h1 className="text-2xl font-semibold tracking-tight">
-          Welcome back, {user.name.split(" ")[0]}
+          {t("dashboard.welcome", { name: user.name.split(" ")[0] })}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           {user.role === "SUPER_ADMIN"
-            ? "Platform health across all tenants."
-            : "Today's snapshot of your campaigns and conversations."}
+            ? t("dashboard.subtitleSuperAdmin")
+            : t("dashboard.subtitleBusiness")}
         </p>
       </header>
 
@@ -110,16 +143,16 @@ export default function DashboardPage() {
         <div className="mb-6 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <div className="font-medium">
             {billingIntent.plan
-              ? `${billingIntent.plan} plan selected`
-              : "Plan selection saved"}
+              ? t("dashboard.planSelected", { plan: billingIntent.plan })
+              : t("dashboard.planSaved")}
           </div>
           <div className="mt-1 text-emerald-800/80">
-            Review the plan details and send the activation request from{" "}
+            {t("dashboard.reviewPlanFrom")}{" "}
             <a
               href={billingIntentHref("/dashboard/billing", billingIntent)}
               className="font-semibold underline"
             >
-              Plan & Billing
+              {t("dashboard.planBillingLink")}
             </a>
             .
           </div>
@@ -128,12 +161,14 @@ export default function DashboardPage() {
 
       {walletAlert?.isLow && (
         <div className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Wallet balance is low ({walletAlert.balanceCredits} credits, threshold{" "}
-          {walletAlert.lowBalanceThreshold}).{" "}
+          {t("dashboard.walletLow", {
+            balance: walletAlert.balanceCredits,
+            threshold: walletAlert.lowBalanceThreshold,
+          })}{" "}
           <a href="/wallets" className="font-medium underline">
-            Recharge credits
+            {t("dashboard.rechargeCredits")}
           </a>
-          {walletAlert.isEmpty ? " — sending may be blocked." : "."}
+          {walletAlert.isEmpty ? t("dashboard.sendingBlockedSuffix") : "."}
         </div>
       )}
 
@@ -141,13 +176,16 @@ export default function DashboardPage() {
         <div className="mb-6 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              Get started — <strong>{onboarding.completedSteps} of {onboarding.totalSteps}</strong> setup steps complete.
+              {t("dashboard.onboardingProgress", {
+                done: onboarding.completedSteps,
+                total: onboarding.totalSteps,
+              })}
             </span>
             <a
               href="/onboarding"
               className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-800"
             >
-              Continue setup →
+              {t("dashboard.continueSetup")}
             </a>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-emerald-100">
@@ -163,11 +201,15 @@ export default function DashboardPage() {
 
       {user.role === "SUPER_ADMIN" && <SuperAdminCards summary={summary} />}
       {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && (
-        <BusinessCards summary={summary} />
+        <BusinessCards summary={summary} marketplace={marketplace} />
       )}
       {user.role === "AGENT" && (
         <p className="text-sm text-slate-600">
-          Open your <a className="text-emerald-700 hover:underline" href="/inbox">Inbox</a> to start replying.
+          {t("dashboard.agentOpenYour")}{" "}
+          <a className="text-emerald-700 hover:underline" href="/inbox">
+            {t("dashboard.inbox")}
+          </a>{" "}
+          {t("dashboard.toStartReplying")}
         </p>
       )}
     </DashboardShell>
@@ -208,23 +250,24 @@ function formatCurrencyFromCents(value?: number) {
 }
 
 function SuperAdminCards({ summary }: { summary: DashboardSummary | null }) {
+  const { t } = useI18n();
   const totals = summary?.totals;
   return (
     <div className="grid gap-4 md:grid-cols-3">
       <StatCard
-        label="Tenants"
+        label={t("dashboard.tenants")}
         value={totals?.tenants?.toString() ?? "—"}
-        hint={`${totals?.activeTenants ?? "—"} active`}
+        hint={t("dashboard.nActive", { n: totals?.activeTenants ?? "—" })}
       />
       <StatCard
-        label="Messages today"
+        label={t("dashboard.messagesToday")}
         value={totals?.messagesToday?.toString() ?? "—"}
-        hint={`${totals?.messagesMonth ?? "—"} this month`}
+        hint={t("dashboard.nThisMonth", { n: totals?.messagesMonth ?? "—" })}
       />
       <StatCard
-        label="MRR"
+        label={t("dashboard.mrr")}
         value={formatCurrencyFromPaisa(totals?.mrrInPaisa)}
-        hint="From active subscriptions"
+        hint={t("dashboard.fromActiveSubs")}
       />
     </div>
   );
@@ -239,13 +282,14 @@ function PlanQuotaBar({
   used: number;
   limit: number;
 }) {
+  const { t } = useI18n();
   // Treat 0 / negative limit as "unlimited on this plan" — show count only.
   if (!limit || limit <= 0) {
     return (
       <div>
         <div className="flex justify-between text-xs text-slate-600">
           <span className="font-medium">{label}</span>
-          <span>{used.toLocaleString()} · unlimited</span>
+          <span>{used.toLocaleString()} · {t("dashboard.unlimited")}</span>
         </div>
       </div>
     );
@@ -273,29 +317,95 @@ function PlanQuotaBar({
   );
 }
 
-function BusinessCards({ summary }: { summary: DashboardSummary | null }) {
+function BusinessCards({
+  summary,
+  marketplace,
+}: {
+  summary: DashboardSummary | null;
+  marketplace: CustomerProductAccessResponse | null;
+}) {
+  const { t } = useI18n();
   const totals = summary?.totals;
   const quota = summary?.sendQuota;
   const plan = summary?.planQuotas;
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Contacts" value={totals?.contacts?.toString() ?? "—"} />
-        <StatCard
-          label="Campaigns"
-          value={totals?.campaigns?.toString() ?? "—"}
-          hint={`${totals?.messagesMonth ?? "—"} messages this month`}
+      {/* Modern Stats Grid */}
+      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4 animate-fade-in">
+        <ModernStatCard
+          title={t("dashboard.contacts")}
+          value={totals?.contacts?.toLocaleString() ?? "0"}
+          icon={<Users className="h-6 w-6" />}
+          gradient="from-blue-500 to-cyan-500"
+          subtitle={`${totals?.messagesMonth ?? 0} messages this month`}
         />
-        <StatCard
-          label="Open conversations"
-          value={totals?.activeConversations?.toString() ?? "—"}
-          hint={`${totals?.leads ?? "—"} leads in pipeline`}
+        <ModernStatCard
+          title={t("dashboard.campaigns")}
+          value={totals?.campaigns?.toLocaleString() ?? "0"}
+          icon={<Megaphone className="h-6 w-6" />}
+          gradient="from-purple-500 to-pink-500"
+          trend="up"
+          trendValue="12%"
         />
-        <StatCard
-          label="AI spend"
+        <ModernStatCard
+          title={t("dashboard.openConversations")}
+          value={totals?.activeConversations?.toLocaleString() ?? "0"}
+          icon={<MessageSquare className="h-6 w-6" />}
+          gradient="from-orange-500 to-red-500"
+          subtitle={`${totals?.leads ?? 0} leads in pipeline`}
+        />
+        <ModernStatCard
+          title={t("dashboard.aiSpend")}
           value={formatCurrencyFromCents(totals?.aiCostInCentsThisMonth)}
-          hint="USD, this month"
+          icon={<Bot className="h-6 w-6" />}
+          gradient="from-emerald-500 to-teal-500"
+          subtitle="USD this month"
         />
+      </div>
+
+      {/* Quick Actions */}
+      <div className="mt-8">
+        <h2 className="mb-4 text-lg font-semibold text-slate-900">Quick Actions</h2>
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 animate-slide-up">
+          <ModernActionCard
+            title="Create Campaign"
+            description="Launch a new WhatsApp broadcast campaign"
+            icon={<Megaphone className="h-6 w-6" />}
+            href="/dashboard/campaigns"
+            badge="Popular"
+          />
+          <ModernActionCard
+            title="Add Contacts"
+            description="Import or manually add new contacts"
+            icon={<Users className="h-6 w-6" />}
+            href="/dashboard/contacts"
+          />
+          <ModernActionCard
+            title="Chatbot Builder"
+            description="Design automated conversation flows"
+            icon={<Bot className="h-6 w-6" />}
+            href="/flows"
+            badge="AI"
+          />
+          <ModernActionCard
+            title="View Analytics"
+            description="Track performance and insights"
+            icon={<BarChart3 className="h-6 w-6" />}
+            href="/dashboard/analytics"
+          />
+          <ModernActionCard
+            title="Manage Wallet"
+            description="Recharge and monitor balance"
+            icon={<DollarSign className="h-6 w-6" />}
+            href="/dashboard/wallet"
+          />
+          <ModernActionCard
+            title="Automation Flows"
+            description="Set up drip campaigns and workflows"
+            icon={<Zap className="h-6 w-6" />}
+            href="/drip-sequences"
+          />
+        </div>
       </div>
 
       {quota && (
@@ -303,40 +413,51 @@ function BusinessCards({ summary }: { summary: DashboardSummary | null }) {
           <div className="flex items-center justify-between text-sm">
             <div>
               <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                WhatsApp send quota
+                {t("dashboard.sendQuotaTitle")}
               </div>
               <div className="mt-1 font-medium">
-                {quota.monthlyUsed.toLocaleString()} / {quota.monthlyQuota.toLocaleString()}
-                <span className="ml-2 text-slate-500">this month</span>
+                {quota.monthlyUsed.toLocaleString()}
+                <span className="ml-2 text-slate-500">
+                  {quota.monthlySafetyCapEnabled && quota.monthlyQuota
+                    ? `/ ${quota.monthlyQuota.toLocaleString()} ${t("dashboard.thisMonth")}`
+                    : t("dashboard.walletMetered")}
+                </span>
               </div>
             </div>
-            <div
-              className={`rounded-full px-2 py-0.5 text-xs ${
-                quota.percentUsed >= 90
-                  ? "bg-red-50 text-red-700"
-                  : quota.percentUsed >= 70
-                    ? "bg-amber-50 text-amber-700"
-                    : "bg-emerald-50 text-emerald-700"
-              }`}
-            >
-              {quota.percentUsed}% used
+            {quota.monthlySafetyCapEnabled && quota.percentUsed !== null ? (
+              <div
+                className={`rounded-full px-2 py-0.5 text-xs ${
+                  quota.percentUsed >= 90
+                    ? "bg-red-50 text-red-700"
+                    : quota.percentUsed >= 70
+                      ? "bg-amber-50 text-amber-700"
+                      : "bg-emerald-50 text-emerald-700"
+                }`}
+              >
+                {t("dashboard.percentUsedBadge", { pct: quota.percentUsed })}
+              </div>
+            ) : (
+              <div className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
+                {t("dashboard.noPlanMessageCap")}
+              </div>
+            )}
+          </div>
+          {quota.monthlySafetyCapEnabled && quota.percentUsed !== null ? (
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className={`h-full ${
+                  quota.percentUsed >= 90
+                    ? "bg-red-500"
+                    : quota.percentUsed >= 70
+                      ? "bg-amber-500"
+                      : "bg-emerald-500"
+                }`}
+                style={{ width: `${Math.min(100, quota.percentUsed)}%` }}
+              />
             </div>
-          </div>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
-            <div
-              className={`h-full ${
-                quota.percentUsed >= 90
-                  ? "bg-red-500"
-                  : quota.percentUsed >= 70
-                    ? "bg-amber-500"
-                    : "bg-emerald-500"
-              }`}
-              style={{ width: `${Math.min(100, quota.percentUsed)}%` }}
-            />
-          </div>
+          ) : null}
           <p className="mt-2 text-[11px] text-slate-500">
-            Per-second smoothing capped at {quota.perSecondLimit} sends/sec to
-            protect your Meta quality rating.
+            {t("dashboard.perSecondNote", { limit: quota.perSecondLimit })}
           </p>
         </section>
       )}
@@ -344,33 +465,150 @@ function BusinessCards({ summary }: { summary: DashboardSummary | null }) {
       {plan && (
         <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
           <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            Plan usage
+            {t("dashboard.planUsage")}
           </div>
           <div className="mt-4 space-y-3">
             <PlanQuotaBar
-              label="Contacts"
+              label={t("dashboard.contacts")}
               used={plan.contacts.used}
               limit={plan.contacts.limit}
             />
             <PlanQuotaBar
-              label="Campaigns"
+              label={t("dashboard.campaigns")}
               used={plan.campaigns.used}
               limit={plan.campaigns.limit}
             />
             <PlanQuotaBar
-              label="Agent seats"
+              label={t("dashboard.agentSeats")}
               used={plan.agentSeats.used}
               limit={plan.agentSeats.limit}
             />
           </div>
           {plan.aiCreditsPerMonth > 0 && (
             <p className="mt-3 text-[11px] text-slate-500">
-              Monthly AI credit budget: {plan.aiCreditsPerMonth.toLocaleString()}.
-              Check the AI spend card above for this month's burn.
+              {t("dashboard.aiCreditBudget", {
+                credits: plan.aiCreditsPerMonth.toLocaleString(),
+              })}
             </p>
           )}
         </section>
       )}
+
+      <MarketplaceSummaryCard marketplace={marketplace} />
     </>
+  );
+}
+
+function MarketplaceSummaryCard({
+  marketplace,
+}: {
+  marketplace: CustomerProductAccessResponse | null;
+}) {
+  const enabledProducts =
+    marketplace?.products.filter((product) => product.enabled) ?? [];
+  const disabledProducts =
+    marketplace?.products.filter((product) => !product.enabled) ?? [];
+  const paidAddOns = enabledProducts.flatMap((product) =>
+    (product.addOns ?? []).map((addOn) => ({ ...addOn, productName: product.name })),
+  );
+  const categoryCounts = enabledProducts.reduce<Record<string, number>>(
+    (acc, product) => {
+      acc[product.category] = (acc[product.category] ?? 0) + 1;
+      return acc;
+    },
+    {},
+  );
+
+  return (
+    <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            Product marketplace
+          </div>
+          <h2 className="mt-1 text-lg font-semibold text-slate-950">
+            Enabled modules and add-ons
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Your navigation is filtered from this product access list.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+            {enabledProducts.length} enabled
+            {disabledProducts.length > 0
+              ? ` · ${disabledProducts.length} disabled`
+              : ""}
+          </div>
+          <a
+            href="/dashboard/products"
+            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+          >
+            View all products
+          </a>
+        </div>
+      </div>
+
+      {marketplace ? (
+        <>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {enabledProducts.slice(0, 8).map((product) => (
+              <a
+                key={product.key}
+                href={product.routeHref ?? "/dashboard"}
+                className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-3 transition hover:border-emerald-200 hover:bg-emerald-50"
+              >
+                <div className="truncate text-sm font-semibold text-slate-950">
+                  {product.name}
+                </div>
+                <div className="mt-1 text-xs text-slate-500">
+                  {product.category}
+                </div>
+              </a>
+            ))}
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            {Object.entries(categoryCounts).map(([category, count]) => (
+              <span
+                key={category}
+                className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600"
+              >
+                {category}: {count}
+              </span>
+            ))}
+          </div>
+
+          {paidAddOns.length > 0 && (
+            <div className="mt-5 rounded-lg border border-slate-100 bg-slate-50 p-3">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                Available add-ons
+              </div>
+              <div className="mt-2 grid gap-2 md:grid-cols-2">
+                {paidAddOns.slice(0, 4).map((addOn) => (
+                  <div
+                    key={`${addOn.productName}:${addOn.key}`}
+                    className="rounded-lg bg-white px-3 py-2 text-sm shadow-sm"
+                  >
+                    <div className="font-semibold text-slate-950">
+                      {addOn.name}
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      {addOn.productName} ·{" "}
+                      {formatCurrencyFromPaisa(addOn.priceInPaisa)}/
+                      {addOn.billingCycle}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="mt-4 rounded-lg border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
+          Product access is loading or unavailable.
+        </div>
+      )}
+    </section>
   );
 }

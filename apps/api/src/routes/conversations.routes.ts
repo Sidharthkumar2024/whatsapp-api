@@ -44,6 +44,7 @@ const listSchema = z.object({
   // `nextCursor` on the previous page.
   cursor: z.string().min(1).max(128).optional(),
   assignedToMe: z.coerce.boolean().optional(),
+  assignment: z.enum(["mine", "unassigned", "all"]).optional(),
   isActive: z.coerce.boolean().optional(),
   label: z.string().trim().min(1).max(40).optional(),
   slaBreached: z.coerce.boolean().optional(),
@@ -109,6 +110,9 @@ router.get(
       const q = listSchema.parse(req.query);
       const where: Record<string, unknown> = { tenantId: req.tenantId };
       if (q.assignedToMe || req.userRole === "AGENT") where.agentId = req.userId;
+      else if (q.assignment === "mine") where.agentId = req.userId;
+      else if (q.assignment === "unassigned") where.agentId = null;
+      // q.assignment === "all" (or undefined) → no agent filter
       if (typeof q.isActive === "boolean") where.isActive = q.isActive;
       if (q.label) where.labels = { has: q.label };
       if (q.slaBreached === true) where.slaBreachedAt = { not: null };
@@ -190,6 +194,32 @@ router.get(
           nextCursor,
         },
       });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// GET /conversations/counts — tab badges for the inbox (Mine / Unassigned /
+// All). Agents only ever see their own conversations, so unassigned is 0 and
+// all == mine for them. Declared before "/:id" so it isn't captured as an id.
+router.get(
+  "/counts",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const isAgent = req.userRole === "AGENT";
+      const base: Record<string, unknown> = { tenantId: req.tenantId };
+      const [mine, unassigned, all] = await Promise.all([
+        prismaRead.conversation.count({ where: { ...base, agentId: req.userId } }),
+        isAgent
+          ? Promise.resolve(0)
+          : prismaRead.conversation.count({ where: { ...base, agentId: null } }),
+        isAgent
+          ? prismaRead.conversation.count({ where: { ...base, agentId: req.userId } })
+          : prismaRead.conversation.count({ where: base }),
+      ]);
+      res.json({ success: true, data: { mine, unassigned, all } });
     } catch (err) {
       next(err);
     }

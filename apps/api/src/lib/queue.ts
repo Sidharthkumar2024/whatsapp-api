@@ -24,6 +24,10 @@ export const QueueNames = {
   WALLET_RISK: "wallet-risk",
   PLATFORM_MONITOR: "platform-monitor",
   DOMAIN_HEALTH: "domain-health",
+  ANALYTICS_REPORTS: "analytics-reports",
+  GMB_POST_PUBLISHER: "gmb-post-publisher",
+  GMB_REPORT_SCHEDULE: "gmb-report-schedule",
+  TEMPLATE_STATUS_SYNC: "template-status-sync",
 } as const;
 
 export type QueueName = (typeof QueueNames)[keyof typeof QueueNames];
@@ -55,6 +59,9 @@ interface WebhookDeliveryData {
 export type WebhookJobData = WebhookDeliveryData;
 
 export type WabaTokenExpiryJobData = { kind: "scan" };
+export type GmbPostPublisherJobData = { kind: "sweep" };
+export type GmbReportScheduleJobData = { kind: "sweep" };
+export type TemplateStatusSyncJobData = { kind: "sweep" };
 export type KnowledgeBaseEmbeddingJobData =
   | { tenantId: string; entryId: string }
   | { kind: "embed-stale"; tenantId: string; limit: number };
@@ -67,6 +74,9 @@ export type PlatformMonitorJobData =
   | { kind: "scan" }
   | { kind: "summary" };
 export type DomainHealthJobData = { kind: "scan" };
+export type AnalyticsReportJobData =
+  | { kind: "scan" }
+  | { kind: "send"; scheduleId: string };
 
 const queueSingletons = new Map<string, Queue>();
 
@@ -116,6 +126,18 @@ export function getWabaTokenExpiryQueue(): Queue<WabaTokenExpiryJobData> {
   return makeQueue<WabaTokenExpiryJobData>(QueueNames.WABA_TOKEN_EXPIRY);
 }
 
+export function getGmbPostPublisherQueue(): Queue<GmbPostPublisherJobData> {
+  return makeQueue<GmbPostPublisherJobData>(QueueNames.GMB_POST_PUBLISHER);
+}
+
+export function getGmbReportScheduleQueue(): Queue<GmbReportScheduleJobData> {
+  return makeQueue<GmbReportScheduleJobData>(QueueNames.GMB_REPORT_SCHEDULE);
+}
+
+export function getTemplateStatusSyncQueue(): Queue<TemplateStatusSyncJobData> {
+  return makeQueue<TemplateStatusSyncJobData>(QueueNames.TEMPLATE_STATUS_SYNC);
+}
+
 export function getLeadFollowUpQueue(): Queue<LeadFollowUpJobData> {
   return makeQueue<LeadFollowUpJobData>(QueueNames.LEAD_FOLLOWUP_DISPATCH);
 }
@@ -154,6 +176,10 @@ export function getPlatformMonitorQueue(): Queue<PlatformMonitorJobData> {
 
 export function getDomainHealthQueue(): Queue<DomainHealthJobData> {
   return makeQueue<DomainHealthJobData>(QueueNames.DOMAIN_HEALTH);
+}
+
+export function getAnalyticsReportQueue(): Queue<AnalyticsReportJobData> {
+  return makeQueue<AnalyticsReportJobData>(QueueNames.ANALYTICS_REPORTS);
 }
 
 // Test/shutdown helper. Closes the singleton + all registered workers.

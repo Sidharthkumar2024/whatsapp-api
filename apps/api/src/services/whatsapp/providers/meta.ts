@@ -1,6 +1,12 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
+  SendButtonsArgs,
+  SendCatalogArgs,
   SendContext,
+  SendCtaUrlArgs,
+  SendListArgs,
+  SendMediaArgs,
+  SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
   SendTextArgs,
@@ -97,6 +103,157 @@ export const metaProvider: WhatsAppProvider = {
               ],
             }
           : {}),
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendMedia(args: SendMediaArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const media: Record<string, unknown> = { link: args.link };
+    if (args.caption) media.caption = args.caption;
+    if (args.mediaType === "document" && args.filename) {
+      media.filename = args.filename;
+    }
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: args.mediaType,
+      [args.mediaType]: media,
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendButtons(args: SendButtonsArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "button",
+        ...(args.header ? { header: { type: "text", text: args.header } } : {}),
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          buttons: args.buttons.map((b) => ({
+            type: "reply",
+            reply: { id: b.id, title: b.title },
+          })),
+        },
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendList(args: SendListArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "list",
+        ...(args.header ? { header: { type: "text", text: args.header } } : {}),
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          button: args.buttonLabel,
+          sections: [
+            {
+              title: args.sectionTitle ?? "Options",
+              rows: args.rows.map((r) => ({
+                id: r.id,
+                title: r.title,
+                ...(r.description ? { description: r.description } : {}),
+              })),
+            },
+          ],
+        },
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendCtaUrl(args: SendCtaUrlArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "cta_url",
+        ...(args.header ? { header: { type: "text", text: args.header } } : {}),
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          name: "cta_url",
+          parameters: { display_text: args.displayText, url: args.url },
+        },
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendCatalog(args: SendCatalogArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "catalog_message",
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          name: "catalog_message",
+          parameters: { thumbnail_product_retailer_id: args.thumbnailProductId },
+        },
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendOrderDetails(
+    args: SendOrderDetailsArgs,
+    _ctx?: SendContext,
+  ): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const OFFSET = 100; // WhatsApp money is integer minor units with this offset
+    const items = args.items.map((it, i) => ({
+      retailer_id: it.retailerId || `item_${i + 1}`,
+      name: it.name,
+      amount: { value: Math.round(it.amount * OFFSET), offset: OFFSET },
+      quantity: it.quantity,
+    }));
+    const totalValue = items.reduce(
+      (sum, it) => sum + it.amount.value * it.quantity,
+      0,
+    );
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "order_details",
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          name: "review_and_pay",
+          parameters: {
+            reference_id: args.referenceId,
+            type: "digital-goods",
+            payment_type: args.paymentType ?? "upi",
+            payment_configuration: args.paymentConfiguration,
+            currency: args.currency,
+            total_amount: { value: totalValue, offset: OFFSET },
+            order: {
+              status: "pending",
+              items,
+              subtotal: { value: totalValue, offset: OFFSET },
+            },
+          },
+        },
       },
     });
     return { providerMessageId: unwrapMessageId(res) };

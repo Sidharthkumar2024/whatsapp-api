@@ -8,6 +8,7 @@
 // operators stop guessing whether their template will pass review.
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -23,6 +24,7 @@ interface Template {
   id: string;
   name: string;
   category: string;
+  templateType: string | null;
   language: string;
   headerText: string | null;
   bodyText: string;
@@ -51,6 +53,16 @@ interface PredictResult {
 }
 
 const CATEGORIES = ["MARKETING", "UTILITY", "AUTHENTICATION"] as const;
+const CATEGORY_FILTERS = ["ALL", "MARKETING", "UTILITY", "AUTHENTICATION"] as const;
+const TYPE_FILTERS = [
+  "ALL",
+  "CUSTOM",
+  "CATALOGUE",
+  "FLOWS",
+  "ORDER_DETAILS",
+  "CAROUSEL",
+  "OTP",
+] as const;
 const STATUS_FILTERS = [
   "ALL",
   "DRAFT",
@@ -93,6 +105,11 @@ export default function TemplatesPage() {
   const [draft, setDraft] = useState(emptyDraft());
   const [statusFilter, setStatusFilter] =
     useState<(typeof STATUS_FILTERS)[number]>("ALL");
+  const [categoryFilter, setCategoryFilter] =
+    useState<(typeof CATEGORY_FILTERS)[number]>("ALL");
+  const [typeFilter, setTypeFilter] =
+    useState<(typeof TYPE_FILTERS)[number]>("ALL");
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -112,9 +129,15 @@ export default function TemplatesPage() {
   );
 
   const visibleTemplates = useMemo(() => {
-    if (statusFilter === "ALL") return templates;
-    return templates.filter((t) => t.status === statusFilter);
-  }, [templates, statusFilter]);
+    const q = search.trim().toLowerCase();
+    return templates.filter((t) => {
+      if (statusFilter !== "ALL" && t.status !== statusFilter) return false;
+      if (categoryFilter !== "ALL" && t.category !== categoryFilter) return false;
+      if (typeFilter !== "ALL" && (t.templateType ?? "CUSTOM") !== typeFilter) return false;
+      if (q && !`${t.name} ${t.bodyText}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [templates, statusFilter, categoryFilter, typeFilter, search]);
 
   async function refresh(nextSelectedId = selectedId) {
     try {
@@ -127,6 +150,26 @@ export default function TemplatesPage() {
       }
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Template load failed.");
+    }
+  }
+
+  async function syncTemplates() {
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const result = await api.post<{ synced: number; created: number; updated: number }>(
+        "/api/v1/templates/sync",
+        {},
+      );
+      setNotice(
+        `Synced ${result.synced} template${result.synced === 1 ? "" : "s"} from Meta — ${result.created} new, ${result.updated} updated.`,
+      );
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Sync failed.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -238,6 +281,43 @@ export default function TemplatesPage() {
     setPredict(null);
   }
 
+  async function deleteTemplate(templateId: string) {
+    if (
+      !window.confirm(
+        "Delete this template? If it was submitted, it will also be removed from Meta.",
+      )
+    )
+      return;
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await api.delete(`/api/v1/templates/${templateId}`);
+      setNotice("Template deleted.");
+      setSelectedId(null);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Delete failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitToMeta(templateId: string) {
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await api.post(`/api/v1/templates/${templateId}/submit`, {});
+      setNotice("Template submitted to Meta for approval.");
+      await refresh(templateId);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Submit to Meta failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runPredict() {
     if (!draft.bodyText.trim()) {
       setErr("Add a body before predicting approval.");
@@ -306,10 +386,24 @@ export default function TemplatesPage() {
           <button
             type="button"
             onClick={newTemplate}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+          >
+            + Quick create
+          </button>
+          <button
+            type="button"
+            onClick={() => void syncTemplates()}
+            disabled={busy}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          >
+            ⟳ Sync Templates
+          </button>
+          <Link
+            href="/templates/create"
             className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700"
           >
-            + New template
-          </button>
+            Create Template
+          </Link>
         </div>
       </header>
 
@@ -328,7 +422,43 @@ export default function TemplatesPage() {
       <div className="grid gap-6 lg:grid-cols-[320px,1fr]">
         {/* List */}
         <aside className="rounded-md border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-100 p-3">
+          <div className="space-y-2 border-b border-slate-100 p-3">
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name or body…"
+              className="w-full rounded border border-slate-200 px-2 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                Category
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value as (typeof CATEGORY_FILTERS)[number])}
+                  className="mt-0.5 w-full rounded border border-slate-200 px-1.5 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                >
+                  {CATEGORY_FILTERS.map((c) => (
+                    <option key={c} value={c}>
+                      {c === "ALL" ? "All categories" : c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                Template Type
+                <select
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value as (typeof TYPE_FILTERS)[number])}
+                  className="mt-0.5 w-full rounded border border-slate-200 px-1.5 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                >
+                  {TYPE_FILTERS.map((t) => (
+                    <option key={t} value={t}>
+                      {t === "ALL" ? "All types" : t.replace("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {STATUS_FILTERS.map((s) => (
                 <button
@@ -551,6 +681,26 @@ export default function TemplatesPage() {
                     </div>
                   )}
                 </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {(selected.status === "DRAFT" || selected.status === "REJECTED") && (
+                  <button
+                    type="button"
+                    onClick={() => void submitToMeta(selected.id)}
+                    disabled={busy}
+                    className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    Submit to Meta for approval
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void deleteTemplate(selected.id)}
+                  disabled={busy}
+                  className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  Delete template
+                </button>
               </div>
             </div>
           )}

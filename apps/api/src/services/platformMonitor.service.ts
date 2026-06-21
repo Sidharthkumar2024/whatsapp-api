@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import {
   prisma,
+  CreditLineStatus,
   CustomerHealthTier,
   PlatformActionCode,
   PlatformActionSeverity,
@@ -802,6 +803,219 @@ async function gatherProviderHealthSignals(now: Date): Promise<number> {
 }
 
 // ----------------------------------------------------------------------------
+// Overdue credit-line signals (Claude FINAL §5 "overdue suspension" worker).
+//
+// CreditLine carries a dueDate but nothing acts on it — the schema
+// comment flags this as a future worker. We do NOT auto-suspend: cutting
+// off an enterprise customer's send capability is high-blast-radius and
+// belongs to a human decision (same alert-not-auto-throttle discipline as
+// the AI usage spike monitor). Instead each overdue ACTIVE line becomes a
+// PlatformActionItem so the SuperAdmin can suspend from the credit-line
+// panel after reviewing.
+//
+// Severity escalates with how far past due the line is:
+//   < 7 days   → MEDIUM (gentle nudge; payment may be in flight)
+//   7–30 days  → HIGH   (chase the customer)
+//   > 30 days  → URGENT (write-off / suspend territory)
+// ----------------------------------------------------------------------------
+
+export interface CreditLineOverdueClassification {
+  severity: PlatformActionSeverity | null;
+}
+
+/**
+ * Pure days-overdue → severity mapping — exported for tests.
+ * A non-positive daysOverdue (line not yet due) returns null so the
+ * caller skips it.
+ */
+export function classifyCreditLineOverdue(
+  daysOverdue: number,
+): CreditLineOverdueClassification {
+  if (!Number.isFinite(daysOverdue) || daysOverdue <= 0) {
+    return { severity: null };
+  }
+  if (daysOverdue > 30) return { severity: PlatformActionSeverity.URGENT };
+  if (daysOverdue >= 7) return { severity: PlatformActionSeverity.HIGH };
+  return { severity: PlatformActionSeverity.MEDIUM };
+}
+
+/**
+ * Whole days between dueDate and now (floor). Negative when the line
+ * isn't due yet. Pure — exported for tests.
+ */
+export function daysOverdue(dueDate: Date, now: Date): number {
+  const ms = now.getTime() - dueDate.getTime();
+  return Math.floor(ms / (24 * 60 * 60 * 1000));
+}
+
+async function gatherCreditLineOverdueSignals(now: Date): Promise<number> {
+  const rows = await prisma.creditLine.findMany({
+    where: {
+      status: CreditLineStatus.ACTIVE,
+      dueDate: { not: null, lt: now },
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      limitCredits: true,
+      dueDate: true,
+      tenant: { select: { name: true } },
+    },
+    orderBy: { dueDate: "asc" },
+    take: 500,
+  });
+
+  let written = 0;
+  const today = dayKey(now);
+  for (const row of rows) {
+    if (!row.dueDate) continue;
+    const overdue = daysOverdue(row.dueDate, now);
+    const { severity } = classifyCreditLineOverdue(overdue);
+    if (!severity) continue;
+
+    await upsertItem({
+      code: PlatformActionCode.CREDIT_LINE_OVERDUE,
+      severity,
+      title: `${row.tenant.name}: credit line ${overdue}d overdue`,
+      body:
+        `Postpaid credit line (${row.limitCredits.toLocaleString("en-IN")} credit limit) ` +
+        `passed its due date ${overdue} day${overdue === 1 ? "" : "s"} ago. ` +
+        `Review and suspend from the tenant's credit-line panel if payment isn't forthcoming.`,
+      targetTenantId: row.tenantId,
+      context: {
+        creditLineId: row.id,
+        limitCredits: row.limitCredits,
+        dueDate: row.dueDate,
+        daysOverdue: overdue,
+      },
+      dedupeKey: `${PlatformActionCode.CREDIT_LINE_OVERDUE}:${row.tenantId}:${today}`,
+    });
+    written += 1;
+  }
+  return written;
+}
+
+// ----------------------------------------------------------------------------
+// WABA quality monitor (Claude FINAL §10 — "Quality monitor: WABA status,
+// phone status, quality rating, messaging limit, opt-out and error rate").
+//
+// syncWhatsAppBusinessStatus already pulls quality_rating +
+// messaging_limit_tier + account_status from Meta onto the Tenant; this
+// gatherer reads those columns and surfaces degradation to the
+// SuperAdmin queue. A RED rating or a flagged/restricted account means
+// the customer's deliverability is at risk — the platform owner wants
+// to reach out before the number gets disabled.
+//
+// Meta's quality_rating is GREEN / YELLOW / RED (sometimes UNKNOWN);
+// account status is CONNECTED / FLAGGED / RESTRICTED / DISABLED /
+// PENDING. We map the worst of the two signals to a severity.
+// ----------------------------------------------------------------------------
+
+export interface WabaQualityClassification {
+  severity: PlatformActionSeverity | null;
+  reason: string | null;
+}
+
+/**
+ * Pure quality+status → severity mapping, exported for tests.
+ *
+ *   DISABLED / RESTRICTED account → URGENT (sending is or will be cut)
+ *   RED rating / FLAGGED account  → HIGH   (one step from restriction)
+ *   YELLOW rating                 → MEDIUM (watch; recoverable)
+ *   GREEN / CONNECTED / unknown    → null   (no item)
+ *
+ * Case-insensitive; tolerates null/garbage by treating it as "no
+ * signal" rather than flagging.
+ */
+export function classifyWabaQuality(args: {
+  qualityRating?: string | null;
+  accountStatus?: string | null;
+}): WabaQualityClassification {
+  const rating = (args.qualityRating ?? "").trim().toUpperCase();
+  const status = (args.accountStatus ?? "").trim().toUpperCase();
+
+  if (status === "DISABLED" || status === "RESTRICTED") {
+    return {
+      severity: PlatformActionSeverity.URGENT,
+      reason: `WhatsApp account ${status.toLowerCase()} — sending is blocked or throttled.`,
+    };
+  }
+  if (rating === "RED" || status === "FLAGGED") {
+    return {
+      severity: PlatformActionSeverity.HIGH,
+      reason:
+        rating === "RED"
+          ? "Quality rating dropped to RED — one step from a messaging restriction."
+          : "WhatsApp account flagged by Meta — review messaging content + opt-in quality.",
+    };
+  }
+  if (rating === "YELLOW") {
+    return {
+      severity: PlatformActionSeverity.MEDIUM,
+      reason: "Quality rating slipped to YELLOW — monitor send content + report rates.",
+    };
+  }
+  return { severity: null, reason: null };
+}
+
+async function gatherWabaQualitySignals(now: Date): Promise<number> {
+  // Only tenants that have actually connected a WABA can have quality
+  // signals; skip the rest.
+  const rows = await prisma.tenant.findMany({
+    where: {
+      wabaId: { not: null },
+      OR: [
+        { wabaQualityRating: { in: ["RED", "YELLOW", "red", "yellow"] } },
+        { wabaAccountStatus: { in: ["FLAGGED", "RESTRICTED", "DISABLED"] } },
+      ],
+    },
+    select: {
+      id: true,
+      name: true,
+      wabaQualityRating: true,
+      wabaMessagingLimitTier: true,
+      wabaAccountStatus: true,
+      wabaDisplayPhoneNumber: true,
+    },
+    take: 500,
+  });
+
+  let written = 0;
+  const today = dayKey(now);
+  for (const row of rows) {
+    const { severity, reason } = classifyWabaQuality({
+      qualityRating: row.wabaQualityRating,
+      accountStatus: row.wabaAccountStatus,
+    });
+    if (!severity || !reason) continue;
+
+    await upsertItem({
+      code: PlatformActionCode.WABA_QUALITY_DEGRADED,
+      severity,
+      title: `${row.name}: WhatsApp quality ${row.wabaQualityRating ?? row.wabaAccountStatus ?? "degraded"}`,
+      body:
+        `${reason}` +
+        (row.wabaDisplayPhoneNumber
+          ? ` (number ${row.wabaDisplayPhoneNumber})`
+          : "") +
+        (row.wabaMessagingLimitTier
+          ? ` Current messaging tier: ${row.wabaMessagingLimitTier}.`
+          : ""),
+      targetTenantId: row.id,
+      context: {
+        qualityRating: row.wabaQualityRating,
+        accountStatus: row.wabaAccountStatus,
+        messagingLimitTier: row.wabaMessagingLimitTier,
+        displayPhoneNumber: row.wabaDisplayPhoneNumber,
+      },
+      dedupeKey: `${PlatformActionCode.WABA_QUALITY_DEGRADED}:${row.id}:${today}`,
+    });
+    written += 1;
+  }
+  return written;
+}
+
+// ----------------------------------------------------------------------------
 // Orchestration
 // ----------------------------------------------------------------------------
 
@@ -813,6 +1027,8 @@ export interface ScanResult {
   aiUsageItems: number;
   churnRiskItems: number;
   onboardingStalledItems: number;
+  creditLineOverdueItems: number;
+  wabaQualityItems: number;
   total: number;
 }
 
@@ -828,6 +1044,8 @@ export async function runDailyScan(): Promise<ScanResult> {
   let aiUsageItems = 0;
   let churnRiskItems = 0;
   let onboardingStalledItems = 0;
+  let creditLineOverdueItems = 0;
+  let wabaQualityItems = 0;
   try {
     walletItems = await gatherWalletRiskSignals(now);
   } catch (err) {
@@ -881,6 +1099,22 @@ export async function runDailyScan(): Promise<ScanResult> {
       (err as Error).message,
     );
   }
+  try {
+    creditLineOverdueItems = await gatherCreditLineOverdueSignals(now);
+  } catch (err) {
+    console.warn(
+      "[platform-monitor] credit-line overdue scan failed:",
+      (err as Error).message,
+    );
+  }
+  try {
+    wabaQualityItems = await gatherWabaQualitySignals(now);
+  } catch (err) {
+    console.warn(
+      "[platform-monitor] WABA quality scan failed:",
+      (err as Error).message,
+    );
+  }
   return {
     walletItems,
     complianceItems,
@@ -889,6 +1123,8 @@ export async function runDailyScan(): Promise<ScanResult> {
     aiUsageItems,
     churnRiskItems,
     onboardingStalledItems,
+    creditLineOverdueItems,
+    wabaQualityItems,
     total:
       walletItems +
       complianceItems +
@@ -896,7 +1132,9 @@ export async function runDailyScan(): Promise<ScanResult> {
       webhookItems +
       aiUsageItems +
       churnRiskItems +
-      onboardingStalledItems,
+      onboardingStalledItems +
+      creditLineOverdueItems +
+      wabaQualityItems,
   };
 }
 

@@ -1,6 +1,20 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, LeadStatus, MessageDirection, MessageStatus } from "@nexaflow/shared";
-import { sendWhatsAppText, sendWhatsAppTemplate } from "../whatsapp.service";
+import {
+  sendWhatsAppText,
+  sendWhatsAppTemplate,
+  sendWhatsAppMedia,
+  sendWhatsAppButtons,
+  sendWhatsAppList,
+  sendWhatsAppCtaUrl,
+  sendWhatsAppCatalog,
+  sendWhatsAppOrderDetails,
+} from "../whatsapp.service";
+import type {
+  WhatsAppMediaKind,
+  InteractiveButton,
+  InteractiveRow,
+} from "../whatsapp/types";
 import { emitWebhookEvent } from "../webhook.service";
 import { canSendNow, recordSend } from "../sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "../billing.service";
@@ -9,6 +23,7 @@ import { pickNextAgent } from "../routing.service";
 import { suggestReplies } from "../ai.service";
 import {
   FlowNode,
+  FlowExecutionContext,
   NodeHandler,
   NodeRunResult,
   FlowRuntimeError,
@@ -38,6 +53,18 @@ function interpolate(template: string, vars: Record<string, unknown>): string {
 function getConfig<T>(node: FlowNode, key: string, fallback?: T): T {
   const v = node.config?.[key];
   return (v === undefined ? fallback : v) as T;
+}
+
+// Read a dot-path (e.g. "data.reply.text") out of a parsed JSON value.
+// Returns undefined if any segment is missing. Exported for unit testing.
+export function getPath(obj: unknown, path: string): unknown {
+  if (!path) return obj;
+  return path.split(".").reduce<unknown>((cur, key) => {
+    if (cur && typeof cur === "object" && key in (cur as Record<string, unknown>)) {
+      return (cur as Record<string, unknown>)[key];
+    }
+    return undefined;
+  }, obj);
 }
 
 // ----------------------------------------------------------------------------
@@ -609,6 +636,509 @@ const webhookHandler: NodeHandler = {
 };
 
 // ----------------------------------------------------------------------------
+// Outbound content nodes (media + interactive) share one send pipeline:
+// opt-out / WABA / throttle / wallet / send / debit / conversation-log. The
+// caller supplies the type-specific provider `send`; everything else is common.
+// ----------------------------------------------------------------------------
+
+async function sendContentNode(
+  node: FlowNode,
+  ctx: FlowExecutionContext,
+  opts: {
+    nodeType: string;
+    /** Text stored on the logged outbound Message row. */
+    logContent: string;
+    /** Vars merged into the run context on success. */
+    vars?: Record<string, unknown>;
+    /** Extra trail metadata on success. */
+    trail?: Record<string, unknown>;
+    /** Type-specific provider send; resolves to the provider message id. */
+    send: (creds: {
+      tenantId: string;
+      phoneNumberId: string;
+      accessToken: string;
+      to: string;
+    }) => Promise<string>;
+  },
+): Promise<NodeRunResult> {
+  if (!ctx.contactId) {
+    throw new FlowRuntimeError(`${opts.nodeType} requires a contactId`, node.id);
+  }
+  const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId } });
+  if (!contact || contact.optedOut) {
+    return { nextNodeId: node.next ?? null, trail: { skipped: "contact opted out or missing" } };
+  }
+
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: ctx.tenantId },
+    select: { wabaPhoneNumber: true, wabaAccessToken: true },
+  });
+  if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
+    return { nextNodeId: node.next ?? null, trail: { skipped: "WABA not configured" } };
+  }
+
+  const gate = await canSendNow(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+  if (!gate.allowed) {
+    return { nextNodeId: node.next ?? null, trail: { skipped: `throttled: ${gate.reason}` } };
+  }
+
+  try {
+    await assertCanAffordMessage(ctx.tenantId);
+  } catch (err) {
+    if (err instanceof ApiError && err.statusCode === 402) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: `unfunded: ${err.message}` } };
+    }
+    throw err;
+  }
+
+  try {
+    const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+    if (!accessToken) {
+      return {
+        nextNodeId: node.next ?? null,
+        trail: { skipped: "WABA access token failed to decrypt" },
+      };
+    }
+    const metaMessageId = await opts.send({
+      tenantId: ctx.tenantId,
+      phoneNumberId: tenant.wabaPhoneNumber,
+      accessToken,
+      to: contact.phoneNumber.replace(/^\+/, ""),
+    });
+    await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+    await debitMessage(ctx.tenantId, metaMessageId, {
+      reason: `Flow ${opts.nodeType} node ${node.id}`,
+    });
+
+    const convo =
+      ctx.conversationId ??
+      (
+        await prisma.conversation.upsert({
+          where: {
+            id:
+              (
+                await prisma.conversation.findFirst({
+                  where: {
+                    tenantId: ctx.tenantId,
+                    contactId: contact.id,
+                    isActive: true,
+                  },
+                  select: { id: true },
+                })
+              )?.id ?? "____none____",
+          },
+          update: { lastMessageAt: new Date() },
+          create: {
+            tenantId: ctx.tenantId,
+            contactId: contact.id,
+            isActive: true,
+            lastMessageAt: new Date(),
+          },
+        })
+      ).id;
+
+    await prisma.message.create({
+      data: {
+        conversationId: convo,
+        direction: MessageDirection.OUTBOUND,
+        status: MessageStatus.SENT,
+        content: opts.logContent,
+        metaMessageId,
+        aiGenerated: false,
+      },
+    });
+
+    return {
+      nextNodeId: node.next ?? null,
+      vars: opts.vars,
+      trail: { sent: true, ...(opts.trail ?? {}) },
+    };
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return { nextNodeId: node.next ?? null, trail: { error: err.message, code: err.code } };
+    }
+    throw err;
+  }
+}
+
+// ----------------------------------------------------------------------------
+// IMAGE / VIDEO / DOCUMENT — send a link-based WhatsApp media message.
+// ----------------------------------------------------------------------------
+
+function makeMediaHandler(
+  type: string,
+  mediaType: WhatsAppMediaKind,
+  label: string,
+): NodeHandler {
+  return {
+    type,
+    label,
+    async run(node, ctx): Promise<NodeRunResult> {
+      const link = interpolate(getConfig<string>(node, "mediaUrl", ""), ctx.vars).trim();
+      if (!link) {
+        throw new FlowRuntimeError(`${type} node missing 'mediaUrl' config`, node.id);
+      }
+      const caption =
+        interpolate(getConfig<string>(node, "caption", ""), ctx.vars).trim() || undefined;
+      const filename =
+        mediaType === "document"
+          ? getConfig<string>(node, "filename", "").trim() || undefined
+          : undefined;
+      return sendContentNode(node, ctx, {
+        nodeType: type,
+        logContent: caption ?? `[${mediaType}] ${link}`,
+        vars: { lastMediaUrl: link },
+        trail: { mediaType },
+        send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+          sendWhatsAppMedia({
+            tenantId,
+            phoneNumberId,
+            accessToken,
+            to,
+            mediaType,
+            link,
+            caption,
+            filename,
+          }),
+      });
+    },
+  };
+}
+
+const imageHandler = makeMediaHandler("IMAGE", "image", "Send image");
+const videoHandler = makeMediaHandler("VIDEO", "video", "Send video");
+const documentHandler = makeMediaHandler("DOCUMENT", "document", "Send document");
+
+// ----------------------------------------------------------------------------
+// BUTTONS — interactive reply buttons (1–3). LIST — single-choice menu (1–10).
+// WhatsApp enforces tight length caps, so ids/titles are clamped defensively.
+// ----------------------------------------------------------------------------
+
+const buttonsHandler: NodeHandler = {
+  type: "BUTTONS",
+  label: "Send reply buttons",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("BUTTONS node missing 'body' config", node.id);
+    }
+    const raw = getConfig<Array<{ id?: string; title?: string }>>(node, "buttons", []);
+    const buttons: InteractiveButton[] = raw
+      .map((b, i) => ({
+        id: (typeof b.id === "string" && b.id ? b.id : `btn_${i + 1}`).slice(0, 256),
+        title: interpolate(String(b.title ?? ""), ctx.vars).trim().slice(0, 20),
+      }))
+      .filter((b) => b.title)
+      .slice(0, 3);
+    if (buttons.length === 0) {
+      throw new FlowRuntimeError("BUTTONS node needs at least one button with a title", node.id);
+    }
+    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "BUTTONS",
+      logContent: body,
+      trail: { buttons: buttons.length },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppButtons({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          buttons,
+          header,
+          footer,
+        }),
+    });
+  },
+};
+
+const listHandler: NodeHandler = {
+  type: "LIST",
+  label: "Send list menu",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("LIST node missing 'body' config", node.id);
+    }
+    const buttonLabel =
+      interpolate(getConfig<string>(node, "buttonLabel", "Menu"), ctx.vars).trim().slice(0, 20) ||
+      "Menu";
+    const raw = getConfig<Array<{ id?: string; title?: string; description?: string }>>(
+      node,
+      "rows",
+      [],
+    );
+    const rows: InteractiveRow[] = raw
+      .map((r, i) => ({
+        id: (typeof r.id === "string" && r.id ? r.id : `row_${i + 1}`).slice(0, 200),
+        title: interpolate(String(r.title ?? ""), ctx.vars).trim().slice(0, 24),
+        description: r.description
+          ? interpolate(String(r.description), ctx.vars).trim().slice(0, 72) || undefined
+          : undefined,
+      }))
+      .filter((r) => r.title)
+      .slice(0, 10);
+    if (rows.length === 0) {
+      throw new FlowRuntimeError("LIST node needs at least one row with a title", node.id);
+    }
+    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    const sectionTitle =
+      interpolate(getConfig<string>(node, "sectionTitle", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "LIST",
+      logContent: body,
+      trail: { rows: rows.length },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppList({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          buttonLabel,
+          rows,
+          header,
+          footer,
+          sectionTitle,
+        }),
+    });
+  },
+};
+
+// CTA_URL — interactive message with a single button that opens a URL.
+const ctaUrlHandler: NodeHandler = {
+  type: "CTA_URL",
+  label: "Send URL button",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("CTA_URL node missing 'body' config", node.id);
+    }
+    const displayText =
+      interpolate(getConfig<string>(node, "displayText", "Open"), ctx.vars).trim().slice(0, 20) ||
+      "Open";
+    const url = interpolate(getConfig<string>(node, "url", ""), ctx.vars).trim();
+    if (!url) {
+      throw new FlowRuntimeError("CTA_URL node missing 'url' config", node.id);
+    }
+    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "CTA_URL",
+      logContent: `${body} (${displayText} → ${url})`,
+      trail: { url },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppCtaUrl({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          displayText,
+          url,
+          header,
+          footer,
+        }),
+    });
+  },
+};
+
+// CATALOG — send the full product catalog (Meta catalog_message) with a
+// thumbnail product.
+const catalogHandler: NodeHandler = {
+  type: "CATALOG",
+  label: "Send product catalog",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("CATALOG node missing 'body' config", node.id);
+    }
+    const thumbnailProductId = getConfig<string>(node, "thumbnailProductId", "").trim();
+    if (!thumbnailProductId) {
+      throw new FlowRuntimeError(
+        "CATALOG node missing 'thumbnailProductId' config",
+        node.id,
+      );
+    }
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "CATALOG",
+      logContent: body,
+      trail: { catalog: true },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppCatalog({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          thumbnailProductId,
+          footer,
+        }),
+    });
+  },
+};
+
+// API_CONTROLLED_MESSAGE — call an external API and send its returned text as
+// a WhatsApp message. The API response is the message content (optionally
+// drilled into via responsePath). Outbound fetch is SSRF-guarded + time-boxed.
+const apiControlledMessageHandler: NodeHandler = {
+  type: "API_CONTROLLED_MESSAGE",
+  label: "API-controlled message",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const rawUrl = getConfig<string>(node, "url", "");
+    if (!rawUrl) {
+      throw new FlowRuntimeError("API_CONTROLLED_MESSAGE node missing 'url' config", node.id);
+    }
+    const url = interpolate(rawUrl, ctx.vars);
+    const method = (getConfig<string>(node, "method", "GET") || "GET").toUpperCase();
+    const headers = getConfig<Record<string, string>>(node, "headers", {});
+    const responsePath = getConfig<string>(node, "responsePath", "").trim();
+    const timeout = Math.min(getConfig<number>(node, "timeoutMs", 5000) || 5000, 15000);
+
+    let messageText = "";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      await assertSafeOutboundUrl(url);
+      const rawBody = getConfig<unknown>(node, "body", undefined);
+      const body =
+        method === "GET" || method === "DELETE"
+          ? undefined
+          : typeof rawBody === "string"
+            ? interpolate(rawBody, ctx.vars)
+            : rawBody
+              ? JSON.stringify(rawBody)
+              : JSON.stringify({ vars: ctx.vars, contactId: ctx.contactId });
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json", ...headers },
+        body,
+        signal: controller.signal,
+      });
+      const ct = res.headers.get("content-type") ?? "";
+      if (ct.includes("application/json")) {
+        const json = (await res.json().catch(() => null)) as unknown;
+        const picked = getPath(json, responsePath);
+        messageText =
+          typeof picked === "string"
+            ? picked
+            : picked == null
+              ? ""
+              : JSON.stringify(picked);
+      } else {
+        messageText = (await res.text().catch(() => "")) ?? "";
+      }
+    } catch (err) {
+      return {
+        nextNodeId: node.next ?? null,
+        trail: { error: `api fetch failed: ${(err as Error).message}` },
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+
+    messageText = messageText.trim().slice(0, 4096);
+    if (!messageText) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: "API returned empty message" } };
+    }
+
+    return sendContentNode(node, ctx, {
+      nodeType: "API_CONTROLLED_MESSAGE",
+      logContent: messageText,
+      vars: { apiMessage: messageText },
+      trail: { apiControlled: true },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppText({ tenantId, phoneNumberId, accessToken, to, body: messageText }),
+    });
+  },
+};
+
+// PAYMENT — WhatsApp Pay order_details request (line items + a payment
+// configuration set up in Business Manager). Requires a payments-enabled WABA.
+const paymentHandler: NodeHandler = {
+  type: "PAYMENT",
+  label: "Send payment request",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
+    if (!body) {
+      throw new FlowRuntimeError("PAYMENT node missing 'body' config", node.id);
+    }
+    const paymentConfiguration = getConfig<string>(node, "paymentConfiguration", "").trim();
+    if (!paymentConfiguration) {
+      throw new FlowRuntimeError(
+        "PAYMENT node missing 'paymentConfiguration' config",
+        node.id,
+      );
+    }
+    const currency =
+      (getConfig<string>(node, "currency", "INR").trim() || "INR").toUpperCase();
+    const referenceId =
+      getConfig<string>(node, "referenceId", "").trim() || `order_${Date.now().toString(36)}`;
+    const rawItems = getConfig<Array<{ name?: string; amount?: unknown; quantity?: unknown }>>(
+      node,
+      "items",
+      [],
+    );
+    const items = rawItems
+      .map((it) => ({
+        name: interpolate(String(it.name ?? ""), ctx.vars).trim(),
+        amount: Number(it.amount) || 0,
+        quantity: Math.max(1, Math.floor(Number(it.quantity) || 1)),
+      }))
+      .filter((it) => it.name && it.amount > 0);
+    if (items.length === 0) {
+      throw new FlowRuntimeError(
+        "PAYMENT node needs at least one item with a name and amount",
+        node.id,
+      );
+    }
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "PAYMENT",
+      logContent: body,
+      trail: { payment: true, items: items.length },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppOrderDetails({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          body,
+          footer,
+          referenceId,
+          currency,
+          paymentConfiguration,
+          items,
+        }),
+    });
+  },
+};
+
+// LINK_BOT — hand off the conversation to another bot (flow). The node just
+// emits the target id; the engine completes this run and starts the target
+// flow for the same contact (with a depth guard against handoff cycles).
+const linkBotHandler: NodeHandler = {
+  type: "LINK_BOT",
+  label: "Link to another bot",
+  async run(node): Promise<NodeRunResult> {
+    const flowId = getConfig<string>(node, "flowId", "").trim();
+    if (!flowId) {
+      throw new FlowRuntimeError("LINK_BOT node missing 'flowId' config", node.id);
+    }
+    return {
+      nextNodeId: null,
+      status: "COMPLETED",
+      linkToFlowId: flowId,
+      trail: { linkToFlowId: flowId },
+    };
+  },
+};
+
+// ----------------------------------------------------------------------------
 // Registry
 // ----------------------------------------------------------------------------
 
@@ -616,6 +1146,16 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   START: startHandler,
   END: endHandler,
   MESSAGE: messageHandler,
+  IMAGE: imageHandler,
+  VIDEO: videoHandler,
+  DOCUMENT: documentHandler,
+  BUTTONS: buttonsHandler,
+  LIST: listHandler,
+  CTA_URL: ctaUrlHandler,
+  CATALOG: catalogHandler,
+  PAYMENT: paymentHandler,
+  LINK_BOT: linkBotHandler,
+  API_CONTROLLED_MESSAGE: apiControlledMessageHandler,
   SEND_TEMPLATE: sendTemplateHandler,
   CREATE_LEAD: createLeadHandler,
   CONDITION: conditionHandler,

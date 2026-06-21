@@ -29,6 +29,116 @@ export interface SendTemplateArgs {
   bodyParams?: string[];
 }
 
+/** image | video | document — the link-based media kinds the flow builder
+ *  can send. (Audio/sticker are intentionally out of scope here.) */
+export type WhatsAppMediaKind = "image" | "video" | "document";
+
+export interface SendMediaArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  /** Recipient phone (E.164, no leading "+"). */
+  to: string;
+  mediaType: WhatsAppMediaKind;
+  /** Public HTTPS URL of the media (link-based send, not an uploaded id). */
+  link: string;
+  /** Optional caption — image / video / document all accept one. */
+  caption?: string;
+  /** Optional filename — document only; ignored for image/video. */
+  filename?: string;
+}
+
+export interface InteractiveButton {
+  /** Stable id echoed back on the reply webhook (≤ 256 chars). */
+  id: string;
+  /** Button label shown to the user (≤ 20 chars). */
+  title: string;
+}
+
+export interface InteractiveRow {
+  /** Stable id echoed back on the reply webhook (≤ 200 chars). */
+  id: string;
+  /** Row title (≤ 24 chars). */
+  title: string;
+  /** Optional row description (≤ 72 chars). */
+  description?: string;
+}
+
+export interface SendButtonsArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  /** Body text shown above the buttons. */
+  body: string;
+  /** 1–3 reply buttons. */
+  buttons: InteractiveButton[];
+  header?: string;
+  footer?: string;
+}
+
+export interface SendListArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  body: string;
+  /** Label on the button that opens the list (≤ 20 chars). */
+  buttonLabel: string;
+  /** 1–10 selectable rows (single section). */
+  rows: InteractiveRow[];
+  header?: string;
+  footer?: string;
+  /** Optional section heading. */
+  sectionTitle?: string;
+}
+
+export interface SendCtaUrlArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  body: string;
+  /** Visible label on the URL button (≤ 20 chars). */
+  displayText: string;
+  /** Destination URL opened when the button is tapped. */
+  url: string;
+  header?: string;
+  footer?: string;
+}
+
+export interface SendCatalogArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  body: string;
+  /** Retailer id of the product used as the catalog thumbnail (required by
+   *  Meta's catalog_message). */
+  thumbnailProductId: string;
+  footer?: string;
+}
+
+export interface OrderItem {
+  name: string;
+  /** Unit price in MAJOR units (e.g. rupees); converted to minor (offset 100). */
+  amount: number;
+  quantity: number;
+  retailerId?: string;
+}
+
+export interface SendOrderDetailsArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  body: string;
+  footer?: string;
+  /** Merchant order reference echoed back on the payment webhook. */
+  referenceId: string;
+  /** ISO currency, e.g. "INR". */
+  currency: string;
+  /** Named payment configuration set up in WhatsApp Business Manager. */
+  paymentConfiguration: string;
+  /** Defaults to "upi" (India WhatsApp Pay). */
+  paymentType?: string;
+  items: OrderItem[];
+}
+
 /**
  * Stable, provider-agnostic shape returned by every send. Today only the
  * provider's own message id matters; quoted shape leaves room for future
@@ -66,4 +176,10 @@ export interface SendContext {
 export interface WhatsAppProvider extends ProviderCapabilities {
   sendText(args: SendTextArgs, ctx?: SendContext): Promise<SendResult>;
   sendTemplate(args: SendTemplateArgs, ctx?: SendContext): Promise<SendResult>;
+  sendMedia(args: SendMediaArgs, ctx?: SendContext): Promise<SendResult>;
+  sendButtons(args: SendButtonsArgs, ctx?: SendContext): Promise<SendResult>;
+  sendList(args: SendListArgs, ctx?: SendContext): Promise<SendResult>;
+  sendCtaUrl(args: SendCtaUrlArgs, ctx?: SendContext): Promise<SendResult>;
+  sendCatalog(args: SendCatalogArgs, ctx?: SendContext): Promise<SendResult>;
+  sendOrderDetails(args: SendOrderDetailsArgs, ctx?: SendContext): Promise<SendResult>;
 }

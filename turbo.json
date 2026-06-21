@@ -2,23 +2,30 @@
   "$schema": "https://turbo.build/json-schema.json",
   "globalDependencies": ["**/.env.local"],
   "globalEnv": ["NODE_ENV"],
+  "remoteCache": {
+    "enabled": false
+  },
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": [".next/**", "dist/**"],
-      "cache": false
+      "outputs": [".next/**", "dist/**", "build/**"],
+      "cache": true,
+      "outputLogs": "errors-only"
     },
     "lint": {
       "outputs": [],
-      "cache": false
+      "cache": true
     },
     "test": {
       "outputs": ["coverage/**"],
-      "cache": false
+      "cache": true
     },
     "dev": {
       "cache": false,
       "persistent": true
+    },
+    "type-check": {
+      "cache": true
     }
   }
 }

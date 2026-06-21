@@ -1,6 +1,12 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
+  SendButtonsArgs,
+  SendCatalogArgs,
   SendContext,
+  SendCtaUrlArgs,
+  SendListArgs,
+  SendMediaArgs,
+  SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
   SendTextArgs,
@@ -138,5 +144,88 @@ export const gupshupProvider: WhatsAppProvider = {
     });
     const res = await postToGupshup("/template/msg", creds.apiKey, body);
     return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendMedia(args: SendMediaArgs, ctx?: SendContext): Promise<SendResult> {
+    const creds = readCreds(ctx);
+    // Gupshup media message shapes differ per kind: image carries
+    // originalUrl/previewUrl, video carries url, document maps to "file".
+    let message: Record<string, unknown>;
+    if (args.mediaType === "image") {
+      message = {
+        type: "image",
+        originalUrl: args.link,
+        previewUrl: args.link,
+        ...(args.caption ? { caption: args.caption } : {}),
+      };
+    } else if (args.mediaType === "video") {
+      message = {
+        type: "video",
+        url: args.link,
+        ...(args.caption ? { caption: args.caption } : {}),
+      };
+    } else {
+      message = {
+        type: "file",
+        url: args.link,
+        filename: args.filename ?? "document",
+        ...(args.caption ? { caption: args.caption } : {}),
+      };
+    }
+    const body = new URLSearchParams({
+      channel: "whatsapp",
+      source: creds.source,
+      destination: args.to,
+      message: JSON.stringify(message),
+      "src.name": creds.appName,
+    });
+    const res = await postToGupshup("/msg", creds.apiKey, body);
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  // Interactive (reply buttons / list) sends use a different Gupshup payload
+  // shape that isn't wired up yet. Fail loudly rather than ship a guessed wire
+  // format — tenants needing interactive nodes should route through Meta Cloud.
+  async sendButtons(_args: SendButtonsArgs, _ctx?: SendContext): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Interactive reply buttons are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
+  },
+
+  async sendList(_args: SendListArgs, _ctx?: SendContext): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Interactive list menus are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
+  },
+
+  async sendCtaUrl(_args: SendCtaUrlArgs, _ctx?: SendContext): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Interactive CTA-URL buttons are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
+  },
+
+  async sendCatalog(_args: SendCatalogArgs, _ctx?: SendContext): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Catalog messages are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
+  },
+
+  async sendOrderDetails(
+    _args: SendOrderDetailsArgs,
+    _ctx?: SendContext,
+  ): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Payment (order_details) messages are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
   },
 };

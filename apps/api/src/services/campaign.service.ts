@@ -29,6 +29,7 @@ interface CampaignAudience {
   contactIds?: string[];
   tags?: string[];
   filterSpec?: SegmentFilterSpec;
+  numbers?: string[]; // broadcast: raw recipient numbers (CSV upload)
   optedOut?: false;
 }
 
@@ -53,6 +54,26 @@ async function resolveAudience(
       where,
       select: { id: true, phoneNumber: true },
     });
+  }
+
+  // Broadcast to raw numbers (CSV upload): upsert a lightweight contact per
+  // number so the rest of the pipeline (opt-out, conversation, delivery
+  // counts) works unchanged. Existing contacts are reused via the unique
+  // (tenantId, phoneNumber) key; opted-out numbers are skipped.
+  if (audience.numbers?.length) {
+    const resolved: Array<{ id: string; phoneNumber: string }> = [];
+    for (const raw of audience.numbers) {
+      const phoneNumber = String(raw).trim();
+      if (!phoneNumber) continue;
+      const contact = await prisma.contact.upsert({
+        where: { tenantId_phoneNumber: { tenantId, phoneNumber } },
+        update: {},
+        create: { tenantId, phoneNumber, name: phoneNumber, tags: [] },
+        select: { id: true, phoneNumber: true, optedOut: true },
+      });
+      if (!contact.optedOut) resolved.push({ id: contact.id, phoneNumber: contact.phoneNumber });
+    }
+    return resolved;
   }
 
   const where: Record<string, unknown> = { tenantId, optedOut: false };
@@ -128,9 +149,9 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
   let throttled = 0;
   for (const contact of contacts) {
     try {
-      // Throttle gate: respects monthly quota + per-second smoothing. If the
-      // per-second window is full, wait briefly and re-check (campaigns are
-      // background work — we can absorb the smoothing delay).
+      // Throttle gate: respects per-second/provider smoothing. If the per-second
+      // window is full, wait briefly and re-check (campaigns are background work
+      // and can absorb the smoothing delay).
       const throttleOpts = { phoneNumberId: campaign.tenant.wabaPhoneNumber };
       let gate = await canSendNow(campaign.tenantId, throttleOpts);
       if (!gate.allowed && gate.retryAfterMs) {
@@ -138,7 +159,8 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
         gate = await canSendNow(campaign.tenantId, throttleOpts);
       }
       if (!gate.allowed) {
-        // Monthly quota exhausted — stop the campaign so the rest doesn't fail.
+        // Provider smoothing or an explicitly enabled safety cap is exhausted:
+        // stop the campaign so the rest doesn't fail.
         throttled = contacts.length - (sent + failed);
         console.warn(
           `[campaign:${campaign.id}] halted: ${gate.reason}`,

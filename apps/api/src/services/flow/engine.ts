@@ -193,6 +193,38 @@ export async function executeFlowRun(runId: string): Promise<void> {
         });
         return;
       }
+      if (result.linkToFlowId) {
+        // LINK_BOT: complete this run, then hand off to the target flow for the
+        // same contact. A depth guard in `vars.__linkDepth` prevents bot A↔B
+        // handoff cycles from recursing forever.
+        await prisma.flowRun.update({
+          where: { id: run.id },
+          data: {
+            status: "COMPLETED",
+            currentNodeId: null,
+            context: JSON.stringify(vars),
+            trail: JSON.stringify(trail),
+            completedAt: new Date(),
+          },
+        });
+        const linkDepth =
+          typeof vars.__linkDepth === "number" ? (vars.__linkDepth as number) : 0;
+        if (linkDepth < 5) {
+          try {
+            await startFlowRun({
+              tenantId: run.tenantId,
+              flowId: result.linkToFlowId,
+              contactId: run.contactId,
+              conversationId: run.conversationId,
+              initialVars: { ...vars, __linkDepth: linkDepth + 1 },
+            });
+          } catch {
+            // Target flow missing/inactive — this run already completed, so the
+            // handoff is best-effort; swallow rather than fail the finished run.
+          }
+        }
+        return;
+      }
       if (result.status === "COMPLETED" || result.nextNodeId === null) {
         await prisma.flowRun.update({
           where: { id: run.id },

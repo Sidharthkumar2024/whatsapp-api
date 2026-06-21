@@ -75,6 +75,30 @@ _(none)_
   4. ~~Per-tenant config from `ProviderRoute.config` (decrypted + ctx-bound)~~ ✅ shipped (T-005d, ADR-019)
   5. ~~SuperAdmin CRUD for `ProviderRoute` (encrypt on write, redact on read)~~ ✅ shipped (T-005e, ADR-020)
 
+### T-090 — Currency foundation + ledger snapshots ✅ shipped (2026-06-04)
+- **Priority**: P0
+- **Blueprint**: Final Complete Currency/Language PDF §7
+- **Scope**: M — Currency master list, customer/partner currency defaults, and immutable currency snapshots for wallet ledger + invoices.
+- **Shipped**:
+  - `Currency`, `CustomerCurrencySetting`, `PartnerCurrencySetting`, `WalletCurrencyLedger`, and `InvoiceCurrency` Prisma models + migration.
+  - Launch currencies seeded: INR, USD, CAD, AED, GBP, EUR, AUD, SGD.
+  - SuperAdmin `/api/v1/admin/currencies` APIs for currency master and customer/partner settings with audit logging.
+  - Tenant-scoped `/api/v1/currency-settings` preference API and dashboard shell currency switcher shipped 2026-06-04.
+  - Wallet credits/debits now write a `WalletCurrencyLedger` snapshot in the same serializable transaction as the balance update.
+  - Invoice creation now writes an `InvoiceCurrency` snapshot in the same transaction as the invoice row.
+- **Follow-ups**: exchange-rate sync worker, wallet/invoice display conversion, and language foundation (`Language`, `TranslationKey`, RTL).
+
+### T-092 — Language foundation + translation job ledger ✅ shipped (2026-06-04)
+- **Priority**: P0
+- **Blueprint**: Final Complete Currency/Language PDF §9
+- **Scope**: M — Language master list, customer/partner language defaults, portal translation keys, and durable translation job queue rows.
+- **Shipped**:
+  - `Language`, `TranslationKey`, `PortalTranslation`, `CustomerLanguageSetting`, `PartnerLanguageSetting`, and `TranslationJob` Prisma models + migration.
+  - Launch languages seeded: English, Hindi, Urdu, Bengali, Arabic, French, Spanish, German, Punjabi, Tamil, Telugu, Marathi, Gujarati.
+  - RTL metadata for Urdu and Arabic, with pure helper coverage for language code normalization and direction detection.
+  - SuperAdmin `/api/v1/admin/languages` APIs for language master, customer/partner defaults, portal translations, and translation-job creation with audit logging.
+- **Follow-ups**: customer language switcher UI, translation worker execution, per-template/campaign/chatbot translated artifact tables, and partner/customer portal localization.
+
 ---
 
 ## Backlog (planned but not Codex-ready)
@@ -83,7 +107,7 @@ _(none)_
 
 The FINAL PDF locks in four surfaces we hadn't tracked as explicit slices. None are blocking the current scale plan; they queue behind T-004 / T-005.
 
-- T-141 **Developer / API Portal** — SDK/docs, richer sandbox, usage metering chart (T-141A/B shipped).
+- T-141 **Developer / API Portal** — SDK/docs and richer sandbox polish remain; usage chart + OpenAPI JSON are shipped (T-141A/B/C).
 - T-143 **Android mobile app** — Phase 7 of the FINAL PDF. Inbox, notifications (FCM), replies, lead pipeline, quick campaigns, booking calendar, AI reply button. Read-only on the API side; no new backend surface beyond push token registration.
 
 ### Compliance + safety
@@ -150,7 +174,7 @@ Detailed plan in [`docs/PHASE_D_STORAGE_PLAN.md`](docs/PHASE_D_STORAGE_PLAN.md).
 - T-120 OpenTelemetry traces (Next → API → DB → Redis → workers → Meta) — deferred until span data becomes load-bearing; Sentry traces + Prometheus give us enough for now
 
 **Non-scale enterprise**
-- T-062 Scheduled report exports (PDF / CSV)
+- T-062 Scheduled report exports — on-demand CSV + PDF shipped 2026-06-02 (`/dashboard/analytics` + `/api/v1/analytics/export.csv|pdf`); scheduled email delivery shipped 2026-06-03 (`/api/v1/analytics/report-schedule` + BullMQ worker)
 
 ### Tests
 - T-070 E2E test for auth flow (signup → verify → login → refresh → logout)
@@ -162,6 +186,15 @@ Detailed plan in [`docs/PHASE_D_STORAGE_PLAN.md`](docs/PHASE_D_STORAGE_PLAN.md).
 ## Done (recent)
 
 Collapsed at the end of each calendar month.
+
+### June 2026
+- ✅ **WhatsApp Template Builder (reference parity)** — 2-step Create Template wizard for all 3 categories and every sub-type (Custom, Catalogue, Flows, Order Details, Carousel, OTP) with live phone preview, Meta authoring-policy enforcement, and sample/example values. Full Meta lifecycle: submit → status sync (webhook + 12h fallback worker) → delete. List page with Category/Type/Search filters + Sync Templates; SuperAdmin per-tenant oversight on `/tenants/:id`. Pure, tested shape logic in `whatsappTemplate.service.ts` (~27 cases). See ADR-041.
+- ✅ **WhatsApp Create Broadcast** — 5-step wizard (Name → Recipients CSV/paste → Message Template → Advanced → Send/Schedule) on `Campaign(type=BROADCAST)`; `normalizeRecipientNumbers` cleans/dedupes raw numbers, the dispatcher sends to them, and `/broadcast` lists broadcasts with delivery stats. Full message preview (header/body/footer/buttons). See ADR-041.
+- ✅ **Live pricing comparison** — `/pricing` now renders both pricing cards and the comparison table from the public `/api/v1/pricing/plans` catalog. SuperAdmin plan edits in `/billing` now flow through to displayed prices, limits, and feature availability instead of leaving a static comparison table behind.
+- ✅ **Partner commercial controls** — SuperAdmin can now set a white-label partner's commercial model (`RESELLER`, `BRING_YOUR_OWN_META`, `HYBRID`) and margin flag during tenant creation or from the tenant detail page. The tenant PATCH route now only accepts partner economics fields for WHITE_LABEL tenants, keeping direct/business tenants clean.
+- ✅ **SuperAdmin billing partner economics** — `/api/v1/admin/billing` now monthly-normalizes active MRR, splits direct vs partner MRR, and returns partner-by-partner plan distribution/profit. `/billing` renders the live partner economics table so platform billing and partner portal numbers can be checked from one admin screen.
+- ✅ **Partner dashboard live plan economics** — `/api/v1/partner/dashboard` now rolls up active child subscriptions from the SuperAdmin-managed `Plan` table, normalizes annual plans into monthly MRR, applies partner margin, and returns live plan distribution. `/partner/dashboard` no longer displays mock license allocation or simulated 15% profit when no subscription data exists.
+- ✅ **Customer wallet usage graph** — `GET /api/v1/customer/wallets/usage` returns a dense 7/30/90-day debit series grouped into messaging, AI, workflow, and other; `/wallets` now renders a business-admin usage card with stacked daily bars and category totals. Pure aggregation tests cover category mapping, date-window clamping, dense buckets, credit-row exclusion, and total consistency.
 
 ### May 2026
 - ✅ **T-052 AI Agent Builder slice 4** — `AiAgent.isDefault` flag (one-per-tenant invariant via transactional demote-others-then-promote-self), `Tenant.aiAgentAutoReply` master switch, `aiAgentInbound.service.maybeRunDefaultAgentReply` reuses the MESSAGE-node send gauntlet (throttle + wallet + WABA + opt-out + token decrypt), 10-variant `reason` union for observability, last-resort routing (keyword flow → message_received flow → AI auto-reply), tool dispatch is fire-and-forget during inbound to keep reply latency low, new `/api/v1/ai-agents/settings`, `/:id/set-default`, `/:id/clear-default` endpoints. 22 new tests; 20/20 files, 156/156 tests green. See ADR-028.
@@ -194,6 +227,7 @@ Collapsed at the end of each calendar month.
 - ✅ **T-113 CDN cache headers**. `next.config.js` declares `Cache-Control` for `/_next/static` (immutable, 1y), `/_next/image` (1d + SWR 7d), the marketing root (s-maxage 5min + SWR 1d), and public image/text files (1h + SWR 1d). Dashboard pages stay uncached. The CDN itself (Cloudflare / Vercel) is operationally configured; this is the origin-side contract.
 - ✅ **Phase D storage plan**. Consolidated `docs/PHASE_D_STORAGE_PLAN.md` covering T-110 monthly partitioning (rollout order, SQL skeleton, partition-maintenance worker design), T-111 cold-storage archival, T-112 OpenSearch search, and T-114 wallet sharding. Implementation gated on a migration-mode swap from `db push` to `prisma migrate` (separate small task).
 - ✅ **Bug-fix pass on Phase A-C work**. realtime.ts cast-LHS → canonical assignment; conversations cursor pagination dropped a dead null branch and now treats a null cursor.lastMessageAt defensively as `now()`; apiKeyAuth.ts notes the missing per-key rate-limit enforcement so the next reader sees the gap.
+- ✅ **T-141C Developer/API Portal OpenAPI spec**. Added authenticated `/api/v1/api-keys/openapi.json` for the tenant-facing public API and `/developer` buttons to download/view the spec using the logged-in JWT.
 - ✅ **T-141B Developer/API Portal API usage logs + sandbox endpoint**. Added `ApiRequestLog`, API-key auth middleware using stored hashes, `/api/public/v1/status` key-authenticated sandbox endpoint, last-used updates, per-request logging, and recent-call viewer in `/developer`.
 - ✅ **T-141A Developer/API Portal API key management**. Added tenant-scoped `/api/v1/api-keys` create/list/update/revoke routes behind `developerPortal` + `api_keys:manage`, a `/developer` Business Admin UI, one-time plaintext secret reveal, SHA-256 stored hashes only, audit logs for create/update/delete, and unit tests for key generation/hash/list/revoke behavior.
 - ✅ **T-103 `useInbox` hook: WS subscribe + polling fallback**. New `apps/web/src/hooks/useInbox.ts` owns fetch + Socket.io subscription + 15s polling fallback when WS is offline. The inbox page exposes a "Live"/"Polling" pill so operators can see realtime state at a glance. Re-fetches on `message:received`, `message:sent`, `conversation:updated`, `conversation:assigned`.

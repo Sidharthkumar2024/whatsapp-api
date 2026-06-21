@@ -1,10 +1,17 @@
 import nodemailer, { type Transporter } from "nodemailer";
 
+interface EmailAttachment {
+  filename: string;
+  content: Buffer | string;
+  contentType?: string;
+}
+
 interface EmailPayload {
   to: string;
   subject: string;
   text: string;
   html?: string;
+  attachments?: EmailAttachment[];
   /**
    * T-041: optional tenant id. When set AND the tenant has a
    * verified custom email domain (within the 30-day TTL), the FROM
@@ -82,6 +89,12 @@ type EnrichedPayload = EmailPayload & {
   overrideFrom?: { address: string; name: string | null };
 };
 
+function attachmentToBase64(attachment: EmailAttachment): string {
+  return Buffer.isBuffer(attachment.content)
+    ? attachment.content.toString("base64")
+    : Buffer.from(attachment.content, "utf8").toString("base64");
+}
+
 async function sendViaResend(payload: EnrichedPayload): Promise<void> {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) {
@@ -100,6 +113,11 @@ async function sendViaResend(payload: EnrichedPayload): Promise<void> {
       subject: payload.subject,
       text: payload.text,
       html: payload.html,
+      attachments: payload.attachments?.map((attachment) => ({
+        filename: attachment.filename,
+        content: attachmentToBase64(attachment),
+        ...(attachment.contentType ? { content_type: attachment.contentType } : {}),
+      })),
     }),
   });
   if (!res.ok) {
@@ -115,13 +133,35 @@ async function sendViaResend(payload: EnrichedPayload): Promise<void> {
   }
 }
 
-async function sendViaSmtp(payload: EnrichedPayload): Promise<void> {
-  await getSmtpTransporter().sendMail({
-    from: getFormattedFrom(payload.overrideFrom),
+async function sendViaSmtp(
+  payload: EnrichedPayload,
+  creds?: import("./smtpConfig.service").ActiveSmtpCreds,
+): Promise<void> {
+  // A tenant custom-from always wins; otherwise admin-SMTP creds carry their
+  // own configured From, and env-SMTP uses the env default.
+  const transporter = creds
+    ? nodemailer.createTransport({
+        host: creds.host,
+        port: creds.port,
+        secure: creds.secure,
+        auth: { user: creds.user, pass: creds.pass },
+      })
+    : getSmtpTransporter();
+  const from =
+    !payload.overrideFrom && creds
+      ? `${creds.fromName} <${creds.fromEmail}>`
+      : getFormattedFrom(payload.overrideFrom);
+  await transporter.sendMail({
+    from,
     to: payload.to,
     subject: payload.subject,
     text: payload.text,
     html: payload.html,
+    attachments: payload.attachments?.map((attachment) => ({
+      filename: attachment.filename,
+      content: attachment.content,
+      contentType: attachment.contentType,
+    })),
   });
 }
 
@@ -130,6 +170,13 @@ function sendViaConsole(payload: EnrichedPayload): void {
     from: getFormattedFrom(payload.overrideFrom),
     to: payload.to,
     subject: payload.subject,
+    attachments: payload.attachments?.map((attachment) => ({
+      filename: attachment.filename,
+      bytes: Buffer.isBuffer(attachment.content)
+        ? attachment.content.length
+        : Buffer.byteLength(attachment.content, "utf8"),
+      contentType: attachment.contentType,
+    })),
   });
   console.log(payload.text);
   console.log("---");
@@ -154,6 +201,19 @@ export async function sendEmail(payload: EmailPayload): Promise<void> {
         describeError(err),
       );
     }
+  }
+
+  // SuperAdmin platform SMTP, when configured + enabled, takes precedence over
+  // the env/provider path (covers 2FA email OTP and all platform mail).
+  try {
+    const { getActiveSmtpCreds } = await import("./smtpConfig.service");
+    const adminSmtp = await getActiveSmtpCreds();
+    if (adminSmtp) return await sendViaSmtp(enriched, adminSmtp);
+  } catch (err) {
+    console.warn(
+      "[email] admin SMTP lookup failed; using env/provider:",
+      describeError(err),
+    );
   }
 
   const provider = getProvider();

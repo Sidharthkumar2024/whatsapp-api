@@ -12,7 +12,14 @@
     "build": "turbo run build",
     "lint": "turbo run lint",
     "test": "turbo run test",
-    "clean": "turbo run clean && rm -rf node_modules"
+    "seed:panel-users": "npm run seed:panel-users --workspace=@nexaflow/db",
+    "clean": "turbo run clean && rm -rf node_modules",
+    "vps:smoke": "node scripts/vps-smoke-check.mjs",
+    "vps:schema-check": "node scripts/vps-schema-gap-check.mjs",
+    "vps:verify": "npm run vps:schema-check && npm run vps:smoke",
+    "vps:redeploy": "bash scripts/vps-redeploy-no-build.sh",
+    "vps:deploy": "bash scripts/vps-deploy-build.sh",
+    "vps:preflight": "node scripts/vps-preflight.mjs"
   },
   "keywords": [
     "whatsapp",
@@ -23,8 +30,10 @@
   ],
   "author": "Sidharth Kumar",
   "license": "MIT",
+  "dependencies": {
+    "next": "^14.2.35"
+  },
   "devDependencies": {
-    "next": "^14.2.35",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "styled-jsx": "5.1.1",

@@ -1,0 +1,176 @@
+// ============================================================================
+// Reports — tenant inbox analytics (Omnibox-style). Slice 1: Overview tiles
+// (open / unassigned / unattended conversations). Auth'd + tenant-scoped.
+// ============================================================================
+
+import { Router, Response, NextFunction } from "express";
+import { z } from "zod";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { getConversationOverview } from "../services/reportsOverview.service";
+import { getSlaReport } from "../services/reportsSla.service";
+import { getConversationsReport } from "../services/reportsConversations.service";
+import { getTeamReport } from "../services/reportsTeams.service";
+import { getLabelsReport } from "../services/reportsLabels.service";
+import { getInboxReport } from "../services/reportsInbox.service";
+import { getCsatReport } from "../services/csat.service";
+import { getBotReport } from "../services/reportsBot.service";
+
+const router = Router();
+router.use(requireAuth);
+
+const daysSchema = z.coerce.number().int().min(1).max(365).default(7);
+
+router.get("/overview", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    res.json({ success: true, data: await getConversationOverview(req.tenantId) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/sla", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    const days = daysSchema.parse(req.query.days ?? 7);
+    const since = new Date(Date.now() - days * 86_400_000);
+    res.json({ success: true, data: { ...(await getSlaReport(req.tenantId, since)), days } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/conversations", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    const days = daysSchema.parse(req.query.days ?? 7);
+    const since = new Date(Date.now() - days * 86_400_000);
+    res.json({
+      success: true,
+      data: { ...(await getConversationsReport(req.tenantId, since)), days },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/team", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    const days = daysSchema.parse(req.query.days ?? 7);
+    const since = new Date(Date.now() - days * 86_400_000);
+    res.json({
+      success: true,
+      data: { rows: await getTeamReport(req.tenantId, since), days },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/labels", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    const days = daysSchema.parse(req.query.days ?? 7);
+    const since = new Date(Date.now() - days * 86_400_000);
+    res.json({
+      success: true,
+      data: { labels: await getLabelsReport(req.tenantId, since), days },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/inbox", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    const days = daysSchema.parse(req.query.days ?? 7);
+    const since = new Date(Date.now() - days * 86_400_000);
+    res.json({
+      success: true,
+      data: { rows: await getInboxReport(req.tenantId, since), days },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/csat", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    const days = daysSchema.parse(req.query.days ?? 7);
+    const since = new Date(Date.now() - days * 86_400_000);
+    res.json({
+      success: true,
+      data: { ...(await getCsatReport(req.tenantId, since)), days },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/bot", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    const days = daysSchema.parse(req.query.days ?? 7);
+    const since = new Date(Date.now() - days * 86_400_000);
+    res.json({
+      success: true,
+      data: { ...(await getBotReport(req.tenantId, since)), days },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

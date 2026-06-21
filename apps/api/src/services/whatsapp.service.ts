@@ -6,6 +6,12 @@
 export {
   sendWhatsAppText,
   sendWhatsAppTemplate,
+  sendWhatsAppMedia,
+  sendWhatsAppButtons,
+  sendWhatsAppList,
+  sendWhatsAppCtaUrl,
+  sendWhatsAppCatalog,
+  sendWhatsAppOrderDetails,
   getWhatsAppProvider,
   type WhatsAppProvider,
 } from "./whatsapp";
