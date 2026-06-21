@@ -89,7 +89,7 @@ pulls the API image, builds the web image with your domain baked in,
 runs migrations, starts the stack.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/IshitaPriya/whatsapp-api/codex/nexaflow-v2-platform/deploy/vps/bootstrap.sh | bash
+curl -fsSL https://raw.githubusercontent.com/IshitaPriya/whatsapp-api/main/deploy/vps/bootstrap.sh | bash
 ```
 
 The script will ask:
@@ -159,7 +159,7 @@ docker compose -f docker-compose.prod.yml logs -f api web worker caddy
 ### Update to latest code (after pushing changes to GitHub)
 
 ```bash
-git -C /opt/nexaflow/whatsapp-api pull origin codex/nexaflow-v2-platform
+git -C /opt/nexaflow/whatsapp-api pull origin main
 docker compose -f docker-compose.prod.yml --env-file .env.production pull --ignore-pull-failures
 docker compose -f docker-compose.prod.yml --env-file .env.production build web
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d
