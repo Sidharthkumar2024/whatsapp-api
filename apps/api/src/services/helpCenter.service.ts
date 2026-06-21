@@ -239,3 +239,84 @@ export async function listArticles(
   ]);
   return { articles: rows.map(toPublic), pagination: { page, limit, total } };
 }
+
+// ---------------------------------------------------------------------------
+// Public reader — only PUBLISHED articles, projected without editor fields.
+// ---------------------------------------------------------------------------
+
+export interface HelpArticleSummary {
+  title: string;
+  slug: string;
+  category: string;
+  excerpt: string | null;
+  publishedAt: string | null;
+}
+
+export interface HelpArticleReader extends HelpArticleSummary {
+  content: string;
+  views: number;
+}
+
+function toReaderSummary(a: ArticleRow): HelpArticleSummary {
+  return {
+    title: a.title,
+    slug: a.slug,
+    category: a.category,
+    excerpt: a.excerpt,
+    publishedAt: a.publishedAt?.toISOString() ?? null,
+  };
+}
+
+/** Pure: group articles by category, preserving first-seen order. */
+export function groupArticlesByCategory<T extends { category: string }>(
+  articles: T[],
+): Array<{ category: string; articles: T[] }> {
+  const order: string[] = [];
+  const map = new Map<string, T[]>();
+  for (const a of articles) {
+    if (!map.has(a.category)) {
+      map.set(a.category, []);
+      order.push(a.category);
+    }
+    map.get(a.category)!.push(a);
+  }
+  return order.map((category) => ({ category, articles: map.get(category)! }));
+}
+
+export async function listPublishedArticles(
+  tenantId: string,
+  opts: { category?: string; locale?: string; search?: string } = {},
+): Promise<HelpArticleSummary[]> {
+  const where: Prisma.HelpArticleWhereInput = { tenantId, status: "PUBLISHED" };
+  if (opts.category) where.category = opts.category;
+  if (opts.locale) where.locale = opts.locale.toLowerCase();
+  if (opts.search?.trim()) {
+    const q = opts.search.trim();
+    where.OR = [
+      { title: { contains: q, mode: "insensitive" } },
+      { content: { contains: q, mode: "insensitive" } },
+    ];
+  }
+  const rows = await prisma.helpArticle.findMany({
+    where,
+    orderBy: [{ category: "asc" }, { publishedAt: "desc" }],
+    take: 200,
+  });
+  return rows.map(toReaderSummary);
+}
+
+export async function getPublishedArticleBySlug(
+  tenantId: string,
+  slug: string,
+  locale = "en",
+): Promise<HelpArticleReader> {
+  const row = await prisma.helpArticle.findFirst({
+    where: { tenantId, slug, locale: locale.toLowerCase(), status: "PUBLISHED" },
+  });
+  if (!row) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Article not found.");
+  }
+  // Best-effort view counter — never block the read on it.
+  await prisma.helpArticle.update({ where: { id: row.id }, data: { views: { increment: 1 } } });
+  return { ...toReaderSummary(row), content: row.content, views: row.views + 1 };
+}

@@ -28,7 +28,15 @@ vi.mock("@nexaflow/db", () => ({
   },
 }));
 
-import { buildExcerpt, createArticle, listArticles, slugify } from "./helpCenter.service";
+import {
+  buildExcerpt,
+  createArticle,
+  getPublishedArticleBySlug,
+  groupArticlesByCategory,
+  listArticles,
+  listPublishedArticles,
+  slugify,
+} from "./helpCenter.service";
 
 function dbArticle(overrides: Record<string, unknown> = {}) {
   return {
@@ -114,5 +122,50 @@ describe("listArticles", () => {
     expect(res.pagination.limit).toBe(100);
     expect(res.pagination.page).toBe(1);
     expect(res.articles).toHaveLength(1);
+  });
+});
+
+describe("groupArticlesByCategory", () => {
+  it("groups by category preserving first-seen order", () => {
+    const grouped = groupArticlesByCategory([
+      { category: "Billing", slug: "a" },
+      { category: "General", slug: "b" },
+      { category: "Billing", slug: "c" },
+    ]);
+    expect(grouped.map((g) => g.category)).toEqual(["Billing", "General"]);
+    expect(grouped[0].articles).toHaveLength(2);
+  });
+});
+
+describe("listPublishedArticles", () => {
+  it("filters to PUBLISHED and returns summaries without content", async () => {
+    mocks.findMany.mockResolvedValue([dbArticle({ status: "PUBLISHED" })]);
+    const res = await listPublishedArticles("t1", {});
+    expect(mocks.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "PUBLISHED" }) }),
+    );
+    expect(res[0]).not.toHaveProperty("content");
+    expect(res[0].slug).toBe("title");
+  });
+});
+
+describe("getPublishedArticleBySlug", () => {
+  it("404s when no published article matches", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+    await expect(getPublishedArticleBySlug("t1", "missing")).rejects.toThrow("not found");
+  });
+
+  it("increments views and returns full content", async () => {
+    mocks.findFirst.mockResolvedValue(
+      dbArticle({ status: "PUBLISHED", views: 5, content: "Body" }),
+    );
+    mocks.update.mockResolvedValue({});
+    const res = await getPublishedArticleBySlug("t1", "title");
+    expect(mocks.update).toHaveBeenCalledWith({
+      where: { id: "a1" },
+      data: { views: { increment: 1 } },
+    });
+    expect(res.views).toBe(6);
+    expect(res.content).toBe("Body");
   });
 });
