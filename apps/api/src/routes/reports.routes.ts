@@ -14,6 +14,7 @@ import { getTeamReport } from "../services/reportsTeams.service";
 import { getLabelsReport } from "../services/reportsLabels.service";
 import { getInboxReport } from "../services/reportsInbox.service";
 import { getCsatReport } from "../services/csat.service";
+import { getBotReport } from "../services/reportsBot.service";
 
 const router = Router();
 router.use(requireAuth);
@@ -146,6 +147,26 @@ router.get("/csat", async (req: RequestWithAuth, res: Response, next: NextFuncti
     res.json({
       success: true,
       data: { ...(await getCsatReport(req.tenantId, since)), days },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/bot", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (!req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.MULTI_TENANT_VIOLATION,
+        400,
+        "Tenant context required for reports.",
+      );
+    }
+    const days = daysSchema.parse(req.query.days ?? 7);
+    const since = new Date(Date.now() - days * 86_400_000);
+    res.json({
+      success: true,
+      data: { ...(await getBotReport(req.tenantId, since)), days },
     });
   } catch (err) {
     next(err);

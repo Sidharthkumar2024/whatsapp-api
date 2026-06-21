@@ -14,6 +14,7 @@ const TABS = [
   { href: "/reports/inbox", label: "Inbox" },
   { href: "/reports/csat", label: "CSAT" },
   { href: "/reports/sla", label: "SLA" },
+  { href: "/reports/bot", label: "Bot" },
 ];
 
 export function ReportsTabs() {
