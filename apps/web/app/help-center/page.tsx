@@ -6,6 +6,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { HelpCenterTabs } from "../../src/components/HelpCenterTabs";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface Article {
@@ -111,6 +112,7 @@ export default function HelpCenterPage() {
           {showForm ? "Cancel" : "New article"}
         </button>
       </header>
+      <HelpCenterTabs />
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">

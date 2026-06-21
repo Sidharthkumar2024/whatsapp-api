@@ -239,16 +239,3 @@ export async function listArticles(
   ]);
   return { articles: rows.map(toPublic), pagination: { page, limit, total } };
 }
-
-export async function listCategories(
-  tenantId: string,
-): Promise<Array<{ category: string; count: number }>> {
-  const groups = await prisma.helpArticle.groupBy({
-    by: ["category"],
-    where: { tenantId },
-    _count: { _all: true },
-  });
-  return groups
-    .map((g) => ({ category: g.category, count: g._count._all }))
-    .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
-}

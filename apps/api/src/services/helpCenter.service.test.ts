@@ -28,13 +28,7 @@ vi.mock("@nexaflow/db", () => ({
   },
 }));
 
-import {
-  buildExcerpt,
-  createArticle,
-  listArticles,
-  listCategories,
-  slugify,
-} from "./helpCenter.service";
+import { buildExcerpt, createArticle, listArticles, slugify } from "./helpCenter.service";
 
 function dbArticle(overrides: Record<string, unknown> = {}) {
   return {
@@ -120,17 +114,5 @@ describe("listArticles", () => {
     expect(res.pagination.limit).toBe(100);
     expect(res.pagination.page).toBe(1);
     expect(res.articles).toHaveLength(1);
-  });
-});
-
-describe("listCategories", () => {
-  it("returns categories sorted by count desc", async () => {
-    mocks.groupBy.mockResolvedValue([
-      { category: "Billing", _count: { _all: 2 } },
-      { category: "General", _count: { _all: 5 } },
-    ]);
-    const res = await listCategories("t1");
-    expect(res[0]).toEqual({ category: "General", count: 5 });
-    expect(res[1]).toEqual({ category: "Billing", count: 2 });
   });
 });

@@ -15,10 +15,15 @@ import {
   deleteArticle,
   getArticle,
   listArticles,
-  listCategories,
   publishArticle,
   updateArticle,
 } from "../services/helpCenter.service";
+import {
+  createCategory,
+  deleteCategory,
+  listCategories,
+  updateCategory,
+} from "../services/helpCategory.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.KNOWLEDGE_BASE_MANAGE));
@@ -59,6 +64,19 @@ router.get("/articles", async (req: RequestWithAuth, res: Response, next: NextFu
   }
 });
 
+const categoryCreateSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(280).optional(),
+  locale: z.string().trim().min(2).max(10).optional(),
+  sortOrder: z.coerce.number().int().min(0).max(9999).optional(),
+});
+
+const categoryUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  description: z.string().trim().max(280).nullable().optional(),
+  sortOrder: z.coerce.number().int().min(0).max(9999).optional(),
+});
+
 router.get("/categories", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, data: await listCategories(req.tenantId!) });
@@ -66,6 +84,36 @@ router.get("/categories", async (req: RequestWithAuth, res: Response, next: Next
     next(err);
   }
 });
+
+router.post("/categories", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = categoryCreateSchema.parse(req.body);
+    res.status(201).json({ success: true, data: await createCategory(req.tenantId!, body) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/categories/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = categoryUpdateSchema.parse(req.body);
+    res.json({ success: true, data: await updateCategory(req.tenantId!, req.params.id, body) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete(
+  "/categories/:id",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await deleteCategory(req.tenantId!, req.params.id);
+      res.json({ success: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.get("/articles/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {

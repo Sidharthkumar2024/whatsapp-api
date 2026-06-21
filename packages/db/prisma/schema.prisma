@@ -4595,3 +4595,20 @@ model HelpArticle {
   @@index([tenantId, status])
   @@index([tenantId, category])
 }
+
+// Help Center categories — first-class, orderable. Articles reference a
+// category by name (free text) so deleting a category never orphans content.
+model HelpCategory {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  slug        String
+  description String?
+  locale      String   @default("en")
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, locale, slug])
+  @@index([tenantId, locale])
+}
