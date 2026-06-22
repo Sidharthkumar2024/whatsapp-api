@@ -161,17 +161,16 @@ EOF
 # ---------- 6. bring stack up ------------------------------------------------
 
 bring_up_stack() {
-  log "Pulling API image from GHCR (web is built locally; see below)"
-  # `pull` only fetches images that have a pre-built image:tag reference.
-  # The web service uses `build:` so it's not pulled — we'll build it
-  # next. --ignore-pull-failures lets the api+postgres+redis+caddy pulls
-  # succeed even if (e.g.) GHCR rate-limits or the branch tag is moving.
+  log "Pulling base images (postgres, redis, caddy)"
+  # api + web use `build:` (built locally from the public repo — no registry
+  # auth), so they aren't pulled. --ignore-pull-failures lets the postgres/
+  # redis/caddy pulls proceed without tripping on the local-only images.
   (cd "$DEPLOY_DIR" && docker compose -f docker-compose.prod.yml --env-file .env.production pull --ignore-pull-failures)
 
-  log "Building web image locally (bakes NEXT_PUBLIC_API_URL into the bundle)"
-  # First build takes ~5 min on a fresh VPS; subsequent builds are ~60s
-  # thanks to Docker layer caching.
-  (cd "$DEPLOY_DIR" && docker compose -f docker-compose.prod.yml --env-file .env.production build web)
+  log "Building api + web images locally (first run ~5-8 min; later runs ~60s)"
+  # web bakes NEXT_PUBLIC_API_URL into the bundle; api builds from source so
+  # no GHCR login is ever required. Docker layer caching speeds up reruns.
+  (cd "$DEPLOY_DIR" && docker compose -f docker-compose.prod.yml --env-file .env.production build api web)
 
   log "Starting the stack"
   (cd "$DEPLOY_DIR" && docker compose -f docker-compose.prod.yml --env-file .env.production up -d)
@@ -218,7 +217,7 @@ print_summary() {
   log "Update later (after you push code):"
   echo "  cd $DEPLOY_DIR && git -C /opt/nexaflow/whatsapp-api pull && \\"
   echo "    docker compose -f docker-compose.prod.yml --env-file .env.production pull --ignore-pull-failures && \\"
-  echo "    docker compose -f docker-compose.prod.yml --env-file .env.production build web && \\"
+  echo "    docker compose -f docker-compose.prod.yml --env-file .env.production build api web && \\"
   echo "    docker compose -f docker-compose.prod.yml --env-file .env.production up -d"
 }
 

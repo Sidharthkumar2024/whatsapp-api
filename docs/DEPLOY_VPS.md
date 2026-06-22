@@ -5,7 +5,7 @@ Everything runs on one VPS. No Vercel. No managed Postgres. No managed Redis.
 | Layer | Where | How |
 |---|---|---|
 | Next.js web | VPS Docker | Built locally so `NEXT_PUBLIC_API_URL` bakes in correctly |
-| Express API + Socket.io | VPS Docker | `ghcr.io/sidharthkumar2024/nexaflow-api` pulled from GHCR |
+| Express API + Socket.io | VPS Docker | Built locally on the VPS from the public repo (no registry auth) |
 | 8 BullMQ workers | VPS Docker | Same image, `APP_MODE=worker` |
 | Postgres 16 | VPS Docker | Volume-persisted |
 | Redis 7 | VPS Docker | Volume-persisted, AOF on |
@@ -161,7 +161,7 @@ docker compose -f docker-compose.prod.yml logs -f api web worker caddy
 ```bash
 git -C /opt/nexaflow/whatsapp-api pull origin main
 docker compose -f docker-compose.prod.yml --env-file .env.production pull --ignore-pull-failures
-docker compose -f docker-compose.prod.yml --env-file .env.production build web
+docker compose -f docker-compose.prod.yml --env-file .env.production build api web
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 ```
 

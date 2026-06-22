@@ -49,8 +49,12 @@ services:
     networks: [internal]
 
   api:
-    # Pinned to the main branch image. Override by setting IMAGE_TAG.
-    image: ghcr.io/${IMAGE_NAMESPACE:-sidharthkumar2024}/nexaflow-api:${IMAGE_TAG:-main}
+    # Built locally on the VPS from the public repo — no registry auth needed.
+    # The worker service reuses this exact image.
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    image: nexaflow-api:local
     restart: unless-stopped
     environment:
       # Boot mode
@@ -125,7 +129,8 @@ services:
     networks: [internal]
 
   worker:
-    image: ghcr.io/${IMAGE_NAMESPACE:-sidharthkumar2024}/nexaflow-api:${IMAGE_TAG:-main}
+    # Reuses the image built by the `api` service above (no separate build).
+    image: nexaflow-api:local
     restart: unless-stopped
     environment:
       # Same env as api except APP_MODE flips to worker. The 8 BullMQ
