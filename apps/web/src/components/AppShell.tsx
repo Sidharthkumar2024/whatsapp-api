@@ -308,6 +308,42 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
       {
+        href: "/knowledge-base",
+        label: "Knowledge Base",
+        icon: BookOpen,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
+        href: "/autopilot",
+        label: "Autopilot",
+        icon: Zap,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
+        href: "/ai-segment",
+        label: "AI Segments",
+        icon: Sparkles,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
+        href: "/ai-providers",
+        label: "AI Providers",
+        icon: Bot,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
+        href: "/cdp",
+        label: "Customer Data",
+        icon: UserCircle,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
+        href: "/audit-logs",
+        label: "Audit Logs",
+        icon: ClipboardList,
+        roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"],
+      },
+      {
         href: "/compliance",
         label: "Compliance",
         icon: Headphones,
