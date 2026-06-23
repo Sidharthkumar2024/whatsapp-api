@@ -189,9 +189,12 @@ run_migrations() {
     sleep 2
   done
 
-  log "Running Prisma migrations"
+  # schema.prisma is the source of truth; the migrations folder has no base
+  # (0_init) migration, so `migrate deploy` fails on a fresh DB. `db push`
+  # syncs the full schema directly and is idempotent on re-runs.
+  log "Syncing database schema (prisma db push)"
   (cd "$DEPLOY_DIR" && docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api \
-    node node_modules/prisma/build/index.js migrate deploy \
+    node node_modules/prisma/build/index.js db push --skip-generate \
     --schema packages/db/prisma/schema.prisma)
 }
 
