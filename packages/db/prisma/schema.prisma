@@ -4650,3 +4650,19 @@ model CustomAttribute {
   @@unique([tenantId, appliesTo, key])
   @@index([tenantId, appliesTo])
 }
+
+// Macros (Settings → Macros) — a named, ordered list of actions an agent can
+// run on a conversation in one click. actions is a JSON array of
+// { type, value }; execution against a conversation is a later slice.
+model Macro {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  actions     Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}

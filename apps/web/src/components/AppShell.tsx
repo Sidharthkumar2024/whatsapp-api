@@ -321,6 +321,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
       {
+        href: "/settings/macros",
+        label: "Macros",
+        icon: Zap,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
         href: "/knowledge-base",
         label: "Knowledge Base",
         icon: BookOpen,
