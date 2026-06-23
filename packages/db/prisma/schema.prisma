@@ -4615,3 +4615,19 @@ model HelpCategory {
   @@unique([tenantId, locale, slug])
   @@index([tenantId, locale])
 }
+
+// Conversation labels (Settings → Labels) — first-class, with a color.
+// Conversations reference a label by name (Conversation.labels String[]), so
+// deleting a label never orphans a tagged conversation.
+model Label {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  color       String   @default("#64748b")
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
