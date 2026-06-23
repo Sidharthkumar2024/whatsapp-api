@@ -4631,3 +4631,22 @@ model Label {
   @@unique([tenantId, name])
   @@index([tenantId])
 }
+
+// Custom attributes (Settings → Custom Attributes) — tenant-defined fields
+// for conversations or contacts. Stored as definitions; values live on the
+// target record. type ∈ TEXT|NUMBER|LINK|DATE|LIST|CHECKBOX.
+model CustomAttribute {
+  id          String   @id @default(cuid())
+  tenantId    String
+  appliesTo   String   // CONVERSATION | CONTACT
+  key         String
+  label       String
+  type        String   @default("TEXT")
+  description String?
+  options     String[] @default([])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, appliesTo, key])
+  @@index([tenantId, appliesTo])
+}

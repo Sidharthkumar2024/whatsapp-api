@@ -315,6 +315,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
       {
+        href: "/settings/custom-attributes",
+        label: "Custom Attributes",
+        icon: LayoutGrid,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
         href: "/knowledge-base",
         label: "Knowledge Base",
         icon: BookOpen,
