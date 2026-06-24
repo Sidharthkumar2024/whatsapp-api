@@ -85,6 +85,8 @@ export interface ComputedUpdate {
   messaging: MacroAction[];
   /** ADD_PRIVATE_NOTE actions — persisted as internal conversation notes by the runner. */
   notes: MacroAction[];
+  /** SNOOZE actions — runner stamps Conversation.snoozedUntil from the hours value. */
+  snooze: MacroAction[];
   skipped: MacroAction[];
 }
 
@@ -92,7 +94,8 @@ export interface ComputedUpdate {
  * Pure: fold a list of actions onto the current conversation state. Returns the
  * Prisma update payload (`data`), the field-update actions that were applied,
  * the SEND_MESSAGE actions to dispatch (`messaging`), the ADD_PRIVATE_NOTE
- * actions to persist (`notes`), and still-deferred actions (snooze) in `skipped`.
+ * actions to persist (`notes`), and the SNOOZE actions (`snooze`). Unknown
+ * action types fall through to `skipped`.
  */
 export function computeConversationUpdate(
   state: ConversationState,
@@ -104,6 +107,7 @@ export function computeConversationUpdate(
   const applied: MacroAction[] = [];
   const messaging: MacroAction[] = [];
   const notes: MacroAction[] = [];
+  const snooze: MacroAction[] = [];
   const skipped: MacroAction[] = [];
 
   for (const a of actions) {
@@ -156,12 +160,16 @@ export function computeConversationUpdate(
         if (a.value) notes.push(a);
         else skipped.push(a);
         break;
+      case "SNOOZE":
+        // Runner stamps snoozedUntil from the hours value (I/O, impure).
+        if (a.value) snooze.push(a);
+        else skipped.push(a);
+        break;
       default:
-        // SNOOZE — deferred to a later slice.
         skipped.push(a);
     }
   }
 
   if (labelsTouched) data.labels = labels;
-  return { data, applied, messaging, notes, skipped };
+  return { data, applied, messaging, notes, snooze, skipped };
 }

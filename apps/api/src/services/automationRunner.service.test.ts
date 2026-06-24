@@ -190,6 +190,39 @@ describe("testRule ADD_PRIVATE_NOTE", () => {
   });
 });
 
+describe("testRule SNOOZE", () => {
+  const snoozeRule = () => dbRule({ actions: [{ type: "SNOOZE", value: "2" }] });
+
+  it("stamps snoozedUntil on apply=true", async () => {
+    mocks.ruleFindFirst.mockResolvedValue(snoozeRule());
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    mocks.convUpdate.mockResolvedValue({});
+    const res = await testRule("t1", "r1", "c1", true);
+    expect(mocks.convUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "c1" },
+        data: expect.objectContaining({ snoozedUntil: expect.any(Date) }),
+      }),
+    );
+    expect(res.snoozedUntil).toBeInstanceOf(Date);
+  });
+
+  it("does NOT snooze on a dry-run (apply=false)", async () => {
+    mocks.ruleFindFirst.mockResolvedValue(snoozeRule());
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    const res = await testRule("t1", "r1", "c1", false);
+    expect(res.snoozedUntil).toBeNull();
+    expect(res.snooze).toEqual([{ type: "SNOOZE", value: "2" }]);
+  });
+
+  it("ignores an invalid hours value", async () => {
+    mocks.ruleFindFirst.mockResolvedValue(dbRule({ actions: [{ type: "SNOOZE", value: "abc" }] }));
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    const res = await testRule("t1", "r1", "c1", true);
+    expect(res.snoozedUntil).toBeNull();
+  });
+});
+
 describe("fireAutomation", () => {
   it("runs each event sequentially", async () => {
     mocks.ruleFindMany.mockResolvedValue([]);

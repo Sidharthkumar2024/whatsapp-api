@@ -138,6 +138,30 @@ async function executeNotes(
   return added;
 }
 
+/**
+ * Apply a SNOOZE: parse hours from the last snooze action and stamp
+ * Conversation.snoozedUntil. Returns the new timestamp, or null if none/invalid.
+ */
+async function executeSnooze(
+  conversationId: string,
+  snooze: MacroAction[],
+): Promise<Date | null> {
+  if (snooze.length === 0) return null;
+  const hours = Number(snooze[snooze.length - 1].value);
+  if (!Number.isFinite(hours) || hours <= 0) return null;
+  const snoozedUntil = new Date(Date.now() + hours * 60 * 60 * 1000);
+  try {
+    await prisma.conversation.update({
+      where: { id: conversationId },
+      data: { snoozedUntil },
+    });
+    return snoozedUntil;
+  } catch (err) {
+    console.error("[automation] snooze failed", err);
+    return null;
+  }
+}
+
 export interface TestRuleResult {
   matched: boolean;
   conversationUpdated: boolean;
@@ -146,6 +170,8 @@ export interface TestRuleResult {
   messagesSent: number;
   notes: MacroAction[];
   notesAdded: number;
+  snooze: MacroAction[];
+  snoozedUntil: Date | null;
   skipped: MacroAction[];
 }
 
@@ -174,6 +200,8 @@ export async function testRule(
       messagesSent: 0,
       notes: [],
       notesAdded: 0,
+      snooze: [],
+      snoozedUntil: null,
       skipped: [],
     };
   }
@@ -189,6 +217,7 @@ export async function testRule(
     ? await executeMessaging(tenantId, convo.id, computed.messaging)
     : 0;
   const notesAdded = apply ? await executeNotes(tenantId, convo.id, computed.notes) : 0;
+  const snoozedUntil = apply ? await executeSnooze(convo.id, computed.snooze) : null;
   return {
     matched: true,
     conversationUpdated: updated,
@@ -197,6 +226,8 @@ export async function testRule(
     messagesSent,
     notes: computed.notes,
     notesAdded,
+    snooze: computed.snooze,
+    snoozedUntil,
     skipped: computed.skipped,
   };
 }
@@ -210,6 +241,8 @@ export interface RunResult {
   messagesSent: number;
   notes: MacroAction[];
   notesAdded: number;
+  snooze: MacroAction[];
+  snoozedUntil: Date | null;
   skipped: MacroAction[];
 }
 
@@ -255,6 +288,8 @@ export async function runAutomationRules(params: {
     apply && matched.length > 0
       ? await executeNotes(params.tenantId, convo.id, computed.notes)
       : 0;
+  const snoozedUntil =
+    apply && matched.length > 0 ? await executeSnooze(convo.id, computed.snooze) : null;
   return {
     event: params.eventType,
     matchedRules: matched.map((r) => ({ id: r.id, name: r.name })),
@@ -264,6 +299,8 @@ export async function runAutomationRules(params: {
     messagesSent,
     notes: computed.notes,
     notesAdded,
+    snooze: computed.snooze,
+    snoozedUntil,
     skipped: computed.skipped,
   };
 }

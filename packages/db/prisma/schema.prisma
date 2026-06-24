@@ -1290,6 +1290,7 @@ model Conversation {
   // SLA tracking (V2 §6.1 "Multi-Agent WhatsApp Inbox — SLA timers")
   slaBreachedAt        DateTime? // stamped when last-inbound exceeds slaMinutes without an agent reply
   firstResponseSeconds Int? // seconds from first inbound → first outbound (after the conversation existed)
+  snoozedUntil         DateTime? // hidden from the active inbox until this time (automation SNOOZE)
 
   // Relations
   messages      Message[]

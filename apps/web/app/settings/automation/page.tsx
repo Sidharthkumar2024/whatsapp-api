@@ -225,6 +225,7 @@ export default function AutomationPage() {
         applied: Action[];
         messaging: Action[];
         notes: Action[];
+        snooze: Action[];
         skipped: Action[];
       }>(`/api/v1/automation-rules/${r.id}/test`, { conversationId, apply: false });
       if (!res.matched) {
@@ -235,11 +236,13 @@ export default function AutomationPage() {
         res.applied.map((a) => humanize(a.type) + (a.value ? `: ${a.value}` : "")).join(", ") || "none";
       const sends = res.messaging.map((a) => a.value).filter(Boolean);
       const notes = res.notes.map((a) => a.value).filter(Boolean);
+      const snoozeHrs = res.snooze.map((a) => a.value).filter(Boolean);
       const skipped = res.skipped.map((a) => humanize(a.type)).join(", ");
       alert(
         `Matched.\nWould apply: ${applied}.` +
           (sends.length ? `\nWould send ${sends.length} message(s): ${sends.join(" | ")}.` : "") +
           (notes.length ? `\nWould add ${notes.length} private note(s).` : "") +
+          (snoozeHrs.length ? `\nWould snooze ${snoozeHrs[snoozeHrs.length - 1]}h.` : "") +
           (skipped ? `\nDeferred: ${skipped}.` : ""),
       );
     } catch (e) {

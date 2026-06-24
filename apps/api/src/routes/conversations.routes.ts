@@ -85,6 +85,8 @@ router.get(
       if (q.label) where.labels = { has: q.label };
       if (q.slaBreached === true) where.slaBreachedAt = { not: null };
       if (q.slaBreached === false) where.slaBreachedAt = null;
+      // Conversations snoozed until a future time drop out of the active inbox.
+      where.AND = [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] }];
 
       // Cursor pagination (T-102). The composite (lastMessageAt, id) cursor
       // tolerates ties when many conversations share the same millisecond

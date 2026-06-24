@@ -82,7 +82,7 @@ describe("computeConversationUpdate", () => {
     expect(r.data).toEqual({ labels: ["vip"], isActive: true });
   });
 
-  it("routes SEND_MESSAGE→messaging, ADD_PRIVATE_NOTE→notes, defers snooze/value-less", () => {
+  it("routes each action type to its bucket; only value-less actions are skipped", () => {
     const r = computeConversationUpdate(state, [
       a("SEND_MESSAGE", "hi"),
       a("ADD_PRIVATE_NOTE", "note"),
@@ -93,8 +93,9 @@ describe("computeConversationUpdate", () => {
     expect(r.applied).toHaveLength(0);
     expect(r.messaging).toEqual([{ type: "SEND_MESSAGE", value: "hi" }]);
     expect(r.notes).toEqual([{ type: "ADD_PRIVATE_NOTE", value: "note" }]);
-    // SNOOZE and the value-less ASSIGN_AGENT remain deferred.
-    expect(r.skipped).toHaveLength(2);
+    expect(r.snooze).toEqual([{ type: "SNOOZE", value: "2" }]);
+    // Only the value-less ASSIGN_AGENT is deferred.
+    expect(r.skipped).toHaveLength(1);
   });
 
   it("defers a value-less SEND_MESSAGE instead of dispatching it", () => {
