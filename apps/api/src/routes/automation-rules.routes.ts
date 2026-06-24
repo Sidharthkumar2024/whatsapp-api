@@ -18,6 +18,7 @@ import {
   listRules,
   updateRule,
 } from "../services/automationRule.service";
+import { testRule } from "../services/automationRunner.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE));
@@ -88,6 +89,28 @@ router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunc
   try {
     await deleteRule(req.tenantId!, req.params.id);
     res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Dry-run a rule against a real conversation. apply=false (default) previews
+// what would change; apply=true actually mutates the conversation.
+const testSchema = z.object({
+  conversationId: z.string().min(1),
+  apply: z.boolean().optional(),
+});
+
+router.post("/:id/test", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = testSchema.parse(req.body);
+    const result = await testRule(
+      req.tenantId!,
+      req.params.id,
+      body.conversationId,
+      body.apply ?? false,
+    );
+    res.json({ success: true, data: result });
   } catch (err) {
     next(err);
   }

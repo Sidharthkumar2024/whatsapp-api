@@ -216,6 +216,30 @@ export default function AutomationPage() {
     }
   }
 
+  async function testAgainst(r: Rule) {
+    const conversationId = prompt(`Dry-run "${r.name}" against which conversation ID?`)?.trim();
+    if (!conversationId) return;
+    try {
+      const res = await api.post<{ matched: boolean; applied: Action[]; skipped: Action[] }>(
+        `/api/v1/automation-rules/${r.id}/test`,
+        { conversationId, apply: false },
+      );
+      if (!res.matched) {
+        alert("Conditions did not match this conversation — no actions would run.");
+        return;
+      }
+      const applied =
+        res.applied.map((a) => humanize(a.type) + (a.value ? `: ${a.value}` : "")).join(", ") || "none";
+      const skipped = res.skipped.map((a) => humanize(a.type)).join(", ");
+      alert(
+        `Matched. Would apply: ${applied}.` +
+          (skipped ? `\nDeferred to a later slice: ${skipped}.` : ""),
+      );
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to test the rule.");
+    }
+  }
+
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   return (
@@ -418,6 +442,9 @@ export default function AutomationPage() {
               <div className="flex items-center gap-3 text-xs">
                 <button onClick={() => toggleActive(r)} className="text-slate-700 hover:underline">
                   {r.active ? "Disable" : "Enable"}
+                </button>
+                <button onClick={() => testAgainst(r)} className="text-slate-700 hover:underline">
+                  Test
                 </button>
                 <button onClick={() => startEdit(r)} className="text-slate-700 hover:underline">
                   Edit
