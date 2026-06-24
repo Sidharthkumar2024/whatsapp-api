@@ -14,7 +14,7 @@ vi.mock("@nexaflow/db", () => ({
   },
 }));
 
-import { runAutomationRules, testRule } from "./automationRunner.service";
+import { fireAutomation, runAutomationRules, testRule } from "./automationRunner.service";
 
 function dbRule(overrides: Record<string, unknown> = {}) {
   return {
@@ -110,5 +110,29 @@ describe("runAutomationRules", () => {
       where: { id: "c1" },
       data: { teamId: "team_1" },
     });
+  });
+});
+
+describe("fireAutomation", () => {
+  it("runs each event sequentially", async () => {
+    mocks.ruleFindMany.mockResolvedValue([]);
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    await fireAutomation({
+      tenantId: "t1",
+      conversationId: "c1",
+      events: ["CONVERSATION_CREATED", "MESSAGE_CREATED"],
+    });
+    expect(mocks.ruleFindMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("never throws when a query fails", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.ruleFindMany.mockResolvedValue([]);
+    mocks.convFindFirst.mockRejectedValue(new Error("db down"));
+    await expect(
+      fireAutomation({ tenantId: "t1", conversationId: "c1", events: ["MESSAGE_CREATED"] }),
+    ).resolves.toBeUndefined();
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

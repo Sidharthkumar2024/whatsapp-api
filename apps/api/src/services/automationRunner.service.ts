@@ -157,3 +157,33 @@ export async function runAutomationRules(params: {
     skipped: computed.skipped,
   };
 }
+
+/**
+ * Fire-and-forget trigger for live event sources (e.g. the inbound webhook).
+ * Runs each event sequentially so two events on the same conversation never
+ * race on the row, and swallows every error — automation must never break the
+ * caller's path. Returns the underlying promise only so tests can await it;
+ * callers should `void` it.
+ */
+export function fireAutomation(params: {
+  tenantId: string;
+  conversationId: string;
+  events: AutomationEvent[];
+  context?: AutomationContext;
+}): Promise<void> {
+  return (async () => {
+    for (const eventType of params.events) {
+      try {
+        await runAutomationRules({
+          tenantId: params.tenantId,
+          conversationId: params.conversationId,
+          eventType,
+          context: params.context,
+          apply: true,
+        });
+      } catch (err) {
+        console.error("[automation] rule run failed", { eventType, err });
+      }
+    }
+  })();
+}

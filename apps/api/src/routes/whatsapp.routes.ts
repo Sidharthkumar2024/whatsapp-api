@@ -30,6 +30,7 @@ import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.servic
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
 import { extractInboundReply } from "../services/flow/inboundReply";
 import { emitWebhookEvent } from "../services/webhook.service";
+import { fireAutomation } from "../services/automationRunner.service";
 import { sendToTenant as sendPushToTenant } from "../services/pushNotification.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
@@ -244,6 +245,24 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
 
           // Emit MESSAGE_RECEIVED to subscribed webhooks (fire-and-forget).
           void emitWebhookEvent(tenant.id, "MESSAGE_RECEIVED", realtimePayload);
+
+          // Run tenant automation rules (Settings → Automation). Fire-and-forget
+          // and fully error-swallowed so a misconfigured rule can never break
+          // the inbound path. A brand-new conversation also fires
+          // CONVERSATION_CREATED before MESSAGE_CREATED.
+          void fireAutomation({
+            tenantId: tenant.id,
+            conversationId: conversation.id,
+            events: existingConvo
+              ? ["MESSAGE_CREATED"]
+              : ["CONVERSATION_CREATED", "MESSAGE_CREATED"],
+            context: {
+              body: inboundBody,
+              channel: "whatsapp",
+              contactName: contact.name ?? "",
+              contactPhone: contact.phoneNumber,
+            },
+          });
 
           // Fan-out push to every device registered to a user in this
           // tenant. Body is truncated so the OS notification doesn't bloat
