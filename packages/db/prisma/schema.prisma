@@ -4666,3 +4666,23 @@ model Macro {
   @@unique([tenantId, name])
   @@index([tenantId])
 }
+
+// Automation rules (Settings → Automation) — when an event fires and all
+// conditions match, run the actions. conditions is a JSON array of
+// { field, operator, value }; actions reuses the Macro action vocabulary.
+// Rule evaluation against live events is a later slice.
+model AutomationRule {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  eventType   String
+  conditions  Json     @default("[]")
+  actions     Json     @default("[]")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, eventType])
+}
