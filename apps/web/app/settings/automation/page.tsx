@@ -220,20 +220,24 @@ export default function AutomationPage() {
     const conversationId = prompt(`Dry-run "${r.name}" against which conversation ID?`)?.trim();
     if (!conversationId) return;
     try {
-      const res = await api.post<{ matched: boolean; applied: Action[]; skipped: Action[] }>(
-        `/api/v1/automation-rules/${r.id}/test`,
-        { conversationId, apply: false },
-      );
+      const res = await api.post<{
+        matched: boolean;
+        applied: Action[];
+        messaging: Action[];
+        skipped: Action[];
+      }>(`/api/v1/automation-rules/${r.id}/test`, { conversationId, apply: false });
       if (!res.matched) {
         alert("Conditions did not match this conversation — no actions would run.");
         return;
       }
       const applied =
         res.applied.map((a) => humanize(a.type) + (a.value ? `: ${a.value}` : "")).join(", ") || "none";
+      const sends = res.messaging.map((a) => a.value).filter(Boolean);
       const skipped = res.skipped.map((a) => humanize(a.type)).join(", ");
       alert(
-        `Matched. Would apply: ${applied}.` +
-          (skipped ? `\nDeferred to a later slice: ${skipped}.` : ""),
+        `Matched.\nWould apply: ${applied}.` +
+          (sends.length ? `\nWould send ${sends.length} message(s): ${sends.join(" | ")}.` : "") +
+          (skipped ? `\nDeferred: ${skipped}.` : ""),
       );
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to test the rule.");

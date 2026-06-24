@@ -8,6 +8,7 @@ import {
   type AutomationContext,
   type ConversationState,
 } from "./automationEngine";
+import { sendConversationReply } from "./conversationSend.service";
 
 // =====================================================================
 // Automation runner. Loads a tenant's active rules, matches them against a
@@ -66,10 +67,51 @@ function stateOf(convo: ConversationRow): ConversationState {
   };
 }
 
+/** Hard cap on auto-sends per rule run — stops a misconfigured rule from
+ *  spamming a contact or draining the wallet. */
+const MAX_AUTO_MESSAGES = 3;
+
+/**
+ * Dispatch SEND_MESSAGE actions via the shared send pipeline. Each send is
+ * error-swallowed (a missing WABA config or empty wallet must not abort the
+ * run) and the total is capped. Returns how many were actually sent.
+ *
+ * No infinite-loop risk: automation fires on INBOUND events, and these sends
+ * persist OUTBOUND messages directly — they never re-enter the inbound webhook.
+ */
+async function executeMessaging(
+  tenantId: string,
+  conversationId: string,
+  messaging: MacroAction[],
+): Promise<number> {
+  if (messaging.length > MAX_AUTO_MESSAGES) {
+    console.warn(
+      `[automation] capping auto-replies to ${MAX_AUTO_MESSAGES} (rule produced ${messaging.length})`,
+    );
+  }
+  let sent = 0;
+  for (const action of messaging.slice(0, MAX_AUTO_MESSAGES)) {
+    try {
+      await sendConversationReply({
+        tenantId,
+        conversationId,
+        body: action.value,
+        reason: `Automation reply ${conversationId}`,
+      });
+      sent += 1;
+    } catch (err) {
+      console.error("[automation] auto-reply failed", err);
+    }
+  }
+  return sent;
+}
+
 export interface TestRuleResult {
   matched: boolean;
   conversationUpdated: boolean;
   applied: MacroAction[];
+  messaging: MacroAction[];
+  messagesSent: number;
   skipped: MacroAction[];
 }
 
@@ -90,7 +132,14 @@ export async function testRule(
   const conditions = (Array.isArray(rule.conditions) ? rule.conditions : []) as unknown as RuleCondition[];
   const matched = ruleMatches(conditions, context);
   if (!matched) {
-    return { matched: false, conversationUpdated: false, applied: [], skipped: [] };
+    return {
+      matched: false,
+      conversationUpdated: false,
+      applied: [],
+      messaging: [],
+      messagesSent: 0,
+      skipped: [],
+    };
   }
   const actions = (Array.isArray(rule.actions) ? rule.actions : []) as unknown as MacroAction[];
   const computed = computeConversationUpdate(stateOf(convo), actions);
@@ -99,10 +148,16 @@ export async function testRule(
     await prisma.conversation.update({ where: { id: convo.id }, data: computed.data });
     updated = true;
   }
+  // Auto-replies only fire on a real apply, never on a dry-run preview.
+  const messagesSent = apply
+    ? await executeMessaging(tenantId, convo.id, computed.messaging)
+    : 0;
   return {
     matched: true,
     conversationUpdated: updated,
     applied: computed.applied,
+    messaging: computed.messaging,
+    messagesSent,
     skipped: computed.skipped,
   };
 }
@@ -112,6 +167,8 @@ export interface RunResult {
   matchedRules: { id: string; name: string }[];
   conversationUpdated: boolean;
   applied: MacroAction[];
+  messaging: MacroAction[];
+  messagesSent: number;
   skipped: MacroAction[];
 }
 
@@ -149,11 +206,17 @@ export async function runAutomationRules(params: {
     await prisma.conversation.update({ where: { id: convo.id }, data: computed.data });
     updated = true;
   }
+  const messagesSent =
+    apply && matched.length > 0
+      ? await executeMessaging(params.tenantId, convo.id, computed.messaging)
+      : 0;
   return {
     event: params.eventType,
     matchedRules: matched.map((r) => ({ id: r.id, name: r.name })),
     conversationUpdated: updated,
     applied: computed.applied,
+    messaging: computed.messaging,
+    messagesSent,
     skipped: computed.skipped,
   };
 }

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   ruleFindMany: vi.fn(),
   convFindFirst: vi.fn(),
   convUpdate: vi.fn(),
+  sendReply: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -12,6 +13,9 @@ vi.mock("@nexaflow/db", () => ({
     automationRule: { findFirst: mocks.ruleFindFirst, findMany: mocks.ruleFindMany },
     conversation: { findFirst: mocks.convFindFirst, update: mocks.convUpdate },
   },
+}));
+vi.mock("./conversationSend.service", () => ({
+  sendConversationReply: mocks.sendReply,
 }));
 
 import { fireAutomation, runAutomationRules, testRule } from "./automationRunner.service";
@@ -110,6 +114,52 @@ describe("runAutomationRules", () => {
       where: { id: "c1" },
       data: { teamId: "team_1" },
     });
+  });
+});
+
+describe("testRule SEND_MESSAGE auto-reply", () => {
+  const sendRule = () =>
+    dbRule({ actions: [{ type: "SEND_MESSAGE", value: "hello" }] });
+
+  it("sends via the shared service on apply=true and counts it", async () => {
+    mocks.ruleFindFirst.mockResolvedValue(sendRule());
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    mocks.sendReply.mockResolvedValue({ message: { id: "m1" }, metaMessageId: "w1" });
+    const res = await testRule("t1", "r1", "c1", true);
+    expect(mocks.sendReply).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: "t1", conversationId: "c1", body: "hello" }),
+    );
+    expect(res.messagesSent).toBe(1);
+  });
+
+  it("does NOT send on a dry-run (apply=false)", async () => {
+    mocks.ruleFindFirst.mockResolvedValue(sendRule());
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    const res = await testRule("t1", "r1", "c1", false);
+    expect(mocks.sendReply).not.toHaveBeenCalled();
+    expect(res.messagesSent).toBe(0);
+    expect(res.messaging).toEqual([{ type: "SEND_MESSAGE", value: "hello" }]);
+  });
+
+  it("caps auto-replies at 3 per run", async () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ type: "SEND_MESSAGE", value: `m${i}` }));
+    mocks.ruleFindFirst.mockResolvedValue(dbRule({ actions: five }));
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    mocks.sendReply.mockResolvedValue({});
+    const res = await testRule("t1", "r1", "c1", true);
+    expect(mocks.sendReply).toHaveBeenCalledTimes(3);
+    expect(res.messagesSent).toBe(3);
+  });
+
+  it("swallows a send failure without throwing", async () => {
+    mocks.ruleFindFirst.mockResolvedValue(sendRule());
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.sendReply.mockRejectedValue(new Error("no wallet"));
+    const res = await testRule("t1", "r1", "c1", true);
+    expect(res.matched).toBe(true);
+    expect(res.messagesSent).toBe(0);
+    spy.mockRestore();
   });
 });
 
