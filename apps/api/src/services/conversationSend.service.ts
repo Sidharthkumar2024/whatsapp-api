@@ -1,0 +1,117 @@
+import { prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow/shared";
+import { sendWhatsAppText } from "./whatsapp.service";
+import { assertCanSend, recordSend } from "./sendThrottle.service";
+import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { ComplianceScope, enforceCompliance } from "./compliance.service";
+
+// =====================================================================
+// Shared outbound-reply pipeline. The agent inbox routes and (soon) the
+// automation runner all send a text on a conversation the same way:
+// compliance → affordability → throttle → provider send → record → debit →
+// persist the OUTBOUND message. Extracted here so there is ONE audited,
+// billed path instead of the logic being copy-pasted per call site. Callers
+// own their own conversation-state update + realtime/audit afterwards.
+// =====================================================================
+
+/** Resolve + decrypt a tenant's WhatsApp Cloud API credentials, or throw. */
+export async function getTenantWabaConfig(
+  tenantId: string,
+): Promise<{ phoneNumberId: string; accessToken: string }> {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+  if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "WhatsApp Business API is not configured for this tenant.",
+    );
+  }
+  const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+  if (!accessToken) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "WhatsApp access token failed to decrypt.",
+    );
+  }
+  return { phoneNumberId: tenant.wabaPhoneNumber, accessToken };
+}
+
+export interface SendConversationReplyInput {
+  tenantId: string;
+  conversationId: string;
+  body: string;
+  /** Attributed actor for the wallet-debit audit trail; omit for system/automation sends. */
+  actorUserId?: string;
+  /** Debit reason; defaults to `Conversation reply <id>`. */
+  reason?: string;
+  /** Run the compliance firewall (heuristics-only) before sending. Default true. */
+  enforceComplianceCheck?: boolean;
+}
+
+/**
+ * Send a plain-text reply on a conversation: validate (exists, not opted out),
+ * optionally enforce compliance, gate on affordability + throttle, send via the
+ * provider, record + debit, and persist the OUTBOUND message. Returns the
+ * created message plus the conversation row (scalars + contact) so the caller
+ * can apply its own state update.
+ */
+export async function sendConversationReply(input: SendConversationReplyInput) {
+  const { tenantId, conversationId, body } = input;
+  const enforceComplianceCheck = input.enforceComplianceCheck ?? true;
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, tenantId },
+    include: { contact: { select: { id: true, phoneNumber: true, optedOut: true } } },
+  });
+  if (!conversation) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+  }
+  if (conversation.contact.optedOut) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
+  }
+
+  // Compliance Firewall — heuristics-only on this hot path (the LLM round-trip
+  // on every send would be cost-prohibitive). Hard violations still hard-block.
+  if (enforceComplianceCheck) {
+    await enforceCompliance({
+      tenantId,
+      userId: input.actorUserId,
+      scope: ComplianceScope.REPLY,
+      refId: conversation.id,
+      content: body,
+      heuristicsOnly: true,
+    });
+  }
+
+  // Gate checks before we mutate Meta state.
+  await assertCanAffordMessage(tenantId);
+  const config = await getTenantWabaConfig(tenantId);
+  await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+
+  const metaMessageId = await sendWhatsAppText({
+    tenantId,
+    phoneNumberId: config.phoneNumberId,
+    accessToken: config.accessToken,
+    to: conversation.contact.phoneNumber.replace(/^\+/, ""),
+    body,
+  });
+  await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  await debitMessage(tenantId, metaMessageId, {
+    actorUserId: input.actorUserId,
+    reason: input.reason ?? `Conversation reply ${conversation.id}`,
+  });
+
+  const message = await prisma.message.create({
+    data: {
+      conversationId: conversation.id,
+      direction: MessageDirection.OUTBOUND,
+      status: MessageStatus.SENT,
+      content: body,
+      metaMessageId,
+    },
+  });
+
+  return { message, metaMessageId, conversation };
+}

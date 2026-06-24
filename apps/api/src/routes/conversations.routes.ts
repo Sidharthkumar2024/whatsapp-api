@@ -4,8 +4,6 @@ import { prisma, prismaRead } from "@nexaflow/db";
 import {
   ApiError,
   ErrorCodes,
-  MessageDirection,
-  MessageStatus,
   Permissions,
 } from "@nexaflow/shared";
 import {
@@ -14,7 +12,7 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
-import { sendWhatsAppText } from "../services/whatsapp.service";
+import { sendConversationReply } from "../services/conversationSend.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import {
   summarizeConversation,
@@ -23,15 +21,8 @@ import {
   extractStructuredData,
 } from "../services/ai.service";
 import { routeBestAgent } from "../services/agentRouter.service";
-import { assertCanSend, recordSend } from "../services/sendThrottle.service";
-import { assertCanAffordMessage, debitMessage } from "../services/billing.service";
-import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { emitWebhookEvent } from "../services/webhook.service";
-import {
-  ComplianceScope,
-  enforceCompliance,
-} from "../services/compliance.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -78,29 +69,6 @@ function decodeCursor(raw: string): ConversationCursor | null {
 const replySchema = z.object({
   body: z.string().min(1).max(4096),
 });
-
-async function getTenantWabaConfig(tenantId: string) {
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
-  if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      "WhatsApp Business API is not configured for this tenant.",
-    );
-  }
-  const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-  if (!accessToken) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      "WhatsApp access token failed to decrypt.",
-    );
-  }
-  return {
-    phoneNumberId: tenant.wabaPhoneNumber,
-    accessToken,
-  };
-}
 
 router.get(
   "/",
@@ -267,101 +235,25 @@ router.post(
     try {
       const { body } = replyTextSchema.parse(req.body);
 
-      const convo = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-        include: {
-          contact: {
-            select: { id: true, phoneNumber: true, optedOut: true },
-          },
-        },
-      });
-      if (!convo) {
-        throw new ApiError(
-          ErrorCodes.NOT_FOUND,
-          404,
-          "Conversation not found.",
-        );
-      }
-      if (convo.contact.optedOut) {
-        throw new ApiError(
-          ErrorCodes.BAD_REQUEST,
-          400,
-          "Contact has opted out; cannot reply.",
-        );
-      }
-
-      // Compliance Firewall — heuristics-only on this hot path; the LLM
-      // round-trip on every agent reply would be cost-prohibitive. Hard
-      // violations still hard-block (BLOCK verdict enforced under
-      // ASSISTED + AUTOPILOT modes).
-      await enforceCompliance({
+      // Shared send pipeline (compliance → afford → throttle → send → debit →
+      // persist). Compliance is enforced (default) on this agent-reply path.
+      const { message, metaMessageId } = await sendConversationReply({
         tenantId: req.tenantId!,
-        userId: req.userId,
-        scope: ComplianceScope.REPLY,
-        refId: convo.id,
-        content: body,
-        heuristicsOnly: true,
-      });
-
-      const tenant = await prisma.tenant.findUnique({
-        where: { id: req.tenantId! },
-      });
-      if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
-        throw new ApiError(
-          ErrorCodes.BAD_REQUEST,
-          400,
-          "WhatsApp Business API is not configured for this tenant.",
-        );
-      }
-      const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-      if (!accessToken) {
-        throw new ApiError(
-          ErrorCodes.BAD_REQUEST,
-          400,
-          "WhatsApp access token failed to decrypt.",
-        );
-      }
-
-      // Gate checks before we mutate Meta state.
-      await assertCanAffordMessage(req.tenantId!);
-      await assertCanSend(req.tenantId!, {
-        phoneNumberId: tenant.wabaPhoneNumber,
-      });
-
-      const metaMessageId = await sendWhatsAppText({
-        tenantId: req.tenantId!,
-        phoneNumberId: tenant.wabaPhoneNumber,
-        accessToken,
-        to: convo.contact.phoneNumber.replace(/^\+/, ""),
+        conversationId: req.params.id,
         body,
-      });
-      await recordSend(req.tenantId!, {
-        phoneNumberId: tenant.wabaPhoneNumber,
-      });
-      await debitMessage(req.tenantId!, metaMessageId, {
         actorUserId: req.userId,
-        reason: `Conversation reply ${convo.id}`,
-      });
-
-      const message = await prisma.message.create({
-        data: {
-          conversationId: convo.id,
-          direction: MessageDirection.OUTBOUND,
-          status: MessageStatus.SENT,
-          content: body,
-          metaMessageId,
-        },
+        reason: `Conversation reply ${req.params.id}`,
       });
       await prisma.conversation.update({
-        where: { id: convo.id },
+        where: { id: req.params.id },
         data: { lastMessageAt: message.createdAt, isActive: true },
       });
 
       // Best-effort realtime broadcast so other open clients (web + future
       // socket-connected mobile) see the message appear instantly.
       try {
-        emitToConversation(req.tenantId!, convo.id, "message:sent", {
-          conversationId: convo.id,
+        emitToConversation(req.tenantId!, req.params.id, "message:sent", {
+          conversationId: req.params.id,
           message,
         });
       } catch {
@@ -374,7 +266,7 @@ router.post(
         action: "CREATE",
         resource: "Message",
         resourceId: message.id,
-        newValues: { conversationId: convo.id, metaMessageId },
+        newValues: { conversationId: req.params.id, metaMessageId },
         ...extractRequestMeta(req),
       });
 
@@ -569,45 +461,15 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = replySchema.parse(req.body);
-      const conversation = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-        include: { contact: true },
-      });
-      if (!conversation) {
-        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
-      }
-      if (conversation.contact.optedOut) {
-        throw new ApiError(
-          ErrorCodes.BAD_REQUEST,
-          400,
-          "This contact has opted out of WhatsApp messages.",
-        );
-      }
-
-      await assertCanAffordMessage(req.tenantId!);
-      const config = await getTenantWabaConfig(req.tenantId!);
-      await assertCanSend(req.tenantId!, { phoneNumberId: config.phoneNumberId });
-      const metaMessageId = await sendWhatsAppText({
+      const { message, metaMessageId, conversation } = await sendConversationReply({
         tenantId: req.tenantId!,
-        phoneNumberId: config.phoneNumberId,
-        accessToken: config.accessToken,
-        to: conversation.contact.phoneNumber.replace(/^\+/, ""),
+        conversationId: req.params.id,
         body: body.body,
-      });
-      await recordSend(req.tenantId!, { phoneNumberId: config.phoneNumberId });
-      await debitMessage(req.tenantId!, metaMessageId, {
         actorUserId: req.userId,
         reason: "Inbox reply",
-      });
-
-      const message = await prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          direction: MessageDirection.OUTBOUND,
-          status: MessageStatus.SENT,
-          content: body.body,
-          metaMessageId,
-        },
+        // Preserve this path's prior behavior: the inbox reply did not run the
+        // compliance firewall. (Can be unified with /:id/messages later.)
+        enforceComplianceCheck: false,
       });
 
       // Compute first-response duration once, on the conversation's first
