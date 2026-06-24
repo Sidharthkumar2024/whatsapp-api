@@ -4686,3 +4686,16 @@ model AutomationRule {
   @@unique([tenantId, name])
   @@index([tenantId, eventType])
 }
+
+// Business hours (Settings → Business Hours) — one row per tenant. schedule is
+// a 7-entry JSON array indexed by JS getDay() (0=Sun..6=Sat), each
+// { open, start: "HH:MM", end: "HH:MM" }. Used for after-hours awareness.
+model BusinessHours {
+  id        String   @id @default(cuid())
+  tenantId  String   @unique
+  timezone  String   @default("UTC")
+  enabled   Boolean  @default(false)
+  schedule  Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

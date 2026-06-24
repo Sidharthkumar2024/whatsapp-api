@@ -333,6 +333,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
       {
+        href: "/settings/business-hours",
+        label: "Business Hours",
+        icon: Calendar,
+        roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
         href: "/knowledge-base",
         label: "Knowledge Base",
         icon: BookOpen,
