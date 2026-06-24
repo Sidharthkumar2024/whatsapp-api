@@ -299,7 +299,9 @@ router.get(
         where: { conversationId: convo.id, tenantId: req.tenantId },
         orderBy: { createdAt: "desc" },
       });
-      const authorIds = [...new Set(notes.map((n) => n.authorId))];
+      const authorIds = [
+        ...new Set(notes.map((n) => n.authorId).filter((id): id is string => Boolean(id))),
+      ];
       const authors = await prisma.user.findMany({
         where: { id: { in: authorIds } },
         select: { id: true, name: true },
@@ -307,7 +309,11 @@ router.get(
       const authorMap = new Map(authors.map((a) => [a.id, a.name]));
       res.json({
         success: true,
-        data: notes.map((n) => ({ ...n, authorName: authorMap.get(n.authorId) ?? "Unknown" })),
+        data: notes.map((n) => ({
+          ...n,
+          // A null authorId means the note was created by the system (automation).
+          authorName: n.authorId ? (authorMap.get(n.authorId) ?? "Unknown") : "Automation",
+        })),
       });
     } catch (err) {
       next(err);

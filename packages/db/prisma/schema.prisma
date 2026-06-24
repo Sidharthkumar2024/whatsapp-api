@@ -2399,7 +2399,9 @@ model ConversationNote {
   tenantId       String
   tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   conversationId String
-  authorId       String
+  // Nullable: a note may be authored by the system (e.g. an automation rule's
+  // ADD_PRIVATE_NOTE action) rather than a human user.
+  authorId       String?
   body           String
   createdAt      DateTime @default(now())
 

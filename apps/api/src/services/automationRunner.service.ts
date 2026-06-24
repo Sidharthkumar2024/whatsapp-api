@@ -106,12 +106,46 @@ async function executeMessaging(
   return sent;
 }
 
+/** Hard cap on auto-notes per rule run. */
+const MAX_AUTO_NOTES = 5;
+
+/**
+ * Persist ADD_PRIVATE_NOTE actions as internal conversation notes
+ * (authorId null = system-authored). Capped + error-swallowed. Returns the
+ * number of notes created.
+ */
+async function executeNotes(
+  tenantId: string,
+  conversationId: string,
+  notes: MacroAction[],
+): Promise<number> {
+  if (notes.length > MAX_AUTO_NOTES) {
+    console.warn(
+      `[automation] capping auto-notes to ${MAX_AUTO_NOTES} (rule produced ${notes.length})`,
+    );
+  }
+  let added = 0;
+  for (const action of notes.slice(0, MAX_AUTO_NOTES)) {
+    try {
+      await prisma.conversationNote.create({
+        data: { tenantId, conversationId, authorId: null, body: action.value },
+      });
+      added += 1;
+    } catch (err) {
+      console.error("[automation] auto-note failed", err);
+    }
+  }
+  return added;
+}
+
 export interface TestRuleResult {
   matched: boolean;
   conversationUpdated: boolean;
   applied: MacroAction[];
   messaging: MacroAction[];
   messagesSent: number;
+  notes: MacroAction[];
+  notesAdded: number;
   skipped: MacroAction[];
 }
 
@@ -138,6 +172,8 @@ export async function testRule(
       applied: [],
       messaging: [],
       messagesSent: 0,
+      notes: [],
+      notesAdded: 0,
       skipped: [],
     };
   }
@@ -148,16 +184,19 @@ export async function testRule(
     await prisma.conversation.update({ where: { id: convo.id }, data: computed.data });
     updated = true;
   }
-  // Auto-replies only fire on a real apply, never on a dry-run preview.
+  // Auto-replies + notes only fire on a real apply, never on a dry-run preview.
   const messagesSent = apply
     ? await executeMessaging(tenantId, convo.id, computed.messaging)
     : 0;
+  const notesAdded = apply ? await executeNotes(tenantId, convo.id, computed.notes) : 0;
   return {
     matched: true,
     conversationUpdated: updated,
     applied: computed.applied,
     messaging: computed.messaging,
     messagesSent,
+    notes: computed.notes,
+    notesAdded,
     skipped: computed.skipped,
   };
 }
@@ -169,6 +208,8 @@ export interface RunResult {
   applied: MacroAction[];
   messaging: MacroAction[];
   messagesSent: number;
+  notes: MacroAction[];
+  notesAdded: number;
   skipped: MacroAction[];
 }
 
@@ -210,6 +251,10 @@ export async function runAutomationRules(params: {
     apply && matched.length > 0
       ? await executeMessaging(params.tenantId, convo.id, computed.messaging)
       : 0;
+  const notesAdded =
+    apply && matched.length > 0
+      ? await executeNotes(params.tenantId, convo.id, computed.notes)
+      : 0;
   return {
     event: params.eventType,
     matchedRules: matched.map((r) => ({ id: r.id, name: r.name })),
@@ -217,6 +262,8 @@ export async function runAutomationRules(params: {
     applied: computed.applied,
     messaging: computed.messaging,
     messagesSent,
+    notes: computed.notes,
+    notesAdded,
     skipped: computed.skipped,
   };
 }

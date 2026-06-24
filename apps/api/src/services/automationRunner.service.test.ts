@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   ruleFindMany: vi.fn(),
   convFindFirst: vi.fn(),
   convUpdate: vi.fn(),
+  noteCreate: vi.fn(),
   sendReply: vi.fn(),
 }));
 
@@ -12,6 +13,7 @@ vi.mock("@nexaflow/db", () => ({
   prisma: {
     automationRule: { findFirst: mocks.ruleFindFirst, findMany: mocks.ruleFindMany },
     conversation: { findFirst: mocks.convFindFirst, update: mocks.convUpdate },
+    conversationNote: { create: mocks.noteCreate },
   },
 }));
 vi.mock("./conversationSend.service", () => ({
@@ -160,6 +162,31 @@ describe("testRule SEND_MESSAGE auto-reply", () => {
     expect(res.matched).toBe(true);
     expect(res.messagesSent).toBe(0);
     spy.mockRestore();
+  });
+});
+
+describe("testRule ADD_PRIVATE_NOTE", () => {
+  const noteRule = () =>
+    dbRule({ actions: [{ type: "ADD_PRIVATE_NOTE", value: "flagged by automation" }] });
+
+  it("creates a system-authored note on apply=true", async () => {
+    mocks.ruleFindFirst.mockResolvedValue(noteRule());
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    mocks.noteCreate.mockResolvedValue({ id: "n1" });
+    const res = await testRule("t1", "r1", "c1", true);
+    expect(mocks.noteCreate).toHaveBeenCalledWith({
+      data: { tenantId: "t1", conversationId: "c1", authorId: null, body: "flagged by automation" },
+    });
+    expect(res.notesAdded).toBe(1);
+  });
+
+  it("does NOT create a note on a dry-run (apply=false)", async () => {
+    mocks.ruleFindFirst.mockResolvedValue(noteRule());
+    mocks.convFindFirst.mockResolvedValue(dbConvo());
+    const res = await testRule("t1", "r1", "c1", false);
+    expect(mocks.noteCreate).not.toHaveBeenCalled();
+    expect(res.notesAdded).toBe(0);
+    expect(res.notes).toEqual([{ type: "ADD_PRIVATE_NOTE", value: "flagged by automation" }]);
   });
 });
 
