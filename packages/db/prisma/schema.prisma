@@ -4702,3 +4702,18 @@ model BusinessHours {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+// Click-to-WhatsApp QR codes (Marketing → QR Codes). Each encodes a wa.me deep
+// link (phone + prefilled text); the QR SVG is rendered on demand from these.
+model QrCode {
+  id               String   @id @default(cuid())
+  tenantId         String
+  name             String
+  phoneNumber      String
+  prefilledMessage String?
+  scanCount        Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([tenantId])
+}

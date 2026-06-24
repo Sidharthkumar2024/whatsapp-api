@@ -48,6 +48,7 @@ import {
   Settings,
   Sparkles,
   Star,
+  QrCode,
   Tag,
   UserCircle,
   Users,
@@ -150,6 +151,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         feature: "campaigns",
         product: "campaigns",
         activeRoutes: ["/broadcast"],
+      },
+      {
+        href: "/qr-codes",
+        label: "QR Codes",
+        icon: QrCode,
+        roles: BUSINESS_ROLES,
+        activeRoutes: ["/qr-codes"],
       },
       {
         href: "/dashboard/templates",
