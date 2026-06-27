@@ -37,7 +37,7 @@ Built one verified vertical slice per `code`. Check off as shipped.
 - [ ] **Webhook Automation** — automate flows triggered by inbound webhooks.
 - [ ] **Webhook Logs** — view/manage webhook request logs.
 - [x] **SMS gateway** — send SMS (provider-agnostic gateway). *(shipped)*
-- [ ] **Email marketing** — campaigns + sending.
+- [x] **Email marketing** — campaigns + sending. *(shipped — broadcast to a segment)*
 
 ## WhatsApp Calling + Voice AI
 - [ ] **Setup WhatsApp calls** — enable WhatsApp calling for the WABA number.

@@ -38,6 +38,7 @@ import {
   LifeBuoy,
   LogOut,
   MapPin,
+  Mail,
   Megaphone,
   Instagram,
   Menu,
@@ -190,6 +191,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: Megaphone,
         roles: BUSINESS_ROLES,
         activeRoutes: ["/sms"],
+      },
+      {
+        href: "/email-marketing",
+        label: "Email Marketing",
+        icon: Mail,
+        roles: BUSINESS_ROLES,
+        activeRoutes: ["/email-marketing"],
       },
       {
         href: "/instagram",
