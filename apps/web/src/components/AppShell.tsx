@@ -259,6 +259,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/ai-agents"],
       },
       {
+        href: "/call-assistants",
+        label: "AI Call Assistants",
+        icon: Headphones,
+        roles: BUSINESS_ROLES,
+        activeRoutes: ["/call-assistants"],
+      },
+      {
         href: "/ai-studio",
         label: "AI Studio",
         icon: Sparkles,

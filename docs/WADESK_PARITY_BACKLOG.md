@@ -43,8 +43,9 @@ Built one verified vertical slice per `code`. Check off as shipped.
 - [ ] **Setup WhatsApp calls** — enable WhatsApp calling for the WABA number.
 - [ ] **WhatsApp call flow builder** — design IVR/call flows.
 - [ ] **WhatsApp call logs** — log every call.
-- [ ] **AI Call Assistants** — voice agents (Gemini + ElevenLabs) that answer
+- [x] **AI Call Assistants** — voice agents (Gemini + ElevenLabs) that answer
       calls; 5-step wizard (identity, intelligence, tools, voice, recording).
+      *(shipped — config layer + dashboard; live telephony dispatch later)*
 
 ## Commerce
 - [ ] **WhatsApp E-commerce / Catalog** — connect FB catalog, catalog settings +

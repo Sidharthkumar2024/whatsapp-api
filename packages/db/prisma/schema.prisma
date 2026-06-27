@@ -4882,3 +4882,26 @@ model InstagramAutoReply {
 
   @@index([tenantId])
 }
+
+// AI Call Assistant — a configured voice agent that answers calls. The 5-step
+// wizard maps to: identity (name/role/greeting), intelligence (systemPrompt/
+// model), tools, voice (provider/voiceId), recording. Live placement via the
+// telephony + Gemini/ElevenLabs providers activates in a later slice.
+model CallAssistant {
+  id            String   @id @default(cuid())
+  tenantId      String
+  name          String
+  role          String?
+  greeting      String?
+  systemPrompt  String?
+  model         String   @default("gemini-1.5-flash")
+  voiceProvider String   @default("ELEVENLABS") // ELEVENLABS | GEMINI
+  voiceId       String?
+  tools         String[]
+  recordCalls   Boolean  @default(true)
+  status        String   @default("DRAFT") // DRAFT | LIVE | PAUSED
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([tenantId, status])
+}
