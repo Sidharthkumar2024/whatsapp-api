@@ -7,7 +7,14 @@ import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
-import { SMS_PROVIDERS, getConfig, listMessages, sendSms, upsertConfig } from "../services/sms.service";
+import {
+  SMS_PROVIDERS,
+  broadcastToSegment,
+  getConfig,
+  listMessages,
+  sendSms,
+  upsertConfig,
+} from "../services/sms.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE));
@@ -23,6 +30,11 @@ const configSchema = z.object({
 
 const sendSchema = z.object({
   to: z.string().trim().min(5).max(20),
+  body: z.string().trim().min(1).max(1600),
+});
+
+const broadcastSchema = z.object({
+  segmentId: z.string().min(1),
   body: z.string().trim().min(1).max(1600),
 });
 
@@ -48,6 +60,16 @@ router.post("/send", async (req: RequestWithAuth, res: Response, next: NextFunct
     const body = sendSchema.parse(req.body);
     const msg = await sendSms({ tenantId: req.tenantId!, to: body.to, body: body.body });
     res.status(201).json({ success: true, data: msg });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/broadcast", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { segmentId, body } = broadcastSchema.parse(req.body);
+    const result = await broadcastToSegment(req.tenantId!, segmentId, body);
+    res.status(201).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }

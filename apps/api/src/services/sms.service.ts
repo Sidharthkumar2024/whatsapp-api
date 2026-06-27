@@ -171,3 +171,80 @@ export async function listMessages(tenantId: string, limit = 50) {
     take: Math.min(limit, 200),
   });
 }
+
+const BROADCAST_CAP = 500;
+
+export interface BroadcastResult {
+  total: number;
+  sent: number;
+  failed: number;
+}
+
+/**
+ * Send an SMS to every (non-opted-out) contact in a segment. Loads the gateway
+ * config once, then dispatches + logs per recipient. Capped at BROADCAST_CAP.
+ */
+export async function broadcastToSegment(
+  tenantId: string,
+  segmentId: string,
+  body: string,
+): Promise<BroadcastResult> {
+  if (!body?.trim()) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Message body is required.");
+  }
+  const segment = await prisma.segment.findFirst({ where: { id: segmentId, tenantId } });
+  if (!segment) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Segment not found.");
+  }
+  const config = await prisma.smsConfig.findUnique({ where: { tenantId } });
+  if (!config || !config.enabled) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "SMS gateway is not configured or is disabled.");
+  }
+
+  const where: { tenantId: string; optedOut: boolean; source?: { in: string[] } } = {
+    tenantId,
+    optedOut: false,
+  };
+  if (segment.sources.length > 0) where.source = { in: segment.sources };
+  const contacts = await prisma.contact.findMany({
+    where,
+    select: { id: true, phoneNumber: true },
+    take: BROADCAST_CAP,
+  });
+
+  const segmentsCount = smsSegments(body);
+  let sent = 0;
+  let failed = 0;
+  for (const c of contacts) {
+    const to = normalizeSmsRecipient(c.phoneNumber);
+    if (!to) {
+      failed += 1;
+      continue;
+    }
+    let status = "SENT";
+    let providerMessageId: string | null = null;
+    let error: string | null = null;
+    try {
+      const result = await dispatchToGateway(config, to, body);
+      providerMessageId = result.id;
+      sent += 1;
+    } catch (e) {
+      status = "FAILED";
+      error = e instanceof Error ? e.message : String(e);
+      failed += 1;
+    }
+    await prisma.smsMessage.create({
+      data: {
+        tenantId,
+        to,
+        body,
+        segments: segmentsCount,
+        status,
+        provider: config.provider,
+        providerMessageId,
+        error,
+      },
+    });
+  }
+  return { total: contacts.length, sent, failed };
+}

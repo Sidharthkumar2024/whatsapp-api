@@ -3,16 +3,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   create: vi.fn(),
+  segmentFindFirst: vi.fn(),
+  contactFindMany: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     smsConfig: { findUnique: mocks.findUnique },
     smsMessage: { create: mocks.create },
+    segment: { findFirst: mocks.segmentFindFirst },
+    contact: { findMany: mocks.contactFindMany },
   },
 }));
 
-import { normalizeSmsRecipient, sendSms, smsSegments } from "./sms.service";
+import { broadcastToSegment, normalizeSmsRecipient, sendSms, smsSegments } from "./sms.service";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -74,5 +78,32 @@ describe("sendSms", () => {
   it("rejects an invalid recipient", async () => {
     mocks.findUnique.mockResolvedValue({ provider: "GENERIC", enabled: true, baseUrl: "https://x" });
     await expect(sendSms({ tenantId: "t1", to: "12", body: "hi" })).rejects.toThrow(/recipient/i);
+  });
+});
+
+describe("broadcastToSegment", () => {
+  it("404s for a missing segment", async () => {
+    mocks.segmentFindFirst.mockResolvedValue(null);
+    await expect(broadcastToSegment("t1", "nope", "hi")).rejects.toThrow(/segment not found/i);
+  });
+
+  it("throws when the gateway is disabled", async () => {
+    mocks.segmentFindFirst.mockResolvedValue({ id: "s1", sources: ["META_ADS"] });
+    mocks.findUnique.mockResolvedValue({ provider: "GENERIC", enabled: false });
+    await expect(broadcastToSegment("t1", "s1", "hi")).rejects.toThrow(/disabled/i);
+  });
+
+  it("dispatches to every contact and tallies results (no gateway URL → all failed)", async () => {
+    mocks.segmentFindFirst.mockResolvedValue({ id: "s1", sources: ["META_ADS"] });
+    mocks.findUnique.mockResolvedValue({ provider: "GENERIC", enabled: true, baseUrl: null });
+    mocks.contactFindMany.mockResolvedValue([
+      { id: "c1", phoneNumber: "+919876543210" },
+      { id: "c2", phoneNumber: "+919811111111" },
+      { id: "c3", phoneNumber: "12" }, // invalid → failed without a dispatch attempt
+    ]);
+    const result = await broadcastToSegment("t1", "s1", "hello");
+    expect(result).toEqual({ total: 3, sent: 0, failed: 3 });
+    // a log row is written for each valid recipient (2), not the invalid one
+    expect(mocks.create).toHaveBeenCalledTimes(2);
   });
 });

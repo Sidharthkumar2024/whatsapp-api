@@ -59,13 +59,21 @@ export default function SmsPage() {
   const [to, setTo] = useState("");
   const [body, setBody] = useState("");
 
+  // broadcast to segment (note: `segments()` is the segment-count helper above)
+  const [segmentList, setSegmentList] = useState<{ id: string; name: string; matchCount: number }[]>([]);
+  const [broadcastSegment, setBroadcastSegment] = useState("");
+  const [broadcastBody, setBroadcastBody] = useState("");
+  const [broadcastResult, setBroadcastResult] = useState<string | null>(null);
+
   async function refresh() {
     try {
       setErr(null);
-      const [c, m] = await Promise.all([
+      const [c, m, segs] = await Promise.all([
         api.get<Config>("/api/v1/sms/config"),
         api.get<Message[]>("/api/v1/sms/messages"),
+        api.get<{ id: string; name: string; matchCount: number }[]>("/api/v1/segments").catch(() => []),
       ]);
+      setSegmentList(segs);
       setConfig(c);
       setProvider(c.provider);
       setSenderId(c.senderId ?? "");
@@ -119,6 +127,30 @@ export default function SmsPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to send SMS.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function broadcast() {
+    if (!broadcastSegment || !broadcastBody.trim()) {
+      setErr("Pick a segment and write a message.");
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setOk(null);
+    setBroadcastResult(null);
+    try {
+      const res = await api.post<{ total: number; sent: number; failed: number }>(
+        "/api/v1/sms/broadcast",
+        { segmentId: broadcastSegment, body: broadcastBody },
+      );
+      setBroadcastResult(`${res.total} recipients · ${res.sent} sent · ${res.failed} failed`);
+      setBroadcastBody("");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Broadcast failed.");
     } finally {
       setBusy(false);
     }
@@ -242,6 +274,43 @@ export default function SmsPage() {
               <p className="text-xs text-amber-600">Enable the gateway above before sending.</p>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* broadcast to a segment */}
+      <div className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
+        <h2 className="mb-1 font-medium text-slate-900">Broadcast to a segment</h2>
+        <p className="mb-3 text-sm text-slate-500">Send this message to every contact in a lead-source segment.</p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+          <select
+            value={broadcastSegment}
+            onChange={(e) => setBroadcastSegment(e.target.value)}
+            className="rounded-md border border-slate-300 px-3 py-2 text-sm sm:w-64"
+          >
+            <option value="">Select a segment…</option>
+            {segmentList.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.matchCount})
+              </option>
+            ))}
+          </select>
+          <textarea
+            value={broadcastBody}
+            onChange={(e) => setBroadcastBody(e.target.value)}
+            placeholder="Message…"
+            rows={2}
+            className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+        <div className="mt-3 flex items-center gap-3">
+          <button
+            onClick={broadcast}
+            disabled={busy || !config?.enabled}
+            className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+          >
+            Send broadcast
+          </button>
+          {broadcastResult && <span className="text-sm text-slate-600">{broadcastResult}</span>}
         </div>
       </div>
 
