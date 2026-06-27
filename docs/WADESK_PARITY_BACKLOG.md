@@ -3,13 +3,22 @@
 Captured from the user's 2026-06-27 request (reference: the WaDesk reference app).
 Built one verified vertical slice per `code`. Check off as shipped.
 
+> **Recon note (2026-06-27):** much of this already exists in the codebase —
+> the API cluster (Conversational/Template API in `public-api.routes.ts`, API
+> keys, the `developer` dashboard), `Webhook`+`WebhookLog` models + `webhooks`
+> page, and pages/models for **Meta Ads** (`meta-ads`), **Google Ads**
+> (`google-ads`), **catalog** (`products`), **landing pages** (`landing-pages`,
+> = website builder), and **calling** (`calling` + `CallLog`). Those are
+> verify/polish, not build-from-scratch. Genuinely missing: Kanban (now done),
+> SMS gateway, Instagram DM bot/comment→DM, dedicated Agent Tasks.
+
 ## Foundation / CRM
 - [x] **Lead source + Segments** — attribute every contact to a source (website,
       meta ads, instagram ads, website form, website chatbot, AI calling, email
       marketing, SMS marketing, …); define segments filtered by source. *(shipped)*
 - [ ] **Agents** — add/manage support agents.
 - [ ] **Agent Tasks** — add/manage/view tasks assigned to an agent.
-- [ ] **Kanban Board** — drag-and-drop chats across label columns.
+- [x] **Kanban Board** — drag-and-drop chats across label columns. *(shipped)*
 - [ ] **AI Usage Report** — per-tenant AI consumption/cost report.
 
 ## Channels — inbound lead capture

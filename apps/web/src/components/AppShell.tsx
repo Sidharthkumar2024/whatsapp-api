@@ -121,6 +121,14 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/inbox", "/agent/inbox"],
       },
       {
+        href: "/kanban",
+        label: "Kanban Board",
+        icon: LayoutGrid,
+        roles: INBOX_ROLES,
+        product: "inbox",
+        activeRoutes: ["/kanban"],
+      },
+      {
         href: "/follow-ups",
         label: "Follow-ups",
         icon: ClipboardList,
