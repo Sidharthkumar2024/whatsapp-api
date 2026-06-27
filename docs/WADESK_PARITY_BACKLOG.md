@@ -1,0 +1,47 @@
+# WaDesk-parity feature backlog
+
+Captured from the user's 2026-06-27 request (reference: the WaDesk reference app).
+Built one verified vertical slice per `code`. Check off as shipped.
+
+## Foundation / CRM
+- [ ] **Lead source + Segments** — attribute every contact to a source (website,
+      meta ads, instagram ads, website form, website chatbot, AI calling, email
+      marketing, SMS marketing, …); define segments filtered by source. *(in progress — slice 1)*
+- [ ] **Agents** — add/manage support agents.
+- [ ] **Agent Tasks** — add/manage/view tasks assigned to an agent.
+- [ ] **Kanban Board** — drag-and-drop chats across label columns.
+- [ ] **AI Usage Report** — per-tenant AI consumption/cost report.
+
+## Channels — inbound lead capture
+- [ ] **Chat Widget** — generate + embed a WhatsApp chat widget on a website.
+- [ ] **Website builder (no-code)** — landing-page builder for ads (CTA buttons).
+- [ ] **Instagram link** — connect an Instagram account.
+- [ ] **Instagram DM bot (AI)** — auto-reply to Instagram DMs.
+- [ ] **Instagram comment → DM** — DM users who comment on a post.
+- [ ] **Social account connect + post scheduling** — FB / IG / LinkedIn / X /
+      YouTube / TikTok; schedule + publish posts.
+
+## Messaging APIs / developer surface
+- [ ] **Conversational API** — send conversational messages via Meta REST API.
+- [ ] **Template API** — send pre-approved Meta templates via API.
+- [ ] **API Dashboard** — reports for messages sent via the REST API.
+- [ ] **Webhook Automation** — automate flows triggered by inbound webhooks.
+- [ ] **Webhook Logs** — view/manage webhook request logs.
+- [ ] **SMS gateway** — send SMS (provider-agnostic gateway).
+- [ ] **Email marketing** — campaigns + sending.
+
+## WhatsApp Calling + Voice AI
+- [ ] **Setup WhatsApp calls** — enable WhatsApp calling for the WABA number.
+- [ ] **WhatsApp call flow builder** — design IVR/call flows.
+- [ ] **WhatsApp call logs** — log every call.
+- [ ] **AI Call Assistants** — voice agents (Gemini + ElevenLabs) that answer
+      calls; 5-step wizard (identity, intelligence, tools, voice, recording).
+
+## Commerce
+- [ ] **WhatsApp E-commerce / Catalog** — connect FB catalog, catalog settings +
+      management, orders, payments setup.
+
+## Ads
+- [ ] **Meta Ads management (AI)** — sync campaigns, create/optimize via AI
+      (Click-to-WhatsApp, lead-gen, messages objectives).
+- [ ] **Google Ads management (AI)** — same, for Google Ads.

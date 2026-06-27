@@ -143,6 +143,14 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/contact-groups"],
       },
       {
+        href: "/segments",
+        label: "Segments",
+        icon: Tag,
+        roles: BUSINESS_ROLES,
+        product: "contacts",
+        activeRoutes: ["/segments"],
+      },
+      {
         href: "/dashboard/campaigns",
         label: "Campaigns",
         icon: Megaphone,

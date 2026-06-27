@@ -11,6 +11,7 @@ import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertContactQuota } from "../services/quota.service";
 import { dispatchFlowTriggers, tagsAdded } from "../services/flow/flowTrigger.service";
+import { LEAD_SOURCES } from "../services/contactSegment.service";
 import {
   enrollContactForAddedTags,
   enrollContactsForCreatedTrigger,
@@ -38,6 +39,7 @@ const createSchema = z.object({
   email: z.string().email().optional(),
   tags: z.array(z.string().min(1).max(40)).max(20).default([]),
   customFields: z.record(z.unknown()).optional(),
+  source: z.enum(LEAD_SOURCES).optional(),
 });
 
 const lifecycleStages = [
@@ -56,6 +58,7 @@ const updateSchema = z.object({
   customFields: z.record(z.unknown()).optional(),
   optedOut: z.boolean().optional(),
   lifecycleStage: z.enum(lifecycleStages).optional(),
+  source: z.enum(LEAD_SOURCES).optional(),
 });
 
 const bulkImportSchema = z.object({
@@ -212,6 +215,7 @@ router.post(
           name: body.name,
           email: body.email,
           tags: body.tags,
+          source: body.source ?? "MANUAL",
           customFields: body.customFields ? JSON.stringify(body.customFields) : null,
         },
       });

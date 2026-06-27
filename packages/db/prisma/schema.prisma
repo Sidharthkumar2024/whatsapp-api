@@ -1059,6 +1059,7 @@ model Contact {
   lastInteractionAt DateTime?
   aiScore           Float? // AI lead score (0-1)
   lifecycleStage    LifecycleStage @default(LEAD)
+  source            String? // lead-source attribution (see LEAD_SOURCES); feeds Segments
 
   // Relations
   conversations   Conversation[]
@@ -1075,6 +1076,7 @@ model Contact {
   @@index([tenantId])
   @@index([tags])
   @@index([lifecycleStage])
+  @@index([source])
 }
 
 enum LeadStatus {
@@ -4757,6 +4759,21 @@ model WhatsAppForm {
   description String?
   status      String   @default("DRAFT")
   questions   Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+// Contact segment: a saved audience defined by lead source(s). Targets
+// campaigns/automations by where the lead came from. sources is the list of
+// LEAD_SOURCES values to include (empty = all contacts).
+model Segment {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  sources     String[] // LEAD_SOURCES values; empty = all contacts
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
