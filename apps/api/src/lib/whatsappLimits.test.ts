@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   WA_LIMITS,
+  WA_MEDIA,
   validateButtonsMessage,
   validateListMessage,
+  validateMediaUpload,
   validateTextMessage,
 } from "@nexaflow/shared";
 
@@ -77,5 +79,24 @@ describe("validateTextMessage", () => {
     expect(validateTextMessage("")).toContain("Message text is required.");
     expect(validateTextMessage("x".repeat(4097)).some((e) => /4097\/4096/.test(e))).toBe(true);
     expect(validateTextMessage("hello")).toEqual([]);
+  });
+});
+
+describe("validateMediaUpload", () => {
+  it("accepts an allowed image within size", () => {
+    expect(validateMediaUpload("image", "image/png", 2 * 1024 * 1024)).toEqual([]);
+  });
+  it("rejects a disallowed mime type", () => {
+    const errs = validateMediaUpload("image", "image/gif", 1000);
+    expect(errs.some((e) => /not allowed/i.test(e))).toBe(true);
+  });
+  it("rejects an over-size file using the per-kind cap", () => {
+    const errs = validateMediaUpload("image", "image/png", WA_MEDIA.image.maxBytes + 1);
+    expect(errs.some((e) => /max 5MB/.test(e))).toBe(true);
+    // documents allow much larger
+    expect(validateMediaUpload("document", "application/pdf", 50 * 1024 * 1024)).toEqual([]);
+  });
+  it("rejects an empty file", () => {
+    expect(validateMediaUpload("video", "video/mp4", 0)).toContain("File is empty.");
   });
 });

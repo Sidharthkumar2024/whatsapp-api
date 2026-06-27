@@ -113,3 +113,62 @@ export function validateTextMessage(body: string): string[] {
   if (e) errs.push(e);
   return errs;
 }
+
+// ---------------------------------------------------------------------
+// Media (Meta Cloud API media policy): allowed MIME types + max size per
+// media kind. Used to validate uploads for Image/Video/Document/Audio nodes
+// before they are stored / sent.
+// ---------------------------------------------------------------------
+
+export const WA_MEDIA = {
+  image: { maxBytes: 5 * 1024 * 1024, mime: ["image/jpeg", "image/png"] },
+  video: { maxBytes: 16 * 1024 * 1024, mime: ["video/mp4", "video/3gpp"] },
+  audio: {
+    maxBytes: 16 * 1024 * 1024,
+    mime: ["audio/aac", "audio/mp4", "audio/mpeg", "audio/amr", "audio/ogg"],
+  },
+  document: {
+    maxBytes: 100 * 1024 * 1024,
+    mime: [
+      "application/pdf",
+      "application/msword",
+      "application/vnd.ms-excel",
+      "application/vnd.ms-powerpoint",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "text/plain",
+    ],
+  },
+  sticker: { maxBytes: 100 * 1024, mime: ["image/webp"] },
+} as const;
+
+export type WaMediaKind = keyof typeof WA_MEDIA;
+
+function humanBytes(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / 1048576).toFixed(bytes % 1048576 === 0 ? 0 : 1)}MB`
+    : `${Math.round(bytes / 1024)}KB`;
+}
+
+/** Pure: returns violation messages ([] = valid) for a media upload. */
+export function validateMediaUpload(
+  kind: WaMediaKind,
+  mimeType: string,
+  sizeBytes: number,
+): string[] {
+  const errs: string[] = [];
+  const spec = WA_MEDIA[kind];
+  if (!spec) {
+    return [`Unknown media kind "${kind}".`];
+  }
+  if (!(spec.mime as readonly string[]).includes(mimeType)) {
+    errs.push(`${kind} type "${mimeType}" is not allowed. Allowed: ${spec.mime.join(", ")}.`);
+  }
+  if (sizeBytes <= 0) {
+    errs.push("File is empty.");
+  } else if (sizeBytes > spec.maxBytes) {
+    errs.push(`${kind} is ${humanBytes(sizeBytes)} (max ${humanBytes(spec.maxBytes)}).`);
+  }
+  return errs;
+}
