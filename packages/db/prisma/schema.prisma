@@ -4717,3 +4717,31 @@ model QrCode {
 
   @@index([tenantId])
 }
+
+// Contact groups (Contacts → Groups) — static, named collections of contacts
+// for targeting + organization. Membership via ContactGroupMember (relation-free).
+model ContactGroup {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  color       String   @default("#64748b")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model ContactGroupMember {
+  id        String   @id @default(cuid())
+  tenantId  String
+  groupId   String
+  contactId String
+  createdAt DateTime @default(now())
+
+  @@unique([groupId, contactId])
+  @@index([groupId])
+  @@index([contactId])
+  @@index([tenantId])
+}
