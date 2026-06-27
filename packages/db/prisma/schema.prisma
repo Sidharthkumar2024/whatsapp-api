@@ -4799,3 +4799,33 @@ model ChatWidget {
 
   @@index([tenantId])
 }
+
+// SMS gateway — per-tenant provider config (generic HTTP / Twilio / MSG91).
+model SmsConfig {
+  id        String   @id @default(cuid())
+  tenantId  String   @unique
+  provider  String   @default("GENERIC") // GENERIC | TWILIO | MSG91
+  senderId  String?
+  apiKey    String?
+  apiSecret String?
+  baseUrl   String? // generic HTTP gateway endpoint
+  enabled   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// SMS send log.
+model SmsMessage {
+  id                String   @id @default(cuid())
+  tenantId          String
+  to                String
+  body              String
+  segments          Int      @default(1)
+  status            String   @default("QUEUED") // QUEUED | SENT | FAILED
+  provider          String?
+  providerMessageId String?
+  error             String?
+  createdAt         DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+}

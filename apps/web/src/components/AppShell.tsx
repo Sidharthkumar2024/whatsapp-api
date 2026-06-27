@@ -177,6 +177,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/broadcast"],
       },
       {
+        href: "/sms",
+        label: "SMS Gateway",
+        icon: Megaphone,
+        roles: BUSINESS_ROLES,
+        activeRoutes: ["/sms"],
+      },
+      {
         href: "/qr-codes",
         label: "QR Codes",
         icon: QrCode,

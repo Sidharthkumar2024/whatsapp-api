@@ -36,7 +36,7 @@ Built one verified vertical slice per `code`. Check off as shipped.
 - [ ] **API Dashboard** — reports for messages sent via the REST API.
 - [ ] **Webhook Automation** — automate flows triggered by inbound webhooks.
 - [ ] **Webhook Logs** — view/manage webhook request logs.
-- [ ] **SMS gateway** — send SMS (provider-agnostic gateway).
+- [x] **SMS gateway** — send SMS (provider-agnostic gateway). *(shipped)*
 - [ ] **Email marketing** — campaigns + sending.
 
 ## WhatsApp Calling + Voice AI
