@@ -22,6 +22,10 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { api } from "../lib/api";
+import {
+  removeNodeRoutingReferences,
+  syncNodeRoutingFromEdges,
+} from "../lib/flowRouting";
 
 /**
  * Visual editor for NexaFlow Flows.
@@ -384,18 +388,33 @@ export function FlowEditor({
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     setRfNodes((nds) => {
       const next = applyNodeChanges(changes, nds);
-      // Sync positions back into NexaNodes
-      setNexaNodes((prev) => fromRFNodes(next, prev));
+      const hasRemovedNode = changes.some((change) => change.type === "remove");
+      const nextNodeIds = new Set(next.map((node) => node.id));
+      const syncedEdges = hasRemovedNode
+        ? nexaEdges.filter(
+            (edge) => nextNodeIds.has(edge.from) && nextNodeIds.has(edge.to),
+          )
+        : nexaEdges;
+
+      if (hasRemovedNode) setNexaEdges(syncedEdges);
+
+      // Sync positions and routes back into NexaNodes. Routes come from the
+      // visible canvas edges so saved flow execution matches what operators see.
+      setNexaNodes((prev) =>
+        syncNodeRoutingFromEdges(fromRFNodes(next, prev), syncedEdges),
+      );
       const positional = changes.some((c) => c.type === "position" && c.dragging === false);
       if (positional) setDirty(true);
       return next;
     });
-  }, []);
+  }, [nexaEdges]);
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => {
     setRfEdges((eds) => {
       const next = applyEdgeChanges(changes, eds);
-      setNexaEdges(fromRFEdges(next));
+      const nextNexaEdges = fromRFEdges(next);
+      setNexaEdges(nextNexaEdges);
+      setNexaNodes((prev) => syncNodeRoutingFromEdges(prev, nextNexaEdges));
       if (changes.some((c) => c.type === "remove")) setDirty(true);
       return next;
     });
@@ -403,24 +422,23 @@ export function FlowEditor({
 
   const onConnect = useCallback((conn: Connection) => {
     setRfEdges((eds) => {
+      const sourceNode = nexaNodes.find((node) => node.id === conn.source);
+      const sourceHasBranches =
+        !!sourceNode?.branches && Object.keys(sourceNode.branches).length > 0;
+      const baseEdges = sourceHasBranches
+        ? eds
+        : eds.filter((edge) => edge.source !== conn.source);
       const next = addEdge(
         { ...conn, markerEnd: { type: MarkerType.ArrowClosed } },
-        eds,
+        baseEdges,
       );
-      setNexaEdges(fromRFEdges(next));
+      const nextNexaEdges = fromRFEdges(next);
+      setNexaEdges(nextNexaEdges);
+      setNexaNodes((prev) => syncNodeRoutingFromEdges(prev, nextNexaEdges));
       return next;
     });
-    // Also link this in NexaNode.next if it doesn't already have one
-    setNexaNodes((prev) => {
-      const updated = prev.map((n) => {
-        if (n.id !== conn.source) return n;
-        if (n.next || n.branches) return n; // don't overwrite explicit routing
-        return { ...n, next: conn.target ?? undefined };
-      });
-      return updated;
-    });
     setDirty(true);
-  }, []);
+  }, [nexaNodes]);
 
   const addNodeOfType = useCallback(
     (type: string, dropPosition?: { x: number; y: number }) => {
@@ -619,14 +637,20 @@ export function FlowEditor({
   function deleteSelectedNode() {
     if (!selectedNode) return;
     if (!confirm(`Delete node "${selectedNode.id}"?`)) return;
-    setNexaNodes((prev) => prev.filter((n) => n.id !== selectedNode.id));
+    const nextRfEdges = rfEdges.filter(
+      (e) => e.source !== selectedNode.id && e.target !== selectedNode.id,
+    );
+    const nextNexaEdges = fromRFEdges(nextRfEdges);
+
+    setNexaNodes((prev) =>
+      syncNodeRoutingFromEdges(
+        removeNodeRoutingReferences(prev, selectedNode.id),
+        nextNexaEdges,
+      ),
+    );
     setRfNodes((prev) => prev.filter((rn) => rn.id !== selectedNode.id));
-    setRfEdges((prev) =>
-      prev.filter((e) => e.source !== selectedNode.id && e.target !== selectedNode.id),
-    );
-    setNexaEdges((prev) =>
-      prev.filter((e) => e.from !== selectedNode.id && e.to !== selectedNode.id),
-    );
+    setRfEdges(nextRfEdges);
+    setNexaEdges(nextNexaEdges);
     setSelectedId(null);
     setDirty(true);
   }
@@ -661,7 +685,9 @@ export function FlowEditor({
     setSaving(true);
     setSaveError(null);
     try {
-      await onSave(nexaNodes, nexaEdges);
+      const routedNodes = syncNodeRoutingFromEdges(nexaNodes, nexaEdges);
+      await onSave(routedNodes, nexaEdges);
+      setNexaNodes(routedNodes);
       setDirty(false);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Save failed");
@@ -929,6 +955,7 @@ export function FlowEditor({
                 Advanced — raw config (JSON)
               </label>
               <textarea
+                aria-label="Advanced raw config JSON"
                 rows={12}
                 value={configDraft}
                 onChange={(e) => {
@@ -1061,6 +1088,7 @@ function NodeConfigForm({
         <label className="block text-xs font-medium text-slate-600">
           Message text
           <textarea
+            aria-label="Message text"
             rows={4}
             value={str("text")}
             onChange={(e) => patch({ text: e.target.value })}

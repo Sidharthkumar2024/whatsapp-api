@@ -3,7 +3,11 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
+import { api, API_BASE, ApiClientError, tokenStore } from "../../src/lib/api";
+import {
+  buildInvoicePdfDownloadUrl,
+  invoicePdfFileName,
+} from "../../src/lib/invoiceDownload";
 
 interface TenantSummary {
   id: string;
@@ -305,9 +309,12 @@ export default function WalletsPage() {
   const [filingManual, setFilingManual] = useState(false);
 
   // Customer invoices (Claude FINAL §4 slice 9). Auto-issued on
-  // every successful recharge — PDF URL is null until the PDF
-  // generation worker fills it in.
+  // every successful recharge; the PDF endpoint can generate files
+  // on demand, so the UI does not depend on pdfUrl being prefilled.
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(
+    null,
+  );
   const [usageWindow, setUsageWindow] = useState<UsageWindowDays>(30);
   const [usage, setUsage] = useState<WalletUsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
@@ -408,6 +415,55 @@ export default function WalletsPage() {
       setUsage(null);
     } finally {
       setUsageLoading(false);
+    }
+  }
+
+  async function downloadInvoicePdf(invoice: Invoice) {
+    setErr(null);
+    setNotice(null);
+    setDownloadingInvoiceId(invoice.id);
+    try {
+      const headers = new Headers();
+      const token = tokenStore.getAccess();
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+
+      const response = await fetch(
+        buildInvoicePdfDownloadUrl(API_BASE, invoice.id),
+        { headers },
+      );
+      if (!response.ok) {
+        let message = `Invoice download failed (${response.status}).`;
+        try {
+          const parsed = (await response.clone().json()) as {
+            error?: { message?: string };
+          };
+          if (parsed.error?.message) message = parsed.error.message;
+        } catch {
+          // Non-JSON error responses keep the generic status message.
+        }
+        throw new Error(message);
+      }
+
+      const blob = await response.blob();
+      if (blob.size === 0) {
+        throw new Error("Invoice PDF was empty.");
+      }
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = invoicePdfFileName(invoice.invoiceNumber);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      setNotice(`Invoice ${invoice.invoiceNumber} downloaded.`);
+    } catch (error) {
+      setErr(
+        error instanceof Error ? error.message : "Invoice download failed.",
+      );
+    } finally {
+      setDownloadingInvoiceId(null);
     }
   }
 
@@ -1503,8 +1559,8 @@ export default function WalletsPage() {
                       Invoices
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Auto-issued for every successful recharge. Download the
-                      PDF once it's generated.
+                      Auto-issued for every successful recharge. PDFs are
+                      generated on demand when you download.
                     </p>
                   </div>
                 </header>
@@ -1559,20 +1615,16 @@ export default function WalletsPage() {
                             </span>
                           </td>
                           <td className="px-4 py-3 text-xs">
-                            {inv.pdfUrl ? (
-                              <a
-                                href={inv.pdfUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-sky-700 underline hover:text-sky-900"
-                              >
-                                Download
-                              </a>
-                            ) : (
-                              <span className="italic text-slate-400">
-                                Generating…
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => void downloadInvoicePdf(inv)}
+                              disabled={downloadingInvoiceId === inv.id}
+                              className="text-sky-700 underline hover:text-sky-900 disabled:cursor-wait disabled:text-slate-400"
+                            >
+                              {downloadingInvoiceId === inv.id
+                                ? "Preparing..."
+                                : "Download"}
+                            </button>
                           </td>
                         </tr>
                       );

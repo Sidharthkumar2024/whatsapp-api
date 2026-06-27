@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
+
+process.env.JWT_SECRET ??= "test_jwt_secret_32_chars_minimum_value";
+
+const {
   buildGoogleLoginUrl,
   isEmailDomainAllowed,
   normalizeGoogleLoginInput,
@@ -8,7 +11,7 @@ import {
   signPendingTwoFactor,
   verifyLoginState,
   verifyPendingTwoFactor,
-} from "./googleLogin.service";
+} = await import("./googleLogin.service");
 
 describe("normalizeGoogleLoginInput", () => {
   it("trims and defaults enabled=false", () => {
