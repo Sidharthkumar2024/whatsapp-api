@@ -135,6 +135,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: INBOX_ROLES,
       },
       {
+        href: "/agent-tasks",
+        label: "Agent Tasks",
+        icon: ClipboardList,
+        roles: INBOX_ROLES,
+        activeRoutes: ["/agent-tasks"],
+      },
+      {
         href: "/dashboard/contacts",
         label: "Contacts",
         icon: Users,

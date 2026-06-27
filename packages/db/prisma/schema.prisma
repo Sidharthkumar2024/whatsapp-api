@@ -4829,3 +4829,24 @@ model SmsMessage {
 
   @@index([tenantId, createdAt])
 }
+
+// Agent Tasks — internal to-dos assigned to support agents (distinct from
+// FollowUpTask, which is lead-/conversation-driven). assigneeId/createdById are
+// scalar User ids resolved to names in the service (relation-free).
+model AgentTask {
+  id          String    @id @default(cuid())
+  tenantId    String
+  title       String
+  description String?
+  assigneeId  String?
+  status      String    @default("TODO") // TODO | IN_PROGRESS | DONE
+  priority    String    @default("MEDIUM") // LOW | MEDIUM | HIGH
+  dueAt       DateTime?
+  completedAt DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([tenantId, status])
+  @@index([assigneeId])
+}

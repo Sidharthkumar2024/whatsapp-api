@@ -17,7 +17,7 @@ Built one verified vertical slice per `code`. Check off as shipped.
       meta ads, instagram ads, website form, website chatbot, AI calling, email
       marketing, SMS marketing, …); define segments filtered by source. *(shipped)*
 - [ ] **Agents** — add/manage support agents.
-- [ ] **Agent Tasks** — add/manage/view tasks assigned to an agent.
+- [x] **Agent Tasks** — add/manage/view tasks assigned to an agent. *(shipped)*
 - [x] **Kanban Board** — drag-and-drop chats across label columns. *(shipped)*
 - [ ] **AI Usage Report** — per-tenant AI consumption/cost report.
 

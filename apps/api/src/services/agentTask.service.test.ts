@@ -1,0 +1,98 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+  userFindMany: vi.fn(),
+}));
+
+vi.mock("@nexaflow/db", () => ({
+  prisma: {
+    agentTask: {
+      findFirst: mocks.findFirst,
+      findMany: mocks.findMany,
+      create: mocks.create,
+      update: mocks.update,
+      delete: mocks.remove,
+    },
+    user: { findMany: mocks.userFindMany },
+  },
+}));
+
+import {
+  completedAtFor,
+  createTask,
+  getTask,
+  listTasks,
+  normalizePriority,
+  normalizeStatus,
+} from "./agentTask.service";
+
+function dbTask(over: Record<string, unknown> = {}) {
+  return {
+    id: "t1",
+    tenantId: "ten1",
+    title: "Call back",
+    description: null,
+    assigneeId: "u1",
+    status: "TODO",
+    priority: "MEDIUM",
+    dueAt: null,
+    completedAt: null,
+    createdById: null,
+    createdAt: new Date("2026-06-27T00:00:00.000Z"),
+    updatedAt: new Date("2026-06-27T00:00:00.000Z"),
+    ...over,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.userFindMany.mockResolvedValue([{ id: "u1", name: "Ravi" }]);
+});
+
+describe("pure normalizers", () => {
+  it("normalizeStatus coerces + defaults to TODO", () => {
+    expect(normalizeStatus("in_progress")).toBe("IN_PROGRESS");
+    expect(normalizeStatus("bogus")).toBe("TODO");
+  });
+  it("normalizePriority coerces + defaults to MEDIUM", () => {
+    expect(normalizePriority("high")).toBe("HIGH");
+    expect(normalizePriority(undefined)).toBe("MEDIUM");
+  });
+  it("completedAtFor is set only when DONE", () => {
+    const now = new Date("2026-06-27T12:00:00.000Z");
+    expect(completedAtFor("DONE", now)).toBe(now);
+    expect(completedAtFor("TODO", now)).toBeNull();
+  });
+});
+
+describe("createTask", () => {
+  it("normalizes priority/status and resolves the assignee name", async () => {
+    mocks.create.mockImplementation((a: { data: Record<string, unknown> }) => dbTask(a.data));
+    const task = await createTask("ten1", {
+      title: "Follow up",
+      assigneeId: "u1",
+      priority: "high",
+      status: "weird",
+    });
+    expect(task.priority).toBe("HIGH");
+    expect(task.status).toBe("TODO");
+    expect(task.assigneeName).toBe("Ravi");
+  });
+});
+
+describe("listTasks / getTask", () => {
+  it("resolves assignee names for the list", async () => {
+    mocks.findMany.mockResolvedValue([dbTask({ assigneeId: "u1" })]);
+    const tasks = await listTasks("ten1");
+    expect(tasks[0].assigneeName).toBe("Ravi");
+  });
+  it("404s for a missing task", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+    await expect(getTask("ten1", "nope")).rejects.toThrow(/not found/i);
+  });
+});
