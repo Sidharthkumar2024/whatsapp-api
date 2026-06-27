@@ -790,3 +790,6 @@ export interface GeneratedCopyVariant {
   text: string;
   estimatedCtr?: number;
 }
+
+// WhatsApp interactive-message limits + validators (Meta policy).
+export * from "./whatsappLimits";
