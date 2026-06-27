@@ -397,6 +397,7 @@ router.post(
           name: c.name,
           email: c.email ?? null,
           tags: c.tags ?? [],
+          source: "IMPORT", // lead-source attribution (feeds Segments)
         })),
         skipDuplicates: true,
       });

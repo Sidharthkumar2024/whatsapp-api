@@ -164,6 +164,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               phoneNumber: `+${msg.from}`,
               name: profileName,
               tags: [],
+              source: "WHATSAPP", // lead-source attribution (feeds Segments)
               lastInteractionAt: new Date(),
             },
           });

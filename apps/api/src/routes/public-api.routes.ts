@@ -171,6 +171,7 @@ router.post(
           name: body.name,
           email: body.email,
           tags: body.tags,
+          source: "API", // lead-source attribution (feeds Segments)
           customFields: body.customFields ? JSON.stringify(body.customFields) : null,
         },
       });

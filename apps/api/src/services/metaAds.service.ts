@@ -625,6 +625,7 @@ async function importLead(args: {
         name: extracted.name ?? "Meta Lead",
         email: extracted.email ?? null,
         tags: tagsToAdd,
+        source: "META_ADS", // lead-source attribution (feeds Segments)
         lifecycleStage: LifecycleStage.LEAD,
       },
       select: { id: true },

@@ -137,6 +137,7 @@ publicBookingRouter.post(
           name: body.name,
           email: body.email,
           tags: ["booking"],
+          source: "WEBSITE_FORM", // lead-source attribution (feeds Segments)
           lastInteractionAt: new Date(),
         },
       });

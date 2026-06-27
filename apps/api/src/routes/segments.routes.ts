@@ -13,6 +13,7 @@ import {
   createSegment,
   deleteSegment,
   getSegment,
+  getSourceBreakdown,
   listSegments,
   updateSegment,
 } from "../services/contactSegment.service";
@@ -31,6 +32,19 @@ const updateBodySchema = bodySchema.partial();
 router.get("/sources", requirePermission(Permissions.CONTACT_READ), (_req, res) => {
   res.json({ success: true, data: LEAD_SOURCES });
 });
+
+// Contacts grouped by lead source — a live snapshot of where leads come from.
+router.get(
+  "/sources/breakdown",
+  requirePermission(Permissions.CONTACT_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await getSourceBreakdown(req.tenantId!) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.get(
   "/",

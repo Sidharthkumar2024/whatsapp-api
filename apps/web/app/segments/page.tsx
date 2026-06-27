@@ -30,6 +30,7 @@ const SOURCE_LABELS: Record<string, string> = {
   IMPORT: "Import",
   API: "API",
 };
+const sourceLabel = (s: string) => (s === "UNKNOWN" ? "Unknown" : SOURCE_LABELS[s] ?? s);
 const ALL_SOURCES = Object.keys(SOURCE_LABELS);
 
 export default function SegmentsPage() {
@@ -44,11 +45,17 @@ export default function SegmentsPage() {
   const [description, setDescription] = useState("");
   const [sources, setSources] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [breakdown, setBreakdown] = useState<{ source: string; count: number }[]>([]);
 
   async function refresh() {
     try {
       setErr(null);
-      setSegments(await api.get<Segment[]>("/api/v1/segments"));
+      const [segs, bd] = await Promise.all([
+        api.get<Segment[]>("/api/v1/segments"),
+        api.get<{ source: string; count: number }[]>("/api/v1/segments/sources/breakdown"),
+      ]);
+      setSegments(segs);
+      setBreakdown(bd);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load segments.");
     }
@@ -128,6 +135,25 @@ export default function SegmentsPage() {
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+      )}
+
+      {breakdown.length > 0 && (
+        <div className="mb-6 rounded-lg border border-slate-200 bg-white p-4">
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">
+            Contacts by lead source
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {breakdown.map((b) => (
+              <span
+                key={b.source}
+                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700"
+              >
+                {sourceLabel(b.source)}
+                <span className="font-semibold text-slate-900">{b.count}</span>
+              </span>
+            ))}
+          </div>
+        </div>
       )}
 
       {creating && (

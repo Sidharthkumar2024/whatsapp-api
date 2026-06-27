@@ -68,6 +68,26 @@ export async function countMatches(tenantId: string, sources: string[]): Promise
   return prisma.contact.count({ where });
 }
 
+export interface SourceBucket {
+  source: string;
+  count: number;
+}
+
+/** Contacts grouped by lead source (null → UNKNOWN), highest count first. */
+export async function getSourceBreakdown(tenantId: string): Promise<SourceBucket[]> {
+  // Prisma's groupBy overloads are finicky without orderBy; cast the call to
+  // sidestep the union resolution (the shape we read back is stable).
+  const groupBy = prisma.contact.groupBy as unknown as (args: {
+    by: ["source"];
+    where: { tenantId: string };
+    _count: { _all: true };
+  }) => Promise<Array<{ source: string | null; _count: { _all: number } }>>;
+  const rows = await groupBy({ by: ["source"], where: { tenantId }, _count: { _all: true } });
+  return rows
+    .map((r) => ({ source: r.source ?? "UNKNOWN", count: r._count._all }))
+    .sort((a, b) => b.count - a.count);
+}
+
 async function toPublic(tenantId: string, row: SegmentRow): Promise<SegmentPublic> {
   return {
     id: row.id,

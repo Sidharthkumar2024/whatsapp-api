@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   count: vi.fn(),
+  groupBy: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -18,7 +19,7 @@ vi.mock("@nexaflow/db", () => ({
       update: mocks.update,
       delete: mocks.remove,
     },
-    contact: { count: mocks.count },
+    contact: { count: mocks.count, groupBy: mocks.groupBy },
   },
 }));
 
@@ -26,6 +27,7 @@ import {
   countMatches,
   createSegment,
   getSegment,
+  getSourceBreakdown,
   normalizeSources,
   updateSegment,
 } from "./contactSegment.service";
@@ -93,5 +95,21 @@ describe("createSegment / updateSegment / getSegment", () => {
     mocks.update.mockImplementation((a: { data: Record<string, unknown> }) => dbSegment(a.data));
     const seg = await updateSegment("t1", "s1", { sources: ["website", "WEBSITE", "x"] });
     expect(seg.sources).toEqual(["WEBSITE"]);
+  });
+});
+
+describe("getSourceBreakdown", () => {
+  it("maps null source to UNKNOWN and sorts by count desc", async () => {
+    mocks.groupBy.mockResolvedValue([
+      { source: "WHATSAPP", _count: { _all: 3 } },
+      { source: null, _count: { _all: 9 } },
+      { source: "META_ADS", _count: { _all: 5 } },
+    ]);
+    const breakdown = await getSourceBreakdown("t1");
+    expect(breakdown).toEqual([
+      { source: "UNKNOWN", count: 9 },
+      { source: "META_ADS", count: 5 },
+      { source: "WHATSAPP", count: 3 },
+    ]);
   });
 });
