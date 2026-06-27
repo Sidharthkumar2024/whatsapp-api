@@ -1,0 +1,51 @@
+import { afterAll, describe, expect, it } from "vitest";
+import os from "node:os";
+import path from "node:path";
+import { promises as fs } from "node:fs";
+import { contentTypeForExt, extFromName, readMedia, storeMedia } from "./mediaStorage";
+
+const SCRATCH = path.join(os.tmpdir(), `media-test-${process.pid}`);
+process.env.MEDIA_STORAGE_DIR = SCRATCH;
+
+afterAll(async () => {
+  await fs.rm(SCRATCH, { recursive: true, force: true });
+});
+
+describe("extFromName", () => {
+  it("extracts a lowercased extension, defaulting to bin", () => {
+    expect(extFromName("photo.PNG")).toBe("png");
+    expect(extFromName("a.b.mp4")).toBe("mp4");
+    expect(extFromName("noext")).toBe("bin");
+  });
+});
+
+describe("contentTypeForExt", () => {
+  it("maps known extensions and falls back to octet-stream", () => {
+    expect(contentTypeForExt("png")).toBe("image/png");
+    expect(contentTypeForExt("pdf")).toBe("application/pdf");
+    expect(contentTypeForExt("xyz")).toBe("application/octet-stream");
+  });
+});
+
+describe("storeMedia / readMedia", () => {
+  it("rejects a path-traversal tenantId", async () => {
+    await expect(
+      storeMedia({ tenantId: "../etc", ext: "png", buffer: Buffer.from("x") }),
+    ).rejects.toThrow(/Invalid tenantId/);
+  });
+
+  it("rejects a path-traversal fileName on read", async () => {
+    await expect(readMedia({ tenantId: "t1", fileName: "../../secret" })).rejects.toThrow(
+      /Invalid fileName/,
+    );
+  });
+
+  it("stores a file and reads it back with a public url", async () => {
+    const buffer = Buffer.from("hello-bytes");
+    const stored = await storeMedia({ tenantId: "t1", ext: "png", buffer });
+    expect(stored.url).toBe(`/api/v1/media/file/t1/${stored.fileName}`);
+    expect(stored.sizeBytes).toBe(buffer.length);
+    const back = await readMedia({ tenantId: "t1", fileName: stored.fileName });
+    expect(back.equals(buffer)).toBe(true);
+  });
+});
