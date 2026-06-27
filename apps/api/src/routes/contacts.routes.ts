@@ -31,6 +31,7 @@ const listSchema = z.object({
   search: z.string().trim().min(1).max(80).optional(),
   tag: z.string().trim().optional(),
   optedOut: z.coerce.boolean().optional(),
+  source: z.enum(LEAD_SOURCES).optional(),
 });
 
 const createSchema = z.object({
@@ -89,6 +90,7 @@ router.get("/", requirePermission(Permissions.CONTACT_READ), async (req: Request
     }
     if (q.tag) where.tags = { has: q.tag };
     if (typeof q.optedOut === "boolean") where.optedOut = q.optedOut;
+    if (q.source) where.source = q.source;
 
     const [total, items] = await prisma.$transaction([
       prisma.contact.count({ where }),
@@ -142,6 +144,7 @@ router.get(
         "phoneNumber",
         "email",
         "tags",
+        "source",
         "lifecycleStage",
         "optedOut",
         "aiScore",
@@ -158,6 +161,7 @@ router.get(
             csvEscape(c.phoneNumber),
             csvEscape(c.email),
             csvEscape(c.tags.join("|")),
+            csvEscape(c.source ?? ""),
             csvEscape(c.lifecycleStage),
             csvEscape(c.optedOut ? "true" : "false"),
             csvEscape(c.aiScore?.toString() ?? ""),

@@ -40,8 +40,24 @@ interface Contact {
   optedOut: boolean;
   optedOutAt: string | null;
   lifecycleStage: LifecycleStage;
+  source: string | null;
   createdAt: string;
 }
+
+const SOURCE_LABELS: Record<string, string> = {
+  WEBSITE: "Website",
+  META_ADS: "Meta Ads",
+  INSTAGRAM_ADS: "Instagram Ads",
+  WEBSITE_FORM: "Website Form",
+  WEBSITE_CHATBOT: "Website Chatbot",
+  AI_CALLING: "AI Calling",
+  EMAIL_MARKETING: "Email Marketing",
+  SMS_MARKETING: "SMS Marketing",
+  WHATSAPP: "WhatsApp",
+  MANUAL: "Manual",
+  IMPORT: "Import",
+  API: "API",
+};
 
 export default function ContactsPage() {
   const { user, loading, signOut } = useAuth({
@@ -52,10 +68,12 @@ export default function ContactsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState("");
 
   async function refresh() {
     try {
-      const list = await api.get<Contact[]>("/api/v1/contacts?limit=100");
+      const qs = sourceFilter ? `&source=${encodeURIComponent(sourceFilter)}` : "";
+      const list = await api.get<Contact[]>(`/api/v1/contacts?limit=100${qs}`);
       setContacts(list);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to load");
@@ -64,7 +82,7 @@ export default function ContactsPage() {
 
   useEffect(() => {
     if (user) refresh();
-  }, [user]);
+  }, [user, sourceFilter]);
 
   async function setStage(contactId: string, stage: LifecycleStage) {
     try {
@@ -121,6 +139,19 @@ export default function ContactsPage() {
           <p className="text-sm text-slate-500">{contacts.length} total</p>
         </div>
         <div className="flex gap-2">
+          <select
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+            title="Filter by lead source"
+          >
+            <option value="">All sources</option>
+            {Object.entries(SOURCE_LABELS).map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
           {user.role !== "AGENT" && (
             <button
               onClick={downloadCsv}
@@ -172,6 +203,7 @@ export default function ContactsPage() {
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">Phone</th>
               <th className="px-4 py-3">Stage</th>
+              <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Tags</th>
               <th className="px-4 py-3">Opt-out</th>
               <th className="px-4 py-3">Created</th>
@@ -208,6 +240,15 @@ export default function ContactsPage() {
                     >
                       {STAGE_LABELS[c.lifecycleStage]}
                     </span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  {c.source ? (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                      {SOURCE_LABELS[c.source] ?? c.source}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">—</span>
                   )}
                 </td>
                 <td className="px-4 py-3">
