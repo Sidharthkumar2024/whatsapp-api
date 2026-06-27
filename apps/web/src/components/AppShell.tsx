@@ -39,6 +39,7 @@ import {
   LogOut,
   MapPin,
   Megaphone,
+  Instagram,
   Menu,
   MessageSquare,
   Package,
@@ -189,6 +190,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: Megaphone,
         roles: BUSINESS_ROLES,
         activeRoutes: ["/sms"],
+      },
+      {
+        href: "/instagram",
+        label: "Instagram",
+        icon: Instagram,
+        roles: BUSINESS_ROLES,
+        activeRoutes: ["/instagram"],
       },
       {
         href: "/qr-codes",

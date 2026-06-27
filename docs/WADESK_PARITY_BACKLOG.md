@@ -24,9 +24,9 @@ Built one verified vertical slice per `code`. Check off as shipped.
 ## Channels — inbound lead capture
 - [x] **Chat Widget** — generate + embed a WhatsApp chat widget on a website. *(shipped)*
 - [ ] **Website builder (no-code)** — landing-page builder for ads (CTA buttons).
-- [ ] **Instagram link** — connect an Instagram account.
-- [ ] **Instagram DM bot (AI)** — auto-reply to Instagram DMs.
-- [ ] **Instagram comment → DM** — DM users who comment on a post.
+- [x] **Instagram link** — connect an Instagram account. *(shipped)*
+- [x] **Instagram DM bot (AI)** — auto-reply to Instagram DMs. *(shipped — keyword rules)*
+- [x] **Instagram comment → DM** — DM users who comment on a post. *(shipped — rule replyVia=DM on COMMENT trigger)*
 - [ ] **Social account connect + post scheduling** — FB / IG / LinkedIn / X /
       YouTube / TikTok; schedule + publish posts.
 

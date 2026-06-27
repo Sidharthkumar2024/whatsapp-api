@@ -4850,3 +4850,35 @@ model AgentTask {
   @@index([tenantId, status])
   @@index([assigneeId])
 }
+
+// Instagram connection (per tenant) for the DM bot + comment automation.
+model InstagramAccount {
+  id          String    @id @default(cuid())
+  tenantId    String    @unique
+  igUserId    String?
+  username    String?
+  pageId      String?
+  accessToken String?
+  connected   Boolean   @default(false)
+  connectedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// Keyword auto-reply rules: DM bot, comment replies, and comment→DM.
+model InstagramAutoReply {
+  id           String   @id @default(cuid())
+  tenantId     String
+  name         String
+  trigger      String   @default("DM") // DM | COMMENT (what fires the rule)
+  replyVia     String   @default("DM") // DM | COMMENT (where the reply goes)
+  matchType    String   @default("CONTAINS") // CONTAINS | EXACT | ANY
+  keywords     String[]
+  responseText String
+  enabled      Boolean  @default(true)
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([tenantId])
+}
