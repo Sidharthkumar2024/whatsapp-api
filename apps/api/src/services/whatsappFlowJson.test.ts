@@ -77,4 +77,24 @@ describe("buildFlowJson", () => {
       payload: { q_1: "${form.q_1}", q_2: "${form.q_2}" },
     });
   });
+
+  it("maps phone/password to TextInput and caption to a display-only TextCaption", () => {
+    const flow = buildFlowJson({
+      name: "Mix",
+      questions: [
+        q({ id: "p", type: "PHONE" }),
+        q({ id: "pw", type: "PASSWORD" }),
+        q({ id: "c", type: "CAPTION", label: "Fine print" }),
+      ],
+    });
+    const kids = flow.screens[0].layout.children;
+    expect(kids[0]).toMatchObject({ type: "TextInput", "input-type": "phone", name: "q_p" });
+    expect(kids[1]).toMatchObject({ type: "TextInput", "input-type": "password" });
+    expect(kids[2]).toMatchObject({ type: "TextCaption", text: "Fine print" });
+    // caption has no name → excluded from the submit payload
+    const footer = kids[kids.length - 1] as Record<string, unknown>;
+    const payload = (footer["on-click-action"] as { payload: Record<string, string> }).payload;
+    expect(payload).toHaveProperty("q_p");
+    expect(payload).not.toHaveProperty("q_c");
+  });
 });

@@ -1,7 +1,7 @@
 "use client";
 
-// WhatsApp Forms — a Google-Form-style builder. Build an ordered list of
-// questions, then publish (maps to a Meta WhatsApp Flow in a later slice).
+// WhatsApp Forms — a Google-Form-style builder with a grouped component palette
+// and a live WhatsApp-chat preview. Publishing maps to a Meta WhatsApp Flow.
 
 import { useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -16,7 +16,10 @@ type QType =
   | "DROPDOWN"
   | "DATE"
   | "NUMBER"
-  | "EMAIL";
+  | "EMAIL"
+  | "PHONE"
+  | "PASSWORD"
+  | "CAPTION";
 
 interface Question {
   id: string;
@@ -35,17 +38,25 @@ interface Form {
 }
 
 const TYPE_LABELS: Record<QType, string> = {
-  SHORT_ANSWER: "Short answer",
-  PARAGRAPH: "Paragraph",
-  MULTIPLE_CHOICE: "Multiple choice",
-  CHECKBOXES: "Checkboxes",
+  SHORT_ANSWER: "Text input",
+  EMAIL: "Email",
+  PHONE: "Phone",
+  NUMBER: "Number",
+  PASSWORD: "Password",
+  PARAGRAPH: "Text area",
+  CAPTION: "Caption",
+  MULTIPLE_CHOICE: "Single choice",
+  CHECKBOXES: "Multiple choice",
   DROPDOWN: "Dropdown",
   DATE: "Date",
-  NUMBER: "Number",
-  EMAIL: "Email",
 };
-const TYPES = Object.keys(TYPE_LABELS) as QType[];
+const TYPE_GROUPS: { label: string; types: QType[] }[] = [
+  { label: "Input fields", types: ["SHORT_ANSWER", "EMAIL", "PHONE", "NUMBER", "PASSWORD"] },
+  { label: "Multi-line & rich", types: ["PARAGRAPH", "CAPTION"] },
+  { label: "Selection", types: ["MULTIPLE_CHOICE", "CHECKBOXES", "DROPDOWN", "DATE"] },
+];
 const CHOICE: QType[] = ["MULTIPLE_CHOICE", "CHECKBOXES", "DROPDOWN"];
+const DISPLAY: QType[] = ["CAPTION"];
 
 function uid() {
   return Math.random().toString(36).slice(2, 10);
@@ -96,7 +107,6 @@ export default function WhatsAppFormsPage() {
     }
   }
 
-  // --- builder mutations (operate on `editing`) ---
   function patchForm(p: Partial<Form>) {
     setEditing((f) => (f ? { ...f, ...p } : f));
   }
@@ -107,7 +117,13 @@ export default function WhatsAppFormsPage() {
             ...f,
             questions: [
               ...f.questions,
-              { id: uid(), type, label: "", required: false, ...(CHOICE.includes(type) ? { options: ["Option 1"] } : {}) },
+              {
+                id: uid(),
+                type,
+                label: "",
+                required: false,
+                ...(CHOICE.includes(type) ? { options: ["Option 1"] } : {}),
+              },
             ],
           }
         : f,
@@ -217,7 +233,7 @@ export default function WhatsAppFormsPage() {
                     {f.status === "PUBLISHED" ? "Published" : "Draft"}
                   </span>
                 </div>
-                <p className="mt-1 text-sm text-slate-500">{f.questions.length} questions</p>
+                <p className="mt-1 text-sm text-slate-500">{f.questions.length} fields</p>
                 <div className="mt-3 flex items-center gap-3 text-xs">
                   <button onClick={() => setEditing(f)} className="text-emerald-700 hover:underline">
                     Edit
@@ -236,7 +252,7 @@ export default function WhatsAppFormsPage() {
           </div>
         </>
       ) : (
-        <div className="mx-auto max-w-2xl">
+        <div>
           <div className="mb-4 flex items-center justify-between">
             <button onClick={() => setEditing(null)} className="text-sm text-slate-500 hover:underline">
               ← All forms
@@ -265,119 +281,178 @@ export default function WhatsAppFormsPage() {
             </div>
           </div>
 
-          {/* form header card */}
-          <div className="mb-4 rounded-lg border-t-4 border-t-emerald-600 border border-slate-200 bg-white p-5">
-            <input
-              value={editing.name}
-              onChange={(e) => patchForm({ name: e.target.value })}
-              placeholder="Form title"
-              className="block w-full border-0 border-b border-transparent px-0 text-xl font-semibold text-slate-900 focus:border-slate-300 focus:outline-none focus:ring-0"
-            />
-            <input
-              value={editing.description ?? ""}
-              onChange={(e) => patchForm({ description: e.target.value })}
-              placeholder="Form description (optional)"
-              className="mt-2 block w-full border-0 border-b border-transparent px-0 text-sm text-slate-500 focus:border-slate-300 focus:outline-none focus:ring-0"
-            />
-          </div>
-
-          {/* questions */}
-          {editing.questions.map((q, i) => (
-            <div key={q.id} className="mb-3 rounded-lg border border-slate-200 bg-white p-4">
-              <div className="flex gap-3">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr),340px]">
+            {/* builder column */}
+            <div className="min-w-0">
+              <div className="mb-4 rounded-lg border border-slate-200 border-t-4 border-t-emerald-600 bg-white p-5">
                 <input
-                  value={q.label}
-                  onChange={(e) => patchQuestion(i, { label: e.target.value })}
-                  placeholder={`Question ${i + 1}`}
-                  className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  value={editing.name}
+                  onChange={(e) => patchForm({ name: e.target.value })}
+                  placeholder="Form title"
+                  className="block w-full border-0 border-b border-transparent px-0 text-xl font-semibold text-slate-900 focus:border-slate-300 focus:outline-none focus:ring-0"
                 />
-                <select
-                  value={q.type}
-                  onChange={(e) => changeType(i, e.target.value as QType)}
-                  className="w-40 shrink-0 rounded-md border border-slate-300 px-2 py-2 text-sm"
-                >
-                  {TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {TYPE_LABELS[t]}
-                    </option>
-                  ))}
-                </select>
+                <input
+                  value={editing.description ?? ""}
+                  onChange={(e) => patchForm({ description: e.target.value })}
+                  placeholder="Form description (optional)"
+                  className="mt-2 block w-full border-0 border-b border-transparent px-0 text-sm text-slate-500 focus:border-slate-300 focus:outline-none focus:ring-0"
+                />
               </div>
 
-              {CHOICE.includes(q.type) && (
-                <div className="mt-3 space-y-2 pl-1">
-                  {(q.options ?? []).map((opt, oi) => (
-                    <div key={oi} className="flex items-center gap-2">
-                      <span className="text-slate-400">•</span>
-                      <input
-                        value={opt}
-                        onChange={(e) =>
-                          patchQuestion(i, {
-                            options: (q.options ?? []).map((o, idx) => (idx === oi ? e.target.value : o)),
-                          })
-                        }
-                        className="flex-1 rounded-md border border-slate-200 px-2 py-1 text-sm"
-                      />
+              {editing.questions.map((q, i) => (
+                <div key={q.id} className="mb-3 rounded-lg border border-slate-200 bg-white p-4">
+                  <div className="flex gap-3">
+                    <input
+                      value={q.label}
+                      onChange={(e) => patchQuestion(i, { label: e.target.value })}
+                      placeholder={DISPLAY.includes(q.type) ? "Caption text" : `Question ${i + 1}`}
+                      className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    />
+                    <select
+                      value={q.type}
+                      onChange={(e) => changeType(i, e.target.value as QType)}
+                      className="w-40 shrink-0 rounded-md border border-slate-300 px-2 py-2 text-sm"
+                    >
+                      {TYPE_GROUPS.map((g) => (
+                        <optgroup key={g.label} label={g.label}>
+                          {g.types.map((t) => (
+                            <option key={t} value={t}>
+                              {TYPE_LABELS[t]}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
+
+                  {CHOICE.includes(q.type) && (
+                    <div className="mt-3 space-y-2 pl-1">
+                      {(q.options ?? []).map((opt, oi) => (
+                        <div key={oi} className="flex items-center gap-2">
+                          <span className="text-slate-400">•</span>
+                          <input
+                            value={opt}
+                            onChange={(e) =>
+                              patchQuestion(i, {
+                                options: (q.options ?? []).map((o, idx) => (idx === oi ? e.target.value : o)),
+                              })
+                            }
+                            className="flex-1 rounded-md border border-slate-200 px-2 py-1 text-sm"
+                          />
+                          <button
+                            onClick={() =>
+                              patchQuestion(i, { options: (q.options ?? []).filter((_, idx) => idx !== oi) })
+                            }
+                            className="text-xs text-red-600 hover:underline"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
                       <button
                         onClick={() =>
-                          patchQuestion(i, { options: (q.options ?? []).filter((_, idx) => idx !== oi) })
+                          patchQuestion(i, {
+                            options: [...(q.options ?? []), `Option ${(q.options?.length ?? 0) + 1}`],
+                          })
                         }
-                        className="text-xs text-red-600 hover:underline"
+                        className="text-xs font-medium text-emerald-700 hover:underline"
                       >
-                        ✕
+                        + Add option
                       </button>
                     </div>
-                  ))}
-                  <button
-                    onClick={() => patchQuestion(i, { options: [...(q.options ?? []), `Option ${(q.options?.length ?? 0) + 1}`] })}
-                    className="text-xs font-medium text-emerald-700 hover:underline"
-                  >
-                    + Add option
-                  </button>
-                </div>
-              )}
+                  )}
 
-              <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={q.required}
-                    onChange={(e) => patchQuestion(i, { required: e.target.checked })}
-                    className="rounded border-slate-300"
-                  />
-                  Required
-                </label>
-                <div className="flex items-center gap-3">
-                  <button onClick={() => moveQuestion(i, -1)} disabled={i === 0} className="hover:underline disabled:opacity-30">
-                    ↑
-                  </button>
-                  <button
-                    onClick={() => moveQuestion(i, 1)}
-                    disabled={i === editing.questions.length - 1}
-                    className="hover:underline disabled:opacity-30"
-                  >
-                    ↓
-                  </button>
-                  <button onClick={() => removeQuestion(i)} className="text-red-600 hover:underline">
-                    Delete
-                  </button>
+                  <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+                    {DISPLAY.includes(q.type) ? (
+                      <span className="text-slate-400">Display text — not collected</span>
+                    ) : (
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={q.required}
+                          onChange={(e) => patchQuestion(i, { required: e.target.checked })}
+                          className="rounded border-slate-300"
+                        />
+                        Required
+                      </label>
+                    )}
+                    <div className="flex items-center gap-3">
+                      <button onClick={() => moveQuestion(i, -1)} disabled={i === 0} className="hover:underline disabled:opacity-30">
+                        ↑
+                      </button>
+                      <button
+                        onClick={() => moveQuestion(i, 1)}
+                        disabled={i === editing.questions.length - 1}
+                        className="hover:underline disabled:opacity-30"
+                      >
+                        ↓
+                      </button>
+                      <button onClick={() => removeQuestion(i)} className="text-red-600 hover:underline">
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {/* grouped component palette */}
+              <div className="rounded-lg border border-dashed border-slate-300 bg-white p-3">
+                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Add a field</p>
+                <div className="space-y-3">
+                  {TYPE_GROUPS.map((g) => (
+                    <div key={g.label}>
+                      <p className="mb-1 text-[11px] uppercase tracking-wide text-slate-400">{g.label}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {g.types.map((t) => (
+                          <button
+                            key={t}
+                            onClick={() => addQuestion(t)}
+                            className="rounded-md border border-slate-200 px-3 py-1.5 text-xs text-slate-700 hover:border-emerald-400 hover:bg-emerald-50"
+                          >
+                            + {TYPE_LABELS[t]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
-          ))}
 
-          {/* add-question bar */}
-          <div className="rounded-lg border border-dashed border-slate-300 bg-white p-3">
-            <div className="flex flex-wrap gap-2">
-              {TYPES.map((t) => (
-                <button
-                  key={t}
-                  onClick={() => addQuestion(t)}
-                  className="rounded-md border border-slate-200 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
-                >
-                  + {TYPE_LABELS[t]}
-                </button>
-              ))}
+            {/* live WhatsApp preview */}
+            <div>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">● Live preview</p>
+              <div className="overflow-hidden rounded-xl border border-slate-300 shadow-sm lg:sticky lg:top-4">
+                <div className="flex items-center gap-2 bg-emerald-600 px-3 py-2 text-white">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-sm font-bold">
+                    W
+                  </div>
+                  <div className="leading-tight">
+                    <div className="text-sm font-semibold">{editing.name || "WhatsApp Business"}</div>
+                    <div className="text-[10px] opacity-80">online</div>
+                  </div>
+                </div>
+                <div className="space-y-2 bg-[#e5ddd5] p-3">
+                  <div className="max-w-[85%] rounded-lg rounded-tl-none bg-white p-2 text-sm text-slate-700 shadow-sm">
+                    {editing.description || "Hi! Please fill out the form below."}
+                  </div>
+                  <div className="rounded-lg bg-white p-3 shadow-sm">
+                    <p className="mb-2 text-sm font-semibold text-slate-900">{editing.name || "Form"}</p>
+                    {editing.questions.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-slate-400">Add fields to preview</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {editing.questions.map((q) => (
+                          <PreviewField key={q.id} q={q} />
+                        ))}
+                        <button className="mt-1 w-full rounded-md bg-emerald-600 py-1.5 text-xs font-semibold text-white">
+                          Submit
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -408,5 +483,53 @@ export default function WhatsAppFormsPage() {
         </div>
       )}
     </DashboardShell>
+  );
+}
+
+// One field as it would render inside the WhatsApp form card.
+function PreviewField({ q }: { q: Question }) {
+  const label = q.label || "Untitled";
+  if (q.type === "CAPTION") {
+    return <p className="text-xs text-slate-400">{q.label || "Caption text"}</p>;
+  }
+  const head = (
+    <p className="mb-1 text-xs font-medium text-slate-700">
+      {label}
+      {q.required && <span className="text-red-500"> *</span>}
+    </p>
+  );
+  const box = (text: string) => (
+    <div className="rounded border border-slate-200 px-2 py-1 text-xs text-slate-400">{text}</div>
+  );
+  if (q.type === "MULTIPLE_CHOICE" || q.type === "CHECKBOXES") {
+    return (
+      <div>
+        {head}
+        <div className="space-y-1">
+          {(q.options ?? []).map((o, i) => (
+            <div key={i} className="flex items-center gap-2 text-xs text-slate-600">
+              <span
+                className={`inline-block h-3 w-3 border border-slate-300 ${
+                  q.type === "CHECKBOXES" ? "rounded-sm" : "rounded-full"
+                }`}
+              />
+              {o}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div>
+      {head}
+      {q.type === "PARAGRAPH"
+        ? box("Long answer…")
+        : q.type === "DROPDOWN"
+          ? box("Select…  ▾")
+          : q.type === "DATE"
+            ? box("dd / mm / yyyy")
+            : box(q.placeholder || (q.type === "PASSWORD" ? "••••••" : "Type here…"))}
+    </div>
   );
 }

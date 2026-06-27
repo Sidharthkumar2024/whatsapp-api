@@ -28,10 +28,17 @@ function componentFor(q: FormQuestion): Record<string, unknown> | null {
       return { type: "TextInput", "input-type": "email", ...base };
     case "NUMBER":
       return { type: "TextInput", "input-type": "number", ...base };
+    case "PHONE":
+      return { type: "TextInput", "input-type": "phone", ...base };
+    case "PASSWORD":
+      return { type: "TextInput", "input-type": "password", ...base };
     case "PARAGRAPH":
       return { type: "TextArea", ...base };
     case "DATE":
       return { type: "DatePicker", ...base };
+    case "CAPTION":
+      // Display-only: no name → not collected in the submit payload.
+      return { type: "TextCaption", text: q.label || "" };
     case "MULTIPLE_CHOICE":
       return { type: "RadioButtonsGroup", ...base, "data-source": dataSource(q.options) };
     case "CHECKBOXES":
@@ -64,14 +71,16 @@ export function buildFlowJson(form: {
   if (form.description?.trim()) {
     children.push({ type: "TextBody", text: form.description.trim() });
   }
-  for (const q of form.questions) {
-    const c = componentFor(q);
-    if (c) children.push(c);
-  }
+  // Build components once; only input components (those with a `name`) are
+  // collected back in the submit payload — display-only ones (TextCaption) are not.
   const payload: Record<string, string> = {};
   for (const q of form.questions) {
-    const n = fieldName(q.id);
-    payload[n] = `\${form.${n}}`;
+    const c = componentFor(q);
+    if (!c) continue;
+    children.push(c);
+    if (typeof c.name === "string") {
+      payload[c.name] = `\${form.${c.name}}`;
+    }
   }
   children.push({
     type: "Footer",

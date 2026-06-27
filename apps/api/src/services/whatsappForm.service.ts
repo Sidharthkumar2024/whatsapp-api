@@ -10,18 +10,23 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 // =====================================================================
 
 export const FORM_QUESTION_TYPES = [
-  "SHORT_ANSWER", // → Flow TextInput
+  "SHORT_ANSWER", // → Flow TextInput (text)
   "PARAGRAPH", // → TextArea
-  "MULTIPLE_CHOICE", // → RadioButtonsGroup
-  "CHECKBOXES", // → CheckboxGroup
+  "MULTIPLE_CHOICE", // → RadioButtonsGroup (single choice)
+  "CHECKBOXES", // → CheckboxGroup (multiple choice)
   "DROPDOWN", // → Dropdown
   "DATE", // → DatePicker
-  "NUMBER",
-  "EMAIL",
+  "NUMBER", // → TextInput (number)
+  "EMAIL", // → TextInput (email)
+  "PHONE", // → TextInput (phone)
+  "PASSWORD", // → TextInput (password)
+  "CAPTION", // → TextCaption (display-only, no input)
 ] as const;
 export type FormQuestionType = (typeof FORM_QUESTION_TYPES)[number];
 
 const CHOICE_TYPES: FormQuestionType[] = ["MULTIPLE_CHOICE", "CHECKBOXES", "DROPDOWN"];
+/** Display-only components (no input value, no required flag). */
+export const DISPLAY_TYPES: FormQuestionType[] = ["CAPTION"];
 const MAX_QUESTIONS = 50;
 const MAX_OPTIONS = 20;
 
