@@ -1,0 +1,370 @@
+"use client";
+
+// WhatsApp Forms — a Google-Form-style builder. Build an ordered list of
+// questions, then publish (maps to a Meta WhatsApp Flow in a later slice).
+
+import { useEffect, useState } from "react";
+import { useAuth } from "../../src/hooks/useAuth";
+import { DashboardShell } from "../../src/components/DashboardShell";
+import { api, ApiClientError } from "../../src/lib/api";
+
+type QType =
+  | "SHORT_ANSWER"
+  | "PARAGRAPH"
+  | "MULTIPLE_CHOICE"
+  | "CHECKBOXES"
+  | "DROPDOWN"
+  | "DATE"
+  | "NUMBER"
+  | "EMAIL";
+
+interface Question {
+  id: string;
+  type: QType;
+  label: string;
+  required: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+interface Form {
+  id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  questions: Question[];
+}
+
+const TYPE_LABELS: Record<QType, string> = {
+  SHORT_ANSWER: "Short answer",
+  PARAGRAPH: "Paragraph",
+  MULTIPLE_CHOICE: "Multiple choice",
+  CHECKBOXES: "Checkboxes",
+  DROPDOWN: "Dropdown",
+  DATE: "Date",
+  NUMBER: "Number",
+  EMAIL: "Email",
+};
+const TYPES = Object.keys(TYPE_LABELS) as QType[];
+const CHOICE: QType[] = ["MULTIPLE_CHOICE", "CHECKBOXES", "DROPDOWN"];
+
+function uid() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+export default function WhatsAppFormsPage() {
+  const { user, features, loading, signOut } = useAuth({
+    required: true,
+    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+  });
+  const [forms, setForms] = useState<Form[]>([]);
+  const [editing, setEditing] = useState<Form | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [ok, setOk] = useState<string | null>(null);
+
+  async function refresh() {
+    try {
+      setErr(null);
+      setForms(await api.get<Form[]>("/api/v1/whatsapp-forms"));
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to load forms.");
+    }
+  }
+  useEffect(() => {
+    if (user) void refresh();
+  }, [user]);
+
+  async function createForm() {
+    try {
+      const f = await api.post<Form>("/api/v1/whatsapp-forms", { name: "Untitled form", questions: [] });
+      setEditing(f);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to create form.");
+    }
+  }
+
+  async function remove(id: string) {
+    if (!confirm("Delete this form?")) return;
+    try {
+      await api.delete(`/api/v1/whatsapp-forms/${id}`);
+      if (editing?.id === id) setEditing(null);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to delete the form.");
+    }
+  }
+
+  // --- builder mutations (operate on `editing`) ---
+  function patchForm(p: Partial<Form>) {
+    setEditing((f) => (f ? { ...f, ...p } : f));
+  }
+  function addQuestion(type: QType) {
+    setEditing((f) =>
+      f
+        ? {
+            ...f,
+            questions: [
+              ...f.questions,
+              { id: uid(), type, label: "", required: false, ...(CHOICE.includes(type) ? { options: ["Option 1"] } : {}) },
+            ],
+          }
+        : f,
+    );
+  }
+  function patchQuestion(i: number, p: Partial<Question>) {
+    setEditing((f) =>
+      f ? { ...f, questions: f.questions.map((q, idx) => (idx === i ? { ...q, ...p } : q)) } : f,
+    );
+  }
+  function moveQuestion(i: number, dir: -1 | 1) {
+    setEditing((f) => {
+      if (!f) return f;
+      const j = i + dir;
+      if (j < 0 || j >= f.questions.length) return f;
+      const qs = [...f.questions];
+      [qs[i], qs[j]] = [qs[j], qs[i]];
+      return { ...f, questions: qs };
+    });
+  }
+  function removeQuestion(i: number) {
+    setEditing((f) => (f ? { ...f, questions: f.questions.filter((_, idx) => idx !== i) } : f));
+  }
+  function changeType(i: number, type: QType) {
+    patchQuestion(i, {
+      type,
+      options: CHOICE.includes(type) ? editing?.questions[i].options ?? ["Option 1"] : undefined,
+    });
+  }
+
+  async function save(publish = false) {
+    if (!editing) return;
+    setErr(null);
+    setOk(null);
+    setBusy(true);
+    try {
+      const saved = await api.patch<Form>(`/api/v1/whatsapp-forms/${editing.id}`, {
+        name: editing.name,
+        description: editing.description || undefined,
+        questions: editing.questions,
+      });
+      if (publish) {
+        const pub = await api.post<Form>(`/api/v1/whatsapp-forms/${editing.id}/publish`, {});
+        setEditing(pub);
+        setOk("Form published.");
+      } else {
+        setEditing(saved);
+        setOk("Saved.");
+      }
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to save the form.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+
+  return (
+    <DashboardShell user={user} features={features} signOut={signOut}>
+      {err && (
+        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+      )}
+      {ok && (
+        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+          {ok}
+        </div>
+      )}
+
+      {!editing ? (
+        <>
+          <header className="mb-6 flex items-start justify-between">
+            <div>
+              <h1 className="text-2xl font-semibold text-slate-950">WhatsApp Forms</h1>
+              <p className="max-w-2xl text-sm text-slate-500">
+                Build interactive forms (like Google Forms) that customers fill out inside WhatsApp.
+              </p>
+            </div>
+            <button
+              onClick={createForm}
+              className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              New form
+            </button>
+          </header>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {forms.map((f) => (
+              <div key={f.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-medium text-slate-900">{f.name}</h3>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                      f.status === "PUBLISHED" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    {f.status === "PUBLISHED" ? "Published" : "Draft"}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-slate-500">{f.questions.length} questions</p>
+                <div className="mt-3 flex items-center gap-3 text-xs">
+                  <button onClick={() => setEditing(f)} className="text-emerald-700 hover:underline">
+                    Edit
+                  </button>
+                  <button onClick={() => remove(f.id)} className="text-red-600 hover:underline">
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+            {forms.length === 0 && (
+              <div className="col-span-full rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
+                No forms yet. Create one to collect structured replies inside WhatsApp.
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="mx-auto max-w-2xl">
+          <div className="mb-4 flex items-center justify-between">
+            <button onClick={() => setEditing(null)} className="text-sm text-slate-500 hover:underline">
+              ← All forms
+            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => save(false)}
+                disabled={busy}
+                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                Save draft
+              </button>
+              <button
+                onClick={() => save(true)}
+                disabled={busy}
+                className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                Publish
+              </button>
+            </div>
+          </div>
+
+          {/* form header card */}
+          <div className="mb-4 rounded-lg border-t-4 border-t-emerald-600 border border-slate-200 bg-white p-5">
+            <input
+              value={editing.name}
+              onChange={(e) => patchForm({ name: e.target.value })}
+              placeholder="Form title"
+              className="block w-full border-0 border-b border-transparent px-0 text-xl font-semibold text-slate-900 focus:border-slate-300 focus:outline-none focus:ring-0"
+            />
+            <input
+              value={editing.description ?? ""}
+              onChange={(e) => patchForm({ description: e.target.value })}
+              placeholder="Form description (optional)"
+              className="mt-2 block w-full border-0 border-b border-transparent px-0 text-sm text-slate-500 focus:border-slate-300 focus:outline-none focus:ring-0"
+            />
+          </div>
+
+          {/* questions */}
+          {editing.questions.map((q, i) => (
+            <div key={q.id} className="mb-3 rounded-lg border border-slate-200 bg-white p-4">
+              <div className="flex gap-3">
+                <input
+                  value={q.label}
+                  onChange={(e) => patchQuestion(i, { label: e.target.value })}
+                  placeholder={`Question ${i + 1}`}
+                  className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <select
+                  value={q.type}
+                  onChange={(e) => changeType(i, e.target.value as QType)}
+                  className="w-40 shrink-0 rounded-md border border-slate-300 px-2 py-2 text-sm"
+                >
+                  {TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {TYPE_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {CHOICE.includes(q.type) && (
+                <div className="mt-3 space-y-2 pl-1">
+                  {(q.options ?? []).map((opt, oi) => (
+                    <div key={oi} className="flex items-center gap-2">
+                      <span className="text-slate-400">•</span>
+                      <input
+                        value={opt}
+                        onChange={(e) =>
+                          patchQuestion(i, {
+                            options: (q.options ?? []).map((o, idx) => (idx === oi ? e.target.value : o)),
+                          })
+                        }
+                        className="flex-1 rounded-md border border-slate-200 px-2 py-1 text-sm"
+                      />
+                      <button
+                        onClick={() =>
+                          patchQuestion(i, { options: (q.options ?? []).filter((_, idx) => idx !== oi) })
+                        }
+                        className="text-xs text-red-600 hover:underline"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    onClick={() => patchQuestion(i, { options: [...(q.options ?? []), `Option ${(q.options?.length ?? 0) + 1}`] })}
+                    className="text-xs font-medium text-emerald-700 hover:underline"
+                  >
+                    + Add option
+                  </button>
+                </div>
+              )}
+
+              <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={q.required}
+                    onChange={(e) => patchQuestion(i, { required: e.target.checked })}
+                    className="rounded border-slate-300"
+                  />
+                  Required
+                </label>
+                <div className="flex items-center gap-3">
+                  <button onClick={() => moveQuestion(i, -1)} disabled={i === 0} className="hover:underline disabled:opacity-30">
+                    ↑
+                  </button>
+                  <button
+                    onClick={() => moveQuestion(i, 1)}
+                    disabled={i === editing.questions.length - 1}
+                    className="hover:underline disabled:opacity-30"
+                  >
+                    ↓
+                  </button>
+                  <button onClick={() => removeQuestion(i)} className="text-red-600 hover:underline">
+                    Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {/* add-question bar */}
+          <div className="rounded-lg border border-dashed border-slate-300 bg-white p-3">
+            <div className="flex flex-wrap gap-2">
+              {TYPES.map((t) => (
+                <button
+                  key={t}
+                  onClick={() => addQuestion(t)}
+                  className="rounded-md border border-slate-200 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+                >
+                  + {TYPE_LABELS[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </DashboardShell>
+  );
+}

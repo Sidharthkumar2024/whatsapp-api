@@ -4745,3 +4745,20 @@ model ContactGroupMember {
   @@index([contactId])
   @@index([tenantId])
 }
+
+// WhatsApp Forms (Google-Form-style builder → Meta WhatsApp Flows). A form is
+// an ordered list of questions (JSON); publishing maps it to Flow JSON + the
+// Meta Flows API (later slice). questions: [{ id, type, label, required,
+// placeholder?, options? }].
+model WhatsAppForm {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  status      String   @default("DRAFT")
+  questions   Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId])
+}

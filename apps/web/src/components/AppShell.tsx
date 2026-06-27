@@ -168,6 +168,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/qr-codes"],
       },
       {
+        href: "/whatsapp-forms",
+        label: "WhatsApp Forms",
+        icon: ClipboardList,
+        roles: BUSINESS_ROLES,
+        activeRoutes: ["/whatsapp-forms"],
+      },
+      {
         href: "/dashboard/templates",
         label: "Templates",
         icon: FileText,
