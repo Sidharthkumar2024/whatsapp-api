@@ -188,3 +188,108 @@ export async function previewMatch(tenantId: string, text: string, trigger: stri
   const matched = matchAutoReply(rules as unknown as AutoReplyRule[], text, trigger);
   return { matched };
 }
+
+// ---- Inbound webhook (DM bot + comment automation) ----
+
+export interface IgEvent {
+  igUserId: string; // the connected IG account that received the event
+  trigger: "DM" | "COMMENT";
+  text: string;
+  senderId: string;
+  commentId?: string;
+}
+
+function asObj(v: unknown): Record<string, unknown> {
+  return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+}
+function asStr(v: unknown): string {
+  return typeof v === "string" ? v : "";
+}
+
+/**
+ * Pure: extract DM + comment events from a Meta IG webhook payload. DMs arrive
+ * under entry[].messaging[]; comments under entry[].changes[] (field "comments").
+ */
+export function parseInstagramWebhook(body: unknown): IgEvent[] {
+  const out: IgEvent[] = [];
+  const entries = asObj(body).entry;
+  if (!Array.isArray(entries)) return out;
+  for (const raw of entries) {
+    const entry = asObj(raw);
+    const entryId = asStr(entry.id);
+
+    const messaging = entry.messaging;
+    if (Array.isArray(messaging)) {
+      for (const mRaw of messaging) {
+        const m = asObj(mRaw);
+        const text = asStr(asObj(m.message).text);
+        const senderId = asStr(asObj(m.sender).id);
+        const recipientId = asStr(asObj(m.recipient).id);
+        if (text && senderId) {
+          out.push({ igUserId: recipientId || entryId, trigger: "DM", text, senderId });
+        }
+      }
+    }
+
+    const changes = entry.changes;
+    if (Array.isArray(changes)) {
+      for (const cRaw of changes) {
+        const ch = asObj(cRaw);
+        if (ch.field !== "comments") continue;
+        const v = asObj(ch.value);
+        const text = asStr(v.text);
+        const senderId = asStr(asObj(v.from).id);
+        if (text && senderId) {
+          const commentId = asStr(v.id);
+          out.push({
+            igUserId: entryId,
+            trigger: "COMMENT",
+            text,
+            senderId,
+            ...(commentId ? { commentId } : {}),
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export interface IgOutcome extends IgEvent {
+  status: "no_account" | "no_match" | "matched";
+  ruleId?: string;
+  replyVia?: string;
+  reply?: string;
+}
+
+/**
+ * Resolve each event to its tenant + matching auto-reply rule. The actual Graph
+ * API send activates once the account has an access token (guarded); for now the
+ * matched reply + target are returned so the webhook can dispatch/log.
+ */
+export async function processInstagramEvents(events: IgEvent[]): Promise<IgOutcome[]> {
+  const outcomes: IgOutcome[] = [];
+  for (const ev of events) {
+    const account = await prisma.instagramAccount.findFirst({
+      where: { igUserId: ev.igUserId, connected: true },
+    });
+    if (!account) {
+      outcomes.push({ ...ev, status: "no_account" });
+      continue;
+    }
+    const rules = await prisma.instagramAutoReply.findMany({ where: { tenantId: account.tenantId } });
+    const matched = matchAutoReply(rules as unknown as AutoReplyRule[], ev.text, ev.trigger);
+    if (!matched) {
+      outcomes.push({ ...ev, status: "no_match" });
+      continue;
+    }
+    outcomes.push({
+      ...ev,
+      status: "matched",
+      ruleId: matched.id,
+      replyVia: matched.replyVia,
+      reply: matched.responseText,
+    });
+  }
+  return outcomes;
+}

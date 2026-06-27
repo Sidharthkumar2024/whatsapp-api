@@ -1,8 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@nexaflow/db", () => ({ prisma: {} }));
+const mocks = vi.hoisted(() => ({
+  accountFindFirst: vi.fn(),
+  ruleFindMany: vi.fn(),
+}));
 
-import { matchAutoReply, type AutoReplyRule } from "./instagram.service";
+vi.mock("@nexaflow/db", () => ({
+  prisma: {
+    instagramAccount: { findFirst: mocks.accountFindFirst },
+    instagramAutoReply: { findMany: mocks.ruleFindMany },
+  },
+}));
+
+import {
+  matchAutoReply,
+  parseInstagramWebhook,
+  processInstagramEvents,
+  type AutoReplyRule,
+} from "./instagram.service";
 
 function rule(over: Partial<AutoReplyRule>): AutoReplyRule {
   return {
@@ -50,5 +65,72 @@ describe("matchAutoReply", () => {
     const low = rule({ matchType: "ANY", order: 1, responseText: "low" });
     const high = rule({ matchType: "ANY", order: 5, responseText: "high" });
     expect(matchAutoReply([high, low], "x", "DM")).toBe(low);
+  });
+});
+
+describe("parseInstagramWebhook", () => {
+  it("extracts a DM event", () => {
+    const events = parseInstagramWebhook({
+      entry: [
+        {
+          id: "acct1",
+          messaging: [{ sender: { id: "u9" }, recipient: { id: "acct1" }, message: { text: "price?" } }],
+        },
+      ],
+    });
+    expect(events).toEqual([{ igUserId: "acct1", trigger: "DM", text: "price?", senderId: "u9" }]);
+  });
+
+  it("extracts a comment event with comment id", () => {
+    const events = parseInstagramWebhook({
+      entry: [
+        {
+          id: "acct1",
+          changes: [{ field: "comments", value: { from: { id: "u5" }, text: "info", id: "c42" } }],
+        },
+      ],
+    });
+    expect(events).toEqual([
+      { igUserId: "acct1", trigger: "COMMENT", text: "info", senderId: "u5", commentId: "c42" },
+    ]);
+  });
+
+  it("ignores non-comment changes and malformed payloads", () => {
+    expect(parseInstagramWebhook({})).toEqual([]);
+    expect(
+      parseInstagramWebhook({ entry: [{ id: "a", changes: [{ field: "mentions", value: {} }] }] }),
+    ).toEqual([]);
+  });
+});
+
+describe("processInstagramEvents", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("returns no_account when the IG id isn't connected", async () => {
+    mocks.accountFindFirst.mockResolvedValue(null);
+    const out = await processInstagramEvents([
+      { igUserId: "x", trigger: "DM", text: "hi", senderId: "u1" },
+    ]);
+    expect(out[0].status).toBe("no_account");
+  });
+
+  it("resolves the matching rule for a connected account", async () => {
+    mocks.accountFindFirst.mockResolvedValue({ tenantId: "t1" });
+    mocks.ruleFindMany.mockResolvedValue([
+      { id: "r1", trigger: "DM", replyVia: "DM", matchType: "CONTAINS", keywords: ["price"], responseText: "₹999", enabled: true, order: 0 },
+    ]);
+    const out = await processInstagramEvents([
+      { igUserId: "acct1", trigger: "DM", text: "what is the price?", senderId: "u1" },
+    ]);
+    expect(out[0]).toMatchObject({ status: "matched", ruleId: "r1", reply: "₹999", replyVia: "DM" });
+  });
+
+  it("returns no_match when no rule applies", async () => {
+    mocks.accountFindFirst.mockResolvedValue({ tenantId: "t1" });
+    mocks.ruleFindMany.mockResolvedValue([]);
+    const out = await processInstagramEvents([
+      { igUserId: "acct1", trigger: "DM", text: "hello", senderId: "u1" },
+    ]);
+    expect(out[0].status).toBe("no_match");
   });
 });

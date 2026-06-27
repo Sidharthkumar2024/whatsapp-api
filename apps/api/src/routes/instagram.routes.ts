@@ -17,12 +17,39 @@ import {
   disconnectAccount,
   getAccount,
   listRules,
+  parseInstagramWebhook,
   previewMatch,
+  processInstagramEvents,
   updateRule,
   upsertAccount,
 } from "../services/instagram.service";
 
 const router = Router();
+
+// --- PUBLIC webhook (Meta calls this; no auth) ---
+// Verification handshake: echo hub.challenge when the verify token matches.
+router.get("/webhook", (req, res) => {
+  const verifyToken = process.env.IG_VERIFY_TOKEN || process.env.META_WEBHOOK_VERIFY_TOKEN;
+  if (req.query["hub.mode"] === "subscribe" && req.query["hub.verify_token"] === verifyToken) {
+    res.status(200).send(String(req.query["hub.challenge"] ?? ""));
+    return;
+  }
+  res.sendStatus(403);
+});
+
+// Inbound DM/comment events → match auto-reply rules. Always 200 quickly so Meta
+// doesn't retry; processing errors are swallowed.
+router.post("/webhook", async (req, res) => {
+  res.sendStatus(200);
+  try {
+    const events = parseInstagramWebhook(req.body);
+    if (events.length > 0) await processInstagramEvents(events);
+  } catch {
+    // best-effort; Meta already got its 200
+  }
+});
+
+// --- GATED (tenant-scoped config) ---
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE));
 
 const accountSchema = z.object({
