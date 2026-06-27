@@ -183,6 +183,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/whatsapp-forms"],
       },
       {
+        href: "/chat-widgets",
+        label: "Chat Widget",
+        icon: MessageSquare,
+        roles: BUSINESS_ROLES,
+        activeRoutes: ["/chat-widgets"],
+      },
+      {
         href: "/dashboard/templates",
         label: "Templates",
         icon: FileText,

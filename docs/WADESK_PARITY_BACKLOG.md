@@ -4,16 +4,16 @@ Captured from the user's 2026-06-27 request (reference: the WaDesk reference app
 Built one verified vertical slice per `code`. Check off as shipped.
 
 ## Foundation / CRM
-- [ ] **Lead source + Segments** — attribute every contact to a source (website,
+- [x] **Lead source + Segments** — attribute every contact to a source (website,
       meta ads, instagram ads, website form, website chatbot, AI calling, email
-      marketing, SMS marketing, …); define segments filtered by source. *(in progress — slice 1)*
+      marketing, SMS marketing, …); define segments filtered by source. *(shipped)*
 - [ ] **Agents** — add/manage support agents.
 - [ ] **Agent Tasks** — add/manage/view tasks assigned to an agent.
 - [ ] **Kanban Board** — drag-and-drop chats across label columns.
 - [ ] **AI Usage Report** — per-tenant AI consumption/cost report.
 
 ## Channels — inbound lead capture
-- [ ] **Chat Widget** — generate + embed a WhatsApp chat widget on a website.
+- [x] **Chat Widget** — generate + embed a WhatsApp chat widget on a website. *(shipped)*
 - [ ] **Website builder (no-code)** — landing-page builder for ads (CTA buttons).
 - [ ] **Instagram link** — connect an Instagram account.
 - [ ] **Instagram DM bot (AI)** — auto-reply to Instagram DMs.

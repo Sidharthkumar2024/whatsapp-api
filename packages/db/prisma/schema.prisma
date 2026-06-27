@@ -4779,3 +4779,23 @@ model Segment {
 
   @@index([tenantId])
 }
+
+// Embeddable WhatsApp chat widget — a floating button a tenant pastes onto their
+// website that opens wa.me to start a chat (a WEBSITE lead-capture channel).
+// widget.js is served publicly by id; CRUD is tenant-scoped.
+model ChatWidget {
+  id              String   @id @default(cuid())
+  tenantId        String
+  name            String
+  phoneNumber     String // E.164 digits the widget chats with
+  prefilledMessage String? // wa.me ?text= prefill
+  welcomeMessage  String? // tooltip / greeting
+  buttonLabel     String   @default("Chat with us")
+  color           String   @default("#25D366")
+  position        String   @default("right") // right | left
+  enabled         Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([tenantId])
+}
