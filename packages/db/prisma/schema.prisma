@@ -4759,6 +4759,7 @@ model WhatsAppForm {
   description String?
   status      String   @default("DRAFT")
   questions   Json     @default("[]")
+  metaFlowId  String? // Meta Flows API flow id, set once published to WhatsApp
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

@@ -20,6 +20,12 @@ vi.mock("@nexaflow/db", () => ({
   },
 }));
 
+// Publishing calls the Meta Flows API; stub it to "not configured" so these
+// unit tests cover the local publish path (Meta sync is tested separately).
+vi.mock("./whatsappFlowsApi.service", () => ({
+  syncFormToMeta: vi.fn().mockResolvedValue({ skipped: "not_configured" }),
+}));
+
 import {
   createForm,
   normalizeQuestions,
@@ -37,6 +43,7 @@ function dbForm(overrides: Record<string, unknown> = {}) {
     description: null,
     status: "DRAFT",
     questions: [],
+    metaFlowId: null,
     createdAt: new Date("2026-06-27T00:00:00.000Z"),
     updatedAt: new Date("2026-06-27T00:00:00.000Z"),
     ...overrides,

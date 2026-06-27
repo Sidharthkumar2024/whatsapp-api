@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { syncFormToMeta } from "./whatsappFlowsApi.service";
 
 // =====================================================================
 // WhatsApp Forms (Google-Form-style builder → Meta WhatsApp Flows). A form is
@@ -101,6 +102,7 @@ export interface FormPublic {
   description: string | null;
   status: string;
   questions: FormQuestion[];
+  metaFlowId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -111,6 +113,7 @@ interface FormRow {
   description: string | null;
   status: string;
   questions: unknown;
+  metaFlowId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -122,6 +125,7 @@ export function toPublic(row: FormRow): FormPublic {
     description: row.description,
     status: row.status,
     questions: normalizeQuestions(row.questions),
+    metaFlowId: row.metaFlowId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -192,16 +196,21 @@ export async function setFormStatus(
   publish: boolean,
 ): Promise<FormPublic> {
   const existing = await findScoped(tenantId, id);
+  const data: Prisma.WhatsAppFormUpdateInput = { status: publish ? "PUBLISHED" : "DRAFT" };
+
   if (publish) {
     const errs = validateForm(existing.name, normalizeQuestions(existing.questions));
     if (errs.length > 0) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, errs.join(" "));
     }
+    // Push to the Meta Flows API when WABA is configured; otherwise publish
+    // locally (a real Meta sync happens once credentials are set). A genuine
+    // Meta rejection throws and aborts the publish.
+    const sync = await syncFormToMeta(tenantId, toPublic(existing), existing.metaFlowId);
+    if ("metaFlowId" in sync) data.metaFlowId = sync.metaFlowId;
   }
-  const row = await prisma.whatsAppForm.update({
-    where: { id },
-    data: { status: publish ? "PUBLISHED" : "DRAFT" },
-  });
+
+  const row = await prisma.whatsAppForm.update({ where: { id }, data });
   return toPublic(row);
 }
 

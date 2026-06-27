@@ -1,0 +1,117 @@
+import { prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { buildFlowJson } from "./whatsappFlowJson";
+import type { FormPublic } from "./whatsappForm.service";
+
+// =====================================================================
+// Meta WhatsApp Flows API — create a Flow, upload its Flow JSON, and publish it.
+// Activates once a tenant has a WABA id + access token configured; until then
+// syncFormToMeta returns { skipped: "not_configured" } so publishing still works
+// locally. Network calls use global fetch (Node 18+).
+// =====================================================================
+
+const GRAPH_BASE = process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
+
+export interface FlowsConfig {
+  wabaId: string;
+  accessToken: string;
+}
+
+/** Resolve the tenant's WABA flows credentials, or null if not configured. */
+export async function getFlowsConfig(tenantId: string): Promise<FlowsConfig | null> {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+  if (!tenant?.wabaId || !tenant?.wabaAccessToken) return null;
+  const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+  if (!accessToken) return null;
+  return { wabaId: tenant.wabaId, accessToken };
+}
+
+function authHeaders(cfg: FlowsConfig) {
+  return { Authorization: `Bearer ${cfg.accessToken}` };
+}
+
+/** Create an empty Flow under the WABA; returns the new flow id. */
+export async function createFlow(cfg: FlowsConfig, name: string): Promise<string> {
+  const res = await fetch(`${GRAPH_BASE}/${cfg.wabaId}/flows`, {
+    method: "POST",
+    headers: { ...authHeaders(cfg), "Content-Type": "application/json" },
+    body: JSON.stringify({ name: name.slice(0, 200), categories: ["OTHER"] }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+  if (!res.ok || !json.id) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Meta createFlow failed: ${json.error?.message ?? res.status}`);
+  }
+  return json.id;
+}
+
+/** Upload Flow JSON as the flow's asset; throws on validation errors. */
+export async function uploadFlowJson(
+  cfg: FlowsConfig,
+  flowId: string,
+  flowJson: unknown,
+): Promise<void> {
+  // FormData/Blob are Node 18+ globals (undici), but the lib types disagree on
+  // Blob options / append arity — cast to the runtime-correct shapes.
+  const BlobCtor = Blob as unknown as { new (parts: unknown[], opts?: { type?: string }): unknown };
+  const blob = new BlobCtor([JSON.stringify(flowJson)], { type: "application/json" });
+  const realForm = new FormData();
+  const form = realForm as unknown as {
+    append(name: string, value: unknown, fileName?: string): void;
+  };
+  form.append("name", "flow.json");
+  form.append("asset_type", "FLOW_JSON");
+  form.append("file", blob, "flow.json");
+  const res = await fetch(`${GRAPH_BASE}/${flowId}/assets`, {
+    method: "POST",
+    headers: authHeaders(cfg),
+    body: realForm as unknown as RequestInit["body"],
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    validation_errors?: Array<{ message?: string }>;
+    error?: { message?: string };
+  };
+  if (!res.ok || json.error) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Meta asset upload failed: ${json.error?.message ?? res.status}`);
+  }
+  if (json.validation_errors && json.validation_errors.length > 0) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      `Flow JSON rejected: ${json.validation_errors.map((v) => v.message).join("; ")}`,
+    );
+  }
+}
+
+/** Publish a flow so it can be sent to users. */
+export async function publishFlow(cfg: FlowsConfig, flowId: string): Promise<void> {
+  const res = await fetch(`${GRAPH_BASE}/${flowId}/publish`, {
+    method: "POST",
+    headers: authHeaders(cfg),
+  });
+  if (!res.ok) {
+    const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Meta publish failed: ${json.error?.message ?? res.status}`);
+  }
+}
+
+export type SyncResult = { skipped: "not_configured" } | { metaFlowId: string };
+
+/**
+ * Push a form to Meta: create the flow (if new), upload its JSON, publish.
+ * Returns { skipped } when WABA isn't configured so local publish can proceed.
+ */
+export async function syncFormToMeta(
+  tenantId: string,
+  form: Pick<FormPublic, "name" | "description" | "questions">,
+  existingMetaFlowId: string | null,
+): Promise<SyncResult> {
+  const cfg = await getFlowsConfig(tenantId);
+  if (!cfg) return { skipped: "not_configured" };
+
+  const flowId = existingMetaFlowId || (await createFlow(cfg, form.name));
+  await uploadFlowJson(cfg, flowId, buildFlowJson(form));
+  await publishFlow(cfg, flowId);
+  return { metaFlowId: flowId };
+}
