@@ -61,6 +61,7 @@ export default function WhatsAppFormsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
+  const [flowJson, setFlowJson] = useState<string | null>(null);
 
   async function refresh() {
     try {
@@ -164,6 +165,16 @@ export default function WhatsAppFormsPage() {
     }
   }
 
+  async function viewFlowJson() {
+    if (!editing) return;
+    try {
+      const json = await api.get<unknown>(`/api/v1/whatsapp-forms/${editing.id}/flow-json`);
+      setFlowJson(JSON.stringify(json, null, 2));
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to generate Flow JSON.");
+    }
+  }
+
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   return (
@@ -231,6 +242,12 @@ export default function WhatsAppFormsPage() {
               ← All forms
             </button>
             <div className="flex items-center gap-2">
+              <button
+                onClick={viewFlowJson}
+                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Flow JSON
+              </button>
               <button
                 onClick={() => save(false)}
                 disabled={busy}
@@ -362,6 +379,31 @@ export default function WhatsAppFormsPage() {
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {flowJson !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setFlowJson(null)}
+        >
+          <div
+            className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-lg bg-white p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="font-medium text-slate-900">Meta WhatsApp Flow JSON</h3>
+              <button onClick={() => setFlowJson(null)} className="text-sm text-slate-500 hover:underline">
+                Close
+              </button>
+            </div>
+            <p className="mb-2 text-xs text-slate-500">
+              This is the payload published to the WhatsApp Flows API when you connect your WABA token.
+            </p>
+            <pre className="overflow-auto rounded bg-slate-900 p-3 text-xs leading-relaxed text-slate-100">
+              {flowJson}
+            </pre>
           </div>
         </div>
       )}

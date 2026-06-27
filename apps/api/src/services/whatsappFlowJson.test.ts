@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { buildFlowJson, fieldName } from "./whatsappFlowJson";
+import type { FormQuestion } from "./whatsappForm.service";
+
+const q = (over: Partial<FormQuestion> & { id: string; type: FormQuestion["type"] }): FormQuestion => ({
+  label: "Label",
+  required: false,
+  ...over,
+});
+
+describe("fieldName", () => {
+  it("sanitizes ids to Meta-safe identifiers", () => {
+    expect(fieldName("a1b2-c3d4-e5")).toBe("q_a1b2_c3d4_e5");
+  });
+});
+
+describe("buildFlowJson", () => {
+  it("produces a single terminal screen with SingleColumnLayout", () => {
+    const flow = buildFlowJson({ name: "Lead", questions: [q({ id: "1", type: "SHORT_ANSWER" })] });
+    expect(flow.version).toBe("5.0");
+    expect(flow.screens).toHaveLength(1);
+    expect(flow.screens[0].terminal).toBe(true);
+    expect(flow.screens[0].layout.type).toBe("SingleColumnLayout");
+  });
+
+  it("truncates the screen title to 30 chars", () => {
+    const flow = buildFlowJson({ name: "x".repeat(50), questions: [q({ id: "1", type: "NUMBER" })] });
+    expect(flow.screens[0].title).toHaveLength(30);
+  });
+
+  it("prepends a TextBody for the description", () => {
+    const flow = buildFlowJson({
+      name: "Lead",
+      description: "Tell us about you",
+      questions: [q({ id: "1", type: "SHORT_ANSWER" })],
+    });
+    expect(flow.screens[0].layout.children[0]).toMatchObject({ type: "TextBody", text: "Tell us about you" });
+  });
+
+  it("maps each question type to the right component", () => {
+    const flow = buildFlowJson({
+      name: "All",
+      questions: [
+        q({ id: "a", type: "SHORT_ANSWER" }),
+        q({ id: "b", type: "EMAIL" }),
+        q({ id: "c", type: "NUMBER" }),
+        q({ id: "d", type: "PARAGRAPH" }),
+        q({ id: "e", type: "DATE" }),
+        q({ id: "f", type: "DROPDOWN", options: ["A", "B"] }),
+      ],
+    });
+    const kids = flow.screens[0].layout.children;
+    expect(kids[0]).toMatchObject({ type: "TextInput", "input-type": "text", name: "q_a" });
+    expect(kids[1]).toMatchObject({ type: "TextInput", "input-type": "email" });
+    expect(kids[2]).toMatchObject({ type: "TextInput", "input-type": "number" });
+    expect(kids[3]).toMatchObject({ type: "TextArea" });
+    expect(kids[4]).toMatchObject({ type: "DatePicker" });
+    expect(kids[5]).toMatchObject({
+      type: "Dropdown",
+      "data-source": [
+        { id: "0", title: "A" },
+        { id: "1", title: "B" },
+      ],
+    });
+  });
+
+  it("ends with a Footer 'complete' action echoing every field", () => {
+    const flow = buildFlowJson({
+      name: "Lead",
+      questions: [q({ id: "1", type: "SHORT_ANSWER" }), q({ id: "2", type: "EMAIL" })],
+    });
+    const kids = flow.screens[0].layout.children;
+    const footer = kids[kids.length - 1] as Record<string, unknown>;
+    expect(footer.type).toBe("Footer");
+    expect(footer["on-click-action"]).toMatchObject({
+      name: "complete",
+      payload: { q_1: "${form.q_1}", q_2: "${form.q_2}" },
+    });
+  });
+});

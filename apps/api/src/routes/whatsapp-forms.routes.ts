@@ -17,6 +17,7 @@ import {
   setFormStatus,
   updateForm,
 } from "../services/whatsappForm.service";
+import { buildFlowJson } from "../services/whatsappFlowJson";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE));
@@ -71,6 +72,16 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
   try {
     const body = updateSchema.parse(req.body);
     res.json({ success: true, data: await updateForm(req.tenantId!, req.params.id, body) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Preview the generated Meta WhatsApp Flow JSON for this form.
+router.get("/:id/flow-json", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const form = await getForm(req.tenantId!, req.params.id);
+    res.json({ success: true, data: buildFlowJson(form) });
   } catch (err) {
     next(err);
   }
