@@ -1,6 +1,6 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
-import { normalizeRetailerId, validateProductInput } from "./commerceCore";
+import { isUniqueViolation, normalizeRetailerId, validateProductInput } from "./commerceCore";
 
 // =====================================================================
 // Commerce — WhatsApp catalog + products. Relation-free (tenantId scalar).
@@ -127,20 +127,27 @@ export async function createProduct(
   await findCatalog(tenantId, catalogId);
   const errors = validateProductInput(input);
   if (errors.length) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, errors.join("; "));
-  const p = await prisma.catalogProduct.create({
-    data: {
-      tenantId,
-      catalogId,
-      retailerId: normalizeRetailerId(input.retailerId),
-      title: input.title.trim(),
-      description: input.description?.trim() || null,
-      price: input.price,
-      currency: input.currency ?? "INR",
-      imageUrl: input.imageUrl?.trim() || null,
-      availability: (input.availability ?? "IN_STOCK") as never,
-    },
-  });
-  return toProductView(p as never);
+  try {
+    const p = await prisma.catalogProduct.create({
+      data: {
+        tenantId,
+        catalogId,
+        retailerId: normalizeRetailerId(input.retailerId),
+        title: input.title.trim(),
+        description: input.description?.trim() || null,
+        price: input.price,
+        currency: input.currency ?? "INR",
+        imageUrl: input.imageUrl?.trim() || null,
+        availability: (input.availability ?? "IN_STOCK") as never,
+      },
+    });
+    return toProductView(p as never);
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "A product with that SKU already exists in this catalog.");
+    }
+    throw err;
+  }
 }
 
 async function findProduct(tenantId: string, id: string) {
@@ -172,8 +179,15 @@ export async function updateProduct(
   if (input.currency !== undefined) data.currency = input.currency;
   if (input.imageUrl !== undefined) data.imageUrl = input.imageUrl?.trim() || null;
   if (input.availability !== undefined) data.availability = input.availability as never;
-  const p = await prisma.catalogProduct.update({ where: { id }, data });
-  return toProductView(p as never);
+  try {
+    const p = await prisma.catalogProduct.update({ where: { id }, data });
+    return toProductView(p as never);
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "A product with that SKU already exists in this catalog.");
+    }
+    throw err;
+  }
 }
 
 export async function deleteProduct(tenantId: string, id: string): Promise<void> {

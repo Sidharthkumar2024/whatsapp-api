@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   availabilityLabel,
   formatMoney,
+  isUniqueViolation,
   normalizeRetailerId,
   validateProductInput,
 } from "./commerceCore";
@@ -50,5 +51,16 @@ describe("availabilityLabel", () => {
   it("maps known values", () => {
     expect(availabilityLabel("OUT_OF_STOCK")).toBe("Out of stock");
     expect(availabilityLabel("WEIRD")).toBe("WEIRD");
+  });
+});
+
+describe("isUniqueViolation", () => {
+  it("detects a Prisma P2002 error", () => {
+    expect(isUniqueViolation({ code: "P2002" })).toBe(true);
+  });
+  it("ignores other errors", () => {
+    expect(isUniqueViolation(new Error("boom"))).toBe(false);
+    expect(isUniqueViolation({ code: "P2025" })).toBe(false);
+    expect(isUniqueViolation(null)).toBe(false);
   });
 });

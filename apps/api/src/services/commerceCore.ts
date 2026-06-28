@@ -66,3 +66,8 @@ const AVAILABILITY_LABELS: Record<string, string> = {
 export function availabilityLabel(value: string): string {
   return AVAILABILITY_LABELS[value] ?? value;
 }
+
+/** True for a Prisma unique-constraint violation (P2002) — e.g. a duplicate SKU. */
+export function isUniqueViolation(err: unknown): boolean {
+  return Boolean(err) && typeof err === "object" && (err as { code?: unknown }).code === "P2002";
+}

@@ -47,6 +47,10 @@ export async function publishPost(postId: string): Promise<void> {
       results.push({ accountId: id, ok: false, error: "account not found" });
       continue;
     }
+    if (a.status !== "CONNECTED") {
+      results.push({ accountId: id, ok: false, error: "account not connected" });
+      continue;
+    }
     results.push(
       await dispatchOne(
         { id: a.id, platform: a.platform, handle: a.handle, hasToken: Boolean(a.accessToken) },
