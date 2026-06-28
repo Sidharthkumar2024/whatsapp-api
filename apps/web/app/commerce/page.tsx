@@ -4,6 +4,7 @@
 // chat. Meta catalog connect/sync + orders + checkout land in following slices.
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -134,12 +135,19 @@ export default function CommercePage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-4">
-        <h1 className="text-2xl font-semibold text-slate-950">Commerce</h1>
-        <p className="max-w-2xl text-sm text-slate-500">
-          Build product catalogs to send in WhatsApp chats. Connect a Meta catalog and take orders
-          in following updates.
-        </p>
+      <header className="mb-4 flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-950">Commerce</h1>
+          <p className="max-w-2xl text-sm text-slate-500">
+            Build product catalogs to send in WhatsApp chats, and track orders.
+          </p>
+        </div>
+        <Link
+          href="/commerce/orders"
+          className="shrink-0 rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Orders →
+        </Link>
       </header>
 
       {err && (

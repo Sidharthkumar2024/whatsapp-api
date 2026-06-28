@@ -5041,3 +5041,40 @@ model CatalogProduct {
   @@unique([catalogId, retailerId])
   @@index([tenantId, catalogId])
 }
+
+enum OrderStatus {
+  PLACED
+  CONFIRMED
+  PAID
+  SHIPPED
+  CANCELLED
+}
+
+model Order {
+  id         String      @id @default(cuid())
+  tenantId   String
+  contactId  String?
+  status     OrderStatus @default(PLACED)
+  currency   String      @default("INR")
+  subtotal   Int         @default(0) // minor units
+  total      Int         @default(0) // minor units
+  note       String?
+  paymentRef String?
+  items      OrderItem[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([tenantId, status])
+}
+
+model OrderItem {
+  id        String @id @default(cuid())
+  orderId   String
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String?
+  title     String
+  unitPrice Int // minor units
+  quantity  Int    @default(1)
+
+  @@index([orderId])
+}

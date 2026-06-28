@@ -17,6 +17,13 @@ import {
   listProducts,
   updateProduct,
 } from "../services/commerce.service";
+import {
+  createOrder,
+  deleteOrder,
+  getOrder,
+  listOrders,
+  setOrderStatus,
+} from "../services/order.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.COMMERCE_MANAGE));
@@ -97,6 +104,71 @@ router.patch("/products/:id", async (req: RequestWithAuth, res: Response, next: 
 router.delete("/products/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteProduct(req.tenantId!, req.params.id);
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---- Orders ----------------------------------------------------------------
+
+const orderItemSchema = z.object({
+  productId: z.string().cuid().nullable().optional(),
+  title: z.string().trim().min(1).max(200),
+  unitPrice: z.number().int().nonnegative(),
+  quantity: z.number().int().min(1).max(999),
+});
+const createOrderSchema = z.object({
+  contactId: z.string().cuid().nullable().optional(),
+  currency: z.string().trim().length(3).optional(),
+  note: z.string().trim().max(1000).nullable().optional(),
+  items: z.array(orderItemSchema).min(1).max(100),
+});
+const orderStatusSchema = z.object({
+  status: z.enum(["PLACED", "CONFIRMED", "PAID", "SHIPPED", "CANCELLED"]),
+  paymentRef: z.string().trim().max(200).nullable().optional(),
+});
+
+router.get("/orders", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await listOrders(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/orders", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = createOrderSchema.parse(req.body);
+    res.status(201).json({ success: true, data: await createOrder(req.tenantId!, body) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/orders/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await getOrder(req.tenantId!, req.params.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/orders/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = orderStatusSchema.parse(req.body);
+    res.json({
+      success: true,
+      data: await setOrderStatus(req.tenantId!, req.params.id, body.status, body.paymentRef),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/orders/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    await deleteOrder(req.tenantId!, req.params.id);
     res.json({ success: true });
   } catch (err) {
     next(err);
