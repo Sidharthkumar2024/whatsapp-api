@@ -1,0 +1,92 @@
+// ============================================================================
+// Social — multi-platform post scheduling. This slice covers connected accounts;
+// posts + the publish worker land in following slices. Gated by SOCIAL_MANAGE.
+// ============================================================================
+
+import { Router, Response, NextFunction } from "express";
+import { z } from "zod";
+import { Permissions } from "@nexaflow/shared";
+import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
+import { requirePermission } from "../middleware/rbac";
+import { SOCIAL_PLATFORMS } from "../services/socialCore";
+import {
+  connectAccount,
+  deleteAccount,
+  listAccounts,
+  setAccountStatus,
+} from "../services/social.service";
+
+const router = Router();
+router.use(requireAuth, requireTenantScope);
+
+const connectSchema = z.object({
+  platform: z.enum(SOCIAL_PLATFORMS),
+  handle: z.string().trim().min(1).max(120),
+  externalId: z.string().trim().max(200).nullable().optional(),
+  accessToken: z.string().trim().min(1).max(4096).nullable().optional(),
+});
+
+const statusSchema = z.object({
+  status: z.enum(["CONNECTED", "DISCONNECTED", "ERROR"]),
+});
+
+// Canonical platform list for the connect UI.
+router.get("/platforms", requirePermission(Permissions.SOCIAL_MANAGE), (_req, res) => {
+  res.json({ success: true, data: SOCIAL_PLATFORMS });
+});
+
+router.get(
+  "/accounts",
+  requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await listAccounts(req.tenantId!) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/accounts",
+  requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = connectSchema.parse(req.body);
+      res.status(201).json({ success: true, data: await connectAccount(req.tenantId!, body) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.patch(
+  "/accounts/:id",
+  requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = statusSchema.parse(req.body);
+      res.json({
+        success: true,
+        data: await setAccountStatus(req.tenantId!, req.params.id, body.status),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete(
+  "/accounts/:id",
+  requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await deleteAccount(req.tenantId!, req.params.id);
+      res.json({ success: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+export default router;

@@ -21,6 +21,7 @@ import {
   BookOpen,
   Bot,
   GitBranch,
+  Share2,
   Building2,
   ArrowRightLeft,
   Calendar,
@@ -227,6 +228,14 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: MessageSquare,
         roles: BUSINESS_ROLES,
         activeRoutes: ["/chat-widgets"],
+      },
+      {
+        href: "/social",
+        label: "Social",
+        icon: Share2,
+        roles: BUSINESS_ROLES,
+        product: "social_scheduling",
+        activeRoutes: ["/social"],
       },
       {
         href: "/dashboard/templates",

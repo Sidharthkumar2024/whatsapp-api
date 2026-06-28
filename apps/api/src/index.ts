@@ -40,6 +40,7 @@ import appointmentsRoutes, {
 } from "./routes/appointments.routes";
 import flowsRoutes from "./routes/flows.routes";
 import chatbotRoutes from "./routes/chatbot.routes";
+import socialRoutes from "./routes/social.routes";
 import webhooksRoutes from "./routes/webhooks.routes";
 import domainsRoutes from "./routes/domains.routes";
 import walletsRoutes from "./routes/wallets.routes";
@@ -406,6 +407,7 @@ app.use("/api/v1/services", servicesRoutes);
 app.use("/api/v1/appointments", appointmentsRoutes);
 app.use("/api/v1/flows", flowsRoutes);
 app.use("/api/v1/chatbot", chatbotRoutes);
+app.use("/api/v1/social", socialRoutes);
 // Razorpay webhook — public, HMAC-authenticated, and must be mounted
 // before the tenant-scoped /api/v1/webhooks router below. That router
 // has auth middleware at router level and would otherwise intercept

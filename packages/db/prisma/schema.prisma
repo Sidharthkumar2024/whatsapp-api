@@ -4910,3 +4910,63 @@ model CallAssistant {
 
   @@index([tenantId, status])
 }
+
+// ---------------------------------------------------------------------------
+// Social post scheduling — connect FB/IG/LinkedIn/X/YouTube/TikTok accounts and
+// schedule + publish posts. Relation-free (tenantId scalar), mirroring
+// InstagramAccount. Access tokens are stored encrypted (tokenCrypto).
+// ---------------------------------------------------------------------------
+
+enum SocialPlatform {
+  FACEBOOK
+  INSTAGRAM
+  LINKEDIN
+  X
+  YOUTUBE
+  TIKTOK
+}
+
+enum SocialAccountStatus {
+  CONNECTED
+  DISCONNECTED
+  ERROR
+}
+
+enum SocialPostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+model SocialAccount {
+  id          String              @id @default(cuid())
+  tenantId    String
+  platform    SocialPlatform
+  handle      String
+  externalId  String?
+  accessToken String? // encrypted at rest
+  status      SocialAccountStatus @default(CONNECTED)
+  connectedAt DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@unique([tenantId, platform, handle])
+  @@index([tenantId])
+}
+
+model SocialPost {
+  id               String           @id @default(cuid())
+  tenantId         String
+  caption          String
+  mediaUrls        String[]
+  targetAccountIds String[]
+  scheduledAt      DateTime?
+  status           SocialPostStatus @default(DRAFT)
+  results          Json?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@index([tenantId, status, scheduledAt])
+}
