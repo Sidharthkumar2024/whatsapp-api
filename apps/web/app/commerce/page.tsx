@@ -44,6 +44,8 @@ export default function CommercePage() {
   const [title, setTitle] = useState("");
   const [priceMajor, setPriceMajor] = useState("");
   const [busy, setBusy] = useState(false);
+  const [metaCatalogId, setMetaCatalogId] = useState("");
+  const [syncing, setSyncing] = useState(false);
 
   async function loadCatalogs() {
     try {
@@ -131,6 +133,35 @@ export default function CommercePage() {
     }
   }
 
+  async function connectMeta() {
+    if (!selected || !metaCatalogId.trim()) return;
+    try {
+      await api.post(`/api/v1/commerce/catalogs/${selected}/connect-meta`, {
+        metaCatalogId: metaCatalogId.trim(),
+      });
+      setMetaCatalogId("");
+      await loadCatalogs();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to connect Meta catalog.");
+    }
+  }
+
+  async function syncMeta() {
+    if (!selected) return;
+    setSyncing(true);
+    setErr(null);
+    try {
+      const r = await api.post<{ synced: number }>(`/api/v1/commerce/catalogs/${selected}/sync`, {});
+      if (selected) await loadProducts(selected);
+      await loadCatalogs();
+      alert(`Synced ${r.synced} product(s) from Meta.`);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Sync failed.");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   return (
@@ -205,6 +236,30 @@ export default function CommercePage() {
                 >
                   Delete catalog
                 </button>
+              </div>
+
+              <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50 p-2">
+                <span className="text-xs font-medium text-slate-500">Meta catalog</span>
+                <input
+                  value={metaCatalogId}
+                  onChange={(e) => setMetaCatalogId(e.target.value)}
+                  placeholder="Meta catalog ID"
+                  className="w-44 rounded-md border border-slate-300 px-2 py-1 text-sm"
+                />
+                <button
+                  onClick={connectMeta}
+                  className="rounded-md border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-white"
+                >
+                  Connect
+                </button>
+                <button
+                  onClick={syncMeta}
+                  disabled={syncing}
+                  className="rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+                >
+                  {syncing ? "Syncing…" : "Sync from Meta"}
+                </button>
+                <span className="text-xs text-slate-400">(needs a connected Meta account)</span>
               </div>
 
               <div className="mb-4 grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_2fr_1fr_auto]">

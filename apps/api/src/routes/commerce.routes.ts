@@ -9,14 +9,18 @@ import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import {
+  connectMetaCatalog,
   createCatalog,
   createProduct,
   deleteCatalog,
   deleteProduct,
   listCatalogs,
   listProducts,
+  requireMetaCatalogId,
+  syncCatalogProducts,
   updateProduct,
 } from "../services/commerce.service";
+import { fetchMetaCatalogProducts } from "../services/commerceCatalogMeta.service";
 import {
   createOrder,
   deleteOrder,
@@ -66,6 +70,39 @@ router.delete("/catalogs/:id", async (req: RequestWithAuth, res: Response, next:
     next(err);
   }
 });
+
+const connectMetaSchema = z.object({ metaCatalogId: z.string().trim().min(1).max(120) });
+
+router.post(
+  "/catalogs/:id/connect-meta",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = connectMetaSchema.parse(req.body);
+      res.json({
+        success: true,
+        data: await connectMetaCatalog(req.tenantId!, req.params.id, body.metaCatalogId),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Import products from the linked Meta catalog (creds-gated: needs a Meta connection).
+router.post(
+  "/catalogs/:id/sync",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const metaCatalogId = await requireMetaCatalogId(req.tenantId!, req.params.id);
+      const result = await syncCatalogProducts(req.tenantId!, req.params.id, () =>
+        fetchMetaCatalogProducts(req.tenantId!, metaCatalogId),
+      );
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.get(
   "/catalogs/:id/products",

@@ -1,6 +1,7 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { isUniqueViolation, normalizeRetailerId, validateProductInput } from "./commerceCore";
+import { mapMetaProducts, type MetaCatalogProduct } from "./commerceCatalogSync";
 
 // =====================================================================
 // Commerce — WhatsApp catalog + products. Relation-free (tenantId scalar).
@@ -62,6 +63,68 @@ export async function deleteCatalog(tenantId: string, id: string): Promise<void>
   await findCatalog(tenantId, id);
   await prisma.catalogProduct.deleteMany({ where: { tenantId, catalogId: id } });
   await prisma.commerceCatalog.delete({ where: { id } });
+}
+
+/** Link a catalog to a Meta product catalog (enables sync). */
+export async function connectMetaCatalog(
+  tenantId: string,
+  id: string,
+  metaCatalogId: string,
+): Promise<{ id: string; metaCatalogId: string | null; status: string }> {
+  await findCatalog(tenantId, id);
+  const c = await prisma.commerceCatalog.update({
+    where: { id },
+    data: { metaCatalogId: metaCatalogId.trim(), status: "CONNECTED" as never },
+  });
+  return { id: c.id, metaCatalogId: c.metaCatalogId, status: c.status };
+}
+
+/** Return the linked Meta catalog id (throws if the catalog isn't connected). */
+export async function requireMetaCatalogId(tenantId: string, id: string): Promise<string> {
+  const c = await findCatalog(tenantId, id);
+  if (!c.metaCatalogId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Connect a Meta catalog first.");
+  }
+  return c.metaCatalogId;
+}
+
+/**
+ * Import products from Meta into a catalog. `fetchProducts` is injected so the
+ * pure mapping/upsert flow is testable; the route supplies the live Graph fetch.
+ * Upserts on (catalog, retailerId) so re-syncing updates rather than duplicates.
+ */
+export async function syncCatalogProducts(
+  tenantId: string,
+  id: string,
+  fetchProducts: () => Promise<MetaCatalogProduct[]>,
+): Promise<{ synced: number }> {
+  await findCatalog(tenantId, id);
+  const mapped = mapMetaProducts(await fetchProducts());
+  for (const m of mapped) {
+    await prisma.catalogProduct.upsert({
+      where: { catalogId_retailerId: { catalogId: id, retailerId: m.retailerId } },
+      create: {
+        tenantId,
+        catalogId: id,
+        retailerId: m.retailerId,
+        title: m.title,
+        description: m.description,
+        price: m.price,
+        currency: m.currency,
+        imageUrl: m.imageUrl,
+        availability: m.availability as never,
+      },
+      update: {
+        title: m.title,
+        description: m.description,
+        price: m.price,
+        currency: m.currency,
+        imageUrl: m.imageUrl,
+        availability: m.availability as never,
+      },
+    });
+  }
+  return { synced: mapped.length };
 }
 
 export interface ProductView {
