@@ -4992,3 +4992,52 @@ model CallFlow {
 
   @@index([tenantId, isActive])
 }
+
+// ---------------------------------------------------------------------------
+// WhatsApp Commerce / Catalog — connect a Meta product catalog and manage
+// products to send in chat. Relation-free (tenantId scalar). Prices are stored
+// in minor units (Int), matching the Invoice/amount convention. Orders + the
+// Meta sync land in following slices.
+// ---------------------------------------------------------------------------
+
+enum CatalogStatus {
+  DRAFT
+  CONNECTED
+  ERROR
+}
+
+enum ProductAvailability {
+  IN_STOCK
+  OUT_OF_STOCK
+  PREORDER
+}
+
+model CommerceCatalog {
+  id            String        @id @default(cuid())
+  tenantId      String
+  name          String
+  metaCatalogId String?
+  status        CatalogStatus @default(DRAFT)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([tenantId])
+}
+
+model CatalogProduct {
+  id           String              @id @default(cuid())
+  tenantId     String
+  catalogId    String
+  retailerId   String // SKU
+  title        String
+  description  String?
+  price        Int // minor units
+  currency     String              @default("INR")
+  imageUrl     String?
+  availability ProductAvailability @default(IN_STOCK)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@unique([catalogId, retailerId])
+  @@index([tenantId, catalogId])
+}

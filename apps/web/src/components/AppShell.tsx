@@ -22,6 +22,7 @@ import {
   Bot,
   GitBranch,
   Share2,
+  ShoppingBag,
   Building2,
   ArrowRightLeft,
   Calendar,
@@ -236,6 +237,14 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: BUSINESS_ROLES,
         product: "social_scheduling",
         activeRoutes: ["/social"],
+      },
+      {
+        href: "/commerce",
+        label: "Commerce",
+        icon: ShoppingBag,
+        roles: BUSINESS_ROLES,
+        product: "commerce",
+        activeRoutes: ["/commerce"],
       },
       {
         href: "/dashboard/templates",
