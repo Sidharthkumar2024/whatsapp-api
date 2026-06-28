@@ -212,6 +212,27 @@ const PRODUCT_CATALOG: Array<{
     sortOrder: 80,
   },
   {
+    key: "social_scheduling",
+    name: "Social Scheduling",
+    category: ProductCategory.MARKETING,
+    description:
+      "Connect social accounts and schedule posts across Facebook, Instagram, LinkedIn, X, YouTube and TikTok.",
+    routeHref: "/social",
+    featureKey: "socialScheduling",
+    icon: "share-2",
+    sortOrder: 82,
+  },
+  {
+    key: "commerce",
+    name: "WhatsApp Commerce",
+    category: ProductCategory.CORE,
+    description: "Product catalogs to send in chat, plus orders and checkout.",
+    routeHref: "/commerce",
+    featureKey: "commerce",
+    icon: "shopping-bag",
+    sortOrder: 84,
+  },
+  {
     key: "wallet",
     name: "Wallet / Recharge",
     category: ProductCategory.BILLING,
