@@ -4970,3 +4970,25 @@ model SocialPost {
 
   @@index([tenantId, status, scheduledAt])
 }
+
+// ---------------------------------------------------------------------------
+// Call flow / IVR — visual call-routing graphs for WhatsApp calling (greeting →
+// menu → forward/voicemail/AI-assistant). Nodes stored as JSON, mirroring
+// ChatbotFlow. Relation-free (tenantId scalar); assistantId optionally links a
+// CallAssistant for AI-handled nodes.
+// ---------------------------------------------------------------------------
+
+model CallFlow {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  isActive    Boolean  @default(false)
+  assistantId String?
+  nodes       String // JSON array of IVR nodes
+  edges       String? // JSON (optional; nodes carry next/options)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId, isActive])
+}

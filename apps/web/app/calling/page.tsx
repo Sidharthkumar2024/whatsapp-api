@@ -28,10 +28,21 @@ interface VirtualNumber {
   status: string;
 }
 
+interface CallFlow {
+  id: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  assistantId: string | null;
+  nodeCount: number;
+}
+
 export default function CallingPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
   const [calls, setCalls] = useState<CallLog[]>([]);
   const [numbers, setNumbers] = useState<VirtualNumber[]>([]);
+  const [flows, setFlows] = useState<CallFlow[]>([]);
+  const [flowName, setFlowName] = useState("");
   const [phone, setPhone] = useState("");
   const [numLabel, setNumLabel] = useState("");
   const [direction, setDirection] = useState("OUTBOUND");
@@ -46,6 +57,7 @@ export default function CallingPage() {
       setErr(null);
       setCalls(await api.get<CallLog[]>("/api/v1/calling/calls"));
       setNumbers(await api.get<VirtualNumber[]>("/api/v1/calling/numbers"));
+      setFlows(await api.get<CallFlow[]>("/api/v1/calling/flows"));
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load calling data.");
     }
@@ -100,6 +112,40 @@ export default function CallingPage() {
     }
   }
 
+  async function createFlow(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setErr(null);
+    setNotice(null);
+    try {
+      // No nodes → service seeds a greeting → menu → forward/voicemail starter.
+      await api.post("/api/v1/calling/flows", { name: flowName.trim() });
+      setFlowName("");
+      setNotice("Call flow created.");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to create call flow.");
+    }
+  }
+
+  async function toggleFlow(f: CallFlow) {
+    try {
+      await api.patch(`/api/v1/calling/flows/${f.id}`, { isActive: !f.isActive });
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to update call flow.");
+    }
+  }
+
+  async function removeFlow(id: string) {
+    if (!confirm("Delete this call flow?")) return;
+    try {
+      await api.delete(`/api/v1/calling/flows/${id}`);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to delete call flow.");
+    }
+  }
+
   if (loading || !user) {
     return <div className="p-8 text-sm text-slate-500">Loading...</div>;
   }
@@ -148,6 +194,65 @@ export default function CallingPage() {
               </span>
             </li>
           ))}
+        </ul>
+      </section>
+
+      <section className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 className="text-base font-semibold text-slate-950">Call flows (IVR)</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Route inbound calls with a menu — greeting, keypad options, forward to an agent,
+          voicemail, or an AI assistant.
+        </p>
+        <form onSubmit={createFlow} className="mt-3 flex flex-wrap items-end gap-2">
+          <label className="text-sm font-medium text-slate-700">
+            Flow name
+            <input
+              value={flowName}
+              onChange={(e) => setFlowName(e.target.value)}
+              required
+              placeholder="Main line IVR"
+              className="mt-1 block w-56 rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+          </label>
+          <button
+            type="submit"
+            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          >
+            New flow
+          </button>
+        </form>
+        <ul className="mt-4 divide-y divide-slate-100">
+          {flows.map((f) => (
+            <li key={f.id} className="flex items-center justify-between py-2">
+              <div>
+                <p className="text-sm font-medium text-slate-900">{f.name}</p>
+                <p className="text-xs text-slate-400">
+                  {f.nodeCount} node{f.nodeCount === 1 ? "" : "s"}
+                  {f.assistantId && " · AI assistant linked"}
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-xs">
+                <span
+                  className={`rounded-full px-2 py-0.5 font-medium ${
+                    f.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {f.isActive ? "Active" : "Draft"}
+                </span>
+                <button onClick={() => toggleFlow(f)} className="text-slate-600 hover:underline">
+                  {f.isActive ? "Deactivate" : "Activate"}
+                </button>
+                <button onClick={() => removeFlow(f.id)} className="text-red-600 hover:underline">
+                  Delete
+                </button>
+              </div>
+            </li>
+          ))}
+          {flows.length === 0 && (
+            <li className="py-3 text-sm text-slate-400">
+              No call flows yet. Create one to route inbound calls.
+            </li>
+          )}
         </ul>
       </section>
 

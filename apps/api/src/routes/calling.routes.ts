@@ -24,6 +24,13 @@ import {
   releaseNumber,
   updateNumber,
 } from "../services/virtualNumber.service";
+import {
+  createCallFlow,
+  deleteCallFlow,
+  getCallFlow,
+  listCallFlows,
+  updateCallFlow,
+} from "../services/callFlow.service";
 
 // Calling — call-log routes (Complete Planning PDF §2.21). Tenant-scoped,
 // gated by CALL_MANAGE. Mutations audited.
@@ -232,6 +239,83 @@ router.post("/numbers/:id/release", async (req: RequestWithAuth, res: Response, 
       ...extractRequestMeta(req),
     });
     res.json({ success: true, data: number });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---- Call flows / IVR ------------------------------------------------------
+
+const callNodeSchema = z.object({
+  id: z.string().min(1).max(64),
+  type: z.string().min(1).max(40),
+  isEntry: z.boolean().optional(),
+  config: z.record(z.unknown()).optional(),
+  next: z.string().max(64).optional(),
+  options: z.array(z.object({ digit: z.string().max(4), to: z.string().max(64) })).optional(),
+});
+const createFlowSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().max(300).nullable().optional(),
+  assistantId: z.string().cuid().nullable().optional(),
+  nodes: z.array(callNodeSchema).max(100).optional(),
+});
+const updateFlowSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  description: z.string().trim().max(300).nullable().optional(),
+  isActive: z.boolean().optional(),
+  assistantId: z.string().cuid().nullable().optional(),
+  nodes: z.array(callNodeSchema).max(100).optional(),
+});
+
+router.get("/flows", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await listCallFlows(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/flows/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await getCallFlow(req.tenantId!, req.params.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/flows", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = createFlowSchema.parse(req.body);
+    const flow = await createCallFlow(req.tenantId!, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "CREATE",
+      resource: "CallFlow",
+      resourceId: flow.id,
+      newValues: { name: flow.name },
+      ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: flow });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/flows/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = updateFlowSchema.parse(req.body);
+    res.json({ success: true, data: await updateCallFlow(req.tenantId!, req.params.id, body) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/flows/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    await deleteCallFlow(req.tenantId!, req.params.id);
+    res.json({ success: true });
   } catch (err) {
     next(err);
   }
