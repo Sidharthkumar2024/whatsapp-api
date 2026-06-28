@@ -20,6 +20,7 @@ import {
 } from "../lib/queue";
 import { specToWhere, type SegmentFilterSpec } from "./segment.service";
 import { accumulateLeads } from "./metaLeadPaging";
+import { audienceUsersBody } from "./metaAudiencePayload";
 
 // ----------------------------------------------------------------------------
 // Meta Marketing API client (PRD §3.3.6, Phase 4 slice 1).
@@ -899,6 +900,30 @@ async function resolveContactHashes(
   return { totalContacts: contacts.length, hashes };
 }
 
+/**
+ * Upload phone hashes to a Meta custom audience in batches of 10k. The payload
+ * goes in the POST body (NOT the query string — a full batch would blow past
+ * the URL length limit). Returns the number of rows sent.
+ */
+async function uploadAudienceUsers(
+  token: string,
+  metaAudienceId: string,
+  hashes: string[],
+): Promise<number> {
+  let uploaded = 0;
+  for (let i = 0; i < hashes.length; i += 10_000) {
+    const batch = hashes.slice(i, i + 10_000);
+    await callMeta<unknown>({
+      method: "POST",
+      path: `/${metaAudienceId}/users`,
+      accessToken: token,
+      body: audienceUsersBody(batch),
+    });
+    uploaded += batch.length;
+  }
+  return uploaded;
+}
+
 async function createMetaAudienceRow(args: {
   tenantId: string;
   name: string;
@@ -956,22 +981,7 @@ export async function exportMetaAudience(args: {
       args.tenantId,
       args.spec,
     );
-    let uploaded = 0;
-    for (let i = 0; i < hashes.length; i += 10_000) {
-      const batch = hashes.slice(i, i + 10_000);
-      await callMeta<unknown>({
-        method: "POST",
-        path: `/${created.id}/users`,
-        accessToken: token,
-        query: {
-          payload: JSON.stringify({
-            schema: ["PHONE"],
-            data: batch.map((h) => [h]),
-          }),
-        },
-      });
-      uploaded += batch.length;
-    }
+    const uploaded = await uploadAudienceUsers(token, created.id, hashes);
 
     return prisma.metaAdsAudience.update({
       where: { id: row.id },
@@ -1028,22 +1038,7 @@ export async function refreshMetaAudience(args: {
       args.tenantId,
       spec,
     );
-    let uploaded = 0;
-    for (let i = 0; i < hashes.length; i += 10_000) {
-      const batch = hashes.slice(i, i + 10_000);
-      await callMeta<unknown>({
-        method: "POST",
-        path: `/${row.metaAudienceId}/users`,
-        accessToken: token,
-        query: {
-          payload: JSON.stringify({
-            schema: ["PHONE"],
-            data: batch.map((h) => [h]),
-          }),
-        },
-      });
-      uploaded += batch.length;
-    }
+    const uploaded = await uploadAudienceUsers(token, row.metaAudienceId, hashes);
     return prisma.metaAdsAudience.update({
       where: { id: row.id },
       data: {
