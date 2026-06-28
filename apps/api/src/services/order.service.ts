@@ -1,6 +1,7 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { computeOrderTotals } from "./orderTotalsCore";
+import { canTransition } from "./orderStatusCore";
 
 // =====================================================================
 // Orders — commerce orders + line items. Relation-free at the tenant level
@@ -137,7 +138,14 @@ export async function setOrderStatus(
   status: OrderStatusValue,
   paymentRef?: string | null,
 ): Promise<OrderDetail> {
-  await findScoped(tenantId, id);
+  const current = await findScoped(tenantId, id);
+  if (!canTransition(current.status, status)) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      `Cannot change order from ${current.status} to ${status}.`,
+    );
+  }
   await prisma.order.update({
     where: { id },
     data: { status: status as never, ...(paymentRef !== undefined ? { paymentRef } : {}) },
