@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dueScheduledPosts,
   isPostDue,
+  reducePublishResults,
   resolveInitialStatus,
   summarizePost,
   type PostRow,
@@ -50,6 +51,27 @@ describe("dueScheduledPosts", () => {
       row({ id: "draft", status: "DRAFT", scheduledAt: new Date("2026-06-28T10:00:00Z") }),
     ];
     expect(dueScheduledPosts(rows, now).map((r) => r.id)).toEqual(["early", "late"]);
+  });
+});
+
+describe("reducePublishResults", () => {
+  it("PUBLISHED when all targets succeed", () => {
+    const r = reducePublishResults([
+      { accountId: "a", ok: true },
+      { accountId: "b", ok: true },
+    ]);
+    expect(r.status).toBe("PUBLISHED");
+  });
+  it("FAILED when any target fails", () => {
+    expect(
+      reducePublishResults([
+        { accountId: "a", ok: true },
+        { accountId: "b", ok: false, error: "no token" },
+      ]).status,
+    ).toBe("FAILED");
+  });
+  it("FAILED when there are no targets", () => {
+    expect(reducePublishResults([]).status).toBe("FAILED");
   });
 });
 

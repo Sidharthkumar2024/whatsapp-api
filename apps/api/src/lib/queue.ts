@@ -28,6 +28,7 @@ export const QueueNames = {
   GMB_POST_PUBLISHER: "gmb-post-publisher",
   GMB_REPORT_SCHEDULE: "gmb-report-schedule",
   TEMPLATE_STATUS_SYNC: "template-status-sync",
+  SOCIAL_PUBLISH: "social-publish",
 } as const;
 
 export type QueueName = (typeof QueueNames)[keyof typeof QueueNames];
@@ -66,6 +67,7 @@ export type KnowledgeBaseEmbeddingJobData =
   | { tenantId: string; entryId: string }
   | { kind: "embed-stale"; tenantId: string; limit: number };
 export type WalletReconciliationJobData = { kind: "scan" };
+export type SocialPublishJobData = { kind: "scan" };
 export type DripJobData = { kind: "scan" };
 export type LeadAutoScoreJobData = { kind: "scan" };
 export type MetaLeadSyncJobData = { kind: "scan" };
@@ -116,6 +118,10 @@ export function getFlowQueue(): Queue<FlowJobData> {
 
 export function getSlaQueue(): Queue<SlaJobData> {
   return makeQueue<SlaJobData>(QueueNames.SLA_DISPATCH);
+}
+
+export function getSocialPublishQueue(): Queue<SocialPublishJobData> {
+  return makeQueue<SocialPublishJobData>(QueueNames.SOCIAL_PUBLISH);
 }
 
 export function getWebhookQueue(): Queue<WebhookJobData> {

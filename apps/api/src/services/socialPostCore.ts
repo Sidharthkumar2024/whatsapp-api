@@ -58,3 +58,24 @@ export function dueScheduledPosts(rows: PostRow[], now: Date): PostRow[] {
     .filter((r) => isPostDue(r.status, r.scheduledAt, now))
     .sort((a, b) => (a.scheduledAt!.getTime() - b.scheduledAt!.getTime()));
 }
+
+export interface PublishTargetResult {
+  accountId: string;
+  ok: boolean;
+  error?: string;
+}
+
+export interface ReducedPublish {
+  status: "PUBLISHED" | "FAILED";
+  results: PublishTargetResult[];
+}
+
+/**
+ * Collapse per-target dispatch outcomes into a final post status. PUBLISHED only
+ * when there's at least one target and every target succeeded; otherwise FAILED
+ * (so the operator can see which targets to retry).
+ */
+export function reducePublishResults(results: PublishTargetResult[]): ReducedPublish {
+  const status = results.length > 0 && results.every((r) => r.ok) ? "PUBLISHED" : "FAILED";
+  return { status, results };
+}

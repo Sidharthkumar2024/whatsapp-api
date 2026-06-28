@@ -141,6 +141,10 @@ import {
 import { startFlowWorker, stopFlowWorker } from "./services/flow/engine";
 import { startSlaWorker, stopSlaWorker } from "./services/sla.service";
 import {
+  startSocialPublishWorker,
+  stopSocialPublishWorker,
+} from "./services/socialPublish.service";
+import {
   startWebhookWorker,
   stopWebhookWorker,
 } from "./services/webhook.service";
@@ -517,6 +521,7 @@ async function startWorkers(): Promise<void> {
   await startAppointmentWorker();
   await startFlowWorker();
   await startSlaWorker();
+  await startSocialPublishWorker();
   await startWebhookWorker();
   await startLeadFollowUpWorker();
   await startWabaTokenExpiryWorker();
@@ -543,6 +548,7 @@ function stopWorkers(): void {
   stopAppointmentWorker();
   stopFlowWorker();
   stopSlaWorker();
+  stopSocialPublishWorker();
   stopWebhookWorker();
   stopLeadFollowUpWorker();
   stopWabaTokenExpiryWorker();

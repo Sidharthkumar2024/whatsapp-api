@@ -167,6 +167,15 @@ export default function SocialPage() {
     }
   }
 
+  async function publishNow(id: string) {
+    try {
+      await api.post(`/api/v1/social/posts/${id}/publish`, {});
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to publish the post.");
+    }
+  }
+
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   return (
@@ -359,6 +368,14 @@ export default function SocialPage() {
                 >
                   {p.status.toLowerCase()}
                 </span>
+                {p.status !== "PUBLISHED" && p.status !== "PUBLISHING" && (
+                  <button
+                    onClick={() => publishNow(p.id)}
+                    className="text-xs font-medium text-emerald-700 hover:underline"
+                  >
+                    Publish now
+                  </button>
+                )}
                 <button
                   onClick={() => removePost(p.id)}
                   className="text-xs text-red-600 hover:underline"

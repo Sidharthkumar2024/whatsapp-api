@@ -19,6 +19,7 @@ import {
   setAccountStatus,
   updatePost,
 } from "../services/social.service";
+import { publishPostNow } from "../services/socialPublish.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -147,6 +148,20 @@ router.delete(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await deletePost(req.tenantId!, req.params.id);
+      res.json({ success: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Publish now — dispatch immediately rather than waiting for the schedule.
+router.post(
+  "/posts/:id/publish",
+  requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await publishPostNow(req.tenantId!, req.params.id);
       res.json({ success: true });
     } catch (err) {
       next(err);
