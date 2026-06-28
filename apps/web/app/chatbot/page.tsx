@@ -25,6 +25,8 @@ interface Bot {
   updatedAt: string;
 }
 
+const EMPTY = { name: "", keywords: "", reply: "", fallback: "", aiIntentEnabled: false };
+
 export default function ChatbotPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
@@ -32,11 +34,9 @@ export default function ChatbotPage() {
   });
   const [bots, setBots] = useState<Bot[]>([]);
   const [err, setErr] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState("");
-  const [keywords, setKeywords] = useState("");
-  const [reply, setReply] = useState("");
-  const [aiIntentEnabled, setAiIntentEnabled] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState({ ...EMPTY });
   const [busy, setBusy] = useState(false);
 
   async function refresh() {
@@ -51,40 +51,59 @@ export default function ChatbotPage() {
     if (user) void refresh();
   }, [user]);
 
-  function resetForm() {
-    setName("");
-    setKeywords("");
-    setReply("");
-    setAiIntentEnabled(false);
-    setCreating(false);
+  function openCreate() {
+    setEditingId(null);
+    setForm({ ...EMPTY });
+    setEditorOpen(true);
+  }
+
+  function openEdit(b: Bot) {
+    setEditingId(b.id);
+    setForm({
+      name: b.name,
+      keywords: b.triggerKeywords.join(", "),
+      reply: b.replyPreview ?? "",
+      fallback: b.fallbackMessage ?? "",
+      aiIntentEnabled: b.aiIntentEnabled,
+    });
+    setEditorOpen(true);
+  }
+
+  function closeEditor() {
+    setEditorOpen(false);
+    setEditingId(null);
+    setForm({ ...EMPTY });
   }
 
   async function save() {
-    if (!name.trim() || !reply.trim()) {
+    if (!form.name.trim() || !form.reply.trim()) {
       setErr("Give the bot a name and a reply message.");
       return;
     }
     setBusy(true);
     setErr(null);
+    const payload = {
+      name: form.name.trim(),
+      keywords: form.keywords.trim() || undefined,
+      reply: form.reply.trim(),
+      fallbackMessage: form.fallback.trim() || null,
+      aiIntentEnabled: form.aiIntentEnabled,
+    };
     try {
-      await api.post("/api/v1/chatbot", {
-        name: name.trim(),
-        keywords: keywords.trim() || undefined,
-        reply: reply.trim(),
-        aiIntentEnabled,
-      });
-      resetForm();
+      if (editingId) await api.patch(`/api/v1/chatbot/${editingId}`, payload);
+      else await api.post("/api/v1/chatbot", payload);
+      closeEditor();
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to create the chatbot.");
+      setErr(e instanceof ApiClientError ? e.message : "Unable to save the chatbot.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function toggleActive(b: Bot) {
+  async function patchBot(id: string, body: Record<string, unknown>) {
     try {
-      await api.patch(`/api/v1/chatbot/${b.id}`, { isActive: !b.isActive });
+      await api.patch(`/api/v1/chatbot/${id}`, body);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to update the chatbot.");
@@ -113,9 +132,9 @@ export default function ChatbotPage() {
             instantly. Toggle AI intent to also answer free-form questions.
           </p>
         </div>
-        {!creating && (
+        {!editorOpen && (
           <button
-            onClick={() => setCreating(true)}
+            onClick={openCreate}
             className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
           >
             New keyword bot
@@ -139,34 +158,43 @@ export default function ChatbotPage() {
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
 
-      {creating && (
+      {editorOpen && (
         <div className="mb-6 rounded-lg border border-slate-200 bg-white p-5">
-          <h2 className="mb-3 font-medium text-slate-900">New keyword bot</h2>
+          <h2 className="mb-3 font-medium text-slate-900">
+            {editingId ? "Edit keyword bot" : "New keyword bot"}
+          </h2>
           <div className="space-y-3">
             <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
               placeholder="Bot name (e.g. Pricing auto-reply)"
               className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
             <input
-              value={keywords}
-              onChange={(e) => setKeywords(e.target.value)}
-              placeholder="Trigger keywords, comma-separated (e.g. price, pricing, cost)"
+              value={form.keywords}
+              onChange={(e) => setForm({ ...form, keywords: e.target.value })}
+              placeholder="Trigger keywords, comma-separated (blank = any message)"
               className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
             <textarea
-              value={reply}
-              onChange={(e) => setReply(e.target.value)}
+              value={form.reply}
+              onChange={(e) => setForm({ ...form, reply: e.target.value })}
               placeholder="Reply message sent when a keyword matches"
               rows={3}
+              className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+            <textarea
+              value={form.fallback}
+              onChange={(e) => setForm({ ...form, fallback: e.target.value })}
+              placeholder="Fallback message when nothing matches (optional)"
+              rows={2}
               className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
             <label className="flex items-center gap-2 text-sm text-slate-600">
               <input
                 type="checkbox"
-                checked={aiIntentEnabled}
-                onChange={(e) => setAiIntentEnabled(e.target.checked)}
+                checked={form.aiIntentEnabled}
+                onChange={(e) => setForm({ ...form, aiIntentEnabled: e.target.checked })}
               />
               Also answer free-form questions with AI intent
             </label>
@@ -177,9 +205,9 @@ export default function ChatbotPage() {
               disabled={busy}
               className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
             >
-              Create bot
+              {editingId ? "Save changes" : "Create bot"}
             </button>
-            <button onClick={resetForm} className="text-sm text-slate-500 hover:underline">
+            <button onClick={closeEditor} className="text-sm text-slate-500 hover:underline">
               Cancel
             </button>
           </div>
@@ -189,15 +217,24 @@ export default function ChatbotPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {bots.map((b) => (
           <div key={b.id} className="rounded-lg border border-slate-200 bg-white p-4">
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between gap-2">
               <h3 className="font-medium text-slate-900">{b.name}</h3>
-              <span
-                className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                  b.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
-                }`}
-              >
-                {b.isActive ? "Active" : "Off"}
-              </span>
+              <div className="flex shrink-0 gap-1">
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                    b.isPublished ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {b.isPublished ? "Published" : "Draft"}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                    b.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {b.isActive ? "On" : "Off"}
+                </span>
+              </div>
             </div>
             {b.replyPreview && (
               <p className="mt-1 line-clamp-2 text-sm text-slate-500">“{b.replyPreview}”</p>
@@ -221,20 +258,35 @@ export default function ChatbotPage() {
                 </span>
               )}
             </div>
-            <div className="mt-3 flex items-center gap-3 border-t border-slate-100 pt-2 text-xs">
-              <button onClick={() => toggleActive(b)} className="text-slate-600 hover:underline">
+            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-2 text-xs">
+              <button
+                onClick={() => patchBot(b.id, { isPublished: !b.isPublished })}
+                className="font-medium text-indigo-600 hover:underline"
+              >
+                {b.isPublished ? "Unpublish" : "Publish"}
+              </button>
+              <button
+                onClick={() => patchBot(b.id, { isActive: !b.isActive })}
+                className="text-slate-600 hover:underline"
+              >
                 {b.isActive ? "Turn off" : "Turn on"}
               </button>
-              <Link href={`/flows/${b.id}/edit`} className="text-slate-600 hover:underline">
-                Open in builder
-              </Link>
+              {b.isSimple ? (
+                <button onClick={() => openEdit(b)} className="text-slate-600 hover:underline">
+                  Edit
+                </button>
+              ) : (
+                <Link href={`/flows/${b.id}/edit`} className="text-slate-600 hover:underline">
+                  Open in builder
+                </Link>
+              )}
               <button onClick={() => remove(b.id)} className="text-red-600 hover:underline">
                 Delete
               </button>
             </div>
           </div>
         ))}
-        {bots.length === 0 && !creating && (
+        {bots.length === 0 && !editorOpen && (
           <div className="col-span-full rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
             No chatbots yet. Create a keyword auto-reply to get started.
           </div>
