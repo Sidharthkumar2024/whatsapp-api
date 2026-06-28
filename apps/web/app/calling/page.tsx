@@ -5,6 +5,7 @@
 // is a follow-up; this surfaces logging + numbers.
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -239,6 +240,9 @@ export default function CallingPage() {
                 >
                   {f.isActive ? "Active" : "Draft"}
                 </span>
+                <Link href={`/calling/flows/${f.id}`} className="text-slate-600 hover:underline">
+                  Edit
+                </Link>
                 <button onClick={() => toggleFlow(f)} className="text-slate-600 hover:underline">
                   {f.isActive ? "Deactivate" : "Activate"}
                 </button>
