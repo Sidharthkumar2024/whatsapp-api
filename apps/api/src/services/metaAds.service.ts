@@ -19,6 +19,7 @@ import {
   type MetaLeadSyncJobData,
 } from "../lib/queue";
 import { specToWhere, type SegmentFilterSpec } from "./segment.service";
+import { accumulateLeads } from "./metaLeadPaging";
 
 // ----------------------------------------------------------------------------
 // Meta Marketing API client (PRD §3.3.6, Phase 4 slice 1).
@@ -577,6 +578,15 @@ async function importLead(args: {
   form: MetaAdsLeadForm;
   metaLead: MetaLead;
 }): Promise<"created" | "merged" | "skipped"> {
+  // Idempotency: never import the same Meta lead twice. Overlapping scans, the
+  // second-granularity time filter, or a crash between import and the
+  // lastFetchedAt update would otherwise create duplicate Lead rows.
+  const alreadyImported = await prisma.lead.findFirst({
+    where: { tenantId: args.tenantId, metaLeadId: args.metaLead.id },
+    select: { id: true },
+  });
+  if (alreadyImported) return "skipped";
+
   const extracted = extractContactFields(args.metaLead.field_data);
   const normalizedPhone = extracted.phoneNumber
     ? normalizePhone(extracted.phoneNumber)
@@ -644,6 +654,7 @@ async function importLead(args: {
       title: `Meta Lead Ad — ${args.form.formName ?? args.form.formId}`,
       description: `Source: Meta Lead Ad form ${args.form.formId} (Meta lead id ${args.metaLead.id})`,
       status: LeadStatus.NEW,
+      metaLeadId: args.metaLead.id,
     },
   });
 
@@ -669,21 +680,27 @@ async function syncOneForm(form: MetaAdsLeadForm): Promise<SyncResult> {
     ? Math.floor(form.lastFetchedAt.getTime() / 1000)
     : 0;
 
-  const result = await callMeta<PagedListResponse<MetaLead>>({
-    path: `/${form.formId}/leads`,
-    accessToken: token,
-    query: {
-      fields: "id,created_time,field_data",
-      limit: 50,
-      ...(since > 0 && {
-        filtering: JSON.stringify([
-          { field: "time_created", operator: "GREATER_THAN", value: since },
-        ]),
+  // Follow cursor pagination — a single page (limit 50) would silently drop
+  // leads when a form gets >50 between scans, because lastFetchedAt then jumps
+  // past them. Capped so one runaway form can't monopolize the scan.
+  const leads = await accumulateLeads<MetaLead>(
+    (after) =>
+      callMeta<PagedListResponse<MetaLead>>({
+        path: `/${form.formId}/leads`,
+        accessToken: token,
+        query: {
+          fields: "id,created_time,field_data",
+          limit: 50,
+          ...(since > 0 && {
+            filtering: JSON.stringify([
+              { field: "time_created", operator: "GREATER_THAN", value: since },
+            ]),
+          }),
+          ...(after ? { after } : {}),
+        },
       }),
-    },
-  });
-
-  const leads = result.data ?? [];
+    20,
+  );
   let imported = 0;
   let merged = 0;
   let skipped = 0;

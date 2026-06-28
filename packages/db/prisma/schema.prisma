@@ -1128,9 +1128,13 @@ model Lead {
 
   closedAt    DateTime?
   closedWonAt DateTime?
+  // Source Meta Lead Ad lead id, when imported from a lead form. Used to make
+  // the lead-sync idempotent (one Lead per Meta lead, even across re-fetches).
+  metaLeadId String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  @@unique([tenantId, metaLeadId])
   @@index([tenantId])
   @@index([contactId])
   @@index([status])
