@@ -1,5 +1,9 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import {
+  computeAttribution,
+  type SourceAttribution,
+} from "./leadSourceAttribution";
 
 // =====================================================================
 // Contact Segments — saved audiences defined by lead source. The canonical
@@ -86,6 +90,22 @@ export async function getSourceBreakdown(tenantId: string): Promise<SourceBucket
   return rows
     .map((r) => ({ source: r.source ?? "UNKNOWN", count: r._count._all }))
     .sort((a, b) => b.count - a.count);
+}
+
+/**
+ * Per-source conversion attribution: how many leads each lead source produced
+ * and how many of those were won, so operators can see which sources convert
+ * (not just which produce volume). Leads carry no source of their own — it is
+ * inherited from the owning contact.
+ */
+export async function getSourceAttribution(tenantId: string): Promise<SourceAttribution[]> {
+  const leads = await prisma.lead.findMany({
+    where: { tenantId },
+    select: { status: true, contact: { select: { source: true } } },
+  });
+  return computeAttribution(
+    leads.map((l) => ({ source: l.contact?.source ?? null, status: l.status })),
+  );
 }
 
 async function toPublic(tenantId: string, row: SegmentRow): Promise<SegmentPublic> {

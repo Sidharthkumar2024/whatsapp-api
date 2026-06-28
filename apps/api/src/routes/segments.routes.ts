@@ -13,6 +13,7 @@ import {
   createSegment,
   deleteSegment,
   getSegment,
+  getSourceAttribution,
   getSourceBreakdown,
   listSegments,
   updateSegment,
@@ -40,6 +41,19 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       res.json({ success: true, data: await getSourceBreakdown(req.tenantId!) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Per-source conversion attribution — leads + wins + conversion rate by source.
+router.get(
+  "/sources/attribution",
+  requirePermission(Permissions.CONTACT_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await getSourceAttribution(req.tenantId!) });
     } catch (err) {
       next(err);
     }

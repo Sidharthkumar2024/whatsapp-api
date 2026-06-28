@@ -16,6 +16,15 @@ interface Segment {
   matchCount: number;
 }
 
+interface SourceAttribution {
+  source: string;
+  leads: number;
+  won: number;
+  lost: number;
+  open: number;
+  conversionRate: number;
+}
+
 const SOURCE_LABELS: Record<string, string> = {
   WEBSITE: "Website",
   META_ADS: "Meta Ads",
@@ -46,16 +55,19 @@ export default function SegmentsPage() {
   const [sources, setSources] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [breakdown, setBreakdown] = useState<{ source: string; count: number }[]>([]);
+  const [attribution, setAttribution] = useState<SourceAttribution[]>([]);
 
   async function refresh() {
     try {
       setErr(null);
-      const [segs, bd] = await Promise.all([
+      const [segs, bd, attr] = await Promise.all([
         api.get<Segment[]>("/api/v1/segments"),
         api.get<{ source: string; count: number }[]>("/api/v1/segments/sources/breakdown"),
+        api.get<SourceAttribution[]>("/api/v1/segments/sources/attribution"),
       ]);
       setSegments(segs);
       setBreakdown(bd);
+      setAttribution(attr);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load segments.");
     }
@@ -153,6 +165,40 @@ export default function SegmentsPage() {
               </span>
             ))}
           </div>
+        </div>
+      )}
+
+      {attribution.length > 0 && (
+        <div className="mb-6 overflow-hidden rounded-lg border border-slate-200 bg-white">
+          <p className="border-b border-slate-100 px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-400">
+            Conversion by lead source
+          </p>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
+                <th className="px-4 py-2 font-medium">Source</th>
+                <th className="px-4 py-2 text-right font-medium">Leads</th>
+                <th className="px-4 py-2 text-right font-medium">Won</th>
+                <th className="px-4 py-2 text-right font-medium">Lost</th>
+                <th className="px-4 py-2 text-right font-medium">Open</th>
+                <th className="px-4 py-2 text-right font-medium">Conv.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attribution.map((a) => (
+                <tr key={a.source} className="border-t border-slate-100">
+                  <td className="px-4 py-2 text-slate-700">{sourceLabel(a.source)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums text-slate-900">{a.leads}</td>
+                  <td className="px-4 py-2 text-right tabular-nums font-medium text-emerald-700">{a.won}</td>
+                  <td className="px-4 py-2 text-right tabular-nums text-slate-500">{a.lost}</td>
+                  <td className="px-4 py-2 text-right tabular-nums text-slate-500">{a.open}</td>
+                  <td className="px-4 py-2 text-right tabular-nums font-medium text-slate-900">
+                    {(a.conversionRate * 100).toFixed(1)}%
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
