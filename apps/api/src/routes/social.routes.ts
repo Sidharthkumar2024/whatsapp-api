@@ -11,9 +11,13 @@ import { requirePermission } from "../middleware/rbac";
 import { SOCIAL_PLATFORMS } from "../services/socialCore";
 import {
   connectAccount,
+  createPost,
   deleteAccount,
+  deletePost,
   listAccounts,
+  listPosts,
   setAccountStatus,
+  updatePost,
 } from "../services/social.service";
 
 const router = Router();
@@ -82,6 +86,67 @@ router.delete(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await deleteAccount(req.tenantId!, req.params.id);
+      res.json({ success: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ---- Posts -----------------------------------------------------------------
+
+const postSchema = z.object({
+  caption: z.string().trim().min(1).max(63206),
+  mediaUrls: z.array(z.string().trim().url()).max(10).optional(),
+  targetAccountIds: z.array(z.string().cuid()).max(20).optional(),
+  scheduledAt: z.string().datetime().nullable().optional(),
+});
+const postUpdateSchema = postSchema.partial();
+
+router.get(
+  "/posts",
+  requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await listPosts(req.tenantId!) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/posts",
+  requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = postSchema.parse(req.body);
+      res.status(201).json({ success: true, data: await createPost(req.tenantId!, body) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.patch(
+  "/posts/:id",
+  requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = postUpdateSchema.parse(req.body);
+      res.json({ success: true, data: await updatePost(req.tenantId!, req.params.id, body) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete(
+  "/posts/:id",
+  requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await deletePost(req.tenantId!, req.params.id);
       res.json({ success: true });
     } catch (err) {
       next(err);

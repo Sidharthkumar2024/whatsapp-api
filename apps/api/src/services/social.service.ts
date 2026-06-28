@@ -2,6 +2,12 @@ import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken } from "../lib/tokenCrypto";
 import { isSupportedPlatform, normalizeHandle } from "./socialCore";
+import {
+  resolveInitialStatus,
+  summarizePost,
+  type PostRow,
+  type PostSummary,
+} from "./socialPostCore";
 
 // =====================================================================
 // Social accounts — connect/manage FB/IG/LinkedIn/X/YouTube/TikTok accounts for
@@ -130,4 +136,87 @@ export async function setAccountStatus(
 export async function deleteAccount(tenantId: string, id: string): Promise<void> {
   await findScoped(tenantId, id);
   await prisma.socialAccount.delete({ where: { id } });
+}
+
+// ---- Posts -----------------------------------------------------------------
+
+export interface CreatePostInput {
+  caption: string;
+  mediaUrls?: string[];
+  targetAccountIds?: string[];
+  scheduledAt?: string | null;
+}
+
+export interface PostInput {
+  caption?: string;
+  mediaUrls?: string[];
+  targetAccountIds?: string[];
+  scheduledAt?: string | null;
+}
+
+/** Reject any target account id that doesn't belong to this tenant. */
+async function assertTargetsOwned(tenantId: string, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const owned = await prisma.socialAccount.count({ where: { tenantId, id: { in: ids } } });
+  if (owned !== new Set(ids).size) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "One or more target accounts are invalid.");
+  }
+}
+
+export async function listPosts(tenantId: string): Promise<PostSummary[]> {
+  const rows = await prisma.socialPost.findMany({
+    where: { tenantId },
+    orderBy: { createdAt: "desc" },
+  });
+  return rows.map((r) => summarizePost(r as PostRow));
+}
+
+export async function createPost(tenantId: string, input: CreatePostInput): Promise<PostSummary> {
+  const targetAccountIds = input.targetAccountIds ?? [];
+  await assertTargetsOwned(tenantId, targetAccountIds);
+  const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
+  const row = await prisma.socialPost.create({
+    data: {
+      tenantId,
+      caption: input.caption.trim(),
+      mediaUrls: input.mediaUrls ?? [],
+      targetAccountIds,
+      scheduledAt,
+      status: resolveInitialStatus(scheduledAt) as never,
+    },
+  });
+  return summarizePost(row as PostRow);
+}
+
+async function findScopedPost(tenantId: string, id: string) {
+  const row = await prisma.socialPost.findFirst({ where: { id, tenantId } });
+  if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Post not found.");
+  return row;
+}
+
+export async function updatePost(
+  tenantId: string,
+  id: string,
+  input: PostInput,
+): Promise<PostSummary> {
+  await findScopedPost(tenantId, id);
+  const data: Record<string, unknown> = {};
+  if (input.caption !== undefined) data.caption = input.caption.trim();
+  if (input.mediaUrls !== undefined) data.mediaUrls = input.mediaUrls;
+  if (input.targetAccountIds !== undefined) {
+    await assertTargetsOwned(tenantId, input.targetAccountIds);
+    data.targetAccountIds = input.targetAccountIds;
+  }
+  if (input.scheduledAt !== undefined) {
+    const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
+    data.scheduledAt = scheduledAt;
+    data.status = resolveInitialStatus(scheduledAt) as never;
+  }
+  const row = await prisma.socialPost.update({ where: { id }, data });
+  return summarizePost(row as PostRow);
+}
+
+export async function deletePost(tenantId: string, id: string): Promise<void> {
+  await findScopedPost(tenantId, id);
+  await prisma.socialPost.delete({ where: { id } });
 }
