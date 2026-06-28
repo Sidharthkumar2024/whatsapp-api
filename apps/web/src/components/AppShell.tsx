@@ -281,6 +281,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         feature: "aiStudio",
         product: "ai_studio",
       },
+      {
+        href: "/ai-usage",
+        label: "AI Usage Report",
+        icon: BarChart3,
+        roles: BUSINESS_ROLES,
+        activeRoutes: ["/ai-usage"],
+      },
     ],
   },
   {

@@ -19,7 +19,7 @@ Built one verified vertical slice per `code`. Check off as shipped.
 - [ ] **Agents** — add/manage support agents.
 - [x] **Agent Tasks** — add/manage/view tasks assigned to an agent. *(shipped)*
 - [x] **Kanban Board** — drag-and-drop chats across label columns. *(shipped)*
-- [ ] **AI Usage Report** — per-tenant AI consumption/cost report.
+- [x] **AI Usage Report** — per-tenant AI consumption/cost report. *(shipped)*
 
 ## Channels — inbound lead capture
 - [x] **Chat Widget** — generate + embed a WhatsApp chat widget on a website. *(shipped)*
