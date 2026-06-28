@@ -1,5 +1,4 @@
 import { Worker } from "bullmq";
-import { createHash } from "node:crypto";
 import {
   prisma,
   MetaAdsConnection,
@@ -21,6 +20,12 @@ import {
 import { specToWhere, type SegmentFilterSpec } from "./segment.service";
 import { accumulateLeads } from "./metaLeadPaging";
 import { audienceUsersBody } from "./metaAudiencePayload";
+import {
+  extractContactFields,
+  hashPhoneForMeta,
+  normalizePhone,
+  type MetaFieldDatum,
+} from "./metaContactFields";
 
 // ----------------------------------------------------------------------------
 // Meta Marketing API client (PRD §3.3.6, Phase 4 slice 1).
@@ -506,72 +511,10 @@ export async function unsubscribeLeadForm(args: {
 // Lead → Contact mapping
 // ----------------------------------------------------------------------------
 
-interface MetaFieldDatum {
-  name: string;
-  values: string[];
-}
-
 interface MetaLead {
   id: string;
   created_time: string;
   field_data: MetaFieldDatum[];
-}
-
-/**
- * Best-effort mapper from Meta's free-form `name` field labels to our
- * Contact columns. Meta's default fields use predictable names
- * (full_name, phone_number, email, ...) but operators can rename them at
- * form-build time, so we match on common patterns rather than exact equals.
- */
-function extractContactFields(fields: MetaFieldDatum[]): {
-  name: string | null;
-  phoneNumber: string | null;
-  email: string | null;
-  raw: Record<string, string>;
-} {
-  const raw: Record<string, string> = {};
-  for (const f of fields) {
-    const value = (f.values?.[0] ?? "").trim();
-    if (value) raw[f.name] = value;
-  }
-  const lowerKeys = Object.keys(raw).reduce<Record<string, string>>(
-    (acc, k) => {
-      acc[k.toLowerCase()] = raw[k];
-      return acc;
-    },
-    {},
-  );
-
-  const findFirst = (...patterns: string[]): string | null => {
-    for (const key of Object.keys(lowerKeys)) {
-      if (patterns.some((p) => key.includes(p))) return lowerKeys[key];
-    }
-    return null;
-  };
-
-  const phoneNumber = findFirst("phone", "mobile", "whatsapp");
-  const email = findFirst("email");
-  const fullName =
-    findFirst("full_name", "full name", "name") ??
-    [findFirst("first_name", "first name"), findFirst("last_name", "last name")]
-      .filter(Boolean)
-      .join(" ")
-      .trim();
-
-  return {
-    name: fullName || null,
-    phoneNumber: phoneNumber || null,
-    email: email || null,
-    raw,
-  };
-}
-
-function normalizePhone(input: string): string | null {
-  const digits = input.replace(/[^\d+]/g, "");
-  if (digits.startsWith("+")) {
-    return /^\+\d{7,15}$/.test(digits) ? digits : null;
-  }
-  return /^\d{7,15}$/.test(digits) ? `+${digits}` : null;
 }
 
 async function importLead(args: {
@@ -856,19 +799,6 @@ function parseFilterSpec(json: unknown): SegmentFilterSpec {
     }
   }
   return (json ?? {}) as SegmentFilterSpec;
-}
-
-/**
- * Hash a phone number per Meta's Customer File Schema:
- *   - strip everything except digits (drop the leading +)
- *   - SHA-256 hex, lowercased
- * Meta expects E.164 without the plus, so a raw "9876543210" is also valid;
- * if the input has a country code that's preserved.
- */
-function hashPhoneForMeta(phoneNumber: string): string | null {
-  const digits = phoneNumber.replace(/\D/g, "");
-  if (!digits) return null;
-  return createHash("sha256").update(digits).digest("hex").toLowerCase();
 }
 
 /**
