@@ -1,5 +1,6 @@
 import type { SocialPlatform } from "./socialCore";
 import type { PublishTargetResult } from "./socialPostCore";
+import { publishToFacebook } from "./socialFacebook";
 
 // =====================================================================
 // Social dispatch boundary — the single seam where a post is handed to a
@@ -15,6 +16,9 @@ export interface DispatchAccount {
   platform: string;
   handle: string;
   hasToken: boolean;
+  /** Decrypted access token + provider external id (e.g. FB Page id), for live publish. */
+  token?: string;
+  externalId?: string | null;
 }
 
 export interface DispatchPost {
@@ -24,8 +28,11 @@ export interface DispatchPost {
 
 type Publisher = (account: DispatchAccount, post: DispatchPost) => Promise<PublishTargetResult>;
 
-// Add a platform here once its live publisher is implemented with credentials.
-const PUBLISHERS: Partial<Record<SocialPlatform, Publisher>> = {};
+// Add a platform here once its live publisher is implemented. FACEBOOK is wired;
+// others return "not configured" until their publisher lands.
+const PUBLISHERS: Partial<Record<SocialPlatform, Publisher>> = {
+  FACEBOOK: publishToFacebook,
+};
 
 /** Dispatch one post to one account. Never throws — failures come back as results. */
 export async function dispatchOne(

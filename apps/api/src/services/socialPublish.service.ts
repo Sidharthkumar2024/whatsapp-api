@@ -15,6 +15,7 @@ import {
   type PublishTargetResult,
 } from "./socialPostCore";
 import { dispatchOne } from "./socialDispatch";
+import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 
 // =====================================================================
 // Social publish worker — periodically publishes scheduled posts whose time has
@@ -53,7 +54,14 @@ export async function publishPost(postId: string): Promise<void> {
     }
     results.push(
       await dispatchOne(
-        { id: a.id, platform: a.platform, handle: a.handle, hasToken: Boolean(a.accessToken) },
+        {
+          id: a.id,
+          platform: a.platform,
+          handle: a.handle,
+          hasToken: Boolean(a.accessToken),
+          token: a.accessToken ? decryptTokenIfNeeded(a.accessToken) ?? undefined : undefined,
+          externalId: a.externalId,
+        },
         { caption: post.caption, mediaUrls: post.mediaUrls },
       ),
     );
