@@ -13,8 +13,9 @@ describe("dispatchOne", () => {
   });
 
   it("fails with a 'not configured' message when no live publisher exists", async () => {
+    // LINKEDIN has no publisher yet (FACEBOOK + INSTAGRAM are wired).
     const r = await dispatchOne(
-      { id: "b", platform: "INSTAGRAM", handle: "acme", hasToken: true },
+      { id: "b", platform: "LINKEDIN", handle: "acme", hasToken: true },
       post,
     );
     expect(r.ok).toBe(false);

@@ -1,6 +1,7 @@
 import type { SocialPlatform } from "./socialCore";
 import type { PublishTargetResult } from "./socialPostCore";
 import { publishToFacebook } from "./socialFacebook";
+import { publishToInstagram } from "./socialInstagram";
 
 // =====================================================================
 // Social dispatch boundary — the single seam where a post is handed to a
@@ -28,10 +29,11 @@ export interface DispatchPost {
 
 type Publisher = (account: DispatchAccount, post: DispatchPost) => Promise<PublishTargetResult>;
 
-// Add a platform here once its live publisher is implemented. FACEBOOK is wired;
-// others return "not configured" until their publisher lands.
+// Add a platform here once its live publisher is implemented. FACEBOOK +
+// INSTAGRAM are wired; the rest return "not configured" until their publisher lands.
 const PUBLISHERS: Partial<Record<SocialPlatform, Publisher>> = {
   FACEBOOK: publishToFacebook,
+  INSTAGRAM: publishToInstagram,
 };
 
 /** Dispatch one post to one account. Never throws — failures come back as results. */
