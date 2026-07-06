@@ -98,7 +98,7 @@ async function ensureTeam(tenantId: string) {
 }
 
 async function ensureWallet(tenantId: string, balanceCredits: number, creditLimit: number) {
-  return prisma.wallet.upsert({
+  const wallet = await prisma.wallet.upsert({
     where: { tenantId_type: { tenantId, type: "WHATSAPP_USAGE" } },
     update: {
       balanceCredits,
@@ -115,6 +115,35 @@ async function ensureWallet(tenantId: string, balanceCredits: number, creditLimi
       status: "ACTIVE",
     },
   });
+  // Ledger rule: every balance is backed by transactions. Without this
+  // row the reconciliation worker (T-023) flags the seeded wallet as
+  // drifted on every scan. Keyed on (walletId, referenceType,
+  // referenceId) so re-running the seed updates the same entry.
+  await prisma.walletTransaction.upsert({
+    where: {
+      walletId_referenceType_referenceId: {
+        walletId: wallet.id,
+        referenceType: "Seed",
+        referenceId: "panel-seed",
+      },
+    },
+    update: {
+      amountCredits: balanceCredits,
+      balanceAfterCredits: balanceCredits,
+    },
+    create: {
+      walletId: wallet.id,
+      tenantId,
+      type: "MANUAL_ADJUSTMENT",
+      direction: "CREDIT",
+      amountCredits: balanceCredits,
+      balanceAfterCredits: balanceCredits,
+      reason: "Seeded demo balance",
+      referenceType: "Seed",
+      referenceId: "panel-seed",
+    },
+  });
+  return wallet;
 }
 
 async function ensureSubscription(tenantId: string, planName: "PRO" | "ENTERPRISE") {

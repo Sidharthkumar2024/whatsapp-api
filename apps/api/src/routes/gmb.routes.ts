@@ -106,6 +106,10 @@ import { getDashboard } from "../services/gmbDashboard.service";
 import { publishDuePosts } from "../services/gmbScheduler.service";
 import { listSyncStatus, syncLocation } from "../services/gmbSync.service";
 import {
+  captureGridSnapshot,
+  getLatestGridSnapshot,
+} from "../services/gmbGridRank.service";
+import {
   buildGoogleBusinessProfileOAuthUrl,
   disconnectGoogleBusinessProfile,
   exchangeGoogleOAuthCode,
@@ -499,6 +503,8 @@ const updateLocationSchema = z
     region: z.string().trim().max(120).nullable().optional(),
     postalCode: z.string().trim().max(20).nullable().optional(),
     country: z.string().trim().max(60).nullable().optional(),
+    latitude: z.number().min(-90).max(90).nullable().optional(),
+    longitude: z.number().min(-180).max(180).nullable().optional(),
     secretId: z.string().cuid().nullable().optional(),
     status: z.nativeEnum(GmbLocationStatus).optional(),
   })
@@ -837,6 +843,61 @@ router.post("/keywords/:id/snapshots", async (req: RequestWithAuth, res: Respons
     next(err);
   }
 });
+
+// --- Grid rank tracker (Adgrowly GMB Panel design) --------------------------
+
+const gridCaptureSchema = z.object({
+  gridSize: z.number().int().min(3).max(7).optional(),
+  radiusKm: z.number().min(0.5).max(10).optional(),
+});
+
+// Latest grid snapshot for the heat-map UI. Null when never captured.
+router.get(
+  "/keywords/:id/grid-snapshots/latest",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({
+        success: true,
+        data: await getLatestGridSnapshot(req.tenantId!, req.params.id),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Capture a fresh grid: N×N Places searches around the location.
+router.post(
+  "/keywords/:id/grid-snapshots",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = gridCaptureSchema.parse(req.body ?? {});
+      const result = await captureGridSnapshot({
+        tenantId: req.tenantId!,
+        keywordId: req.params.id,
+        gridSize: body.gridSize,
+        radiusKm: body.radiusKm,
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "GmbRankGridSnapshot",
+        resourceId: result.snapshotId,
+        newValues: {
+          keywordId: req.params.id,
+          gridSize: result.gridSize,
+          avgRank: result.stats.avgRank,
+          top3Share: result.stats.top3Share,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // --- Insights / performance snapshots (AdGrowly GMB-first) -----------------
 

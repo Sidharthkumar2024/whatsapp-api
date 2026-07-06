@@ -13,6 +13,14 @@ import { api, ApiClientError } from "../../src/lib/api";
 const TYPES = ["UPDATE", "OFFER", "EVENT"] as const;
 const TONES = ["friendly", "professional", "playful"] as const;
 
+// Content calendar (Adgrowly GMB Panel design): chip colors per post type.
+const TYPE_CHIP: Record<string, string> = {
+  OFFER: "bg-indigo-600 text-white",
+  UPDATE: "bg-emerald-600 text-white",
+  EVENT: "bg-amber-500 text-white",
+};
+const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+
 interface GmbPost {
   id: string;
   type: string;
@@ -35,6 +43,11 @@ export default function GmbPage() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [costs, setCosts] = useState<{ feature: string; label: string; credits: number }[]>([]);
+  // Content calendar month (first day of the displayed month).
+  const [calMonth, setCalMonth] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
 
   async function refresh() {
     try {
@@ -164,6 +177,96 @@ export default function GmbPage() {
       {notice && (
         <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>
       )}
+
+      {/* Content calendar (Adgrowly GMB Panel design): month view of
+          scheduled + published posts with type chips. */}
+      <section className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-slate-950">
+              {calMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+            </h2>
+            <button
+              onClick={() => setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1))}
+              className="rounded-md border border-slate-300 px-2 py-0.5 text-sm text-slate-600 hover:bg-slate-50"
+              aria-label="Previous month"
+            >
+              ‹
+            </button>
+            <button
+              onClick={() => setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1))}
+              className="rounded-md border border-slate-300 px-2 py-0.5 text-sm text-slate-600 hover:bg-slate-50"
+              aria-label="Next month"
+            >
+              ›
+            </button>
+          </div>
+          <div className="flex items-center gap-3 text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-indigo-600" /> Offer</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-600" /> Update</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Event</span>
+          </div>
+        </div>
+
+        {(() => {
+          const year = calMonth.getFullYear();
+          const month = calMonth.getMonth();
+          const firstWeekday = new Date(year, month, 1).getDay();
+          const daysInMonth = new Date(year, month + 1, 0).getDate();
+          const postsByDay = new Map<number, GmbPost[]>();
+          for (const p of items) {
+            const when = p.scheduledAt ?? p.publishedAt;
+            if (!when) continue;
+            const d = new Date(when);
+            if (d.getFullYear() !== year || d.getMonth() !== month) continue;
+            const day = d.getDate();
+            postsByDay.set(day, [...(postsByDay.get(day) ?? []), p]);
+          }
+          const cells: Array<number | null> = [
+            ...Array.from({ length: firstWeekday }, () => null),
+            ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+          ];
+          return (
+            <div className="mt-3">
+              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                {WEEKDAYS.map((w) => (
+                  <div key={w} className="py-1">{w}</div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {cells.map((day, i) => (
+                  <div
+                    key={i}
+                    className={`min-h-[64px] rounded-md border p-1 ${day == null ? "border-transparent" : "border-slate-100 bg-white"}`}
+                  >
+                    {day != null && (
+                      <>
+                        <p className="text-xs font-medium text-slate-500">{day}</p>
+                        <div className="mt-0.5 space-y-0.5">
+                          {(postsByDay.get(day) ?? []).slice(0, 3).map((p) => (
+                            <span
+                              key={p.id}
+                              title={p.summary}
+                              className={`block truncate rounded px-1 py-0.5 text-[10px] font-semibold ${TYPE_CHIP[p.type] ?? "bg-slate-200 text-slate-700"} ${p.status === "PUBLISHED" ? "" : "opacity-80"}`}
+                            >
+                              {p.type.charAt(0) + p.type.slice(1).toLowerCase()}
+                            </span>
+                          ))}
+                          {(postsByDay.get(day)?.length ?? 0) > 3 && (
+                            <span className="block text-[10px] text-slate-400">
+                              +{(postsByDay.get(day)?.length ?? 0) - 3} more
+                            </span>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-[340px,1fr]">
         <form onSubmit={generate} className="h-fit rounded-md border border-slate-200 bg-white p-4 shadow-sm">

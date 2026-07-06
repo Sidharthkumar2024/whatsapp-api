@@ -151,6 +151,11 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             select: { id: true, aiScore: true },
           });
 
+          // CTWA attribution (Phase 2b): a `referral` object means this
+          // message arrived via a Click-to-WhatsApp ad / FB post. New
+          // contacts get source=CTWA so Segments can target ad-sourced
+          // leads; the referral details land on the conversation below.
+          const referral = msg.referral;
           const contact = await prisma.contact.upsert({
             where: {
               tenantId_phoneNumber: {
@@ -164,7 +169,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               phoneNumber: `+${msg.from}`,
               name: profileName,
               tags: [],
-              source: "WHATSAPP", // lead-source attribution (feeds Segments)
+              source: referral ? "CTWA" : "WHATSAPP", // lead-source attribution (feeds Segments)
               lastInteractionAt: new Date(),
             },
           });
@@ -184,6 +189,19 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             assignedAgentId = await pickNextAgent(tenant.id);
           }
 
+          // Referral details are stamped once — the first CTWA touch wins
+          // (standard first-touch attribution), so an ongoing conversation
+          // isn't re-attributed when the user clicks a second ad.
+          const referralCreate = referral
+            ? {
+                ctwaClid: referral.ctwa_clid ?? null,
+                adSourceId: referral.source_id ?? null,
+                adSourceType: referral.source_type ?? null,
+                adSourceUrl: referral.source_url ?? null,
+                adHeadline: referral.headline ?? null,
+              }
+            : {};
+
           const now = new Date();
           const conversation = await prisma.conversation.upsert({
             where: { id: existingConvo?.id ?? "____none____" },
@@ -202,8 +220,18 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               lastInboundAt: now,
               isActive: true,
               agentId: assignedAgentId ?? undefined,
+              ...referralCreate,
             },
           });
+
+          // Existing conversation that has no attribution yet (e.g. started
+          // organically, user later clicked an ad): backfill once.
+          if (referral && existingConvo) {
+            await prisma.conversation.updateMany({
+              where: { id: conversation.id, adSourceId: null, ctwaClid: null },
+              data: referralCreate,
+            });
+          }
 
           // Interactive replies (tapped reply-buttons / list rows) and legacy
           // template buttons are surfaced to the flow engine as their payload

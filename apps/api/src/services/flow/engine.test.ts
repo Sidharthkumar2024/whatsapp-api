@@ -1,0 +1,339 @@
+// T-072: flow runtime integration tests — DELAY suspend/resume,
+// CONDITION branching, and the WEBHOOK node — exercised through the
+// real executeFlowRun loop and the real node handlers, with Prisma
+// replaced by an in-memory FlowRun store.
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+interface FakeRun {
+  id: string;
+  tenantId: string;
+  flowId: string;
+  contactId: string | null;
+  conversationId: string | null;
+  status: string;
+  currentNodeId: string | null;
+  resumeAt: Date | null;
+  context: string;
+  trail: string;
+  error?: string | null;
+  completedAt?: Date | null;
+}
+
+const mocks = vi.hoisted(() => {
+  const runs = new Map<string, FakeRun>();
+  const flows = new Map<
+    string,
+    { id: string; nodes: string; edges: string | null }
+  >();
+  return {
+    runs,
+    flows,
+    fetch: vi.fn(),
+  };
+});
+
+vi.mock("@nexaflow/db", () => ({
+  prisma: {
+    flowRun: {
+      findUnique: vi.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(mocks.runs.get(where.id) ?? null),
+      ),
+      update: vi.fn(
+        ({ where, data }: { where: { id: string }; data: Partial<FakeRun> }) => {
+          const run = mocks.runs.get(where.id);
+          if (!run) throw new Error("run not found");
+          Object.assign(run, data);
+          return Promise.resolve(run);
+        },
+      ),
+      updateMany: vi.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { id: string; status?: string };
+          data: Partial<FakeRun>;
+        }) => {
+          const run = mocks.runs.get(where.id);
+          if (!run || (where.status && run.status !== where.status)) {
+            return Promise.resolve({ count: 0 });
+          }
+          Object.assign(run, data);
+          return Promise.resolve({ count: 1 });
+        },
+      ),
+      create: vi.fn(({ data }: { data: Omit<FakeRun, "id"> }) => {
+        const id = `run-${mocks.runs.size + 1}`;
+        const run: FakeRun = {
+          id,
+          resumeAt: null,
+          currentNodeId: null,
+          ...data,
+        } as FakeRun;
+        mocks.runs.set(id, run);
+        return Promise.resolve(run);
+      }),
+      findMany: vi.fn(() => Promise.resolve([])),
+    },
+    chatbotFlow: {
+      findUnique: vi.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(mocks.flows.get(where.id) ?? null),
+      ),
+      findFirst: vi.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(mocks.flows.get(where.id) ?? null),
+      ),
+      findMany: vi.fn(() => Promise.resolve([])),
+    },
+    contact: {
+      findUnique: vi.fn(() => Promise.resolve(null)),
+      update: vi.fn(),
+    },
+    conversation: { update: vi.fn() },
+    $queryRaw: vi.fn(() => Promise.resolve([1])),
+  },
+}));
+
+// The engine pulls in the BullMQ queue plumbing; none of it matters for
+// direct executeFlowRun calls.
+vi.mock("../../lib/queue", () => ({
+  getFlowQueue: vi.fn(() => ({
+    removeJobScheduler: vi.fn(),
+    upsertJobScheduler: vi.fn(),
+  })),
+  getQueueConnection: vi.fn(),
+  QueueNames: { FLOW_DISPATCH: "flow-dispatch" },
+  trackWorker: vi.fn(),
+}));
+
+// nodes.ts side-effect imports that hit WhatsApp / billing / AI. The
+// nodes under test (START, END, CONDITION, DELAY, WEBHOOK) never call
+// these, but the module graph needs them mocked to load.
+vi.mock("../whatsapp.service", () => ({
+  sendWhatsAppText: vi.fn(),
+  sendWhatsAppTemplate: vi.fn(),
+  sendWhatsAppMedia: vi.fn(),
+  sendWhatsAppButtons: vi.fn(),
+  sendWhatsAppList: vi.fn(),
+  sendWhatsAppCtaUrl: vi.fn(),
+  sendWhatsAppCatalog: vi.fn(),
+  sendWhatsAppOrderDetails: vi.fn(),
+}));
+vi.mock("../webhook.service", () => ({ emitWebhookEvent: vi.fn() }));
+vi.mock("../sendThrottle.service", () => ({
+  canSendNow: vi.fn(() => Promise.resolve({ ok: true })),
+  recordSend: vi.fn(),
+}));
+vi.mock("../billing.service", () => ({
+  assertCanAffordMessage: vi.fn(),
+  debitMessage: vi.fn(),
+}));
+vi.mock("../routing.service", () => ({ pickNextAgent: vi.fn() }));
+vi.mock("../ai.service", () => ({ suggestReplies: vi.fn() }));
+vi.mock("../../lib/tokenCrypto", () => ({
+  decryptTokenIfNeeded: vi.fn((t: string) => t),
+}));
+vi.mock("../../lib/ssrfGuard", () => ({
+  assertSafeOutboundUrl: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("./aiNodes", () => ({ aiFlowNodeHandlers: {} }));
+
+import { executeFlowRun } from "./engine";
+
+function seedFlow(nodes: unknown[]): string {
+  const id = `flow-${mocks.flows.size + 1}`;
+  mocks.flows.set(id, { id, nodes: JSON.stringify(nodes), edges: null });
+  return id;
+}
+
+function seedRun(
+  flowId: string,
+  overrides: Partial<FakeRun> = {},
+): FakeRun {
+  const id = `run-${mocks.runs.size + 1}`;
+  const run: FakeRun = {
+    id,
+    tenantId: "t1",
+    flowId,
+    contactId: null,
+    conversationId: null,
+    status: "RUNNING",
+    currentNodeId: null,
+    resumeAt: null,
+    context: "{}",
+    trail: "[]",
+    ...overrides,
+  };
+  mocks.runs.set(id, run);
+  return run;
+}
+
+beforeEach(() => {
+  mocks.runs.clear();
+  mocks.flows.clear();
+  mocks.fetch.mockReset();
+  vi.stubGlobal("fetch", mocks.fetch);
+});
+
+describe("executeFlowRun — CONDITION branching", () => {
+  const nodes = [
+    { id: "start", type: "START", isEntry: true, next: "branch" },
+    {
+      id: "branch",
+      type: "CONDITION",
+      config: {
+        rules: [{ path: "triggerText", op: "equals", value: "yes", goto: "end-yes" }],
+        default: "end-no",
+      },
+    },
+    { id: "end-yes", type: "END" },
+    { id: "end-no", type: "END" },
+  ];
+
+  it("takes the matching rule's goto branch", async () => {
+    const flowId = seedFlow(nodes);
+    const run = seedRun(flowId, {
+      context: JSON.stringify({ triggerText: "YES" }), // equals is case-insensitive
+    });
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    const trail = JSON.parse(run.trail) as Array<{ nodeId: string }>;
+    expect(trail.map((t) => t.nodeId)).toEqual(["start", "branch", "end-yes"]);
+  });
+
+  it("falls back to the default branch when no rule matches", async () => {
+    const flowId = seedFlow(nodes);
+    const run = seedRun(flowId, {
+      context: JSON.stringify({ triggerText: "nope" }),
+    });
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    const trail = JSON.parse(run.trail) as Array<{ nodeId: string }>;
+    expect(trail.map((t) => t.nodeId)).toEqual(["start", "branch", "end-no"]);
+  });
+});
+
+describe("executeFlowRun — DELAY suspend + resume", () => {
+  const nodes = [
+    { id: "start", type: "START", isEntry: true, next: "wait" },
+    { id: "wait", type: "DELAY", config: { seconds: 120 }, next: "end" },
+    { id: "end", type: "END" },
+  ];
+
+  it("suspends the run as WAITING with resumeAt in the future", async () => {
+    const flowId = seedFlow(nodes);
+    const run = seedRun(flowId);
+    const before = Date.now();
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("WAITING");
+    // The run parks pointing at the node AFTER the delay.
+    expect(run.currentNodeId).toBe("end");
+    expect(run.resumeAt).toBeInstanceOf(Date);
+    const resumeMs = (run.resumeAt as Date).getTime();
+    expect(resumeMs).toBeGreaterThanOrEqual(before + 119_000);
+    expect(resumeMs).toBeLessThanOrEqual(Date.now() + 121_000);
+  });
+
+  it("resumes from currentNodeId and completes", async () => {
+    const flowId = seedFlow(nodes);
+    const run = seedRun(flowId);
+    await executeFlowRun(run.id); // parks at WAITING
+
+    // Simulate the scan worker's claim: WAITING → RUNNING, then re-enter.
+    run.status = "RUNNING";
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    const trail = JSON.parse(run.trail) as Array<{ nodeId: string }>;
+    // Trail keeps both segments: start, wait, then the resumed end node.
+    expect(trail.map((t) => t.nodeId)).toEqual(["start", "wait", "end"]);
+  });
+
+  it("does not re-execute a run that already finished", async () => {
+    const flowId = seedFlow(nodes);
+    const run = seedRun(flowId, { status: "COMPLETED", trail: '["sentinel"]' });
+
+    await executeFlowRun(run.id);
+
+    expect(run.trail).toBe('["sentinel"]'); // untouched
+  });
+});
+
+describe("executeFlowRun — WEBHOOK node", () => {
+  const nodes = [
+    { id: "start", type: "START", isEntry: true, next: "hook" },
+    {
+      id: "hook",
+      type: "WEBHOOK",
+      config: { url: "https://example.com/hook", responseVar: "hookReply" },
+      next: "end",
+    },
+    { id: "end", type: "END" },
+  ];
+
+  it("captures the JSON response into vars and completes", async () => {
+    mocks.fetch.mockResolvedValue({
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: () => Promise.resolve({ ok: true, price: 42 }),
+    });
+    const flowId = seedFlow(nodes);
+    const run = seedRun(flowId);
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    const vars = JSON.parse(run.context) as Record<string, unknown>;
+    expect(vars.hookReply).toEqual({ ok: true, price: 42 });
+    expect(vars.webhookStatus).toBe(200);
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      "https://example.com/hook",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("records the error and continues when the webhook call fails", async () => {
+    mocks.fetch.mockRejectedValue(new Error("connect ECONNREFUSED"));
+    const flowId = seedFlow(nodes);
+    const run = seedRun(flowId);
+
+    await executeFlowRun(run.id);
+
+    // Webhook failures are non-fatal by design — the flow proceeds.
+    expect(run.status).toBe("COMPLETED");
+    const vars = JSON.parse(run.context) as Record<string, unknown>;
+    expect(String(vars.webhookError)).toContain("ECONNREFUSED");
+  });
+});
+
+describe("executeFlowRun — safety rails", () => {
+  it("fails a run that loops past the node guard", async () => {
+    const flowId = seedFlow([
+      { id: "start", type: "START", isEntry: true, next: "start" }, // self-loop
+    ]);
+    const run = seedRun(flowId);
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("FAILED");
+    expect(String(run.error)).toContain("guard");
+  });
+
+  it("fails a run pointing at a missing node", async () => {
+    const flowId = seedFlow([
+      { id: "start", type: "START", isEntry: true, next: "ghost" },
+    ]);
+    const run = seedRun(flowId);
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("FAILED");
+    expect(String(run.error)).toContain("ghost");
+  });
+});

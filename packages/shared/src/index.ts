@@ -751,6 +751,17 @@ export interface MetaWebhookEntry {
         };
         // Legacy quick-reply button (template button taps).
         button?: { payload?: string; text?: string };
+        // Click-to-WhatsApp ad attribution (Phase 2b). Present when the
+        // user opened the conversation from a CTWA ad or FB post.
+        referral?: {
+          source_url?: string;
+          source_id?: string;
+          source_type?: string; // "ad" | "post"
+          headline?: string;
+          body?: string;
+          media_type?: string;
+          ctwa_clid?: string;
+        };
       }>;
       statuses?: Array<{
         id: string;

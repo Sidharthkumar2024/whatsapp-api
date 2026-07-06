@@ -17,6 +17,7 @@ import {
   listIntegrations,
   updateIntegration,
 } from "../services/integrations.service";
+import { syncGoogleSheetContacts } from "../services/googleSheetsSync.service";
 
 // Integrations Hub routes (Complete Planning PDF §2.22). Tenant-scoped
 // connector catalog + connection management, gated by INTEGRATION_MANAGE.
@@ -122,5 +123,39 @@ router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunc
     next(err);
   }
 });
+
+// POST /api/v1/integrations/:id/sync — provider-specific on-demand sync.
+// GOOGLE_SHEETS: imports contacts from the configured published-CSV URL.
+router.post(
+  "/:id/sync",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const integration = await getIntegration(req.tenantId!, req.params.id);
+      if (integration.provider !== "GOOGLE_SHEETS") {
+        res.status(400).json({
+          success: false,
+          error: `Manual sync is not available for ${integration.provider}.`,
+        });
+        return;
+      }
+      const result = await syncGoogleSheetContacts(
+        req.tenantId!,
+        integration.id,
+      );
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "Integration",
+        resourceId: integration.id,
+        newValues: { action: "sheets_sync", ...result },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 export default router;

@@ -103,8 +103,13 @@ export async function chargeSavedPaymentMethod(params: {
   amount: number; // in cents
   currency: string;
   paymentMethodId: string;
-  customerId?: string;
+  /** Stripe customer the payment method is attached to. Off-session
+   *  charges on a saved method are rejected without it. */
+  customerId: string;
   description: string;
+  /** Sent as the Idempotency-Key header so a worker retry can't
+   *  double-charge the card. */
+  idempotencyKey?: string;
   metadata?: Record<string, string>;
 }): Promise<{
   success: boolean;
@@ -112,8 +117,12 @@ export async function chargeSavedPaymentMethod(params: {
   error?: string;
 }> {
   if (!isStripeConfigured()) {
-    console.warn("[stripe] stub mode — not charging");
-    return { success: true, chargeId: `ch_stub_${Date.now()}` };
+    // Never fake a successful charge — a fake chargeId would credit
+    // real wallet credits with no money behind them.
+    return {
+      success: false,
+      error: "Stripe not configured (set STRIPE_SECRET_KEY).",
+    };
   }
 
   try {
@@ -121,14 +130,11 @@ export async function chargeSavedPaymentMethod(params: {
     form.set("amount", String(params.amount));
     form.set("currency", params.currency.toLowerCase());
     form.set("payment_method", params.paymentMethodId);
+    form.set("customer", params.customerId);
     form.set("confirm", "true"); // Auto-confirm (charge immediately)
     form.set("off_session", "true"); // Required for server-side charges
     form.set("description", params.description);
-    
-    if (params.customerId) {
-      form.set("customer", params.customerId);
-    }
-    
+
     if (params.metadata) {
       for (const [k, v] of Object.entries(params.metadata)) {
         form.set(`metadata[${k}]`, v);
@@ -139,6 +145,9 @@ export async function chargeSavedPaymentMethod(params: {
       Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
       "Content-Type": "application/x-www-form-urlencoded",
     };
+    if (params.idempotencyKey) {
+      headers["Idempotency-Key"] = params.idempotencyKey;
+    }
 
     const res = await fetch("https://api.stripe.com/v1/payment_intents", {
       method: "POST",
@@ -173,6 +182,111 @@ export async function chargeSavedPaymentMethod(params: {
       error: error instanceof Error ? error.message : "Unknown error",
     };
   }
+}
+
+/**
+ * Creates a Stripe Customer to attach saved payment methods to.
+ * Throws when Stripe rejects; callers treat that as a setup failure.
+ */
+export async function createStripeCustomer(params: {
+  email?: string;
+  name?: string;
+  metadata?: Record<string, string>;
+}): Promise<{ id: string }> {
+  if (!isStripeConfigured()) {
+    throw new Error("Stripe not configured (set STRIPE_SECRET_KEY).");
+  }
+  const form = new URLSearchParams();
+  if (params.email) form.set("email", params.email);
+  if (params.name) form.set("name", params.name);
+  if (params.metadata) {
+    for (const [k, v] of Object.entries(params.metadata)) {
+      form.set(`metadata[${k}]`, v);
+    }
+  }
+  const res = await fetch("https://api.stripe.com/v1/customers", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: form.toString(),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Stripe /customers failed (${res.status}): ${text.slice(0, 500)}`);
+  }
+  return JSON.parse(text) as { id: string };
+}
+
+export interface StripeSetupIntentResponse {
+  id: string;
+  status: string;
+  client_secret: string;
+  customer: string | null;
+  payment_method: string | null;
+}
+
+/**
+ * Creates a SetupIntent for saving a card off-session (auto-recharge).
+ * The client confirms it with Stripe.js; `payment_method` is populated
+ * once the customer completes the flow.
+ */
+export async function createStripeSetupIntent(params: {
+  customerId: string;
+  metadata?: Record<string, string>;
+}): Promise<StripeSetupIntentResponse> {
+  if (!isStripeConfigured()) {
+    throw new Error("Stripe not configured (set STRIPE_SECRET_KEY).");
+  }
+  const form = new URLSearchParams();
+  form.set("customer", params.customerId);
+  form.set("usage", "off_session");
+  form.set("automatic_payment_methods[enabled]", "true");
+  // Card-only redirects complicate the SPA flow; disallow redirect PMs.
+  form.set("automatic_payment_methods[allow_redirects]", "never");
+  if (params.metadata) {
+    for (const [k, v] of Object.entries(params.metadata)) {
+      form.set(`metadata[${k}]`, v);
+    }
+  }
+  const res = await fetch("https://api.stripe.com/v1/setup_intents", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: form.toString(),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Stripe /setup_intents failed (${res.status}): ${text.slice(0, 500)}`);
+  }
+  return JSON.parse(text) as StripeSetupIntentResponse;
+}
+
+/**
+ * Fetches a SetupIntent so the confirm endpoint can verify the client
+ * actually completed it (status=succeeded) before persisting the
+ * payment method — the client is never trusted with raw pm_* ids.
+ */
+export async function getStripeSetupIntent(
+  id: string,
+): Promise<StripeSetupIntentResponse> {
+  if (!isStripeConfigured()) {
+    throw new Error("Stripe not configured (set STRIPE_SECRET_KEY).");
+  }
+  const res = await fetch(
+    `https://api.stripe.com/v1/setup_intents/${encodeURIComponent(id)}`,
+    {
+      headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` },
+    },
+  );
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Stripe GET /setup_intents failed (${res.status}): ${text.slice(0, 500)}`);
+  }
+  return JSON.parse(text) as StripeSetupIntentResponse;
 }
 
 /**

@@ -11,7 +11,7 @@ import {
   trackWorker,
   type WalletReconciliationJobData,
 } from "../lib/queue";
-import { adjustWallet } from "./wallet.service";
+import { adjustWalletIdempotent } from "./wallet.service";
 import { chargeWithSavedToken } from "../lib/razorpay";
 import { chargeSavedPaymentMethod } from "../lib/stripe";
 
@@ -23,13 +23,13 @@ import { chargeSavedPaymentMethod } from "../lib/stripe";
 // `lastAutoRechargeAt` (cooldown), and call into a per-provider
 // "charge" implementation.
 //
-// We DON'T have Razorpay/Stripe API keys wired in this slice — the
-// provider implementations are stubs that return a "provider not
-// configured" failure. The infrastructure is ready; flipping on
-// real charges requires:
-//   1. Set RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET (or Stripe)
-//   2. Implement chargeViaRazorpay() / chargeViaStripe() below
-//   3. Tenants configure paymentMethodToken via a (TODO) settings page
+// Real charges require:
+//   1. RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET (or STRIPE_SECRET_KEY)
+//   2. Wallet configured with provider + paymentMethodToken +
+//      customerId (and billing email/contact for Razorpay) via the
+//      billing settings page.
+// Without env keys the provider libs refuse to charge (never fake
+// success), so dev/test can exercise the loop safely.
 //
 // Stamping lastAutoRechargeAt happens regardless of success/failure
 // so a stuck provider call doesn't loop-charge a card.
@@ -59,6 +59,9 @@ interface ChargeCandidate {
   amountCredits: number;
   provider: string;
   paymentMethodToken: string;
+  customerId: string;
+  billingEmail: string | null;
+  billingContact: string | null;
 }
 
 /**
@@ -76,6 +79,13 @@ async function chargeViaRazorpay(
         "Razorpay not configured (set RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET).",
     };
   }
+  if (!c.billingEmail || !c.billingContact) {
+    return {
+      ok: false,
+      reason:
+        "Razorpay recurring charges need billing email + contact — re-save the payment method.",
+    };
+  }
 
   // Convert credits to paise (assuming 1 credit = 1 INR = 100 paise)
   const amountInPaise = c.amountCredits * 100;
@@ -83,8 +93,11 @@ async function chargeViaRazorpay(
   const result = await chargeWithSavedToken({
     amount: amountInPaise,
     currency: "INR",
+    customerId: c.customerId,
     token: c.paymentMethodToken,
-    receipt: `autorecharge_${c.tenantId}_${Date.now()}`,
+    email: c.billingEmail,
+    contact: c.billingContact,
+    receipt: `ar_${c.walletId.slice(-12)}_${Date.now()}`,
     notes: {
       tenantId: c.tenantId,
       walletId: c.walletId,
@@ -123,7 +136,11 @@ async function chargeViaStripe(
     amount: amountInCents,
     currency: "USD",
     paymentMethodId: c.paymentMethodToken,
+    customerId: c.customerId,
     description: `Auto-recharge for tenant ${c.tenantId}`,
+    // One key per wallet per cooldown window: a worker crash + retry
+    // inside the same hour collapses onto the same Stripe request.
+    idempotencyKey: `ar_${c.walletId}_${new Date().toISOString().slice(0, 13)}`,
     metadata: {
       tenantId: c.tenantId,
       walletId: c.walletId,
@@ -201,6 +218,9 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
       autoRechargeAmountCredits: true,
       autoRechargePaymentProvider: true,
       autoRechargePaymentMethodToken: true,
+      autoRechargeCustomerId: true,
+      autoRechargeBillingEmail: true,
+      autoRechargeBillingContact: true,
     },
   });
 
@@ -219,10 +239,15 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
     if (w.balanceCredits > w.lowBalanceThreshold) continue;
 
     // Config sanity — refuse to charge with missing tokens.
-    if (!w.autoRechargePaymentProvider || !w.autoRechargePaymentMethodToken) {
+    if (
+      !w.autoRechargePaymentProvider ||
+      !w.autoRechargePaymentMethodToken ||
+      !w.autoRechargeCustomerId
+    ) {
       const fail: ChargeFail = {
         ok: false,
-        reason: "Missing provider or paymentMethodToken — config incomplete.",
+        reason:
+          "Missing provider, paymentMethodToken or customerId — config incomplete.",
       };
       await stampOutcome(w.id, fail);
       summary.attempts.push({ walletId: w.id, tenantId: w.tenantId, result: fail });
@@ -242,6 +267,9 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
       amountCredits: amount,
       provider: w.autoRechargePaymentProvider,
       paymentMethodToken: w.autoRechargePaymentMethodToken,
+      customerId: w.autoRechargeCustomerId,
+      billingEmail: w.autoRechargeBillingEmail,
+      billingContact: w.autoRechargeBillingContact,
     };
 
     summary.attempted += 1;
@@ -256,8 +284,10 @@ export async function scanAutoRecharge(): Promise<AutoRechargeScanSummary> {
     if (result.ok) {
       // Credit the wallet via the standard ledger path so the
       // reconciliation worker sees the entry as a normal CREDIT.
+      // Idempotent on (wallet, "AutoRecharge", providerChargeId): a
+      // worker retry after a crash can't double-credit.
       try {
-        await adjustWallet({
+        await adjustWalletIdempotent({
           tenantId: w.tenantId,
           walletType: WalletType.WHATSAPP_USAGE,
           actorUserId: null,

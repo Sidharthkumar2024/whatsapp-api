@@ -47,6 +47,10 @@ import domainsRoutes from "./routes/domains.routes";
 import walletsRoutes from "./routes/wallets.routes";
 import apiKeysRoutes from "./routes/api-keys.routes";
 import publicApiRoutes from "./routes/public-api.routes";
+import integrationEventsRoutes from "./routes/integration-events.routes";
+import userFeaturesRoutes from "./routes/user-features.routes";
+import searchRoutes from "./routes/search.routes";
+import partnerCommissionsRoutes from "./routes/partner-commissions.routes";
 import pricingRoutes from "./routes/pricing.routes";
 import billingRoutes from "./routes/billing.routes";
 import productsRoutes from "./routes/products.routes";
@@ -165,6 +169,18 @@ import {
   startGmbReportScheduleWorker,
   stopGmbReportScheduleWorker,
 } from "./services/gmbReportScheduler.service";
+import {
+  startGmbAutoSyncWorker,
+  stopGmbAutoSyncWorker,
+} from "./services/gmbAutoSync.service";
+import {
+  startSearchIndexWorker,
+  stopSearchIndexWorker,
+} from "./services/search.service";
+import {
+  startDemoExpiryWorker,
+  stopDemoExpiryWorker,
+} from "./services/demoExpiry.service";
 import {
   startTemplateStatusSyncWorker,
   stopTemplateStatusSyncWorker,
@@ -343,6 +359,20 @@ const publicBookingLimiter = redisRateLimit({
 });
 app.use("/public/booking", publicBookingLimiter, publicBookingRouter);
 
+// E-commerce store webhooks (Shopify / WooCommerce). HMAC-authenticated
+// per integration; rate-limited per IP so a misbehaving store can't
+// flood the pipeline.
+const integrationEventsLimiter = redisRateLimit({
+  name: "integration-events",
+  windowMs: 60 * 1000,
+  max: 600,
+});
+app.use(
+  "/webhooks/integrations",
+  integrationEventsLimiter,
+  integrationEventsRoutes,
+);
+
 const apiLimiter = redisRateLimit({
   name: "api",
   windowMs: 15 * 60 * 1000,
@@ -471,6 +501,9 @@ app.use("/api/v1/audit-logs", auditLogsRoutes);
 app.use("/api/v1/knowledge-base", knowledgeBaseRoutes);
 app.use("/api/v1/help-center", helpCenterRoutes);
 app.use("/api/v1/teams", teamsRoutes);
+app.use("/api/v1/user-features", userFeaturesRoutes);
+app.use("/api/v1/search", searchRoutes);
+app.use("/api/v1/partner-commissions", partnerCommissionsRoutes);
 app.use("/api/v1/labels", labelsRoutes);
 app.use("/api/v1/custom-attributes", customAttributesRoutes);
 app.use("/api/v1/macros", macrosRoutes);
@@ -542,6 +575,9 @@ async function startWorkers(): Promise<void> {
   await startAnalyticsReportWorker();
   await startGmbPostPublisherWorker();
   await startGmbReportScheduleWorker();
+  await startGmbAutoSyncWorker();
+  await startSearchIndexWorker();
+  await startDemoExpiryWorker();
   await startTemplateStatusSyncWorker();
 }
 
@@ -569,6 +605,9 @@ function stopWorkers(): void {
   stopAnalyticsReportWorker();
   stopGmbPostPublisherWorker();
   stopGmbReportScheduleWorker();
+  stopGmbAutoSyncWorker();
+  stopSearchIndexWorker();
+  stopDemoExpiryWorker();
   stopTemplateStatusSyncWorker();
 }
 

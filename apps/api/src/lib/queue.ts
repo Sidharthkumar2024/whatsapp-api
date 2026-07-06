@@ -29,6 +29,8 @@ export const QueueNames = {
   GMB_REPORT_SCHEDULE: "gmb-report-schedule",
   TEMPLATE_STATUS_SYNC: "template-status-sync",
   SOCIAL_PUBLISH: "social-publish",
+  SEARCH_INDEX: "search-index",
+  DEMO_EXPIRY: "demo-expiry",
 } as const;
 
 export type QueueName = (typeof QueueNames)[keyof typeof QueueNames];
@@ -67,6 +69,8 @@ export type KnowledgeBaseEmbeddingJobData =
   | { tenantId: string; entryId: string }
   | { kind: "embed-stale"; tenantId: string; limit: number };
 export type WalletReconciliationJobData = { kind: "scan" };
+export type SearchIndexJobData = { kind: "sweep" };
+export type DemoExpiryJobData = { kind: "sweep" };
 export type SocialPublishJobData = { kind: "scan" };
 export type DripJobData = { kind: "scan" };
 export type LeadAutoScoreJobData = { kind: "scan" };
@@ -142,6 +146,14 @@ export function getGmbReportScheduleQueue(): Queue<GmbReportScheduleJobData> {
 
 export function getTemplateStatusSyncQueue(): Queue<TemplateStatusSyncJobData> {
   return makeQueue<TemplateStatusSyncJobData>(QueueNames.TEMPLATE_STATUS_SYNC);
+}
+
+export function getSearchIndexQueue(): Queue<SearchIndexJobData> {
+  return makeQueue<SearchIndexJobData>(QueueNames.SEARCH_INDEX);
+}
+
+export function getDemoExpiryQueue(): Queue<DemoExpiryJobData> {
+  return makeQueue<DemoExpiryJobData>(QueueNames.DEMO_EXPIRY);
 }
 
 export function getLeadFollowUpQueue(): Queue<LeadFollowUpJobData> {

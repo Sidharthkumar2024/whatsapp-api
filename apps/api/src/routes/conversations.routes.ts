@@ -13,6 +13,10 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { sendConversationReply } from "../services/conversationSend.service";
+import {
+  requestPaymentInConversation,
+  refreshPaymentStatus,
+} from "../services/paymentInChat.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import {
   summarizeConversation,
@@ -795,6 +799,76 @@ router.post(
         );
       }
       res.json({ success: true, data: suggestion });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ----------------------------------------------------------------------------
+// Payments in chat (Phase 2c). Creates a Razorpay payment link on the
+// TENANT's own gateway account and sends it as a reply; a follow-up
+// endpoint polls the link and flips the commerce Order to PAID.
+// ----------------------------------------------------------------------------
+
+const paymentLinkSchema = z.object({
+  /** Smallest currency unit (paise / cents). */
+  amount: z.number().int().min(100).max(10_000_000),
+  currency: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z]{3}$/, "Currency must be a 3-letter ISO code")
+    .optional(),
+  description: z.string().trim().min(3).max(500),
+});
+
+router.post(
+  "/:id/payment-link",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = paymentLinkSchema.parse(req.body);
+      const result = await requestPaymentInConversation({
+        tenantId: req.tenantId!,
+        conversationId: req.params.id,
+        amount: body.amount,
+        currency: body.currency,
+        description: body.description,
+        actorUserId: req.userId,
+      });
+
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "payment_link",
+        resourceId: result.orderId,
+        newValues: {
+          conversationId: req.params.id,
+          amount: body.amount,
+          currency: body.currency ?? "INR",
+          paymentLinkId: result.paymentLinkId,
+        },
+        ...extractRequestMeta(req),
+      });
+
+      res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/:id/payment-link/:orderId/refresh",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const result = await refreshPaymentStatus({
+        tenantId: req.tenantId!,
+        orderId: req.params.orderId,
+      });
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

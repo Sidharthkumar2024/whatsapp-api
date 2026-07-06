@@ -41,6 +41,18 @@ import {
 import { updateWalletSettings, ensureWallet } from "../services/wallet.service";
 import { prisma } from "@nexaflow/db";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import {
+  createRazorpayCustomer,
+  createRazorpayOrder,
+  getRazorpayPayment,
+  isRazorpayConfigured,
+} from "../lib/razorpay";
+import {
+  createStripeCustomer,
+  createStripeSetupIntent,
+  getStripeSetupIntent,
+  isStripeConfigured,
+} from "../lib/stripe";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -157,6 +169,261 @@ router.post(
           status: result.paymentOrder.status,
           replayed: result.replayed,
           init: result.init,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ----------------------------------------------------------------------------
+// Saved payment method for auto-recharge (T-021 follow-up).
+//
+// Two-step, server-verified flow — the client never supplies raw
+// pm_*/token_* ids:
+//   1. POST /payment-method/setup   → gateway customer + client init
+//      (Stripe: SetupIntent client_secret; Razorpay: ₹1 auth order for
+//      a `recurring: 1` checkout that mints a token)
+//   2. POST /payment-method/confirm → server fetches the completed
+//      SetupIntent / payment from the gateway, extracts the saved
+//      method, and persists it on the wallet.
+// ----------------------------------------------------------------------------
+
+// Razorpay card mandates require a small auth charge; ₹1 is the
+// conventional minimum. The charge is real but nominal.
+const RAZORPAY_AUTH_AMOUNT_PAISE = 100;
+
+const pmSetupSchema = z.object({
+  provider: z.enum(["razorpay", "stripe"]),
+  // Razorpay customers need email + contact; Stripe takes email only.
+  email: z.string().trim().email().max(320).optional(),
+  contact: z
+    .string()
+    .trim()
+    .regex(/^\+?[0-9]{7,15}$/, "Contact must be a phone number")
+    .optional(),
+});
+
+router.post(
+  "/payment-method/setup",
+  requirePermission(Permissions.WALLET_VIEW),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = pmSetupSchema.parse(req.body);
+      const wallet = await ensureWallet(req.tenantId!);
+      const tenant = await prisma.tenant.findUniqueOrThrow({
+        where: { id: req.tenantId! },
+        select: { name: true },
+      });
+      const user = await prisma.user.findUnique({
+        where: { id: req.userId! },
+        select: { email: true, name: true },
+      });
+      const email = body.email ?? user?.email;
+      if (!email) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "A billing email is required to save a payment method.",
+        );
+      }
+
+      if (body.provider === "stripe") {
+        if (!isStripeConfigured()) {
+          throw new ApiError(
+            ErrorCodes.BAD_REQUEST,
+            400,
+            "Stripe is not configured on this platform.",
+          );
+        }
+        // Reuse the wallet's existing Stripe customer when present so
+        // repeated setups don't litter the Stripe account.
+        const customerId =
+          wallet.autoRechargeCustomerId?.startsWith("cus_") === true
+            ? wallet.autoRechargeCustomerId
+            : (
+                await createStripeCustomer({
+                  email,
+                  name: tenant.name,
+                  metadata: { tenantId: req.tenantId! },
+                })
+              ).id;
+        const intent = await createStripeSetupIntent({
+          customerId,
+          metadata: { tenantId: req.tenantId!, walletId: wallet.id },
+        });
+        res.json({
+          success: true,
+          data: {
+            provider: "stripe",
+            customerId,
+            setupIntentId: intent.id,
+            clientSecret: intent.client_secret,
+            publishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? null,
+            billingEmail: email,
+          },
+        });
+        return;
+      }
+
+      // Razorpay
+      if (!isRazorpayConfigured()) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "Razorpay is not configured on this platform.",
+        );
+      }
+      if (!body.contact) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "A contact number is required to save a Razorpay payment method.",
+        );
+      }
+      const customer =
+        wallet.autoRechargeCustomerId?.startsWith("cust_") === true
+          ? { id: wallet.autoRechargeCustomerId }
+          : await createRazorpayCustomer({
+              name: user?.name ?? tenant.name,
+              email,
+              contact: body.contact,
+              notes: { tenantId: req.tenantId! },
+            });
+      const order = await createRazorpayOrder({
+        amount: RAZORPAY_AUTH_AMOUNT_PAISE,
+        currency: "INR",
+        receipt: `pmauth_${wallet.id.slice(-20)}`,
+        notes: {
+          tenantId: req.tenantId!,
+          walletId: wallet.id,
+          purpose: "payment_method_auth",
+        },
+      });
+      res.json({
+        success: true,
+        data: {
+          provider: "razorpay",
+          customerId: customer.id,
+          orderId: order.id,
+          amount: RAZORPAY_AUTH_AMOUNT_PAISE,
+          currency: "INR",
+          keyId: process.env.RAZORPAY_KEY_ID ?? null,
+          billingEmail: email,
+          billingContact: body.contact,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+const pmConfirmSchema = z.discriminatedUnion("provider", [
+  z.object({
+    provider: z.literal("stripe"),
+    setupIntentId: z.string().trim().min(1).max(255),
+  }),
+  z.object({
+    provider: z.literal("razorpay"),
+    paymentId: z.string().trim().min(1).max(255),
+    billingEmail: z.string().trim().email().max(320),
+    billingContact: z
+      .string()
+      .trim()
+      .regex(/^\+?[0-9]{7,15}$/, "Contact must be a phone number"),
+  }),
+]);
+
+router.post(
+  "/payment-method/confirm",
+  requirePermission(Permissions.WALLET_VIEW),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = pmConfirmSchema.parse(req.body);
+      const wallet = await ensureWallet(req.tenantId!);
+
+      let patch: CustomerWalletSettingsPatch;
+      if (body.provider === "stripe") {
+        const intent = await getStripeSetupIntent(body.setupIntentId);
+        if (intent.status !== "succeeded" || !intent.payment_method) {
+          throw new ApiError(
+            ErrorCodes.BAD_REQUEST,
+            400,
+            `Payment method setup not completed (status: ${intent.status}).`,
+          );
+        }
+        // The SetupIntent must belong to this tenant's wallet — a
+        // guessed intent id from another account is rejected.
+        if (
+          wallet.autoRechargeCustomerId &&
+          intent.customer &&
+          intent.customer !== wallet.autoRechargeCustomerId &&
+          wallet.autoRechargeCustomerId.startsWith("cus_")
+        ) {
+          throw new ApiError(
+            ErrorCodes.FORBIDDEN,
+            403,
+            "Setup intent belongs to a different customer.",
+          );
+        }
+        patch = {
+          autoRechargePaymentProvider: "stripe",
+          autoRechargePaymentMethodToken: intent.payment_method,
+          autoRechargeCustomerId: intent.customer,
+        };
+      } else {
+        const payment = await getRazorpayPayment(body.paymentId);
+        if (payment.status !== "captured" && payment.status !== "authorized") {
+          throw new ApiError(
+            ErrorCodes.BAD_REQUEST,
+            400,
+            `Auth payment not completed (status: ${payment.status}).`,
+          );
+        }
+        if (!payment.token_id || !payment.customer_id) {
+          throw new ApiError(
+            ErrorCodes.BAD_REQUEST,
+            400,
+            "Razorpay did not mint a reusable token for this payment — retry the setup with a supported card.",
+          );
+        }
+        patch = {
+          autoRechargePaymentProvider: "razorpay",
+          autoRechargePaymentMethodToken: payment.token_id,
+          autoRechargeCustomerId: payment.customer_id,
+          autoRechargeBillingEmail: body.billingEmail,
+          autoRechargeBillingContact: body.billingContact,
+        };
+      }
+
+      const updated = await updateWalletSettings({
+        tenantId: req.tenantId!,
+        ...patch,
+      });
+
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "wallet_payment_method",
+        resourceId: updated.id,
+        newValues: {
+          provider: patch.autoRechargePaymentProvider,
+          customerId: patch.autoRechargeCustomerId,
+          // Token ids are opaque references, not card data — safe to audit.
+          paymentMethodToken: patch.autoRechargePaymentMethodToken,
+        },
+        ...extractRequestMeta(req),
+      });
+
+      res.json({
+        success: true,
+        data: {
+          provider: patch.autoRechargePaymentProvider,
+          customerId: patch.autoRechargeCustomerId,
+          paymentMethodToken: patch.autoRechargePaymentMethodToken,
         },
       });
     } catch (err) {
@@ -353,12 +620,35 @@ router.put(
           patch.autoRechargePaymentMethodToken !== undefined
             ? patch.autoRechargePaymentMethodToken
             : current.autoRechargePaymentMethodToken;
-        if (!amount || amount <= 0 || !provider || !token) {
+        const customerId =
+          patch.autoRechargeCustomerId !== undefined
+            ? patch.autoRechargeCustomerId
+            : current.autoRechargeCustomerId;
+        if (!amount || amount <= 0 || !provider || !token || !customerId) {
           throw new ApiError(
             ErrorCodes.BAD_REQUEST,
             400,
             "Enabling auto-recharge requires amount, payment provider, and a saved payment method.",
           );
+        }
+        // Razorpay's create/recurring endpoint refuses charges without
+        // the customer's email + contact, so demand them up front.
+        if (provider === "razorpay") {
+          const email =
+            patch.autoRechargeBillingEmail !== undefined
+              ? patch.autoRechargeBillingEmail
+              : current.autoRechargeBillingEmail;
+          const contact =
+            patch.autoRechargeBillingContact !== undefined
+              ? patch.autoRechargeBillingContact
+              : current.autoRechargeBillingContact;
+          if (!email || !contact) {
+            throw new ApiError(
+              ErrorCodes.BAD_REQUEST,
+              400,
+              "Razorpay auto-recharge requires billing email and contact number.",
+            );
+          }
         }
       }
 

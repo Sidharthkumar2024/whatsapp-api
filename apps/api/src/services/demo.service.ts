@@ -340,6 +340,54 @@ export async function listPartnerDemos(
   };
 }
 
+// Quotas a converted workspace starts with (a real plan subscription
+// replaces these; conversion just lifts the demo caps).
+const CONVERTED_QUOTAS = {
+  messageQuotaPerMonth: 10_000,
+  contactLimit: 5_000,
+  agentLimit: 5,
+  aiCreditsPerMonth: 500,
+  campaignLimit: 100,
+} as const;
+
+export interface ConvertDemoResult {
+  tenantId: string;
+  name: string;
+}
+
+/**
+ * T-034: convert a demo workspace into a paid customer workspace.
+ * Deletes the DemoTenant tracking row (no more expiry/cleanup), lifts
+ * the demo quotas to starter levels, and reactivates the tenant if the
+ * expiry sweep had suspended it. All seeded data (contacts, templates,
+ * flows) carries over — that's the point of a demo-led sale.
+ */
+export async function convertDemoToPaid(
+  demoTenantId: string,
+): Promise<ConvertDemoResult> {
+  const demo = await prisma.demoTenant.findUnique({
+    where: { id: demoTenantId },
+    select: { id: true, tenantId: true },
+  });
+  if (!demo) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Demo not found.");
+  }
+
+  const tenant = await prisma.$transaction(async (tx) => {
+    await tx.demoTenant.delete({ where: { id: demo.id } });
+    return tx.tenant.update({
+      where: { id: demo.tenantId },
+      data: {
+        status: TenantStatus.ACTIVE,
+        ...CONVERTED_QUOTAS,
+      },
+      select: { id: true, name: true },
+    });
+  });
+
+  return { tenantId: tenant.id, name: tenant.name };
+}
+
 /**
  * Cleanup expired demo tenants (called by background worker)
  */

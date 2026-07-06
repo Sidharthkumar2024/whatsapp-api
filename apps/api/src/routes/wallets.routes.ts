@@ -50,6 +50,9 @@ const settingsSchema = z.object({
   autoRechargeAmountCredits: z.number().int().min(0).max(1_000_000).optional(),
   autoRechargePaymentProvider: z.enum(["razorpay", "stripe"]).nullable().optional(),
   autoRechargePaymentMethodToken: z.string().trim().max(200).nullable().optional(),
+  autoRechargeCustomerId: z.string().trim().max(200).nullable().optional(),
+  autoRechargeBillingEmail: z.string().trim().email().max(320).nullable().optional(),
+  autoRechargeBillingContact: z.string().trim().max(20).nullable().optional(),
 });
 
 const adjustSchema = z.object({

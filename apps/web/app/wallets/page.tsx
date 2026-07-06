@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, API_BASE, ApiClientError, tokenStore } from "../../src/lib/api";
@@ -33,6 +33,9 @@ interface Wallet {
   autoRechargeAmountCredits?: number;
   autoRechargePaymentProvider?: "razorpay" | "stripe" | null;
   autoRechargePaymentMethodToken?: string | null;
+  autoRechargeCustomerId?: string | null;
+  autoRechargeBillingEmail?: string | null;
+  autoRechargeBillingContact?: string | null;
   updatedAt: string;
 }
 
@@ -291,6 +294,28 @@ export default function WalletsPage() {
   const [autoRechargeToken, setAutoRechargeToken] = useState("");
   const [savingAutoRecharge, setSavingAutoRecharge] = useState(false);
 
+  // Saved payment method (T-021 follow-up). The card/UPI handle is
+  // minted by the gateway (Stripe SetupIntent / Razorpay recurring
+  // auth) and confirmed server-side — the token input above is only
+  // an admin escape hatch.
+  const [billingEmail, setBillingEmail] = useState("");
+  const [billingContact, setBillingContact] = useState("");
+  const [savingPaymentMethod, setSavingPaymentMethod] = useState(false);
+  // Non-null while a Stripe Payment Element is mounted awaiting card
+  // entry; holds the SetupIntent id the confirm endpoint verifies.
+  const [stripeSetupIntentId, setStripeSetupIntentId] = useState<string | null>(
+    null,
+  );
+  const stripeCtxRef = useRef<{
+    stripe: {
+      confirmSetup: (opts: {
+        elements: unknown;
+        redirect: "if_required";
+      }) => Promise<{ error?: { message?: string } }>;
+    };
+    elements: unknown;
+  } | null>(null);
+
   const [toTenantId, setToTenantId] = useState("");
   const [transferAmount, setTransferAmount] = useState("500");
   const [transferReason, setTransferReason] = useState("Credit transfer");
@@ -478,6 +503,8 @@ export default function WalletsPage() {
       (wallet.autoRechargePaymentProvider ?? "") as AutoRechargeProvider,
     );
     setAutoRechargeToken(wallet.autoRechargePaymentMethodToken ?? "");
+    setBillingEmail(wallet.autoRechargeBillingEmail ?? user?.email ?? "");
+    setBillingContact(wallet.autoRechargeBillingContact ?? "");
   }
 
   useEffect(() => {
@@ -627,6 +654,8 @@ export default function WalletsPage() {
         autoRechargeAmountCredits: Number(autoRechargeAmount),
         autoRechargePaymentProvider: autoRechargeProvider || null,
         autoRechargePaymentMethodToken: autoRechargeToken.trim() || null,
+        autoRechargeBillingEmail: billingEmail.trim() || null,
+        autoRechargeBillingContact: billingContact.trim() || null,
       });
       setNotice("Wallet settings saved.");
       await loadWallets();
@@ -634,6 +663,184 @@ export default function WalletsPage() {
       setErr(error instanceof ApiClientError ? error.message : "Save failed");
     } finally {
       setSavingAutoRecharge(false);
+    }
+  }
+
+  /**
+   * Starts the gateway-hosted payment-method save flow (T-021
+   * follow-up). Stripe mounts a Payment Element inline; Razorpay opens
+   * Checkout with `recurring: "1"` so the ₹1 auth mints a reusable
+   * token. Either way the confirm endpoint verifies with the gateway
+   * server-side before anything is persisted.
+   */
+  async function startSavePaymentMethod() {
+    setErr(null);
+    setNotice(null);
+    if (!autoRechargeProvider) {
+      setErr("Pick a payment provider first.");
+      return;
+    }
+    if (!billingEmail.trim()) {
+      setErr("Enter a billing email first.");
+      return;
+    }
+    if (autoRechargeProvider === "razorpay" && !billingContact.trim()) {
+      setErr("Enter a billing contact number for Razorpay.");
+      return;
+    }
+    setSavingPaymentMethod(true);
+    try {
+      if (autoRechargeProvider === "stripe") {
+        const setup = await api.post<{
+          setupIntentId: string;
+          clientSecret: string | null;
+          publishableKey: string | null;
+        }>("/api/v1/customer/wallets/payment-method/setup", {
+          provider: "stripe",
+          email: billingEmail.trim(),
+        });
+        if (!setup.clientSecret || !setup.publishableKey) {
+          setErr("Stripe keys not returned by server.");
+          return;
+        }
+        await loadStripeJs();
+        const win = window as unknown as {
+          Stripe?: (key: string) => {
+            elements: (opts: { clientSecret: string }) => {
+              create: (type: string) => { mount: (sel: string) => void };
+            };
+            confirmSetup: (opts: {
+              elements: unknown;
+              redirect: "if_required";
+            }) => Promise<{ error?: { message?: string } }>;
+          };
+        };
+        if (!win.Stripe) {
+          setErr("Could not load Stripe.js. Refresh and try again.");
+          return;
+        }
+        const stripe = win.Stripe(setup.publishableKey);
+        const elements = stripe.elements({ clientSecret: setup.clientSecret });
+        elements.create("payment").mount("#autorecharge-stripe-element");
+        stripeCtxRef.current = { stripe, elements };
+        setStripeSetupIntentId(setup.setupIntentId);
+        setNotice("Enter your card details below, then press Confirm card.");
+        return;
+      }
+
+      // ---- Razorpay path ----
+      const setup = await api.post<{
+        customerId: string;
+        orderId: string;
+        amount: number;
+        currency: string;
+        keyId: string | null;
+      }>("/api/v1/customer/wallets/payment-method/setup", {
+        provider: "razorpay",
+        email: billingEmail.trim(),
+        contact: billingContact.trim(),
+      });
+      if (!setup.keyId) {
+        setErr("Razorpay key not returned by server.");
+        return;
+      }
+      await loadRazorpayCheckout();
+      const win = window as unknown as {
+        Razorpay?: new (opts: Record<string, unknown>) => { open(): void };
+      };
+      if (!win.Razorpay) {
+        setErr("Could not load Razorpay Checkout. Refresh and try again.");
+        return;
+      }
+      const checkout = new win.Razorpay({
+        key: setup.keyId,
+        order_id: setup.orderId,
+        customer_id: setup.customerId,
+        recurring: "1",
+        amount: setup.amount,
+        currency: setup.currency,
+        name: "Save payment method",
+        description: "₹1 authorization to save your card for auto-recharge",
+        prefill: { email: billingEmail.trim(), contact: billingContact.trim() },
+        handler: (response: { razorpay_payment_id?: string }) => {
+          void confirmRazorpayPaymentMethod(response.razorpay_payment_id);
+        },
+        modal: {
+          ondismiss: () => {
+            setNotice("Setup dismissed. No payment method was saved.");
+          },
+        },
+      });
+      checkout.open();
+    } catch (e) {
+      setErr(
+        e instanceof ApiClientError
+          ? e.message
+          : "Payment-method setup could not be started.",
+      );
+    } finally {
+      setSavingPaymentMethod(false);
+    }
+  }
+
+  async function confirmRazorpayPaymentMethod(paymentId?: string) {
+    if (!paymentId) {
+      setErr("Razorpay did not return a payment id.");
+      return;
+    }
+    try {
+      const result = await api.post<{ paymentMethodToken: string }>(
+        "/api/v1/customer/wallets/payment-method/confirm",
+        {
+          provider: "razorpay",
+          paymentId,
+          billingEmail: billingEmail.trim(),
+          billingContact: billingContact.trim(),
+        },
+      );
+      setAutoRechargeToken(result.paymentMethodToken);
+      setNotice("Payment method saved. You can now enable auto-recharge.");
+      await loadWallets();
+    } catch (e) {
+      setErr(
+        e instanceof ApiClientError
+          ? e.message
+          : "Could not confirm the saved payment method.",
+      );
+    }
+  }
+
+  async function confirmStripePaymentMethod() {
+    const ctx = stripeCtxRef.current;
+    if (!ctx || !stripeSetupIntentId) return;
+    setSavingPaymentMethod(true);
+    setErr(null);
+    try {
+      const { error } = await ctx.stripe.confirmSetup({
+        elements: ctx.elements,
+        redirect: "if_required",
+      });
+      if (error) {
+        setErr(error.message ?? "Card confirmation failed.");
+        return;
+      }
+      const result = await api.post<{ paymentMethodToken: string }>(
+        "/api/v1/customer/wallets/payment-method/confirm",
+        { provider: "stripe", setupIntentId: stripeSetupIntentId },
+      );
+      setAutoRechargeToken(result.paymentMethodToken);
+      setStripeSetupIntentId(null);
+      stripeCtxRef.current = null;
+      setNotice("Card saved. You can now enable auto-recharge.");
+      await loadWallets();
+    } catch (e) {
+      setErr(
+        e instanceof ApiClientError
+          ? e.message
+          : "Could not confirm the saved card.",
+      );
+    } finally {
+      setSavingPaymentMethod(false);
     }
   }
 
@@ -1277,15 +1484,66 @@ export default function WalletsPage() {
                         <option value="stripe">Stripe</option>
                       </select>
                     </label>
-                    <label className="block text-xs text-slate-600 md:col-span-2">
-                      Saved payment method token
+                    <label className="block text-xs text-slate-600">
+                      Billing email
                       <input
-                        value={autoRechargeToken}
-                        onChange={(e) => setAutoRechargeToken(e.target.value)}
+                        value={billingEmail}
+                        onChange={(e) => setBillingEmail(e.target.value)}
+                        type="email"
                         className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                        placeholder="Provider's saved-method reference"
+                        placeholder="billing@yourcompany.com"
                       />
                     </label>
+                    <label className="block text-xs text-slate-600">
+                      Billing contact (phone)
+                      <input
+                        value={billingContact}
+                        onChange={(e) => setBillingContact(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        placeholder="+919999999999"
+                      />
+                    </label>
+                    <div className="md:col-span-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-xs text-slate-600">
+                          {autoRechargeToken ? (
+                            <>
+                              Saved method:{" "}
+                              <span className="font-mono">
+                                …{autoRechargeToken.slice(-8)}
+                              </span>{" "}
+                              ({autoRechargeProvider || "provider unknown"})
+                            </>
+                          ) : (
+                            "No payment method saved yet."
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void startSavePaymentMethod()}
+                          disabled={savingPaymentMethod}
+                          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          {savingPaymentMethod
+                            ? "Starting…"
+                            : autoRechargeToken
+                              ? "Replace payment method"
+                              : "Save payment method"}
+                        </button>
+                      </div>
+                      {/* Stripe Payment Element mounts here on demand. */}
+                      <div id="autorecharge-stripe-element" className="mt-3" />
+                      {stripeSetupIntentId && (
+                        <button
+                          type="button"
+                          onClick={() => void confirmStripePaymentMethod()}
+                          disabled={savingPaymentMethod}
+                          className="mt-3 rounded-md bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          {savingPaymentMethod ? "Confirming…" : "Confirm card"}
+                        </button>
+                      )}
+                    </div>
                     <div className="md:col-span-2">
                       <button
                         type="submit"

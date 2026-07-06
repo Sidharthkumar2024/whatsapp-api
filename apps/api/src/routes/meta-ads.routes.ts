@@ -1,5 +1,6 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
+import { prisma } from "@nexaflow/db";
 import { Permissions } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -493,6 +494,106 @@ router.post(
         ...extractRequestMeta(req),
       });
       res.status(201).json({ success: true, data: draft });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ----------------------------------------------------------------------------
+// CTWA attribution report (Phase 2b). Conversations stamped with a Meta
+// `referral` payload are grouped by ad, so the operator sees which ads
+// actually start WhatsApp conversations — the metric CTWA lives on.
+// ----------------------------------------------------------------------------
+
+const ctwaReportQuerySchema = z.object({
+  sinceDays: z.coerce.number().int().min(1).max(365).default(30),
+});
+
+router.get(
+  "/ctwa-report",
+  requirePermission(Permissions.META_ADS_VIEW),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const q = ctwaReportQuerySchema.parse(req.query);
+      const since = new Date(Date.now() - q.sinceDays * 24 * 60 * 60 * 1000);
+
+      const conversations = await prisma.conversation.findMany({
+        where: {
+          tenantId: req.tenantId!,
+          createdAt: { gte: since },
+          OR: [{ adSourceId: { not: null } }, { ctwaClid: { not: null } }],
+        },
+        select: {
+          adSourceId: true,
+          adSourceType: true,
+          adSourceUrl: true,
+          adHeadline: true,
+          contactId: true,
+          createdAt: true,
+          lastOutboundAt: true,
+        },
+      });
+
+      interface AdBucket {
+        adSourceId: string;
+        adSourceType: string | null;
+        adSourceUrl: string | null;
+        adHeadline: string | null;
+        conversations: number;
+        contacts: Set<string>;
+        engaged: number; // conversations where an agent/bot replied
+        firstSeen: Date;
+        lastSeen: Date;
+      }
+      const byAd = new Map<string, AdBucket>();
+      for (const c of conversations) {
+        const key = c.adSourceId ?? "unknown";
+        let bucket = byAd.get(key);
+        if (!bucket) {
+          bucket = {
+            adSourceId: key,
+            adSourceType: c.adSourceType,
+            adSourceUrl: c.adSourceUrl,
+            adHeadline: c.adHeadline,
+            conversations: 0,
+            contacts: new Set(),
+            engaged: 0,
+            firstSeen: c.createdAt,
+            lastSeen: c.createdAt,
+          };
+          byAd.set(key, bucket);
+        }
+        bucket.conversations += 1;
+        bucket.contacts.add(c.contactId);
+        if (c.lastOutboundAt) bucket.engaged += 1;
+        if (c.createdAt < bucket.firstSeen) bucket.firstSeen = c.createdAt;
+        if (c.createdAt > bucket.lastSeen) bucket.lastSeen = c.createdAt;
+      }
+
+      const ads = [...byAd.values()]
+        .map((b) => ({
+          adSourceId: b.adSourceId,
+          adSourceType: b.adSourceType,
+          adSourceUrl: b.adSourceUrl,
+          adHeadline: b.adHeadline,
+          conversations: b.conversations,
+          uniqueContacts: b.contacts.size,
+          engaged: b.engaged,
+          firstSeen: b.firstSeen,
+          lastSeen: b.lastSeen,
+        }))
+        .sort((a, b) => b.conversations - a.conversations);
+
+      res.json({
+        success: true,
+        data: {
+          sinceDays: q.sinceDays,
+          totalConversations: conversations.length,
+          totalAds: ads.length,
+          ads,
+        },
+      });
     } catch (err) {
       next(err);
     }

@@ -20,6 +20,7 @@ import {
   deleteDemoTenant,
   getDemoTenant,
   listPartnerDemos,
+  convertDemoToPaid,
 } from "../services/demo.service";
 import { recommendDemoConversion } from "../services/demoConversion.service";
 import { generateDemoBlueprint } from "../services/demoBlueprint.service";
@@ -347,8 +348,44 @@ router.get("/:demoId", async (req: RequestWithAuth, res, next) => {
 });
 
 /**
+ * POST /api/v1/partner/demo/:demoId/convert
+ *
+ * T-034: convert the demo into a paid workspace. Removes the expiry,
+ * lifts demo quotas, reactivates a suspended demo — all seeded data
+ * carries over. The partner then assigns a real plan.
+ */
+router.post("/:demoId/convert", async (req: RequestWithAuth, res, next) => {
+  try {
+    const demo = await getDemoTenant(req.params.demoId);
+    if (demo.createdByPartnerId !== req.tenantId) {
+      throw new ApiError(
+        ErrorCodes.FORBIDDEN,
+        403,
+        "You do not have access to this demo."
+      );
+    }
+
+    const result = await convertDemoToPaid(req.params.demoId);
+
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "DEMO_TENANT_CONVERTED",
+      resource: "DEMO_TENANT",
+      resourceId: req.params.demoId,
+      newValues: { convertedTenantId: result.tenantId, name: result.name },
+      ...extractRequestMeta(req),
+    });
+
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
  * POST /api/v1/partner/demo/:demoId/renew
- * 
+ *
  * Renew a demo tenant (extend expiry)
  * - Can only renew up to 2x (max 90 days total)
  */

@@ -289,18 +289,53 @@ export default function GmbReputationPage() {
       </section>
 
       {summary && (
-        <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <div className="mb-6 grid gap-4 lg:grid-cols-[1fr,220px,220px]">
+          {/* Rating summary with star-distribution bars (Adgrowly GMB
+              Panel design). */}
           <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Reviews</p>
-            <p className="mt-1 text-2xl font-semibold text-slate-950">{summary.count}</p>
+            <div className="flex items-start gap-6">
+              <div>
+                <p className="text-4xl font-bold text-slate-950">{summary.average || "—"}</p>
+                <Stars n={Math.round(summary.average)} />
+                <p className="mt-1 text-xs text-slate-500">{summary.count} reviews</p>
+              </div>
+              <div className="flex-1 space-y-1.5">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const n = summary.distribution?.[String(star)] ?? 0;
+                  const pct = summary.count > 0 ? Math.round((n / summary.count) * 100) : 0;
+                  return (
+                    <div key={star} className="flex items-center gap-2 text-xs text-slate-600">
+                      <span className="w-6">{star} ★</span>
+                      <div className="h-2 flex-1 rounded-full bg-slate-100">
+                        <div
+                          className={`h-2 rounded-full ${star >= 4 ? "bg-emerald-500" : star === 3 ? "bg-amber-500" : "bg-red-400"}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="w-8 text-right">{n}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
           <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Average rating</p>
-            <p className="mt-1 text-2xl font-semibold text-slate-950">{summary.average}★</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Response rate</p>
+            <p className="mt-1 text-3xl font-bold text-slate-950">
+              {summary.count > 0
+                ? `${Math.round(((summary.count - summary.unanswered) / summary.count) * 100)}%`
+                : "—"}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">of reviews replied to</p>
           </div>
           <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Awaiting reply</p>
-            <p className="mt-1 text-2xl font-semibold text-slate-950">{summary.unanswered}</p>
+            <p className={`mt-1 text-3xl font-bold ${summary.unanswered > 0 ? "text-amber-600" : "text-emerald-600"}`}>
+              {summary.unanswered}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {summary.unanswered > 0 ? "in the reply queue" : "all handled"}
+            </p>
           </div>
         </div>
       )}
@@ -365,6 +400,19 @@ export default function GmbReputationPage() {
                   <span className="text-slate-400"> · {locationNameById.get(r.locationId) ?? "Unknown location"}</span>
                 </div>
                 <div className="flex items-center gap-2">
+                  {/* Sentiment chip (design): 4★+ positive, 3★ neutral,
+                      below = needs attention. */}
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
+                      r.rating >= 4
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : r.rating === 3
+                          ? "border-amber-200 bg-amber-50 text-amber-700"
+                          : "border-red-200 bg-red-50 text-red-700"
+                    }`}
+                  >
+                    {r.rating >= 4 ? "Positive" : r.rating === 3 ? "Neutral" : "Needs attention"}
+                  </span>
                   <span
                     className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
                       r.isGoogleSynced

@@ -1,7 +1,10 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { recordLocationSync } from "./gmbLocation.service";
-import { syncGoogleReviewsForLocation } from "./gmbGoogle.service";
+import {
+  syncGoogleReviewsForLocation,
+  syncGoogleInsightsForLocation,
+} from "./gmbGoogle.service";
 
 // =====================================================================
 // AdGrowly GMB — Business Profile sync (planning PDF §3 Connect GMB). Records a
@@ -65,6 +68,17 @@ export async function syncLocation(tenantId: string, locationId: string, incomin
   const liveIncoming = incoming.source === "GOOGLE"
     ? await syncGoogleReviewsForLocation(tenantId, locationId)
     : incoming;
+  // Live sync also refreshes the 30-day insights snapshot (best-effort —
+  // the Performance API needs its own scope grant; a failure there
+  // shouldn't void the review sync that already succeeded).
+  if (incoming.source === "GOOGLE") {
+    await syncGoogleInsightsForLocation(tenantId, locationId).catch((err) => {
+      console.warn(
+        `[gmb-sync] insights fetch failed for location ${locationId}:`,
+        (err as Error).message,
+      );
+    });
+  }
   const merged = mergeLocationStats(current, liveIncoming);
 
   // recordLocationSync takes only defined scalar fields; map the merged view.

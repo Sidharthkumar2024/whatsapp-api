@@ -73,6 +73,44 @@ export default function IntegrationsPage() {
     }
   }
 
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+
+  async function syncSheets(id: string) {
+    setSyncingId(id);
+    setErr(null);
+    setNotice(null);
+    try {
+      const result = await api.post<{
+        rows: number;
+        created: number;
+        updated: number;
+        skipped: number;
+      }>(`/api/v1/integrations/${id}/sync`);
+      setNotice(
+        `Sheet synced: ${result.created} contact(s) created, ${result.updated} updated, ${result.skipped} skipped (of ${result.rows} rows).`,
+      );
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Sync failed.");
+    } finally {
+      setSyncingId(null);
+    }
+  }
+
+  // Store webhooks point at the API host, not the Next.js origin.
+  const apiBase =
+    process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+
+  function webhookUrlFor(i: Integration): string | null {
+    if (i.provider === "SHOPIFY") {
+      return `${apiBase}/webhooks/integrations/shopify/${i.id}`;
+    }
+    if (i.provider === "WOOCOMMERCE") {
+      return `${apiBase}/webhooks/integrations/woocommerce/${i.id}`;
+    }
+    return null;
+  }
+
   if (loading || !user) {
     return <div className="p-8 text-sm text-slate-500">Loading...</div>;
   }
@@ -101,21 +139,53 @@ export default function IntegrationsPage() {
         <section className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">Connected</h2>
           <ul className="mt-3 divide-y divide-slate-100">
-            {connected.map((i) => (
-              <li key={i.id} className="flex items-center justify-between py-2 text-sm">
-                <span className="text-slate-800">
-                  {i.label}
-                  <span className="ml-2 text-xs text-slate-500">{i.provider}</span>
-                </span>
-                <span className="flex items-center gap-2">
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${i.hasCredential ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-                    {i.hasCredential ? "key linked" : "no key"}
-                  </span>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${i.status === "CONNECTED" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{i.status}</span>
-                  <button onClick={() => void disconnect(i.id)} className="rounded-md border border-red-200 px-2 py-0.5 text-xs font-semibold text-red-700 hover:bg-red-50">Disconnect</button>
-                </span>
-              </li>
-            ))}
+            {connected.map((i) => {
+              const webhookUrl = webhookUrlFor(i);
+              return (
+                <li key={i.id} className="py-2 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-800">
+                      {i.label}
+                      <span className="ml-2 text-xs text-slate-500">{i.provider}</span>
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${i.hasCredential ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                        {i.hasCredential ? "key linked" : "no key"}
+                      </span>
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${i.status === "CONNECTED" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{i.status}</span>
+                      {i.provider === "GOOGLE_SHEETS" && (
+                        <button
+                          onClick={() => void syncSheets(i.id)}
+                          disabled={syncingId === i.id}
+                          className="rounded-md border border-emerald-200 px-2 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                        >
+                          {syncingId === i.id ? "Syncing…" : "Sync now"}
+                        </button>
+                      )}
+                      <button onClick={() => void disconnect(i.id)} className="rounded-md border border-red-200 px-2 py-0.5 text-xs font-semibold text-red-700 hover:bg-red-50">Disconnect</button>
+                    </span>
+                  </div>
+                  {webhookUrl && (
+                    <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                      <span>
+                        Webhook URL (paste into your{" "}
+                        {i.provider === "SHOPIFY" ? "Shopify" : "WooCommerce"}{" "}
+                        webhook settings):
+                      </span>
+                      <code className="rounded bg-slate-50 px-1.5 py-0.5 font-mono text-[10px]">
+                        {webhookUrl}
+                      </code>
+                      <button
+                        onClick={() => void navigator.clipboard.writeText(webhookUrl)}
+                        className="text-emerald-700 hover:underline"
+                      >
+                        copy
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

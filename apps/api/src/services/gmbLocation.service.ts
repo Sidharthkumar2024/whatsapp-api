@@ -22,6 +22,8 @@ interface LocationRow {
   region: string | null;
   postalCode: string | null;
   country: string | null;
+  latitude: number | null;
+  longitude: number | null;
   status: GmbLocationStatus;
   verificationState: string | null;
   rating: number | null;
@@ -49,6 +51,8 @@ export function toSafeLocation(row: LocationRow) {
       postalCode: row.postalCode,
       country: row.country,
     },
+    latitude: row.latitude,
+    longitude: row.longitude,
     status: row.status,
     verificationState: row.verificationState,
     rating: row.rating,
@@ -149,6 +153,8 @@ export interface UpdateLocationInput {
   region?: string | null;
   postalCode?: string | null;
   country?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   secretId?: string | null;
   status?: GmbLocationStatus;
 }
@@ -170,6 +176,8 @@ export async function updateLocation(tenantId: string, id: string, input: Update
       ...(input.region !== undefined ? { region: input.region } : {}),
       ...(input.postalCode !== undefined ? { postalCode: input.postalCode } : {}),
       ...(input.country !== undefined ? { country: input.country } : {}),
+      ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
+      ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),
       ...(input.secretId !== undefined ? { secretId: input.secretId } : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
     },

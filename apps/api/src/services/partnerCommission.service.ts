@@ -1,0 +1,224 @@
+// ============================================================================
+// Partner commissions (T-031).
+//
+// When a child customer of a WHITE_LABEL partner completes a wallet
+// recharge, the partner earns `Tenant.partnerCommissionPercent` % of the
+// payment. Accrual is:
+//   - best-effort (a commission hiccup never blocks the customer credit),
+//   - idempotent on (sourceType, sourceId) so webhook retries can't
+//     double-accrue,
+//   - snapshot-based (the % at accrual time is stored — later rate
+//     changes don't rewrite history).
+// Payouts flip rows ACCRUED → PAID with a payout reference; amounts are
+// never mutated.
+// ============================================================================
+
+import { prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
+
+export interface CommissionComputation {
+  eligible: boolean;
+  partnerTenantId?: string;
+  commissionPercent?: number;
+  commissionAmount?: number;
+}
+
+/** Pure: floor to avoid ever over-crediting fractions of the smallest unit. */
+export function computeCommission(
+  amount: number,
+  percent: number,
+): number {
+  if (!Number.isFinite(amount) || !Number.isFinite(percent)) return 0;
+  if (amount <= 0 || percent <= 0) return 0;
+  return Math.floor((amount * Math.min(percent, 100)) / 100);
+}
+
+/**
+ * Accrue a commission for a commissionable event. Returns what happened —
+ * callers log but never fail their own flow on this.
+ */
+export async function accruePartnerCommission(args: {
+  customerTenantId: string;
+  sourceType: "RECHARGE";
+  sourceId: string;
+  amount: number; // smallest currency unit
+  currency: string;
+}): Promise<CommissionComputation & { accrued: boolean }> {
+  const customer = await prisma.tenant.findUnique({
+    where: { id: args.customerTenantId },
+    select: {
+      parentTenantId: true,
+      parentTenant: {
+        select: { id: true, type: true, partnerCommissionPercent: true },
+      },
+    },
+  });
+  const partner = customer?.parentTenant;
+  if (
+    !partner ||
+    partner.type !== "WHITE_LABEL" ||
+    !partner.partnerCommissionPercent ||
+    partner.partnerCommissionPercent <= 0
+  ) {
+    return { eligible: false, accrued: false };
+  }
+
+  const commissionAmount = computeCommission(
+    args.amount,
+    partner.partnerCommissionPercent,
+  );
+  if (commissionAmount <= 0) {
+    return { eligible: false, accrued: false };
+  }
+
+  try {
+    await prisma.partnerCommission.create({
+      data: {
+        partnerTenantId: partner.id,
+        customerTenantId: args.customerTenantId,
+        sourceType: args.sourceType,
+        sourceId: args.sourceId,
+        amount: args.amount,
+        currency: args.currency,
+        commissionPercent: partner.partnerCommissionPercent,
+        commissionAmount,
+      },
+    });
+  } catch (err) {
+    // P2002 unique violation = retry of an already-accrued event.
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      (err as { code?: string }).code === "P2002"
+    ) {
+      return {
+        eligible: true,
+        accrued: false,
+        partnerTenantId: partner.id,
+        commissionPercent: partner.partnerCommissionPercent,
+        commissionAmount,
+      };
+    }
+    throw err;
+  }
+
+  return {
+    eligible: true,
+    accrued: true,
+    partnerTenantId: partner.id,
+    commissionPercent: partner.partnerCommissionPercent,
+    commissionAmount,
+  };
+}
+
+export interface CommissionSummary {
+  accruedAmount: number;
+  paidAmount: number;
+  accruedCount: number;
+  paidCount: number;
+  currency: string | null;
+}
+
+export async function getPartnerCommissionSummary(
+  partnerTenantId: string,
+): Promise<CommissionSummary> {
+  const grouped = await prisma.partnerCommission.groupBy({
+    by: ["status"],
+    where: { partnerTenantId },
+    _sum: { commissionAmount: true },
+    _count: { _all: true },
+  });
+  const anyRow = await prisma.partnerCommission.findFirst({
+    where: { partnerTenantId },
+    select: { currency: true },
+  });
+  const summary: CommissionSummary = {
+    accruedAmount: 0,
+    paidAmount: 0,
+    accruedCount: 0,
+    paidCount: 0,
+    currency: anyRow?.currency ?? null,
+  };
+  for (const g of grouped) {
+    if (g.status === "ACCRUED") {
+      summary.accruedAmount = g._sum.commissionAmount ?? 0;
+      summary.accruedCount = g._count._all;
+    } else if (g.status === "PAID") {
+      summary.paidAmount = g._sum.commissionAmount ?? 0;
+      summary.paidCount = g._count._all;
+    }
+  }
+  return summary;
+}
+
+export async function listPartnerCommissions(args: {
+  partnerTenantId: string;
+  status?: "ACCRUED" | "PAID";
+  page?: number;
+  limit?: number;
+}) {
+  const page = args.page ?? 1;
+  const limit = args.limit ?? 25;
+  const where = {
+    partnerTenantId: args.partnerTenantId,
+    ...(args.status ? { status: args.status } : {}),
+  };
+  const [total, rows] = await prisma.$transaction([
+    prisma.partnerCommission.count({ where }),
+    prisma.partnerCommission.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+  ]);
+  // Hydrate customer names for the report (soft reference — no join).
+  const customerIds = [...new Set(rows.map((r) => r.customerTenantId))];
+  const customers = customerIds.length
+    ? await prisma.tenant.findMany({
+        where: { id: { in: customerIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const nameById = new Map(customers.map((c) => [c.id, c.name]));
+  return {
+    total,
+    page,
+    limit,
+    items: rows.map((r) => ({
+      ...r,
+      customerName: nameById.get(r.customerTenantId) ?? r.customerTenantId,
+    })),
+  };
+}
+
+/**
+ * SuperAdmin payout: flips every ACCRUED row for the partner (up to the
+ * cutoff) to PAID with a payout reference. Returns the payout total so
+ * the operator can match it against the actual transfer.
+ */
+export async function markPartnerCommissionsPaid(args: {
+  partnerTenantId: string;
+  payoutRef: string;
+  until?: Date;
+}): Promise<{ count: number; totalAmount: number }> {
+  const payoutRef = args.payoutRef.trim();
+  if (!payoutRef) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "payoutRef is required.");
+  }
+  const where = {
+    partnerTenantId: args.partnerTenantId,
+    status: "ACCRUED",
+    ...(args.until ? { createdAt: { lte: args.until } } : {}),
+  };
+  const rows = await prisma.partnerCommission.findMany({
+    where,
+    select: { commissionAmount: true },
+  });
+  const totalAmount = rows.reduce((s, r) => s + r.commissionAmount, 0);
+  const result = await prisma.partnerCommission.updateMany({
+    where,
+    data: { status: "PAID", paidAt: new Date(), payoutRef },
+  });
+  return { count: result.count, totalAmount };
+}

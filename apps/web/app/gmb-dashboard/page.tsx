@@ -7,7 +7,15 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import {
+  MapPin,
+  Star,
+  MessageCircle,
+  TrendingUp,
+  ShieldCheck,
+} from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { ModernStatCard, ModernBadge } from "../../src/components/ui/ModernUI";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 
@@ -33,17 +41,6 @@ const TABS = [
   { label: "Analytics", href: "/gmb-insights" },
 ];
 
-function StatCard({ label, value, accent }: { label: string; value: string; accent: string }) {
-  return (
-    <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-slate-950">{value}</p>
-      <div className="mt-2 h-1 rounded-full bg-slate-100">
-        <div className={`h-1 rounded-full ${accent}`} style={{ width: "100%" }} />
-      </div>
-    </div>
-  );
-}
 
 export default function GmbDashboardPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
@@ -157,12 +154,55 @@ export default function GmbDashboardPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-            <StatCard label="Locations" value={String(data.locations.total)} accent="bg-blue-400" />
-            <StatCard label="Managed" value={String(data.locations.connected)} accent="bg-emerald-500" />
-            <StatCard label="Mapped" value={String(data.locations.connected)} accent="bg-green-600" />
-            <StatCard label="Reviews" value={String(data.reviews.count)} accent="bg-amber-500" />
-            <StatCard label="Not replied" value={String(data.reviews.unanswered)} accent={data.reviews.unanswered > 0 ? "bg-red-500" : "bg-emerald-500"} />
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <ModernStatCard
+              title="Locations"
+              value={data.locations.total}
+              subtitle={`${data.locations.connected} connected to Google`}
+              icon={<MapPin className="h-6 w-6" />}
+              gradient="from-blue-500 to-cyan-500"
+            />
+            <ModernStatCard
+              title="Reviews"
+              value={data.reviews.count}
+              subtitle={
+                data.reviews.average
+                  ? `${data.reviews.average} average rating`
+                  : "No ratings yet"
+              }
+              icon={<Star className="h-6 w-6" />}
+              gradient="from-amber-500 to-orange-500"
+            />
+            <ModernStatCard
+              title="Reply queue"
+              value={data.reviews.unanswered}
+              subtitle={`${handledPct}% handled`}
+              icon={<MessageCircle className="h-6 w-6" />}
+              gradient={
+                data.reviews.unanswered > 0
+                  ? "from-rose-500 to-red-500"
+                  : "from-emerald-500 to-teal-500"
+              }
+              trend={data.reviews.unanswered > 0 ? "down" : "up"}
+              trendValue={
+                data.reviews.unanswered > 0
+                  ? `${data.reviews.unanswered} waiting`
+                  : "all clear"
+              }
+            />
+            <ModernStatCard
+              title="Business score"
+              value={data.businessScore ?? "—"}
+              subtitle={data.grade ? `Grade ${data.grade}` : "Run the advisor"}
+              icon={
+                data.businessScore != null ? (
+                  <ShieldCheck className="h-6 w-6" />
+                ) : (
+                  <TrendingUp className="h-6 w-6" />
+                )
+              }
+              gradient="from-purple-500 to-pink-500"
+            />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-[1fr,320px]">
@@ -195,8 +235,20 @@ export default function GmbDashboardPage() {
               ) : (
                 <ul className="mt-3 space-y-2">
                   {data.alerts.slice(0, 4).map((a, i) => (
-                    <li key={i} className="text-xs text-slate-600">
-                      <span className={`font-semibold uppercase ${a.severity === "high" ? "text-red-600" : a.severity === "medium" ? "text-amber-600" : "text-slate-500"}`}>{a.severity}</span> · {a.message}
+                    <li key={i} className="flex items-start gap-2 text-xs text-slate-600">
+                      <ModernBadge
+                        size="sm"
+                        variant={
+                          a.severity === "high"
+                            ? "error"
+                            : a.severity === "medium"
+                              ? "warning"
+                              : "default"
+                        }
+                      >
+                        {a.severity}
+                      </ModernBadge>
+                      <span className="pt-0.5">{a.message}</span>
                     </li>
                   ))}
                 </ul>

@@ -16,6 +16,9 @@
 //   - autoRechargeAmountCredits
 //   - autoRechargePaymentProvider  ("razorpay" | "stripe" | null)
 //   - autoRechargePaymentMethodToken
+//   - autoRechargeCustomerId       (gateway customer the token belongs to)
+//   - autoRechargeBillingEmail / autoRechargeBillingContact
+//     (required by Razorpay's create/recurring charge API)
 // ============================================================================
 
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
@@ -26,6 +29,9 @@ export interface CustomerWalletSettingsInput {
   autoRechargeAmountCredits?: unknown;
   autoRechargePaymentProvider?: unknown;
   autoRechargePaymentMethodToken?: unknown;
+  autoRechargeCustomerId?: unknown;
+  autoRechargeBillingEmail?: unknown;
+  autoRechargeBillingContact?: unknown;
 }
 
 export interface CustomerWalletSettingsPatch {
@@ -34,6 +40,9 @@ export interface CustomerWalletSettingsPatch {
   autoRechargeAmountCredits?: number;
   autoRechargePaymentProvider?: string | null;
   autoRechargePaymentMethodToken?: string | null;
+  autoRechargeCustomerId?: string | null;
+  autoRechargeBillingEmail?: string | null;
+  autoRechargeBillingContact?: string | null;
 }
 
 const ALLOWED_PROVIDERS = new Set(["razorpay", "stripe"]);
@@ -128,6 +137,58 @@ export function sanitizeCustomerWalletSettings(
         ErrorCodes.BAD_REQUEST,
         400,
         "autoRechargePaymentMethodToken must be a non-empty string (≤255 chars) or null.",
+      );
+    }
+  }
+
+  if (input.autoRechargeCustomerId !== undefined) {
+    const c = input.autoRechargeCustomerId;
+    if (c === null) {
+      patch.autoRechargeCustomerId = null;
+    } else if (typeof c === "string" && c.trim().length > 0 && c.length <= 255) {
+      patch.autoRechargeCustomerId = c.trim();
+    } else {
+      throw new ApiError(
+        ErrorCodes.BAD_REQUEST,
+        400,
+        "autoRechargeCustomerId must be a non-empty string (≤255 chars) or null.",
+      );
+    }
+  }
+
+  if (input.autoRechargeBillingEmail !== undefined) {
+    const e = input.autoRechargeBillingEmail;
+    if (e === null) {
+      patch.autoRechargeBillingEmail = null;
+    } else if (
+      typeof e === "string" &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim()) &&
+      e.length <= 320
+    ) {
+      patch.autoRechargeBillingEmail = e.trim();
+    } else {
+      throw new ApiError(
+        ErrorCodes.BAD_REQUEST,
+        400,
+        "autoRechargeBillingEmail must be a valid email address or null.",
+      );
+    }
+  }
+
+  if (input.autoRechargeBillingContact !== undefined) {
+    const p = input.autoRechargeBillingContact;
+    if (p === null) {
+      patch.autoRechargeBillingContact = null;
+    } else if (
+      typeof p === "string" &&
+      /^\+?[0-9]{7,15}$/.test(p.trim())
+    ) {
+      patch.autoRechargeBillingContact = p.trim();
+    } else {
+      throw new ApiError(
+        ErrorCodes.BAD_REQUEST,
+        400,
+        "autoRechargeBillingContact must be a phone number (7–15 digits, optional +) or null.",
       );
     }
   }

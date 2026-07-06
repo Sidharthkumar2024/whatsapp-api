@@ -150,8 +150,105 @@ export async function setTenantFeatures(
   return merged;
 }
 
+// ----------------------------------------------------------------------------
+// Per-user overrides (user-wise feature control by admin).
+//
+// Contract: an override can only RESTRICT within the tenant's plan —
+// effective(user) = tenantEnabled && override !== false. Overrides never
+// grant a feature the tenant doesn't have (would bypass billing).
+// Expired overrides are ignored.
+// ----------------------------------------------------------------------------
+
+export interface UserFeatureOverrideView {
+  featureKey: FeatureKey;
+  enabled: boolean;
+  reason: string | null;
+  expiresAt: Date | null;
+}
+
+export async function getUserFeatureOverrides(
+  tenantId: string,
+  userId: string,
+): Promise<UserFeatureOverrideView[]> {
+  const rows = await prisma.userFeatureOverride.findMany({
+    where: { tenantId, userId },
+    select: { featureKey: true, enabled: true, reason: true, expiresAt: true },
+  });
+  return rows.filter((r): r is UserFeatureOverrideView =>
+    (ALL_FEATURES as string[]).includes(r.featureKey),
+  );
+}
+
 /**
- * Middleware factory: ensures a feature is enabled for the request's tenant.
+ * Effective feature map for a specific user: tenant flags with the
+ * user's non-expired disable-overrides applied on top.
+ */
+export async function getUserFeatures(
+  tenantId: string,
+  userId: string,
+): Promise<Record<FeatureKey, boolean>> {
+  const tenantFlags = await getTenantFeatures(tenantId);
+  const overrides = await getUserFeatureOverrides(tenantId, userId);
+  const now = Date.now();
+  const result = { ...tenantFlags };
+  for (const o of overrides) {
+    if (o.expiresAt && o.expiresAt.getTime() <= now) continue;
+    if (o.enabled === false) result[o.featureKey] = false;
+  }
+  return result;
+}
+
+/**
+ * Set (enabled=false blocks, enabled=true restores inherit) or remove
+ * (enabled=null) a user's feature override. Caller is responsible for
+ * scoping the target user to their own tenant.
+ */
+export async function setUserFeatureOverride(args: {
+  tenantId: string;
+  userId: string;
+  featureKey: FeatureKey;
+  enabled: boolean | null;
+  reason?: string | null;
+  expiresAt?: Date | null;
+  createdByUserId?: string;
+}): Promise<void> {
+  if (args.enabled === null || args.enabled === true) {
+    // true == inherit tenant setting — represented by no row, keeping
+    // the override table an explicit blocklist.
+    await prisma.userFeatureOverride.deleteMany({
+      where: {
+        tenantId: args.tenantId,
+        userId: args.userId,
+        featureKey: args.featureKey,
+      },
+    });
+    return;
+  }
+  await prisma.userFeatureOverride.upsert({
+    where: {
+      userId_featureKey: { userId: args.userId, featureKey: args.featureKey },
+    },
+    update: {
+      enabled: false,
+      reason: args.reason ?? null,
+      expiresAt: args.expiresAt ?? null,
+      createdByUserId: args.createdByUserId ?? null,
+    },
+    create: {
+      tenantId: args.tenantId,
+      userId: args.userId,
+      featureKey: args.featureKey,
+      enabled: false,
+      reason: args.reason ?? null,
+      expiresAt: args.expiresAt ?? null,
+      createdByUserId: args.createdByUserId ?? null,
+    },
+  });
+}
+
+/**
+ * Middleware factory: ensures a feature is enabled for the request's
+ * tenant AND not blocked for the requesting user by an admin override.
  * Throws 403 with a clear message when disabled.
  */
 export function requireFeature(feature: FeatureKey) {
@@ -179,6 +276,29 @@ export function requireFeature(feature: FeatureKey) {
             `Feature "${FEATURE_LABELS[feature]}" is disabled for this tenant.`,
           ),
         );
+      }
+      // Per-user block (user-wise control): only checked when the
+      // request carries a user identity (API keys act as the tenant).
+      if (req.userId) {
+        const overrides = await getUserFeatureOverrides(
+          req.tenantId,
+          req.userId,
+        );
+        const block = overrides.find(
+          (o) =>
+            o.featureKey === feature &&
+            o.enabled === false &&
+            (!o.expiresAt || o.expiresAt.getTime() > Date.now()),
+        );
+        if (block) {
+          return next(
+            new ApiError(
+              ErrorCodes.FORBIDDEN,
+              403,
+              `Feature "${FEATURE_LABELS[feature]}" is disabled for your account by your administrator.`,
+            ),
+          );
+        }
       }
       next();
     } catch (err) {

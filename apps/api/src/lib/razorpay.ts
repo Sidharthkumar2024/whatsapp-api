@@ -99,61 +99,107 @@ export async function createRazorpayOrder(
 }
 
 /**
- * Charge a customer using their saved payment token (for auto-recharge).
- * This creates and captures a payment in one step.
+ * Charge a customer's saved payment token off-session (auto-recharge).
  *
- * @param params - Charge parameters
+ * Razorpay has no "create payment from token" endpoint — server-initiated
+ * charges go through the recurring-payments flow:
+ *   1. POST /v1/orders            — normal order for the amount
+ *   2. POST /v1/payments/create/recurring
+ *        { email, contact, amount, currency, order_id, customer_id,
+ *          token, recurring: "1" }
+ * The token must have been saved with a mandate (checkout with
+ * `recurring: 1` against the same customer_id), or Razorpay rejects.
+ *
  * @returns Payment result with ID or error
  */
 export async function chargeWithSavedToken(params: {
   amount: number; // in paise (INR cents)
   currency: string;
-  token: string; // customer's saved payment method token
+  customerId: string; // Razorpay cust_* the token belongs to
+  token: string; // saved token id (token_*)
+  email: string; // required by create/recurring
+  contact: string; // required by create/recurring
   receipt: string;
   notes?: Record<string, string>;
 }): Promise<{
   success: boolean;
   paymentId?: string;
+  orderId?: string;
   error?: string;
 }> {
   if (!isRazorpayConfigured()) {
-    console.warn("[razorpay] stub mode — not charging");
-    return { success: true, paymentId: `stub_${Date.now()}` };
+    // Never fake a successful charge — a fake paymentId would credit
+    // real wallet credits with no money behind them.
+    return {
+      success: false,
+      error:
+        "Razorpay not configured (set RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET).",
+    };
   }
 
-  try {
-    const auth = Buffer.from(
-      `${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`,
-    ).toString("base64");
+  const auth = Buffer.from(
+    `${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`,
+  ).toString("base64");
+  const headers = {
+    Authorization: `Basic ${auth}`,
+    "Content-Type": "application/json",
+  };
 
-    const res = await fetch("https://api.razorpay.com/v1/payments", {
+  try {
+    // Step 1 — order. payment_capture makes the recurring payment
+    // auto-capture on success.
+    const orderRes = await fetch("https://api.razorpay.com/v1/orders", {
       method: "POST",
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify({
         amount: params.amount,
         currency: params.currency,
-        token: params.token,
-        receipt: params.receipt,
+        receipt: params.receipt.slice(0, 40),
         notes: params.notes ?? {},
-        capture: true, // Auto-capture (not just authorize)
+        payment_capture: 1,
       }),
     });
-
-    const data = await res.json();
-
-    if (!res.ok) {
+    const orderData = await orderRes.json();
+    if (!orderRes.ok) {
       return {
         success: false,
-        error: data.error?.description ?? "Payment failed",
+        error: orderData.error?.description ?? "Razorpay order create failed",
+      };
+    }
+
+    // Step 2 — charge the saved token against the order.
+    const payRes = await fetch(
+      "https://api.razorpay.com/v1/payments/create/recurring",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          email: params.email,
+          contact: params.contact,
+          amount: params.amount,
+          currency: params.currency,
+          order_id: orderData.id,
+          customer_id: params.customerId,
+          token: params.token,
+          recurring: "1",
+          description: "Wallet auto-recharge",
+          notes: params.notes ?? {},
+        }),
+      },
+    );
+    const payData = await payRes.json();
+    if (!payRes.ok) {
+      return {
+        success: false,
+        orderId: orderData.id,
+        error: payData.error?.description ?? "Razorpay recurring charge failed",
       };
     }
 
     return {
       success: true,
-      paymentId: data.id,
+      paymentId: payData.razorpay_payment_id ?? payData.id,
+      orderId: orderData.id,
     };
   } catch (error) {
     console.error("[razorpay] charge error:", error);
@@ -162,6 +208,164 @@ export async function chargeWithSavedToken(params: {
       error: error instanceof Error ? error.message : "Unknown error",
     };
   }
+}
+
+// ----------------------------------------------------------------------------
+// Payment Links (Phase 2c — payments in chat). These run against the
+// TENANT's own Razorpay account (creds from the Secret Vault), never the
+// platform keys: the customer's money goes to the tenant.
+// ----------------------------------------------------------------------------
+
+export interface RazorpayPaymentLink {
+  id: string;
+  short_url: string;
+  status: string; // created | partially_paid | paid | cancelled | expired
+  amount: number;
+  currency: string;
+  reference_id?: string;
+}
+
+export async function createRazorpayPaymentLink(params: {
+  keyId: string;
+  keySecret: string;
+  amount: number; // smallest unit
+  currency: string;
+  description: string;
+  referenceId: string; // our Order id — echoed back for reconciliation
+  customerName?: string;
+  customerContact?: string;
+}): Promise<RazorpayPaymentLink> {
+  const auth = Buffer.from(`${params.keyId}:${params.keySecret}`).toString(
+    "base64",
+  );
+  const res = await fetch("https://api.razorpay.com/v1/payment_links", {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${auth}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      amount: params.amount,
+      currency: params.currency,
+      description: params.description.slice(0, 2048),
+      reference_id: params.referenceId,
+      customer: {
+        name: params.customerName,
+        contact: params.customerContact,
+      },
+      // We deliver the link ourselves inside the WhatsApp conversation.
+      notify: { sms: false, email: false },
+    }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let detail = text.slice(0, 300);
+    try {
+      detail = (JSON.parse(text).error?.description as string) ?? detail;
+    } catch {
+      // keep raw body
+    }
+    throw new Error(`Razorpay /payment_links failed (${res.status}): ${detail}`);
+  }
+  return JSON.parse(text) as RazorpayPaymentLink;
+}
+
+export async function getRazorpayPaymentLink(params: {
+  keyId: string;
+  keySecret: string;
+  paymentLinkId: string;
+}): Promise<RazorpayPaymentLink> {
+  const auth = Buffer.from(`${params.keyId}:${params.keySecret}`).toString(
+    "base64",
+  );
+  const res = await fetch(
+    `https://api.razorpay.com/v1/payment_links/${encodeURIComponent(params.paymentLinkId)}`,
+    { headers: { Authorization: `Basic ${auth}` } },
+  );
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(
+      `Razorpay GET /payment_links failed (${res.status}): ${text.slice(0, 300)}`,
+    );
+  }
+  return JSON.parse(text) as RazorpayPaymentLink;
+}
+
+/**
+ * Creates (or reuses) a Razorpay Customer. `fail_existing: 0` makes the
+ * call idempotent on (email, contact) — Razorpay returns the existing
+ * customer instead of erroring.
+ */
+export async function createRazorpayCustomer(params: {
+  name: string;
+  email: string;
+  contact: string;
+  notes?: Record<string, string>;
+}): Promise<{ id: string }> {
+  if (!isRazorpayConfigured()) {
+    throw new Error(
+      "Razorpay not configured (set RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET).",
+    );
+  }
+  const auth = Buffer.from(
+    `${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`,
+  ).toString("base64");
+  const res = await fetch("https://api.razorpay.com/v1/customers", {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${auth}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      name: params.name,
+      email: params.email,
+      contact: params.contact,
+      fail_existing: 0,
+      notes: params.notes ?? {},
+    }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Razorpay /customers failed (${res.status}): ${text.slice(0, 500)}`);
+  }
+  return JSON.parse(text) as { id: string };
+}
+
+export interface RazorpayPayment {
+  id: string;
+  status: string;
+  order_id: string | null;
+  customer_id: string | null;
+  token_id: string | null;
+  email: string | null;
+  contact: string | null;
+  amount: number;
+  currency: string;
+}
+
+/**
+ * Fetches a payment by id. The payment-method confirm endpoint uses
+ * this to pull the token_id Razorpay minted during a `recurring: 1`
+ * checkout — the client is never trusted with the token.
+ */
+export async function getRazorpayPayment(id: string): Promise<RazorpayPayment> {
+  if (!isRazorpayConfigured()) {
+    throw new Error(
+      "Razorpay not configured (set RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET).",
+    );
+  }
+  const auth = Buffer.from(
+    `${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`,
+  ).toString("base64");
+  const res = await fetch(
+    `https://api.razorpay.com/v1/payments/${encodeURIComponent(id)}`,
+    { headers: { Authorization: `Basic ${auth}` } },
+  );
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Razorpay GET /payments failed (${res.status}): ${text.slice(0, 500)}`);
+  }
+  return JSON.parse(text) as RazorpayPayment;
 }
 
 /**

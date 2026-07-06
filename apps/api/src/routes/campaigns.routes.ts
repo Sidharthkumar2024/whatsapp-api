@@ -23,6 +23,10 @@ import {
   ComplianceScope,
   enforceCompliance,
 } from "../services/compliance.service";
+import {
+  RETARGET_STATES,
+  resolveRetargetAudience,
+} from "../services/campaignRetarget.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("campaigns"));
@@ -208,6 +212,143 @@ router.delete(
         ...extractRequestMeta(req),
       });
       res.json({ success: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ----------------------------------------------------------------------------
+// Broadcast retargeting (Phase 2a). Preview the engagement segments of a
+// finished campaign, then mint a new draft campaign targeting them.
+// ----------------------------------------------------------------------------
+
+const retargetStatesSchema = z
+  .array(z.enum(RETARGET_STATES))
+  .min(1, "Pick at least one recipient state.");
+
+// GET /api/v1/campaigns/:id/retarget-audience?states=read,replied
+router.get(
+  "/:id/retarget-audience",
+  requirePermission(Permissions.CAMPAIGN_CREATE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const states = retargetStatesSchema.parse(
+        String(req.query.states ?? "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      );
+      const audience = await resolveRetargetAudience({
+        tenantId: req.tenantId!,
+        campaignId: req.params.id,
+        states,
+      });
+      res.json({
+        success: true,
+        data: {
+          matched: audience.contactIds.length,
+          counts: audience.counts,
+          sourceRecipients: audience.sourceRecipients,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+const retargetSchema = z.object({
+  states: retargetStatesSchema,
+  name: z.string().min(1).max(120).optional(),
+  // Defaults to the source campaign's template; a nudge usually wants a
+  // different (approved) template though.
+  templateId: z.string().cuid().optional(),
+  scheduledFor: z.string().datetime().optional(),
+});
+
+// POST /api/v1/campaigns/:id/retarget
+router.post(
+  "/:id/retarget",
+  requirePermission(Permissions.CAMPAIGN_CREATE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = retargetSchema.parse(req.body);
+      await assertCampaignQuota(req.tenantId!);
+
+      const source = await prisma.campaign.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
+        select: { id: true, name: true, type: true, templateId: true },
+      });
+      if (!source) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
+      }
+
+      const templateId = body.templateId ?? source.templateId;
+      const template = await prisma.whatsAppTemplate.findFirst({
+        where: { id: templateId, tenantId: req.tenantId },
+      });
+      if (!template) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
+      }
+
+      const audience = await resolveRetargetAudience({
+        tenantId: req.tenantId!,
+        campaignId: source.id,
+        states: body.states,
+      });
+      if (audience.contactIds.length === 0) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "No recipients match the selected states.",
+        );
+      }
+
+      // Same Compliance Firewall gate as a fresh campaign create.
+      await enforceCompliance({
+        tenantId: req.tenantId!,
+        userId: req.userId,
+        scope: ComplianceScope.CAMPAIGN,
+        content: template.bodyText,
+        heuristicsOnly: true,
+      });
+
+      const scheduledFor = body.scheduledFor ? new Date(body.scheduledFor) : null;
+      const campaign = await prisma.campaign.create({
+        data: {
+          tenantId: req.tenantId!,
+          name: body.name ?? `${source.name} — retarget (${body.states.join(", ")})`,
+          description: `Re-broadcast to ${source.name} recipients in state: ${body.states.join(", ")}.`,
+          type: source.type,
+          status: scheduledFor ? CampaignStatus.SCHEDULED : CampaignStatus.DRAFT,
+          templateId: template.id,
+          targetContacts: JSON.stringify({
+            contactIds: audience.contactIds,
+            retargetOf: source.id,
+            retargetStates: body.states,
+          }),
+          totalContacts: audience.contactIds.length,
+          scheduledFor,
+        },
+      });
+
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "Campaign",
+        resourceId: campaign.id,
+        newValues: {
+          name: campaign.name,
+          retargetOf: source.id,
+          states: body.states,
+          totalContacts: campaign.totalContacts,
+        },
+        ...extractRequestMeta(req),
+      });
+
+      res.status(201).json({ success: true, data: campaign });
     } catch (err) {
       next(err);
     }

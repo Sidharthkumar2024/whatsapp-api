@@ -463,6 +463,9 @@ export async function updateWalletSettings(input: {
   autoRechargeAmountCredits?: number;
   autoRechargePaymentProvider?: string | null;
   autoRechargePaymentMethodToken?: string | null;
+  autoRechargeCustomerId?: string | null;
+  autoRechargeBillingEmail?: string | null;
+  autoRechargeBillingContact?: string | null;
 }) {
   return prisma.$transaction(
     async (tx) => {
@@ -482,6 +485,9 @@ export async function updateWalletSettings(input: {
           autoRechargeAmountCredits: input.autoRechargeAmountCredits,
           autoRechargePaymentProvider: input.autoRechargePaymentProvider,
           autoRechargePaymentMethodToken: input.autoRechargePaymentMethodToken,
+          autoRechargeCustomerId: input.autoRechargeCustomerId,
+          autoRechargeBillingEmail: input.autoRechargeBillingEmail,
+          autoRechargeBillingContact: input.autoRechargeBillingContact,
         },
       });
     },

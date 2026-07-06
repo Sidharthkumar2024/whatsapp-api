@@ -100,6 +100,9 @@ model Tenant {
   // sources across its customers.
   partnerModel         PartnerModel?
   partnerMarginEnabled Boolean           @default(false)
+  // T-031: % of every child-customer recharge the partner earns as
+  // commission (0–100). SuperAdmin sets it on the WHITE_LABEL tenant.
+  partnerCommissionPercent Float @default(0)
   providerOwnership    ProviderOwnership @default(NEXAFLOW_OWNED)
   creditSource         CreditSource      @default(CUSTOMER_WALLET)
 
@@ -247,6 +250,7 @@ model Tenant {
   gmbReviews               GmbReview[]
   gmbTrackedKeywords       GmbTrackedKeyword[]
   gmbRankSnapshots         GmbRankSnapshot[]
+  gmbRankGridSnapshots     GmbRankGridSnapshot[]
   gmbInsightSnapshots      GmbInsightSnapshot[]
   gmbCitations             GmbCitation[]
   gmbReports               GmbReport[]
@@ -944,6 +948,7 @@ model User {
   oauthAccounts      OAuthAccount[]
   followUpsAssigned  FollowUpTask[]      @relation("FollowUpAssignee")
   followUpsCreated   FollowUpTask[]      @relation("FollowUpCreator")
+  featureOverrides   UserFeatureOverride[]
 
   lastLoginAt DateTime?
   createdAt   DateTime  @default(now())
@@ -952,6 +957,36 @@ model User {
   @@unique([email, tenantId])
   @@index([tenantId])
   @@index([status])
+}
+
+// =====================================================================
+// Per-user feature overrides (user-wise feature control by admin).
+//
+// Resolution: a user override can only RESTRICT within what the tenant
+// has — effective = tenantEnabled && override !== false. Overrides never
+// grant a feature the tenant hasn't got (that would bypass billing).
+// Absent row or enabled=true means "inherit tenant setting".
+// =====================================================================
+
+model UserFeatureOverride {
+  id       String @id @default(cuid())
+  tenantId String
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  featureKey String // FeatureKey from features.service.ts
+  enabled    Boolean
+  reason     String?
+  // Optional auto-expiry: past this instant the override is ignored.
+  expiresAt  DateTime?
+
+  createdByUserId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, featureKey])
+  @@index([tenantId])
 }
 
 model OAuthAccount {
@@ -1298,6 +1333,15 @@ model Conversation {
   firstResponseSeconds Int? // seconds from first inbound → first outbound (after the conversation existed)
   snoozedUntil         DateTime? // hidden from the active inbox until this time (automation SNOOZE)
 
+  // CTWA attribution (Phase 2b): Meta's inbound `referral` payload when the
+  // conversation started from a Click-to-WhatsApp ad or FB post. Stamped
+  // once on first arrival; the report groups by adSourceId.
+  ctwaClid     String?
+  adSourceId   String?
+  adSourceType String? // "ad" | "post"
+  adSourceUrl  String?
+  adHeadline   String?
+
   // Relations
   messages      Message[]
   followUpTasks FollowUpTask[]
@@ -1312,6 +1356,7 @@ model Conversation {
   @@index([isActive])
   @@index([labels])
   @@index([slaBreachedAt])
+  @@index([tenantId, adSourceId])
 }
 
 model Message {
@@ -1672,6 +1717,13 @@ model Wallet {
   autoRechargeAmountCredits      Int       @default(0)
   autoRechargePaymentMethodToken String?
   autoRechargePaymentProvider    String? // "razorpay" | "stripe" | future providers
+  // Gateway customer the saved method belongs to (Stripe cus_*, Razorpay
+  // cust_*). Off-session charges fail without it on both gateways.
+  autoRechargeCustomerId         String?
+  // Razorpay's create/recurring endpoint requires email + contact on
+  // every charge; captured once at payment-method setup.
+  autoRechargeBillingEmail       String?
+  autoRechargeBillingContact     String?
   // Stamp set after a successful auto-recharge so a hot-fire bug
   // can't drain the customer's card; the worker refuses to recharge
   // again within `AUTO_RECHARGE_COOLDOWN_HOURS` of the last attempt.
@@ -3819,6 +3871,11 @@ model GmbLocation {
   postalCode  String?
   country     String?
 
+  // Grid rank tracking center. Populated from Google location sync when
+  // available, or geocoded on first grid capture.
+  latitude  Float?
+  longitude Float?
+
   status            GmbLocationStatus @default(DRAFT)
   verificationState String?
   rating            Float?
@@ -3900,7 +3957,8 @@ model GmbTrackedKeyword {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  snapshots GmbRankSnapshot[]
+  snapshots     GmbRankSnapshot[]
+  gridSnapshots GmbRankGridSnapshot[]
 
   @@unique([locationId, keyword])
   @@index([tenantId, isActive])
@@ -3921,6 +3979,36 @@ model GmbRankSnapshot {
   createdAt DateTime @default(now())
 
   @@index([keywordId, checkedAt])
+  @@index([tenantId])
+}
+
+// AdGrowly GMB — Grid rank tracker (Adgrowly GMB Panel design). One capture =
+// an N×N lattice of map points around the location; each point stores the
+// business's local-pack position for the keyword at that point (null = not
+// found in the top results). Derived stats are stored so the heat-map UI and
+// trend charts never re-parse the points JSON.
+model GmbRankGridSnapshot {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  keywordId String
+  keyword   GmbTrackedKeyword @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+
+  gridSize Int   @default(5) // N per side (5 => 25 points)
+  radiusKm Float @default(2) // center → edge distance
+
+  // JSON: [{ lat, lng, rank: number|null }] in row-major order.
+  points String
+
+  avgRank    Float? // mean over found points
+  top3Share  Float? // 0..1 of points ranked <= 3
+  foundShare Float? // 0..1 of points where the business appeared
+
+  source     String? // "GOOGLE_PLACES" | "MANUAL"
+  capturedAt DateTime @default(now())
+
+  @@index([keywordId, capturedAt])
   @@index([tenantId])
 }
 
@@ -4544,6 +4632,39 @@ model PaymentNotificationTemplate {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// T-031: Partner commission ledger. One row per commissionable event
+// (child-customer recharge). Soft tenant references (no FK) keep the hot
+// Tenant model unchanged — same pattern as GmbReportSchedule. The
+// (sourceType, sourceId) unique makes accrual idempotent under webhook
+// retries. Rows are append-only: payouts flip status ACCRUED → PAID with
+// a payout reference, never mutate amounts.
+model PartnerCommission {
+  id String @id @default(cuid())
+
+  partnerTenantId  String
+  customerTenantId String
+
+  sourceType String // "RECHARGE"
+  sourceId   String // PaymentOrder id
+
+  // Smallest currency unit, like PaymentOrder.amount.
+  amount            Int
+  currency          String
+  commissionPercent Float // snapshot of the rate at accrual time
+  commissionAmount  Int // floor(amount * percent / 100)
+
+  status    String    @default("ACCRUED") // ACCRUED | PAID
+  paidAt    DateTime?
+  payoutRef String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([sourceType, sourceId])
+  @@index([partnerTenantId, status])
+  @@index([customerTenantId])
 }
 
 // AdGrowly GMB — opt-in recurring report schedule (planning PDF §2 "AI Monthly

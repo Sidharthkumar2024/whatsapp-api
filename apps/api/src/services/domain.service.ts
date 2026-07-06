@@ -10,6 +10,11 @@ import {
   DomainStatus,
   ErrorCodes,
 } from "@nexaflow/shared";
+import {
+  ensureCustomHostname,
+  isCloudflareConfigured,
+  type CloudflareSslStatus,
+} from "../lib/cloudflare";
 
 const CNAME_TARGETS: Record<DomainPortalType, string> = {
   [DomainPortalType.PARTNER]: "partner.nexaflow.ai",
@@ -149,6 +154,42 @@ async function checkSslCertificate(domain: string): Promise<DomainSslStatus> {
   }
 }
 
+/** Map Cloudflare's custom-hostname SSL states onto ours. Exported for tests. */
+export function mapCloudflareSslStatus(
+  status: CloudflareSslStatus,
+): DomainSslStatus {
+  if (status === "active") return DomainSslStatus.ACTIVE;
+  if (status === "deleted") return DomainSslStatus.FAILED;
+  // initializing / pending_validation / pending_issuance /
+  // pending_deployment and anything unknown → still provisioning.
+  return DomainSslStatus.PENDING;
+}
+
+/**
+ * T-040: once DNS ownership is proven, actively provision SSL via
+ * Cloudflare for SaaS (register the custom hostname; Cloudflare issues
+ * + renews the DV cert). Returns the authoritative SSL status, or null
+ * when Cloudflare isn't configured — the caller then uses the passive
+ * certificate probe as before.
+ */
+async function provisionSslViaCloudflare(
+  hostname: string,
+): Promise<DomainSslStatus | null> {
+  if (!isCloudflareConfigured()) return null;
+  try {
+    const ch = await ensureCustomHostname(hostname);
+    return mapCloudflareSslStatus(ch.sslStatus);
+  } catch (err) {
+    console.warn(
+      `[domains] Cloudflare provisioning failed for ${hostname}:`,
+      (err as Error).message,
+    );
+    // Provisioning hiccup ≠ failed cert; keep pending so the next check
+    // retries, and never flip LIVE on a guess.
+    return DomainSslStatus.PENDING;
+  }
+}
+
 function deriveStatus({
   cnameOk,
   txtOk,
@@ -185,8 +226,9 @@ function deriveStatus({
   return {
     dnsStatus: DomainDnsStatus.TXT_VERIFIED,
     status: DomainStatus.SSL_PENDING,
-    lastError:
-      "DNS is verified. SSL provisioning is pending until a domain provider is configured.",
+    lastError: isCloudflareConfigured()
+      ? "DNS is verified. Cloudflare is issuing the SSL certificate — re-check in a few minutes."
+      : "DNS is verified. SSL provisioning is pending until Cloudflare for SaaS is configured (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ZONE_ID).",
   };
 }
 
@@ -203,11 +245,19 @@ export async function checkDomain(domainId: string) {
     );
   }
 
-  const [cnameOk, txtOk, sslStatus] = await Promise.all([
+  const [cnameOk, txtOk] = await Promise.all([
     cnameMatches(domain.cnameHost, domain.cnameValue),
     txtMatches(domain.txtHost, domain.txtValue),
-    checkSslCertificate(domain.domain),
   ]);
+
+  // SSL only matters once ownership is proven — and provisioning must
+  // never run for unverified domains (CLAUDE.md domain rules).
+  let sslStatus = DomainSslStatus.PENDING;
+  if (cnameOk && txtOk) {
+    sslStatus =
+      (await provisionSslViaCloudflare(domain.domain)) ??
+      (await checkSslCertificate(domain.domain));
+  }
 
   const next = deriveStatus({
     cnameOk,

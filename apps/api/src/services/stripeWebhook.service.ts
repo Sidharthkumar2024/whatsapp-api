@@ -24,6 +24,7 @@ import {
   WalletType,
 } from "@nexaflow/shared";
 import { adjustWalletIdempotent } from "./wallet.service";
+import { accruePartnerCommission } from "./partnerCommission.service";
 import { assertCanTransitionStatus } from "./paymentOrder.service";
 import { createInvoiceForPaymentOrder } from "./invoice.service";
 import { applyRefundReversal } from "./refund.service";
@@ -253,6 +254,22 @@ async function creditFromCapturedPayment(args: {
   } catch (err) {
     console.warn(
       "[stripe-webhook] invoice creation failed (credit still booked):",
+      (err as Error).message,
+    );
+  }
+
+  // T-031: accrue the white-label partner's commission on this recharge.
+  try {
+    await accruePartnerCommission({
+      customerTenantId: order.tenantId,
+      sourceType: "RECHARGE",
+      sourceId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+    });
+  } catch (err) {
+    console.warn(
+      "[stripe-webhook] commission accrual failed (credit still booked):",
       (err as Error).message,
     );
   }

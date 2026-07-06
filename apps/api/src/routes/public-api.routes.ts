@@ -8,6 +8,8 @@ import {
 } from "../middleware/apiKeyAuth";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { dispatchFlowTriggers } from "../services/flow/flowTrigger.service";
+import { startFlowRun } from "../services/flow/engine";
+import { sendTemplateToPhone } from "../services/templateSend.service";
 
 const router = Router();
 
@@ -445,6 +447,106 @@ router.get(
         data: items,
         pagination: pagination(q.page, q.limit, total),
       });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ----------------------------------------------------------------------------
+// No-code actions (Phase 3 — Zapier / Make / n8n). One POST each, plain
+// JSON, designed to be wired as a Zap action without custom code:
+//   POST /messages/template — send an approved template to a phone number
+//   POST /flows/trigger     — start a chatbot flow for a contact
+// ----------------------------------------------------------------------------
+
+const sendTemplateApiSchema = z.object({
+  phoneNumber: phoneSchema,
+  templateName: z.string().trim().min(1).max(120),
+  languageCode: z.string().trim().min(2).max(15).default("en"),
+  bodyParams: z.array(z.string().max(1000)).max(20).optional(),
+  /** Contact display name if the number is new to the CRM. */
+  name: z.string().trim().min(1).max(120).optional(),
+});
+
+router.post(
+  "/messages/template",
+  async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+    try {
+      const body = sendTemplateApiSchema.parse(req.body);
+      const result = await sendTemplateToPhone({
+        tenantId: req.tenantId!,
+        phoneNumber: body.phoneNumber,
+        templateName: body.templateName,
+        languageCode: body.languageCode,
+        bodyParams: body.bodyParams,
+        contactName: body.name,
+        reason: `Public API template send (key ${req.apiKeyName ?? req.apiKeyId})`,
+        contactSource: "API",
+      });
+      res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+const triggerFlowSchema = z
+  .object({
+    flowId: z.string().cuid(),
+    contactId: z.string().cuid().optional(),
+    phoneNumber: phoneSchema.optional(),
+    vars: z.record(z.unknown()).optional(),
+  })
+  .refine((b) => b.contactId || b.phoneNumber, {
+    message: "Provide contactId or phoneNumber.",
+  });
+
+router.post(
+  "/flows/trigger",
+  async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+    try {
+      const body = triggerFlowSchema.parse(req.body);
+
+      let contactId = body.contactId ?? null;
+      if (!contactId && body.phoneNumber) {
+        const normalized = `+${body.phoneNumber.replace(/^\+/, "")}`;
+        const contact = await prisma.contact.upsert({
+          where: {
+            tenantId_phoneNumber: {
+              tenantId: req.tenantId!,
+              phoneNumber: normalized,
+            },
+          },
+          update: {},
+          create: {
+            tenantId: req.tenantId!,
+            phoneNumber: normalized,
+            name: normalized,
+            tags: [],
+            source: "API",
+          },
+          select: { id: true },
+        });
+        contactId = contact.id;
+      } else if (contactId) {
+        const contact = await prisma.contact.findFirst({
+          where: { id: contactId, tenantId: req.tenantId! },
+          select: { id: true },
+        });
+        if (!contact) {
+          throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Contact not found.");
+        }
+      }
+
+      const runId = await startFlowRun({
+        tenantId: req.tenantId!,
+        flowId: body.flowId,
+        contactId,
+        initialVars: { ...(body.vars ?? {}), source: "public_api" },
+      });
+
+      res.status(201).json({ success: true, data: { runId } });
     } catch (err) {
       next(err);
     }

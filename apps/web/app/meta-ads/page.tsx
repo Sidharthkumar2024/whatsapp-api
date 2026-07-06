@@ -163,6 +163,25 @@ function formatCurrency(s: string | undefined, code: string | null): string {
   }
 }
 
+// CTWA attribution report (Phase 2b).
+interface CtwaReportAd {
+  adSourceId: string;
+  adSourceType: string | null;
+  adSourceUrl: string | null;
+  adHeadline: string | null;
+  conversations: number;
+  uniqueContacts: number;
+  engaged: number;
+  firstSeen: string;
+  lastSeen: string;
+}
+interface CtwaReport {
+  sinceDays: number;
+  totalConversations: number;
+  totalAds: number;
+  ads: CtwaReportAd[];
+}
+
 function statusColor(s: string): string {
   switch (s) {
     case "ACTIVE":
@@ -244,6 +263,12 @@ export default function MetaAdsPage() {
     null,
   );
 
+  // CTWA attribution report (Phase 2b). Independent of the ads
+  // connection — attribution comes from the WhatsApp inbound webhook.
+  const [ctwaReport, setCtwaReport] = useState<CtwaReport | null>(null);
+  const [ctwaReportDays, setCtwaReportDays] = useState(30);
+  const [ctwaReportErr, setCtwaReportErr] = useState<string | null>(null);
+
   async function handleRunOptimizer() {
     setOptimizerBusy(true);
     setOptimizerErr(null);
@@ -306,6 +331,20 @@ export default function MetaAdsPage() {
     if (user) void loadConnection();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    setCtwaReportErr(null);
+    api
+      .get<CtwaReport>(`/api/v1/meta-ads/ctwa-report?sinceDays=${ctwaReportDays}`)
+      .then(setCtwaReport)
+      .catch((e) =>
+        setCtwaReportErr(
+          e instanceof ApiClientError ? e.message : "Failed to load CTWA report.",
+        ),
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, ctwaReportDays]);
 
   useEffect(() => {
     if (conn) void loadCampaigns(datePreset);
@@ -1566,6 +1605,90 @@ export default function MetaAdsPage() {
           )}
         </section>
       )}
+
+      {/* CTWA attribution (Phase 2b): which ads actually start WhatsApp
+          conversations. Populated by the inbound webhook's referral
+          payload — works even before the ads connection is configured. */}
+      <section className="mt-6 overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold">
+              Click-to-WhatsApp attribution
+            </h2>
+            <p className="text-xs text-slate-500">
+              Conversations that started from a Meta ad, grouped by ad.
+            </p>
+          </div>
+          <select
+            value={ctwaReportDays}
+            onChange={(e) => setCtwaReportDays(Number(e.target.value))}
+            className="rounded-md border border-slate-300 px-2 py-1 text-xs"
+          >
+            <option value={7}>Last 7 days</option>
+            <option value={30}>Last 30 days</option>
+            <option value={90}>Last 90 days</option>
+          </select>
+        </div>
+
+        {ctwaReportErr && (
+          <div className="px-4 py-3 text-sm text-red-600">{ctwaReportErr}</div>
+        )}
+
+        {ctwaReport && ctwaReport.ads.length > 0 ? (
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-4 py-2">Ad</th>
+                <th className="px-4 py-2 text-right">Conversations</th>
+                <th className="px-4 py-2 text-right">Unique contacts</th>
+                <th className="px-4 py-2 text-right">Engaged</th>
+                <th className="px-4 py-2">Last seen</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {ctwaReport.ads.map((ad) => (
+                <tr key={ad.adSourceId}>
+                  <td className="px-4 py-2">
+                    <div className="font-medium">
+                      {ad.adHeadline || `Ad ${ad.adSourceId}`}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {ad.adSourceType ?? "ad"} · {ad.adSourceId}
+                      {ad.adSourceUrl && (
+                        <>
+                          {" · "}
+                          <a
+                            href={ad.adSourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-indigo-600 hover:underline"
+                          >
+                            view
+                          </a>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-4 py-2 text-right">{ad.conversations}</td>
+                  <td className="px-4 py-2 text-right">{ad.uniqueContacts}</td>
+                  <td className="px-4 py-2 text-right">{ad.engaged}</td>
+                  <td className="px-4 py-2 text-xs text-slate-500">
+                    {new Date(ad.lastSeen).toLocaleDateString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          !ctwaReportErr && (
+            <div className="px-4 py-8 text-center text-sm text-slate-500">
+              No ad-attributed conversations in the selected window. When a
+              customer opens WhatsApp from one of your Click-to-WhatsApp ads,
+              it shows up here automatically.
+            </div>
+          )
+        )}
+      </section>
 
       <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
         <strong>Meta Ads suite feature-complete per PRD §3.3.6:</strong>{" "}

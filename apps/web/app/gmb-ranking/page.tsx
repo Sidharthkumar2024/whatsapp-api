@@ -47,6 +47,28 @@ interface Trend {
   bucket: string;
 }
 
+// Grid rank tracker (Adgrowly GMB Panel design).
+interface GridPoint {
+  lat: number;
+  lng: number;
+  rank: number | null;
+}
+interface GridResult {
+  snapshotId: string;
+  gridSize: number;
+  radiusKm: number;
+  points: GridPoint[];
+  stats: { avgRank: number | null; top3Share: number; foundShare: number };
+  capturedAt: string;
+}
+
+function gridCellClass(rank: number | null): string {
+  if (rank == null) return "bg-slate-200 text-slate-400";
+  if (rank <= 3) return "bg-emerald-500 text-white";
+  if (rank <= 7) return "bg-amber-500 text-white";
+  return "bg-red-500 text-white";
+}
+
 interface KeywordDetail extends Keyword {
   trend: Trend;
   snapshots: Snapshot[];
@@ -71,6 +93,8 @@ export default function GmbRankingPage() {
   const [keywords, setKeywords] = useState<Keyword[]>([]);
   const [detail, setDetail] = useState<Record<string, KeywordDetail>>({});
   const [rankInputs, setRankInputs] = useState<Record<string, string>>({});
+  const [grids, setGrids] = useState<Record<string, GridResult | null>>({});
+  const [gridBusy, setGridBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -146,6 +170,37 @@ export default function GmbRankingPage() {
       await loadTrend(id);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to record rank.");
+    }
+  }
+
+  async function loadGrid(id: string) {
+    setErr(null);
+    try {
+      const g = await api.get<GridResult | null>(
+        `/api/v1/gmb/keywords/${id}/grid-snapshots/latest`,
+      );
+      setGrids((s) => ({ ...s, [id]: g }));
+      if (!g) setNotice("No grid scan yet for this keyword — run one.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to load the grid.");
+    }
+  }
+
+  async function captureGrid(id: string) {
+    setErr(null);
+    setGridBusy(id);
+    try {
+      const g = await api.post<GridResult>(
+        `/api/v1/gmb/keywords/${id}/grid-snapshots`,
+        {},
+      );
+      setGrids((s) => ({ ...s, [id]: g }));
+      setNotice("Grid scan complete.");
+      await loadTrend(id);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Grid scan failed.");
+    } finally {
+      setGridBusy(null);
     }
   }
 
@@ -256,12 +311,58 @@ export default function GmbRankingPage() {
                     />
                     <button onClick={() => void recordRank(k.id)} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">Record</button>
                     <button onClick={() => void loadTrend(k.id)} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Trend</button>
+                    <button onClick={() => void loadGrid(k.id)} className="rounded-md border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-100">Grid map</button>
+                    <button
+                      onClick={() => void captureGrid(k.id)}
+                      disabled={gridBusy === k.id}
+                      className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                    >
+                      {gridBusy === k.id ? "Scanning…" : "Run grid scan"}
+                    </button>
                   </div>
                   {d?.trend && (
                     <p className="mt-2 text-xs text-slate-500">
                       latest {d.trend.latest ?? "—"} · prev {d.trend.previous ?? "—"} · Δ {d.trend.delta ?? "—"} · best {d.trend.best ?? "—"} · avg {d.trend.average ?? "—"} · {d.trend.checks} checks
                     </p>
                   )}
+                  {grids[k.id] && (() => {
+                    const g = grids[k.id]!;
+                    return (
+                      <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3">
+                        <div
+                          className="mx-auto grid max-w-xs gap-1.5"
+                          style={{ gridTemplateColumns: `repeat(${g.gridSize}, minmax(0, 1fr))` }}
+                        >
+                          {g.points.map((p, i) => (
+                            <div
+                              key={i}
+                              title={`${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`}
+                              className={`flex aspect-square items-center justify-center rounded-lg text-sm font-bold ${gridCellClass(p.rank)}`}
+                            >
+                              {p.rank ?? "—"}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="mt-3 flex items-center justify-center gap-6 text-center">
+                          <div>
+                            <p className="text-lg font-bold text-emerald-600">{g.stats.avgRank ?? "—"}</p>
+                            <p className="text-[11px] text-slate-500">Avg rank</p>
+                          </div>
+                          <div>
+                            <p className="text-lg font-bold text-slate-900">{Math.round(g.stats.top3Share * 100)}%</p>
+                            <p className="text-[11px] text-slate-500">Top-3 share</p>
+                          </div>
+                          <div>
+                            <p className="text-lg font-bold text-slate-900">{g.points.length}</p>
+                            <p className="text-[11px] text-slate-500">Grid points</p>
+                          </div>
+                        </div>
+                        <p className="mt-2 text-center text-[11px] text-slate-400">
+                          {g.radiusKm} km radius · scanned {new Date(g.capturedAt).toLocaleString()}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}

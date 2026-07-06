@@ -24,6 +24,7 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const ACCOUNT_MANAGEMENT_BASE = "https://mybusinessaccountmanagement.googleapis.com/v1";
 const BUSINESS_INFO_BASE = "https://mybusinessbusinessinformation.googleapis.com/v1";
 const MY_BUSINESS_BASE = "https://mybusiness.googleapis.com/v4";
+const PERFORMANCE_BASE = "https://businessprofileperformance.googleapis.com/v1";
 
 export const GBP_SCOPES = ["https://www.googleapis.com/auth/business.manage"] as const;
 
@@ -745,6 +746,162 @@ export async function syncGoogleReviewsForLocation(tenantId: string, locationId:
     updated,
     source: "GOOGLE" as const,
   };
+}
+
+// ----------------------------------------------------------------------------
+// Insights auto-fetch (Business Profile Performance API). Replaces the
+// copy-numbers-from-the-GBP-dashboard manual flow: the metrics land in
+// GmbInsightSnapshot automatically, stamped source=GOOGLE.
+// ----------------------------------------------------------------------------
+
+// Metric → snapshot-column mapping. The Performance API superseded the v4
+// insights metrics; direct/discovery/branded search splits and photo views
+// no longer exist there, so those columns stay 0 on auto-synced rows.
+const PERFORMANCE_METRICS = [
+  "BUSINESS_IMPRESSIONS_DESKTOP_MAPS",
+  "BUSINESS_IMPRESSIONS_MOBILE_MAPS",
+  "BUSINESS_IMPRESSIONS_DESKTOP_SEARCH",
+  "BUSINESS_IMPRESSIONS_MOBILE_SEARCH",
+  "CALL_CLICKS",
+  "WEBSITE_CLICKS",
+  "BUSINESS_DIRECTION_REQUESTS",
+  "BUSINESS_CONVERSATIONS",
+  "BUSINESS_BOOKINGS",
+] as const;
+
+interface PerformanceTimeSeriesResponse {
+  multiDailyMetricTimeSeries?: Array<{
+    dailyMetricTimeSeries?: Array<{
+      dailyMetric?: string;
+      timeSeries?: { datedValues?: Array<{ value?: string | number }> };
+    }>;
+  }>;
+}
+
+/** Extract "locations/{id}" from the stored Google resource name
+ *  ("accounts/{a}/locations/{l}" or already bare). */
+export function toPerformanceLocationName(resourceName: string): string | null {
+  const match = resourceName.match(/locations\/[^/]+$/);
+  return match ? match[0] : null;
+}
+
+function sumSeries(
+  response: PerformanceTimeSeriesResponse,
+): Record<string, number> {
+  const totals: Record<string, number> = {};
+  for (const multi of response.multiDailyMetricTimeSeries ?? []) {
+    for (const series of multi.dailyMetricTimeSeries ?? []) {
+      if (!series.dailyMetric) continue;
+      let sum = 0;
+      for (const dv of series.timeSeries?.datedValues ?? []) {
+        const n = Number(dv.value ?? 0);
+        if (Number.isFinite(n)) sum += n;
+      }
+      totals[series.dailyMetric] = (totals[series.dailyMetric] ?? 0) + sum;
+    }
+  }
+  return totals;
+}
+
+export interface InsightsSyncResult {
+  periodStart: Date;
+  periodEnd: Date;
+  mapsViews: number;
+  searchViews: number;
+  callClicks: number;
+  websiteClicks: number;
+  directionRequests: number;
+  messageClicks: number;
+  bookingClicks: number;
+  source: "GOOGLE";
+}
+
+export async function syncGoogleInsightsForLocation(
+  tenantId: string,
+  locationId: string,
+  days = 30,
+): Promise<InsightsSyncResult> {
+  const location = await prisma.gmbLocation.findFirst({
+    where: { id: locationId, tenantId },
+    select: { id: true, placeId: true, secretId: true },
+  });
+  if (!location) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Location not found.");
+  if (!location.secretId || !location.placeId) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "This location needs a Google credential and Google resource name before live sync.",
+    );
+  }
+  const perfName = toPerformanceLocationName(location.placeId);
+  if (!perfName) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Location's Google resource name is not in the expected accounts/*/locations/* shape.",
+    );
+  }
+
+  // The Performance API lags ~3 days; end the window there so the last
+  // days aren't permanently under-reported in the stored snapshot.
+  const end = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+  const start = new Date(end.getTime() - days * 24 * 60 * 60 * 1000);
+
+  const qs = new URLSearchParams();
+  for (const metric of PERFORMANCE_METRICS) qs.append("dailyMetrics", metric);
+  qs.set("dailyRange.startDate.year", String(start.getUTCFullYear()));
+  qs.set("dailyRange.startDate.month", String(start.getUTCMonth() + 1));
+  qs.set("dailyRange.startDate.day", String(start.getUTCDate()));
+  qs.set("dailyRange.endDate.year", String(end.getUTCFullYear()));
+  qs.set("dailyRange.endDate.month", String(end.getUTCMonth() + 1));
+  qs.set("dailyRange.endDate.day", String(end.getUTCDate()));
+
+  const body = await googleJson<PerformanceTimeSeriesResponse>({
+    tenantId,
+    locationId,
+    secretId: location.secretId,
+    operation: "GBP_FETCH_INSIGHTS",
+    url: `${PERFORMANCE_BASE}/${perfName}:fetchMultiDailyMetricsTimeSeries?${qs.toString()}`,
+  });
+
+  const totals = sumSeries(body);
+  const metrics = {
+    mapsViews:
+      (totals.BUSINESS_IMPRESSIONS_DESKTOP_MAPS ?? 0) +
+      (totals.BUSINESS_IMPRESSIONS_MOBILE_MAPS ?? 0),
+    searchViews:
+      (totals.BUSINESS_IMPRESSIONS_DESKTOP_SEARCH ?? 0) +
+      (totals.BUSINESS_IMPRESSIONS_MOBILE_SEARCH ?? 0),
+    callClicks: totals.CALL_CLICKS ?? 0,
+    websiteClicks: totals.WEBSITE_CLICKS ?? 0,
+    directionRequests: totals.BUSINESS_DIRECTION_REQUESTS ?? 0,
+    messageClicks: totals.BUSINESS_CONVERSATIONS ?? 0,
+    bookingClicks: totals.BUSINESS_BOOKINGS ?? 0,
+  };
+
+  // One snapshot per (location, window); re-syncs refresh the same row.
+  const periodStart = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
+  const periodEnd = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()));
+  await prisma.gmbInsightSnapshot.upsert({
+    where: {
+      locationId_periodStart_periodEnd: {
+        locationId,
+        periodStart,
+        periodEnd,
+      },
+    },
+    update: { ...metrics, source: "GOOGLE" },
+    create: {
+      tenantId,
+      locationId,
+      periodStart,
+      periodEnd,
+      ...metrics,
+      source: "GOOGLE",
+    },
+  });
+
+  return { periodStart, periodEnd, ...metrics, source: "GOOGLE" };
 }
 
 export async function updateGoogleReviewReply(input: {
