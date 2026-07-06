@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
 import {
+  api,
   fetchCurrencySettings,
   fetchCustomerProductAccess,
   fetchLanguageSettings,
@@ -612,6 +613,54 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["WHITE_LABEL_ADMIN"],
       },
       {
+        href: "/partner/demos",
+        label: "Demos",
+        icon: Sparkles,
+        roles: ["WHITE_LABEL_ADMIN"],
+      },
+      {
+        href: "/partner/commissions",
+        label: "Commissions",
+        icon: Coins,
+        roles: ["WHITE_LABEL_ADMIN"],
+      },
+      {
+        href: "/partner/wallet",
+        label: "Wallet",
+        icon: WalletCards,
+        roles: ["WHITE_LABEL_ADMIN"],
+      },
+      {
+        href: "/partner/proposals",
+        label: "Proposals",
+        icon: FileText,
+        roles: ["WHITE_LABEL_ADMIN"],
+      },
+      {
+        href: "/partner/products",
+        label: "Products",
+        icon: Package,
+        roles: ["WHITE_LABEL_ADMIN"],
+      },
+      {
+        href: "/partner/tickets",
+        label: "Support tickets",
+        icon: LifeBuoy,
+        roles: ["WHITE_LABEL_ADMIN"],
+      },
+      {
+        href: "/partner/team",
+        label: "Team",
+        icon: Users,
+        roles: ["WHITE_LABEL_ADMIN"],
+      },
+      {
+        href: "/partner/theme",
+        label: "Branding & theme",
+        icon: Sparkles,
+        roles: ["WHITE_LABEL_ADMIN"],
+      },
+      {
         href: "/domains",
         label: "Domains",
         icon: Plug,
@@ -703,17 +752,17 @@ export function NavItem({
       data-nav-active={active ? "true" : "false"}
       onClick={onNavigate}
       className={cn(
-        "group flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition",
+        "group flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition",
         collapsed && "justify-center px-0",
         active
-          ? "bg-slate-950 text-white shadow-sm"
+          ? "bg-primary-50 text-primary-700"
           : "text-slate-600 hover:bg-slate-100 hover:text-slate-950",
       )}
     >
       <Icon
         className={cn(
           "h-4 w-4 flex-none",
-          active ? "text-emerald-300" : "text-slate-400 group-hover:text-slate-700",
+          active ? "text-primary-600" : "text-slate-400 group-hover:text-slate-700",
         )}
       />
       {!collapsed && <span className="truncate">{label}</span>}
@@ -740,23 +789,28 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "hidden border-r border-slate-200 bg-white/95 backdrop-blur md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col",
+        "hidden border-r border-slate-100 bg-white md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col",
         collapsed ? "md:w-20" : "md:w-72",
       )}
     >
       <div
         className={cn(
-          "flex h-16 items-center border-b border-slate-200 px-4",
+          "flex h-16 items-center border-b border-slate-100 px-4",
           collapsed ? "justify-center" : "justify-between gap-3",
         )}
       >
         <Link href="/dashboard" className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-emerald-500 text-base font-black text-white">
+          <span className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 text-base font-black text-white shadow-sm">
             N
           </span>
           {!collapsed && (
-            <span className="truncate text-sm font-black text-slate-950">
-              NexaFlow AI
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="truncate text-sm font-black text-slate-950">
+                NexaFlow AI
+              </span>
+              <span className="truncate text-[10px] font-medium text-slate-400">
+                WhatsApp &amp; Local growth
+              </span>
             </span>
           )}
         </Link>
@@ -783,15 +837,20 @@ export function Sidebar({
         </button>
       )}
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      <nav className="nx-scroll flex-1 space-y-5 overflow-y-auto px-3 py-4">
         {sections.map((section, sectionIndex) => (
           <div key={section.label ?? sectionIndex}>
             {section.label && !collapsed && (
-              <div className="px-3 pb-2 text-[11px] font-bold uppercase text-slate-400">
-                {translatedNavLabel(t, section.label)}
+              <div className="flex items-center justify-between px-3 pb-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {translatedNavLabel(t, section.label)}
+                </span>
+                <span className="text-[10px] font-semibold text-slate-300">
+                  {section.items.length}
+                </span>
               </div>
             )}
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {section.items.map((item) => (
                 <NavItem
                   key={item.href}
@@ -805,7 +864,28 @@ export function Sidebar({
         ))}
       </nav>
 
-      <div className="border-t border-slate-200 p-3">
+      {/* Upgrade card (Adgrowly design) — hidden when collapsed. */}
+      {!collapsed && (
+        <div className="px-3 pb-2">
+          <Link
+            href="/dashboard/billing"
+            className="block overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 p-4 text-white shadow-medium transition hover:from-slate-800 hover:to-slate-700"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-primary-300">
+              <Sparkles className="h-3.5 w-3.5" />
+              Upgrade
+            </div>
+            <p className="mt-1.5 text-sm font-bold leading-snug">
+              Unlock AI Receptionist &amp; grid tracking
+            </p>
+            <span className="mt-3 inline-flex rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-slate-900">
+              See plans
+            </span>
+          </Link>
+        </div>
+      )}
+
+      <div className="border-t border-slate-100 p-3">
         <SidebarUserCard collapsed={collapsed} user={user} signOut={signOut} />
       </div>
     </aside>
@@ -998,6 +1078,7 @@ export function Topbar({
   currencyLocked,
   onLocaleChange,
   languageLocked,
+  walletCredits,
 }: {
   title: string;
   user: AuthUserPublic;
@@ -1008,10 +1089,11 @@ export function Topbar({
   currencyLocked?: boolean;
   onLocaleChange?: (locale: string) => void;
   languageLocked?: boolean;
+  walletCredits?: number | null;
 }) {
   const { t } = useI18n();
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50/90 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-slate-100 bg-white/85 backdrop-blur">
       <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
         <button
           type="button"
@@ -1023,39 +1105,42 @@ export function Topbar({
         </button>
 
         <div className="min-w-0 flex-1">
-          <div className="truncate text-base font-black text-slate-950 sm:text-lg">
+          <div className="truncate text-base font-bold text-slate-950 sm:text-lg">
             {title}
           </div>
-          <div className="hidden text-xs text-slate-500 sm:block">
+          <div className="hidden text-xs capitalize text-slate-400 sm:block">
             {user.role.replaceAll("_", " ").toLowerCase()}
           </div>
         </div>
 
-        <div className="hidden min-w-[15rem] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-500 shadow-sm lg:flex">
+        <div className="hidden min-w-[15rem] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-400 lg:flex">
           <Search className="h-4 w-4 text-slate-400" />
           <span>{t("common.searchPlaceholder")}</span>
         </div>
 
+        {/* Wallet credits chip + Buy credits (Adgrowly design). */}
         <Link
-          href="/dashboard/campaigns"
-          className="hidden h-10 items-center gap-2 rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 lg:inline-flex"
+          href="/dashboard/wallet"
+          className="inline-flex h-10 items-center gap-2 rounded-xl border border-primary-100 bg-primary-50 px-3 text-xs font-bold text-primary-700 hover:border-primary-200"
         >
-          <Plus className="h-4 w-4" />
-          Quick campaign
+          <Coins className="h-4 w-4" />
+          {typeof walletCredits === "number"
+            ? `${walletCredits.toLocaleString()} credits`
+            : currencySettings?.setting.currencyCode ?? "Wallet"}
         </Link>
 
         <Link
-          href="/dashboard/wallet"
-          className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 hover:border-emerald-300 md:hidden"
+          href="/dashboard/billing"
+          className="hidden h-10 items-center gap-2 rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 px-4 text-sm font-semibold text-white shadow-sm hover:from-primary-600 hover:to-primary-800 lg:inline-flex"
         >
-          <WalletCards className="h-4 w-4" />
-          {currencySettings?.setting.currencyCode ?? "Wallet"}
+          <Zap className="h-4 w-4" />
+          Buy credits
         </Link>
 
         <button
           type="button"
           aria-label="Notifications"
-          className="hidden h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm hover:bg-slate-100 md:inline-flex"
+          className="hidden h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 md:inline-flex"
         >
           <Bell className="h-4 w-4" />
         </button>
@@ -1186,6 +1271,7 @@ export function AppShell({
     useState<TenantCurrencySettings | null>(null);
   const [productAccess, setProductAccess] =
     useState<CustomerProductAccessResponse | null>(null);
+  const [walletCredits, setWalletCredits] = useState<number | null>(null);
   const resolvedFeatures = useMemo(
     () => ({
       ...(features ?? {}),
@@ -1247,6 +1333,29 @@ export function AppShell({
       cancelled = true;
     };
   }, [configureLanguages, user.tenantId]);
+
+  // Wallet credits for the header chip (Adgrowly design). Best-effort;
+  // the chip just hides its number if the call fails or the role has no
+  // customer wallet (SuperAdmin/partner).
+  useEffect(() => {
+    if (!user.tenantId) return;
+    let cancelled = false;
+    void api
+      .get<{ primaryWallet?: { balanceCredits?: number } }>(
+        "/api/v1/customer/wallets",
+      )
+      .then((data) => {
+        if (!cancelled && typeof data.primaryWallet?.balanceCredits === "number") {
+          setWalletCredits(data.primaryWallet.balanceCredits);
+        }
+      })
+      .catch(() => {
+        /* chip degrades to a plain Wallet link */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user.tenantId]);
 
   useEffect(() => {
     if (!user.tenantId) return;
@@ -1347,6 +1456,7 @@ export function AppShell({
           currencyLocked={currencyLocked}
           onLocaleChange={handleLocaleChange}
           languageLocked={languageLocked}
+          walletCredits={walletCredits}
         />
         <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 sm:px-6 lg:px-8 md:pb-8">
           {children}

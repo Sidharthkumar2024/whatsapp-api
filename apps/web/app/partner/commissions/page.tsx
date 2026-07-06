@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
-import { DashboardShell } from "../../../src/components/DashboardShell";
+import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
 
 interface CommissionRow {
@@ -72,7 +72,7 @@ export default function PartnerCommissionsPage() {
   }
 
   return (
-    <DashboardShell user={user} signOut={signOut}>
+    <PartnerShell user={user} signOut={signOut}>
       <header className="mb-6">
         <p className="text-sm font-medium text-emerald-700">Partner</p>
         <h1 className="text-2xl font-semibold">Commissions</h1>
@@ -188,6 +188,6 @@ export default function PartnerCommissionsPage() {
           </tbody>
         </table>
       </div>
-    </DashboardShell>
+    </PartnerShell>
   );
 }

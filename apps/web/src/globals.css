@@ -1,3 +1,43 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* ============================================================================
+   Nexa design system tokens (Adgrowly panel style).
+
+   The Tailwind `primary` scale reads these RGB triplets, so a white-label
+   partner theme can re-brand the whole app at runtime by overriding
+   --nx-primary-* on <html> (PartnerShell does this from its stored
+   branding). Default: indigo (Tailwind indigo scale).
+   ========================================================================== */
+:root {
+  --nx-primary-50: 238 242 255;
+  --nx-primary-100: 224 231 255;
+  --nx-primary-200: 199 210 254;
+  --nx-primary-300: 165 180 252;
+  --nx-primary-400: 129 140 248;
+  --nx-primary-500: 99 102 241;
+  --nx-primary-600: 79 70 229;
+  --nx-primary-700: 67 56 202;
+  --nx-primary-800: 55 48 163;
+  --nx-primary-900: 49 46 129;
+  --nx-primary-950: 30 27 75;
+
+  /* Sidebar + surface tokens */
+  --nx-sidebar-bg: 255 255 255;
+  --nx-surface: 255 255 255;
+  --nx-surface-muted: 248 250 252; /* slate-50 */
+}
+
+/* Thin, unobtrusive scrollbars for the sidebar + long tables. */
+.nx-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.nx-scroll::-webkit-scrollbar-thumb {
+  background: rgb(203 213 225); /* slate-300 */
+  border-radius: 9999px;
+}
+.nx-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

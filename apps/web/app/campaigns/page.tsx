@@ -5,6 +5,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
+import { NxPageHeader } from "../../src/components/ui/Nexa";
 
 interface Campaign {
   id: string;
@@ -131,10 +132,7 @@ export default function CampaignsPage() {
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold">{t("campaigns.title")}</h1>
-        <p className="text-sm text-slate-500">{t("campaigns.subtitle")}</p>
-      </header>
+      <NxPageHeader kicker="Marketing" title={t("campaigns.title")} subtitle={t("campaigns.subtitle")} />
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -147,9 +145,9 @@ export default function CampaignsPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-soft">
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+          <thead className="bg-slate-50/70 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400">
             <tr>
               <th className="px-4 py-3">{t("campaigns.colName")}</th>
               <th className="px-4 py-3">{t("campaigns.colTemplate")}</th>
