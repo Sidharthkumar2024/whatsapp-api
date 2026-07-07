@@ -1,4 +1,4 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, ConversationChannel } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 // =====================================================================
@@ -276,6 +276,24 @@ export async function processInstagramEvents(events: IgEvent[]): Promise<IgOutco
     if (!account) {
       outcomes.push({ ...ev, status: "no_account" });
       continue;
+    }
+    // Omnichannel (T-042): mirror inbound DMs into the unified inbox as an
+    // INSTAGRAM conversation so agents see them alongside WhatsApp — matched
+    // or not. Comments are public, not inbox threads, so they're excluded.
+    // Fire-and-forget: never block the auto-reply path.
+    if (ev.trigger === "DM") {
+      // Lazy import so this module's test graph stays light (channelIngest
+      // pulls the realtime/routing chain, which validates env at import).
+      void import("./channelIngest.service")
+        .then((m) =>
+          m.ingestInboundChannelMessage({
+            tenantId: account.tenantId,
+            channel: ConversationChannel.INSTAGRAM,
+            externalId: ev.senderId,
+            text: ev.text,
+          }),
+        )
+        .catch(() => undefined);
     }
     const rules = await prisma.instagramAutoReply.findMany({ where: { tenantId: account.tenantId } });
     const matched = matchAutoReply(rules as unknown as AutoReplyRule[], ev.text, ev.trigger);
