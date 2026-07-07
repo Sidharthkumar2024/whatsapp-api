@@ -332,6 +332,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       { href: "/gmb-dashboard", label: "Home", icon: LayoutGrid, roles: BUSINESS_ROLES },
       { href: "/gmb-reputation", label: "Reputation", icon: Star, roles: BUSINESS_ROLES },
       { href: "/gmb-ranking", label: "Rankings", icon: Globe, roles: BUSINESS_ROLES },
+      { href: "/ai-visibility", label: "AI Visibility", icon: Sparkles, roles: BUSINESS_ROLES, feature: "aiStudio" },
       // Content hub = GBP posts + the AI authoring tools (Descriptions/Images/Advisor) linked from that page.
       { href: "/gmb", label: "Content", icon: Calendar, roles: BUSINESS_ROLES, activeRoutes: ["/gmb", "/gmb-descriptions", "/gmb-images", "/gmb-advisor"] },
       { href: "/gmb-insights", label: "Insights", icon: BarChart3, roles: BUSINESS_ROLES },
@@ -370,6 +371,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: BarChart3,
         roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
         product: "analytics",
+      },
+      {
+        href: "/nps",
+        label: "NPS Surveys",
+        icon: Star,
+        roles: BUSINESS_ROLES,
       },
       {
         href: "/team-performance",

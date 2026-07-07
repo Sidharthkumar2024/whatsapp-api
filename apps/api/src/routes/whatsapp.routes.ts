@@ -27,6 +27,7 @@ import { scoreLead } from "../services/ai.service";
 import { assertCanSend, recordSend } from "../services/sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "../services/billing.service";
 import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.service";
+import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
 import { extractInboundReply } from "../services/flow/inboundReply";
 import { emitWebhookEvent } from "../services/webhook.service";
@@ -342,6 +343,15 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               );
             }
           }
+
+          // NPS capture (Phase C): if this contact was asked an NPS score
+          // and this message is a 0–10, record it. Best-effort and
+          // fire-and-forget — a survey hiccup never blocks the webhook.
+          void captureNpsReply({
+            tenantId: tenant.id,
+            contactId: contact.id,
+            text: inboundBody,
+          }).catch(() => undefined);
 
           // Flow trigger: if any active flow matches a keyword in the inbound,
           // start a run. Skipped if the contact just opted out (handled above).

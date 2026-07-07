@@ -259,6 +259,9 @@ model Tenant {
   gmbTrackedKeywords       GmbTrackedKeyword[]
   gmbRankSnapshots         GmbRankSnapshot[]
   gmbRankGridSnapshots     GmbRankGridSnapshot[]
+  aiVisibilityQueries      AiVisibilityQuery[]
+  aiVisibilityChecks       AiVisibilityCheck[]
+  npsResponses             NpsResponse[]
   gmbInsightSnapshots      GmbInsightSnapshot[]
   gmbCitations             GmbCitation[]
   gmbReports               GmbReport[]
@@ -1104,6 +1107,12 @@ model Contact {
   lifecycleStage    LifecycleStage @default(LEAD)
   source            String? // lead-source attribution (see LEAD_SOURCES); feeds Segments
 
+  // NPS: pending-ask marker (set when we send the 0–10 question; the
+  // inbound handler reads the next numeric reply as the score, then
+  // clears this). Kept on the contact so a reply on any conversation
+  // resolves it.
+  npsAskedAt DateTime?
+
   // Relations
   conversations   Conversation[]
   leads           Lead[]
@@ -1111,6 +1120,7 @@ model Contact {
   dripEnrollments DripEnrollment[]
   retentionScores ContactRetentionScore[]
   followUpTasks   FollowUpTask[]
+  npsResponses    NpsResponse[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1120,6 +1130,27 @@ model Contact {
   @@index([tags])
   @@index([lifecycleStage])
   @@index([source])
+}
+
+// NPS survey responses (Phase C). One row per captured 0–10 score. The
+// category is derived (Detractor 0–6 / Passive 7–8 / Promoter 9–10) so
+// the report never re-buckets on read.
+model NpsResponse {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  contactId String
+  contact   Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  score    Int // 0–10
+  category String // DETRACTOR | PASSIVE | PROMOTER
+  comment  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([contactId])
 }
 
 enum LeadStatus {
@@ -4673,6 +4704,59 @@ model PartnerCommission {
   @@unique([sourceType, sourceId])
   @@index([partnerTenantId, status])
   @@index([customerTenantId])
+}
+
+// AI Search Visibility (Phase C — LocalFalcon "SAIV" parity, rides the
+// 2026 AI-search wave). A tenant tracks queries a prospect might ask an
+// AI assistant ("best hair salon in Indiranagar?"); a weekly worker asks
+// the configured LLM and records whether the business is named and at
+// what position. The report shows a visibility score + trend.
+model AiVisibilityQuery {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // The question a customer would ask an AI assistant.
+  query String
+  // The business name the LLM answer is scanned for (defaults to tenant
+  // name; overridable when the brand differs).
+  businessName String
+  isActive     Boolean @default(true)
+
+  createdByUserId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  checks AiVisibilityCheck[]
+
+  @@index([tenantId, isActive])
+}
+
+model AiVisibilityCheck {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  queryId String
+  query   AiVisibilityQuery @relation(fields: [queryId], references: [id], onDelete: Cascade)
+
+  // Was the business named in the AI answer?
+  mentioned Boolean
+  // 1-based position in the answer's list when named (null when absent or
+  // the answer wasn't a ranked list).
+  position Int?
+  // The competitor names the AI listed, in order (JSON string[]). Lets the
+  // report show who's beating the business in AI answers.
+  competitors String?
+  // Trimmed snippet of the AI answer for the operator to eyeball.
+  answerSnippet String?
+
+  model      String? // which LLM answered
+  checkedAt  DateTime @default(now())
+
+  @@index([queryId, checkedAt])
+  @@index([tenantId, checkedAt])
 }
 
 // AdGrowly GMB — opt-in recurring report schedule (planning PDF §2 "AI Monthly

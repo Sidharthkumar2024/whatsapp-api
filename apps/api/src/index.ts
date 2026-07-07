@@ -52,6 +52,8 @@ import userFeaturesRoutes from "./routes/user-features.routes";
 import searchRoutes from "./routes/search.routes";
 import partnerCommissionsRoutes from "./routes/partner-commissions.routes";
 import receptionistRoutes from "./routes/receptionist.routes";
+import aiVisibilityRoutes from "./routes/ai-visibility.routes";
+import npsRoutes from "./routes/nps.routes";
 import pricingRoutes from "./routes/pricing.routes";
 import billingRoutes from "./routes/billing.routes";
 import productsRoutes from "./routes/products.routes";
@@ -182,6 +184,10 @@ import {
   startDemoExpiryWorker,
   stopDemoExpiryWorker,
 } from "./services/demoExpiry.service";
+import {
+  startAiVisibilityWorker,
+  stopAiVisibilityWorker,
+} from "./services/aiVisibility.service";
 import {
   startTemplateStatusSyncWorker,
   stopTemplateStatusSyncWorker,
@@ -506,6 +512,8 @@ app.use("/api/v1/user-features", userFeaturesRoutes);
 app.use("/api/v1/search", searchRoutes);
 app.use("/api/v1/partner-commissions", partnerCommissionsRoutes);
 app.use("/api/v1/receptionist", receptionistRoutes);
+app.use("/api/v1/ai-visibility", aiVisibilityRoutes);
+app.use("/api/v1/nps", npsRoutes);
 app.use("/api/v1/labels", labelsRoutes);
 app.use("/api/v1/custom-attributes", customAttributesRoutes);
 app.use("/api/v1/macros", macrosRoutes);
@@ -580,6 +588,7 @@ async function startWorkers(): Promise<void> {
   await startGmbAutoSyncWorker();
   await startSearchIndexWorker();
   await startDemoExpiryWorker();
+  await startAiVisibilityWorker();
   await startTemplateStatusSyncWorker();
 }
 
@@ -610,6 +619,7 @@ function stopWorkers(): void {
   stopGmbAutoSyncWorker();
   stopSearchIndexWorker();
   stopDemoExpiryWorker();
+  stopAiVisibilityWorker();
   stopTemplateStatusSyncWorker();
 }
 

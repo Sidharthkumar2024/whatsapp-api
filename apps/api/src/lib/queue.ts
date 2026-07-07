@@ -31,6 +31,7 @@ export const QueueNames = {
   SOCIAL_PUBLISH: "social-publish",
   SEARCH_INDEX: "search-index",
   DEMO_EXPIRY: "demo-expiry",
+  AI_VISIBILITY: "ai-visibility",
 } as const;
 
 export type QueueName = (typeof QueueNames)[keyof typeof QueueNames];
@@ -71,6 +72,7 @@ export type KnowledgeBaseEmbeddingJobData =
 export type WalletReconciliationJobData = { kind: "scan" };
 export type SearchIndexJobData = { kind: "sweep" };
 export type DemoExpiryJobData = { kind: "sweep" };
+export type AiVisibilityJobData = { kind: "sweep" };
 export type SocialPublishJobData = { kind: "scan" };
 export type DripJobData = { kind: "scan" };
 export type LeadAutoScoreJobData = { kind: "scan" };
@@ -154,6 +156,10 @@ export function getSearchIndexQueue(): Queue<SearchIndexJobData> {
 
 export function getDemoExpiryQueue(): Queue<DemoExpiryJobData> {
   return makeQueue<DemoExpiryJobData>(QueueNames.DEMO_EXPIRY);
+}
+
+export function getAiVisibilityQueue(): Queue<AiVisibilityJobData> {
+  return makeQueue<AiVisibilityJobData>(QueueNames.AI_VISIBILITY);
 }
 
 export function getLeadFollowUpQueue(): Queue<LeadFollowUpJobData> {
