@@ -338,6 +338,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       { href: "/gmb-insights", label: "Insights", icon: BarChart3, roles: BUSINESS_ROLES },
       { href: "/gmb-reports", label: "Reports", icon: FileText, roles: BUSINESS_ROLES },
       { href: "/gmb-citations", label: "Citations", icon: MapPin, roles: BUSINESS_ROLES },
+      { href: "/store-locator", label: "Store locator", icon: MapPin, roles: BUSINESS_ROLES },
       { href: "/managed-services", label: "Managed", icon: Zap, roles: BUSINESS_ROLES },
       { href: "/gmb-locations", label: "Profile", icon: Building2, roles: BUSINESS_ROLES },
     ],
