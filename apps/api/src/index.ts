@@ -64,6 +64,7 @@ import proposalRoutes from "./routes/proposal.routes";
 import publicProposalRoutes from "./routes/public-proposals.routes";
 import publicLandingRoutes from "./routes/public-landing.routes";
 import publicCmsRoutes from "./routes/public-cms.routes";
+import publicStoreLocatorRoutes from "./routes/public-store-locator.routes";
 import retentionRoutes from "./routes/retention.routes";
 import auditLogsRoutes from "./routes/audit-logs.routes";
 import partnerRoutes from "./routes/partner.routes";
@@ -499,6 +500,18 @@ app.use("/api/v1/partner/demo", demoRoutes);
 app.use("/api/v1/partner/proposals", proposalRoutes);
 app.use("/api/v1/public/landing", publicLandingRoutes);
 app.use("/api/v1/public/cms", publicCmsRoutes);
+// Public store locator (T-037) — unauthenticated directory of a tenant's
+// live locations; rate-limited per IP so it can't be scraped in bulk.
+const storeLocatorLimiter = redisRateLimit({
+  name: "public-store-locator",
+  windowMs: 60 * 1000,
+  max: 120,
+});
+app.use(
+  "/api/v1/public/store-locator",
+  storeLocatorLimiter,
+  publicStoreLocatorRoutes,
+);
 app.use("/api/v1/public", publicProposalRoutes);
 app.use("/api/v1/partner/whitelabel", whitelabelRoutes);
 app.use("/api/v1/partner", partnerRoutes);
