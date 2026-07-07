@@ -97,6 +97,30 @@ export default function IntegrationsPage() {
     }
   }
 
+  // CRM providers push contacts out (HubSpot / Zoho) — different result shape.
+  async function syncCrm(id: string) {
+    setSyncingId(id);
+    setErr(null);
+    setNotice(null);
+    try {
+      const result = await api.post<{
+        total: number;
+        synced: number;
+        failed: number;
+      }>(`/api/v1/integrations/${id}/sync`);
+      setNotice(
+        `Contacts synced to CRM: ${result.synced} pushed, ${result.failed} failed (of ${result.total}).`,
+      );
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "CRM sync failed.");
+    } finally {
+      setSyncingId(null);
+    }
+  }
+
+  const CRM_PROVIDERS = new Set(["HUBSPOT", "ZOHO_CRM"]);
+
   // Store webhooks point at the API host, not the Next.js origin.
   const apiBase =
     process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
@@ -160,6 +184,16 @@ export default function IntegrationsPage() {
                           className="rounded-md border border-emerald-200 px-2 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
                         >
                           {syncingId === i.id ? "Syncing…" : "Sync now"}
+                        </button>
+                      )}
+                      {CRM_PROVIDERS.has(i.provider) && (
+                        <button
+                          onClick={() => void syncCrm(i.id)}
+                          disabled={syncingId === i.id}
+                          className="rounded-md border border-indigo-200 px-2 py-0.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                          title="Push your contacts to this CRM now"
+                        >
+                          {syncingId === i.id ? "Syncing…" : "Sync contacts"}
                         </button>
                       )}
                       <button onClick={() => void disconnect(i.id)} className="rounded-md border border-red-200 px-2 py-0.5 text-xs font-semibold text-red-700 hover:bg-red-50">Disconnect</button>
