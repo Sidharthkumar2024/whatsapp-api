@@ -39,6 +39,16 @@ jobs:
       - name: Build packages
         run: npm run build --workspace=@nexaflow/shared --workspace=@nexaflow/db --workspace=@nexaflow/ui
 
+      # Generate the Prisma client so the API type-check can resolve
+      # @nexaflow/db's generated types.
+      - name: Generate Prisma client
+        run: npm run generate --workspace=@nexaflow/db
+
+      # Type-check the API (previously never gated in CI — the web app is
+      # covered by `next build`). Blocking: a type error fails the pipeline.
+      - name: Type-check API
+        run: npx tsc --noEmit -p apps/api
+
       - name: Build web app
         run: npm run build --workspace=@nexaflow/web
         env:

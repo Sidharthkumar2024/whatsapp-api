@@ -41,6 +41,7 @@ Codex implements features. **Claude does not duplicate that work.**
 - **Phase audit**: [`docs/BLUEPRINT_PHASE_AUDIT.md`](docs/BLUEPRINT_PHASE_AUDIT.md) — current vs blueprint
 - **Scale plan**: [`docs/10M_SCALE_ARCHITECTURE.md`](docs/10M_SCALE_ARCHITECTURE.md)
 - **Codex's contract**: [`CODEX.md`](CODEX.md)
+- **Engineering standard**: [`CTO_PIPELINE.md`](CTO_PIPELINE.md) — the CTO/pipeline charter this contract implements (read its "Reconciliation with this repo" section first)
 
 If two sources disagree, the **blueprint PDF wins**, then `DECISIONS.md`, then the code.
 

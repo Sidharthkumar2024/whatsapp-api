@@ -17,6 +17,8 @@ NexaFlow AI is a **full-stack, multi-tenant SaaS platform** combining WhatsApp B
 
 **First Pilot**: Your own salon (Cutz & Bangs) - appointment booking + WhatsApp reminders
 
+**Engineering standard**: [`CTO_PIPELINE.md`](CTO_PIPELINE.md) is the CTO/pipeline charter for all work here; read its "Reconciliation with this repo" section first (it flags where the standard is aspirational vs. current reality).
+
 ---
 
 ## 📌 Current Source of Truth

@@ -4,6 +4,8 @@ Codex's operating contract for the NexaFlow AI repo. Companion to [`CLAUDE.md`](
 
 `AGENTS.md` remains the long-form Codex project briefing. This file is the **short rules of engagement**.
 
+The higher-level engineering standard both agents implement is [`CTO_PIPELINE.md`](CTO_PIPELINE.md) — read its "Reconciliation with this repo" section before applying its rules.
+
 Source documents:
 
 - `/Users/sidharthkumar/Downloads/NexaFlow_AI_Claude_Codex_Final_Package/NexaFlow_Codex_Automation_First_Implementation.pdf` — automation-first implementation roadmap; current source for Compliance Firewall and future automated safety modules.

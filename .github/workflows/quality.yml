@@ -1,0 +1,117 @@
+name: Quality Gate
+
+# Type-check + API unit tests + dependency audit. This is the gate the CTO
+# pipeline standard (CTO_PIPELINE.md) promises. Type-check is blocking; the
+# API test job starts non-blocking (continue-on-error) until its first green
+# run on Linux CI, then flip `continue-on-error` to false to make it a hard
+# gate. To block deploys on this workflow, mark it a required status check in
+# GitHub branch-protection settings.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: Type-check (API + Web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Build shared packages
+        run: npm run build --workspace=@nexaflow/shared --workspace=@nexaflow/db --workspace=@nexaflow/ui
+      - name: Generate Prisma client
+        run: npm run generate --workspace=@nexaflow/db
+      - name: Type-check API
+        run: npx tsc --noEmit -p apps/api
+      - name: Type-check Web
+        run: npm run type-check --workspace=@nexaflow/web
+
+  unit-tests:
+    name: API unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Non-blocking until the first green run on Linux CI. Flip to false to
+    # make failing tests block the pipeline (recommended once green).
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nexaflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexaflow_test
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/nexaflow_test
+      REDIS_URL: redis://localhost:6379
+      # Deterministic placeholders so modules that read secrets at import
+      # don't crash. No real secrets — CI never needs them for unit tests.
+      JWT_SECRET: ci-test-secret
+      ACCESS_TOKEN_SECRET: ci-test-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Build shared packages
+        run: npm run build --workspace=@nexaflow/shared --workspace=@nexaflow/db --workspace=@nexaflow/ui
+      - name: Generate Prisma client
+        run: npm run generate --workspace=@nexaflow/db
+      - name: Push schema to test database
+        run: npx prisma db push --schema packages/db/prisma/schema.prisma --skip-generate
+      - name: Run API unit tests
+        run: npm run test --workspace=@nexaflow/api
+
+  audit:
+    name: Dependency audit (informational)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Informational only — surfaces high/critical advisories without blocking.
+    # Snyk/Trivy are follow-ups (need tokens/config).
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: npm audit (high+)
+        run: npm audit --audit-level=high
