@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
 
 const NAV = [
+  { href: "/agent/home", label: "My Queue" },
   { href: "/agent/inbox", label: "Inbox" },
   { href: "/agent/leads", label: "My leads" },
   { href: "/appointments", label: "Appointments" },

@@ -73,7 +73,7 @@ export function roleHome(role: UserRole): string {
     case "TEAM_LEAD":
       return "/dashboard";
     case "AGENT":
-      return "/agent/inbox";
+      return "/agent/home";
     default:
       return "/";
   }
