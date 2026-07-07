@@ -2,6 +2,7 @@ import { Router, Response, NextFunction, Request } from "express";
 import { z } from "zod";
 import { prisma, ConversationChannel, MessageDirection } from "@nexaflow/db";
 import { ingestInboundChannelMessage, channelContactKey } from "../services/channelIngest.service";
+import { buildWebchatWidgetJs } from "../services/webchatWidget.service";
 
 // Public web-chat channel (T-042). Unauthenticated widget endpoints:
 //   POST /:tenantId/message  — visitor sends a message (lands in the inbox)
@@ -27,6 +28,32 @@ const pollSchema = z.object({
   // Only return messages created after this ISO timestamp (long-poll cursor).
   since: z.string().datetime().optional(),
 });
+
+const widgetQuerySchema = z.object({
+  title: z.string().trim().max(60).optional(),
+  greeting: z.string().trim().max(200).optional(),
+  color: z.string().trim().max(9).optional(),
+  position: z.enum(["right", "left"]).optional(),
+});
+
+// Public, cacheable widget script embedded on a tenant's site. Keyed by
+// tenantId only (no DB read) — the script talks to the message/poll
+// endpoints below.
+router.get(
+  "/:tenantId/widget.js",
+  (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { tenantId } = paramsSchema.parse(req.params);
+      const opts = widgetQuerySchema.parse(req.query);
+      res
+        .type("application/javascript")
+        .set("Cache-Control", "public, max-age=300")
+        .send(buildWebchatWidgetJs(tenantId, opts));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.post(
   "/:tenantId/message",
