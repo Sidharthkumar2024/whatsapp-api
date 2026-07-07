@@ -20,11 +20,25 @@ import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   getPartnerCommissionSummary,
   listPartnerCommissions,
+  listPartnersWithCommissions,
   markPartnerCommissionsPaid,
 } from "../services/partnerCommission.service";
 
 const router = Router();
 router.use(requireAuth);
+
+// SuperAdmin payout console: all partners with rate + accrued/paid totals.
+router.get(
+  "/partners",
+  requireRole(UserRole.SUPER_ADMIN),
+  async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await listPartnersWithCommissions() });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 const listSchema = z.object({
   partnerId: z.string().cuid().optional(),

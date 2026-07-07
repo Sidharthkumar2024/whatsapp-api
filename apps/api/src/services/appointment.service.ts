@@ -12,6 +12,7 @@ import {
   trackWorker,
   type AppointmentJobData,
 } from "../lib/queue";
+import { normalizeReceptionist } from "./receptionist.service";
 
 /**
  * Background worker for appointment confirmations + reminders.
@@ -37,6 +38,28 @@ function formatDateTime(d: Date): string {
   });
 }
 
+/**
+ * Post-visit message body. When the AI Receptionist's review-request is
+ * on AND a Google review link is configured, append the review CTA (the
+ * review-to-revenue loop); otherwise keep the neutral rating ask so we
+ * never dump an unprompted link. Pure — exported for tests.
+ */
+export function buildPostVisitBody(args: {
+  contactName: string;
+  tenantName: string;
+  serviceName: string;
+  receptionistConfig: unknown;
+}): string {
+  const receptionist = normalizeReceptionist(args.receptionistConfig);
+  let body = `Hi ${args.contactName}, thanks for visiting ${args.tenantName} today! Hope you enjoyed your ${args.serviceName}.`;
+  if (receptionist.enabled && receptionist.reviewRequest && receptionist.reviewLink) {
+    body += ` If you have 30 seconds, a Google review would mean the world to us: ${receptionist.reviewLink}`;
+  } else {
+    body += ` How was it? Reply with a quick rating 1-5 ⭐ or tell us how we did.`;
+  }
+  return body;
+}
+
 async function sendAppointmentMessage(
   appointmentId: string,
   kind: "confirmation" | "reminder" | "post_visit",
@@ -51,6 +74,7 @@ async function sendAppointmentMessage(
           name: true,
           wabaPhoneNumber: true,
           wabaAccessToken: true,
+          receptionistConfig: true,
         },
       },
     },
@@ -72,10 +96,12 @@ async function sendAppointmentMessage(
       body = `Reminder: your ${appt.service.name} at ${appt.tenant.name} is coming up on ${when}. See you soon! Reply CANCEL to reschedule.`;
       break;
     case "post_visit":
-      // PRD §3.3.9 — short feedback ask. Avoids asking for a Google review
-      // here (compliance risk to dump a link unprompted); operators can
-      // follow up to high ratings manually if they want a public review.
-      body = `Hi ${appt.contact.name}, thanks for visiting ${appt.tenant.name} today! Hope you enjoyed your ${appt.service.name}. How was it? Reply with a quick rating 1-5 ⭐ or tell us how we did.`;
+      body = buildPostVisitBody({
+        contactName: appt.contact.name,
+        tenantName: appt.tenant.name,
+        serviceName: appt.service.name,
+        receptionistConfig: appt.tenant.receptionistConfig,
+      });
       break;
   }
 

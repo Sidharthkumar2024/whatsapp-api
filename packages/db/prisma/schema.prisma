@@ -163,6 +163,14 @@ model Tenant {
   // no-op (the webhook checks both).
   aiAgentAutoReply Boolean @default(false)
 
+  // AI Receptionist (Phase B differentiator) — one switch that composes
+  // existing engines into an "AI employee". JSON shape:
+  //   { enabled, autoReply, booking, payments, reviewRequest,
+  //     reviewDelayHours, reviewLink, greeting }
+  // Each sub-flag maps to a capability the tenant already has; this is
+  // the orchestration record, not new business logic.
+  receptionistConfig Json?
+
   // T-070: partner-portal nav customization. Only meaningful on
   // WHITE_LABEL tenants — controls which sidebar items are visible
   // in the partner's own portal and what label/icon they use. Shape

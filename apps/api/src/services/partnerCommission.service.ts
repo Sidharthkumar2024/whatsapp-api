@@ -151,6 +151,58 @@ export async function getPartnerCommissionSummary(
   return summary;
 }
 
+export interface PartnerCommissionOverview {
+  partnerTenantId: string;
+  name: string;
+  commissionPercent: number;
+  accruedAmount: number;
+  paidAmount: number;
+  currency: string | null;
+}
+
+/**
+ * SuperAdmin payout console: every WHITE_LABEL partner with its rate and
+ * accrued/paid totals in one call.
+ */
+export async function listPartnersWithCommissions(): Promise<
+  PartnerCommissionOverview[]
+> {
+  const partners = await prisma.tenant.findMany({
+    where: { type: "WHITE_LABEL" },
+    select: { id: true, name: true, partnerCommissionPercent: true },
+    orderBy: { name: "asc" },
+  });
+  const grouped = await prisma.partnerCommission.groupBy({
+    by: ["partnerTenantId", "status"],
+    _sum: { commissionAmount: true },
+  });
+  const currencies = await prisma.partnerCommission.findMany({
+    where: { partnerTenantId: { in: partners.map((p) => p.id) } },
+    distinct: ["partnerTenantId"],
+    select: { partnerTenantId: true, currency: true },
+  });
+  const currencyByPartner = new Map(
+    currencies.map((c) => [c.partnerTenantId, c.currency]),
+  );
+
+  return partners.map((p) => {
+    const accrued = grouped.find(
+      (g) => g.partnerTenantId === p.id && g.status === "ACCRUED",
+    );
+    const paid = grouped.find(
+      (g) => g.partnerTenantId === p.id && g.status === "PAID",
+    );
+    return {
+      partnerTenantId: p.id,
+      name: p.name,
+      commissionPercent: p.partnerCommissionPercent,
+      accruedAmount: accrued?._sum.commissionAmount ?? 0,
+      paidAmount: paid?._sum.commissionAmount ?? 0,
+      currency: currencyByPartner.get(p.id) ?? null,
+    };
+  });
+}
+
 export async function listPartnerCommissions(args: {
   partnerTenantId: string;
   status?: "ACCRUED" | "PAID";
