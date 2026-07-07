@@ -171,6 +171,12 @@ model Tenant {
   // the orchestration record, not new business logic.
   receptionistConfig Json?
 
+  // Missed-call → WhatsApp text-back (Podium signature). When an inbound
+  // call is logged as missed/no-answer/busy, auto-reply to the caller on
+  // WhatsApp. Shape: { enabled, message, cooldownMinutes }. Absent/enabled
+  // false = off (default). See missedCallTextBack.service.ts.
+  missedCallConfig Json?
+
   // T-070: partner-portal nav customization. Only meaningful on
   // WHITE_LABEL tenants — controls which sidebar items are visible
   // in the partner's own portal and what label/icon they use. Shape

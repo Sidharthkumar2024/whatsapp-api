@@ -31,6 +31,11 @@ import {
   listCallFlows,
   updateCallFlow,
 } from "../services/callFlow.service";
+import {
+  getMissedCallConfig,
+  setMissedCallConfig,
+  maybeSendMissedCallTextBack,
+} from "../services/missedCallTextBack.service";
 
 // Calling — call-log routes (Complete Planning PDF §2.21). Tenant-scoped,
 // gated by CALL_MANAGE. Mutations audited.
@@ -86,11 +91,68 @@ router.post("/calls", async (req: RequestWithAuth, res: Response, next: NextFunc
       newValues: { direction: call.direction, status: call.status },
       ...extractRequestMeta(req),
     });
+    // Missed-call → WhatsApp text-back (T-036). Fire-and-forget: a send
+    // failure must not fail the call-log write.
+    void maybeSendMissedCallTextBack({
+      tenantId: req.tenantId!,
+      callLogId: call.id,
+      direction: call.direction,
+      status: call.status,
+      fromNumber: call.fromNumber,
+    }).catch((err) =>
+      console.error("[missed-call-text-back] send failed:", (err as Error).message),
+    );
     res.status(201).json({ success: true, data: call });
   } catch (err) {
     next(err);
   }
 });
+
+// Missed-call → WhatsApp text-back config (T-036). Declared before the
+// parameterized /calls/:id routes so "text-back-config" isn't captured as
+// an :id.
+const textBackConfigSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    message: z.string().trim().min(1).max(1000).optional(),
+    cooldownMinutes: z.number().int().min(0).max(1440).optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, {
+    message: "PUT body must include a field.",
+  });
+
+router.get(
+  "/text-back-config",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await getMissedCallConfig(req.tenantId!) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.put(
+  "/text-back-config",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = textBackConfigSchema.parse(req.body);
+      const config = await setMissedCallConfig(req.tenantId!, body);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "MissedCallTextBack",
+        resourceId: req.tenantId!,
+        newValues: { enabled: config.enabled, cooldownMinutes: config.cooldownMinutes },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: config });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.get("/calls/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {

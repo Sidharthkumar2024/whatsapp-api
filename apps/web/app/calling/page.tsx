@@ -53,14 +53,51 @@ export default function CallingPage() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Missed-call → WhatsApp text-back (T-036) config.
+  const [textBack, setTextBack] = useState<{
+    enabled: boolean;
+    message: string;
+    cooldownMinutes: number;
+  }>({ enabled: false, message: "", cooldownMinutes: 60 });
+  const [savingTextBack, setSavingTextBack] = useState(false);
+
   async function refresh() {
     try {
       setErr(null);
       setCalls(await api.get<CallLog[]>("/api/v1/calling/calls"));
       setNumbers(await api.get<VirtualNumber[]>("/api/v1/calling/numbers"));
       setFlows(await api.get<CallFlow[]>("/api/v1/calling/flows"));
+      setTextBack(
+        await api.get<{ enabled: boolean; message: string; cooldownMinutes: number }>(
+          "/api/v1/calling/text-back-config",
+        ),
+      );
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load calling data.");
+    }
+  }
+
+  async function saveTextBack(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setErr(null);
+    setNotice(null);
+    setSavingTextBack(true);
+    try {
+      const saved = await api.put<{
+        enabled: boolean;
+        message: string;
+        cooldownMinutes: number;
+      }>("/api/v1/calling/text-back-config", {
+        enabled: textBack.enabled,
+        message: textBack.message.trim() || undefined,
+        cooldownMinutes: textBack.cooldownMinutes,
+      });
+      setTextBack(saved);
+      setNotice("Missed-call text-back saved.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to save text-back.");
+    } finally {
+      setSavingTextBack(false);
     }
   }
 
@@ -167,6 +204,76 @@ export default function CallingPage() {
       {notice && (
         <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>
       )}
+
+      <section className="mb-6 rounded-md border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-950">
+              Missed-call text-back
+            </h2>
+            <p className="mt-1 max-w-2xl text-sm text-slate-500">
+              Automatically send a WhatsApp message to callers when you miss
+              their call — turn missed calls into conversations.
+            </p>
+          </div>
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${
+              textBack.enabled
+                ? "bg-emerald-100 text-emerald-700"
+                : "bg-slate-200 text-slate-600"
+            }`}
+          >
+            {textBack.enabled ? "On" : "Off"}
+          </span>
+        </div>
+        <form onSubmit={saveTextBack} className="mt-3 space-y-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={textBack.enabled}
+              onChange={(e) => setTextBack({ ...textBack, enabled: e.target.checked })}
+              className="h-4 w-4 rounded border-slate-300"
+            />
+            Enable missed-call text-back
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Message
+            <textarea
+              rows={2}
+              value={textBack.message}
+              onChange={(e) => setTextBack({ ...textBack, message: e.target.value })}
+              placeholder="Sorry we missed your call! How can we help?"
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">
+            Cooldown (minutes)
+            <input
+              type="number"
+              min={0}
+              max={1440}
+              value={textBack.cooldownMinutes}
+              onChange={(e) =>
+                setTextBack({
+                  ...textBack,
+                  cooldownMinutes: Math.max(0, Math.min(1440, Number(e.target.value) || 0)),
+                })
+              }
+              className="mt-1 w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
+            />
+            <span className="ml-2 text-xs text-slate-400">
+              Don&apos;t re-text the same caller within this window.
+            </span>
+          </label>
+          <button
+            type="submit"
+            disabled={savingTextBack}
+            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            {savingTextBack ? "Saving…" : "Save"}
+          </button>
+        </form>
+      </section>
 
       <section className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="text-base font-semibold text-slate-950">Virtual numbers</h2>
