@@ -37,6 +37,10 @@ jobs:
         run: npm run build --workspace=@nexaflow/shared --workspace=@nexaflow/db --workspace=@nexaflow/ui
       - name: Generate Prisma client
         run: npm run generate --workspace=@nexaflow/db
+      # Schema sanity — parses + validates the Prisma schema (no DB needed).
+      # Catches an invalid schema before it reaches deploy.
+      - name: Validate Prisma schema
+        run: npx prisma validate --schema packages/db/prisma/schema.prisma
       - name: Type-check API
         run: npx tsc --noEmit -p apps/api
       - name: Type-check Web
@@ -103,7 +107,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Informational only — surfaces high/critical advisories without blocking.
-    # Snyk/Trivy are follow-ups (need tokens/config).
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -115,3 +118,22 @@ jobs:
         run: npm ci --legacy-peer-deps
       - name: npm audit (high+)
         run: npm audit --audit-level=high
+
+  security-scan:
+    name: Trivy filesystem scan (informational)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Token-free vulnerability + misconfig scan of the repo tree. Informational
+    # for now (continue-on-error); tighten severity gating once triaged. Snyk
+    # is a follow-up (needs SNYK_TOKEN).
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
