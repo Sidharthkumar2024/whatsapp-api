@@ -1161,6 +1161,12 @@ model Contact {
   lifecycleStage    LifecycleStage @default(LEAD)
   source            String? // lead-source attribution (see LEAD_SOURCES); feeds Segments
 
+  // Omnichannel (T-042): the channel this contact was captured on. WhatsApp
+  // by default. Non-WHATSAPP contacts (webchat/IG/FB) carry a synthetic
+  // phoneNumber (e.g. "webchat:<session>") and are EXCLUDED from WhatsApp
+  // broadcast audiences so a fake number is never sent to Meta.
+  channel           ConversationChannel @default(WHATSAPP)
+
   // NPS: pending-ask marker (set when we send the 0–10 question; the
   // inbound handler reads the next numeric reply as the score, then
   // clears this). Kept on the contact so a reply on any conversation
@@ -1184,6 +1190,7 @@ model Contact {
   @@index([tags])
   @@index([lifecycleStage])
   @@index([source])
+  @@index([tenantId, channel])
 }
 
 // NPS survey responses (Phase C). One row per captured 0–10 score. The
@@ -1400,12 +1407,30 @@ enum MessageStatus {
   FAILED
 }
 
+// Omnichannel inbox (T-042): which channel a conversation / contact lives on.
+// WHATSAPP is the default so every existing row and single-channel tenant is
+// unchanged. Non-WhatsApp channels (Instagram/Facebook/webchat) funnel inbound
+// messages through channelIngest.service into the same Conversation/Message
+// model so the agent inbox is unified.
+enum ConversationChannel {
+  WHATSAPP
+  INSTAGRAM
+  FACEBOOK
+  WEBCHAT
+}
+
 model Conversation {
   id        String  @id @default(cuid())
   tenantId  String
   tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   contactId String
   contact   Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  // Omnichannel: the channel this thread is on, and the external identity
+  // on that channel (IG/FB page-scoped id, or a webchat session id). NULL
+  // channelUserId for WhatsApp (the contact's phone is the identity).
+  channel      ConversationChannel @default(WHATSAPP)
+  channelUserId String?
 
   teamId String?
   team   Team?   @relation(fields: [teamId], references: [id])
@@ -1457,6 +1482,7 @@ model Conversation {
   @@index([slaBreachedAt])
   @@index([tenantId, adSourceId])
   @@index([tenantId, wabaNumberId])
+  @@index([tenantId, channel])
 }
 
 model Message {

@@ -19,6 +19,7 @@ interface Convo {
   slaBreachedAt: string | null;
   firstResponseSeconds: number | null;
   labels: string[];
+  channel?: "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT";
   contact: { id: string; name: string; phoneNumber: string };
   agent: { id: string; name: string } | null;
   messages: Array<{
@@ -115,6 +116,8 @@ export default function InboxPage() {
   const [filterSlaBreached, setFilterSlaBreached] = useState(false);
   // Multi-number inbox (T-035): filter by the WABA number a thread is on.
   const [filterWabaNumber, setFilterWabaNumber] = useState<string | null>(null);
+  // Omnichannel (T-042): filter by channel.
+  const [filterChannel, setFilterChannel] = useState<string | null>(null);
   const [wabaNumbers, setWabaNumbers] = useState<
     Array<{ id: string; label: string | null; displayPhoneNumber: string | null; phoneNumberId: string }>
   >([]);
@@ -146,8 +149,9 @@ export default function InboxPage() {
     if (filterLabel) params.set("label", filterLabel);
     if (filterSlaBreached) params.set("slaBreached", "true");
     if (filterWabaNumber) params.set("wabaNumberId", filterWabaNumber);
+    if (filterChannel) params.set("channel", filterChannel);
     return `/api/v1/conversations?${params.toString()}`;
-  }, [user?.role, assignment, filterLabel, filterSlaBreached, filterWabaNumber]);
+  }, [user?.role, assignment, filterLabel, filterSlaBreached, filterWabaNumber, filterChannel]);
 
   const {
     data: convos,
@@ -449,12 +453,25 @@ export default function InboxPage() {
             ))}
           </select>
         )}
-        {(filterLabel || filterSlaBreached || filterWabaNumber) && (
+        <select
+          value={filterChannel ?? ""}
+          onChange={(e) => setFilterChannel(e.target.value || null)}
+          className="rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-700 hover:bg-slate-50"
+          title="Filter by channel"
+        >
+          <option value="">All channels</option>
+          <option value="WHATSAPP">WhatsApp</option>
+          <option value="INSTAGRAM">Instagram</option>
+          <option value="FACEBOOK">Facebook</option>
+          <option value="WEBCHAT">Web chat</option>
+        </select>
+        {(filterLabel || filterSlaBreached || filterWabaNumber || filterChannel) && (
           <button
             onClick={() => {
               setFilterLabel(null);
               setFilterSlaBreached(false);
               setFilterWabaNumber(null);
+              setFilterChannel(null);
             }}
             className="text-slate-500 hover:underline"
           >
@@ -506,7 +523,12 @@ export default function InboxPage() {
             >
               <div className="flex items-center justify-between">
                 <div className="min-w-0">
-                  <div className="truncate font-medium">{c.contact.name}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-medium">{c.contact.name}</span>
+                    {c.channel && c.channel !== "WHATSAPP" && (
+                      <ChannelChip channel={c.channel} />
+                    )}
+                  </div>
                   <div className="truncate text-xs text-slate-500">
                     {c.contact.phoneNumber}
                   </div>
@@ -884,6 +906,20 @@ function SaveStatus({ status }: { status: "idle" | "saving" | "saved" }) {
         }
       />
       {status === "saving" ? "Saving draft…" : "Drafts saved"}
+    </span>
+  );
+}
+
+function ChannelChip({ channel }: { channel: string }) {
+  const meta: Record<string, { label: string; cls: string }> = {
+    INSTAGRAM: { label: "Instagram", cls: "bg-pink-100 text-pink-700" },
+    FACEBOOK: { label: "Facebook", cls: "bg-blue-100 text-blue-700" },
+    WEBCHAT: { label: "Web chat", cls: "bg-violet-100 text-violet-700" },
+  };
+  const m = meta[channel] ?? { label: channel, cls: "bg-slate-100 text-slate-600" };
+  return (
+    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${m.cls}`}>
+      {m.label}
     </span>
   );
 }

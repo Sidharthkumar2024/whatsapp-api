@@ -1,5 +1,5 @@
 import { Worker } from "bullmq";
-import { prisma } from "@nexaflow/db";
+import { prisma, ConversationChannel } from "@nexaflow/db";
 import {
   CampaignStatus,
   MessageDirection,
@@ -50,6 +50,10 @@ async function resolveAudience(
     const where = specToWhere(tenantId, audience.filterSpec);
     // Always exclude opted-out for sends, regardless of spec.
     (where as Record<string, unknown>).optedOut = false;
+    // Omnichannel guard: only real WhatsApp contacts get WhatsApp broadcasts —
+    // webchat/IG/FB contacts carry a synthetic phone and must never be sent
+    // to Meta.
+    (where as Record<string, unknown>).channel = ConversationChannel.WHATSAPP;
     return prisma.contact.findMany({
       where,
       select: { id: true, phoneNumber: true },
@@ -76,7 +80,13 @@ async function resolveAudience(
     return resolved;
   }
 
-  const where: Record<string, unknown> = { tenantId, optedOut: false };
+  // Omnichannel guard: WhatsApp broadcasts target WhatsApp contacts only
+  // (webchat/IG/FB contacts carry synthetic phones).
+  const where: Record<string, unknown> = {
+    tenantId,
+    optedOut: false,
+    channel: ConversationChannel.WHATSAPP,
+  };
   if (audience.contactIds?.length) where.id = { in: audience.contactIds };
   if (audience.tags?.length) where.tags = { hasSome: audience.tags };
   return prisma.contact.findMany({

@@ -65,6 +65,7 @@ import publicProposalRoutes from "./routes/public-proposals.routes";
 import publicLandingRoutes from "./routes/public-landing.routes";
 import publicCmsRoutes from "./routes/public-cms.routes";
 import publicStoreLocatorRoutes from "./routes/public-store-locator.routes";
+import publicWebchatRoutes from "./routes/public-webchat.routes";
 import retentionRoutes from "./routes/retention.routes";
 import auditLogsRoutes from "./routes/audit-logs.routes";
 import partnerRoutes from "./routes/partner.routes";
@@ -512,6 +513,14 @@ app.use(
   storeLocatorLimiter,
   publicStoreLocatorRoutes,
 );
+// Public web-chat channel (T-042) — unauthenticated widget in/poll; rate
+// limited per IP so a widget can't flood the inbox.
+const webchatLimiter = redisRateLimit({
+  name: "public-webchat",
+  windowMs: 60 * 1000,
+  max: 120,
+});
+app.use("/api/v1/public/webchat", webchatLimiter, publicWebchatRoutes);
 app.use("/api/v1/public", publicProposalRoutes);
 app.use("/api/v1/partner/whitelabel", whitelabelRoutes);
 app.use("/api/v1/partner", partnerRoutes);

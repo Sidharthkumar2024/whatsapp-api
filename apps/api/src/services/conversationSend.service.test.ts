@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   tenantFindUnique: vi.fn(),
   convFindFirst: vi.fn(),
+  convUpdate: vi.fn(),
   msgCreate: vi.fn(),
   sendWhatsAppText: vi.fn(),
   assertCanSend: vi.fn(),
@@ -13,13 +14,20 @@ const mocks = vi.hoisted(() => ({
   decryptTokenIfNeeded: vi.fn(),
 }));
 
-vi.mock("@nexaflow/db", () => ({
-  prisma: {
-    tenant: { findUnique: mocks.tenantFindUnique },
-    conversation: { findFirst: mocks.convFindFirst },
-    message: { create: mocks.msgCreate },
-  },
-}));
+vi.mock("@nexaflow/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nexaflow/db")>();
+  return {
+    ...actual,
+    prisma: {
+      tenant: { findUnique: mocks.tenantFindUnique },
+      conversation: {
+        findFirst: mocks.convFindFirst,
+        update: mocks.convUpdate,
+      },
+      message: { create: mocks.msgCreate },
+    },
+  };
+});
 vi.mock("./whatsapp.service", () => ({ sendWhatsAppText: mocks.sendWhatsAppText }));
 vi.mock("./sendThrottle.service", () => ({
   assertCanSend: mocks.assertCanSend,
@@ -42,6 +50,7 @@ function happyPath() {
     id: "c1",
     contactId: "ct1",
     agentId: null,
+    channel: "WHATSAPP",
     firstResponseSeconds: null,
     lastInboundAt: null,
     contact: { id: "ct1", phoneNumber: "+15551234567", optedOut: false },
@@ -113,9 +122,28 @@ describe("sendConversationReply", () => {
     expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
   });
 
+  it("persists a WEBCHAT reply without a WhatsApp send or wallet debit", async () => {
+    mocks.convFindFirst.mockResolvedValue({
+      id: "c1",
+      channel: "WEBCHAT",
+      contact: { id: "ct1", phoneNumber: "webchat:sess-9", optedOut: false },
+    });
+    const out = await sendConversationReply({
+      tenantId: "t1",
+      conversationId: "c1",
+      body: "reply on web chat",
+    });
+    expect(out.message).toBeDefined();
+    expect(out.metaMessageId).toBe("");
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+    expect(mocks.debitMessage).not.toHaveBeenCalled();
+    expect(mocks.assertCanSend).not.toHaveBeenCalled();
+  });
+
   it("rejects when WhatsApp is not configured", async () => {
     mocks.convFindFirst.mockResolvedValue({
       id: "c1",
+      channel: "WHATSAPP",
       contact: { id: "ct1", phoneNumber: "+1", optedOut: false },
     });
     mocks.tenantFindUnique.mockResolvedValue({ id: "t1", wabaPhoneNumber: null, wabaAccessToken: null });

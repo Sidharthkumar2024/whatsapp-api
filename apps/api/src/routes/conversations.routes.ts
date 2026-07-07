@@ -46,6 +46,8 @@ const listSchema = z.object({
   // Multi-number inbox (T-035): filter threads by the WABA number they
   // arrived on / reply from.
   wabaNumberId: z.string().trim().min(1).max(40).optional(),
+  // Omnichannel (T-042): filter by channel (WHATSAPP/INSTAGRAM/FACEBOOK/WEBCHAT).
+  channel: z.enum(["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"]).optional(),
 });
 
 interface ConversationCursor {
@@ -91,6 +93,7 @@ router.get(
       if (typeof q.isActive === "boolean") where.isActive = q.isActive;
       if (q.label) where.labels = { has: q.label };
       if (q.wabaNumberId) where.wabaNumberId = q.wabaNumberId;
+      if (q.channel) where.channel = q.channel;
       if (q.slaBreached === true) where.slaBreachedAt = { not: null };
       if (q.slaBreached === false) where.slaBreachedAt = null;
       // Conversations snoozed until a future time drop out of the active inbox.

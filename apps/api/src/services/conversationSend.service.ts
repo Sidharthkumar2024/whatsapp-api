@@ -1,4 +1,4 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, ConversationChannel } from "@nexaflow/db";
 import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow/shared";
 import { sendWhatsAppText } from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
@@ -72,6 +72,27 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   }
   if (conversation.contact.optedOut) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
+  }
+
+  // Omnichannel (T-042): non-WhatsApp channels (webchat/IG/FB) don't go
+  // through Meta and aren't wallet-billed — persist the outbound message so
+  // the widget/poll surfaces it and the inbox thread updates, then return.
+  // (Live per-channel outbound transports for IG/FB are a follow-up; webchat
+  // is delivered by the visitor's poll of GET /public/webchat/:t/messages.)
+  if (conversation.channel !== ConversationChannel.WHATSAPP) {
+    const message = await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        direction: MessageDirection.OUTBOUND,
+        status: MessageStatus.SENT,
+        content: body,
+      },
+    });
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { lastMessageAt: new Date(), lastOutboundAt: new Date() },
+    });
+    return { message, metaMessageId: "", conversation };
   }
 
   // Compliance Firewall — heuristics-only on this hot path (the LLM round-trip
