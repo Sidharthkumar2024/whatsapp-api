@@ -48,6 +48,11 @@ describe("buildWebchatWidgetJs", () => {
     expect(js).toContain("nxwebchat:");
   });
 
+  it("opens a live SSE stream with the poll as fallback", () => {
+    expect(js).toContain("EventSource");
+    expect(js).toContain("/stream?sessionId=");
+  });
+
   it("JSON-escapes a malicious tenant id (no code break-out)", () => {
     const evil = buildWebchatWidgetJs('"};alert(1);//', {});
     // The value is JSON-encoded, so the injected quote is backslash-escaped —

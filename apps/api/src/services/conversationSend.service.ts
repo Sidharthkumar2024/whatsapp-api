@@ -8,6 +8,7 @@ import { ComplianceScope, enforceCompliance } from "./compliance.service";
 import { resolveSendIdentity } from "./wabaNumber.service";
 import { sendInstagramReply } from "./igSend.service";
 import { sendFacebookReply } from "./facebook.service";
+import { publishWebchatMessage } from "./webchatStream.service";
 
 // =====================================================================
 // Shared outbound-reply pipeline. The agent inbox routes and (soon) the
@@ -112,6 +113,18 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       void sendFacebookReply(tenantId, conversation.channelUserId, body).catch(
         () => undefined,
       );
+    } else if (
+      conversation.channel === ConversationChannel.WEBCHAT &&
+      conversation.channelUserId
+    ) {
+      // Push to the visitor's live SSE stream (widget renders instantly;
+      // the poll endpoint is the fallback).
+      void publishWebchatMessage(tenantId, conversation.channelUserId, {
+        id: message.id,
+        from: "business",
+        text: body,
+        at: message.createdAt,
+      }).catch(() => undefined);
     }
     return { message, metaMessageId: "", conversation };
   }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma, ConversationChannel, MessageDirection } from "@nexaflow/db";
 import { ingestInboundChannelMessage, channelContactKey } from "../services/channelIngest.service";
 import { buildWebchatWidgetJs } from "../services/webchatWidget.service";
+import { subscribeWebchat } from "../services/webchatStream.service";
 
 // Public web-chat channel (T-042). Unauthenticated widget endpoints:
 //   POST /:tenantId/message  — visitor sends a message (lands in the inbox)
@@ -52,6 +53,54 @@ router.get(
     } catch (err) {
       next(err);
     }
+  },
+);
+
+// Live stream (SSE) — the widget's EventSource connects here to receive agent
+// replies instantly. Falls back to the poll endpoint if this drops.
+router.get(
+  "/:tenantId/stream",
+  async (req: Request, res: Response, next: NextFunction) => {
+    let tenantId: string;
+    let sessionId: string;
+    try {
+      tenantId = paramsSchema.parse(req.params).tenantId;
+      sessionId = z.string().trim().min(6).max(120).parse(req.query.sessionId);
+    } catch (err) {
+      next(err);
+      return;
+    }
+
+    res.set({
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      // Disable proxy buffering (nginx) so events flush immediately.
+      "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders?.();
+    res.write(": connected\n\n");
+
+    let unsubscribe: (() => Promise<void>) | null = null;
+    try {
+      unsubscribe = await subscribeWebchat(tenantId, sessionId, (raw) => {
+        res.write(`data: ${raw}\n\n`);
+      });
+    } catch {
+      // Redis unavailable — end the stream so the widget falls back to poll.
+      res.write("event: unavailable\ndata: {}\n\n");
+      res.end();
+      return;
+    }
+
+    // Heartbeat keeps intermediaries from closing an idle connection.
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), 25000);
+
+    req.on("close", () => {
+      clearInterval(heartbeat);
+      void unsubscribe?.();
+      res.end();
+    });
   },
 );
 

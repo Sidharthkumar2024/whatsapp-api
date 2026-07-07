@@ -67,7 +67,7 @@ export function buildWebchatWidgetJs(
     localStorage.setItem(KEY, sessionId);
   }
 
-  var open = false, since = null, seen = {}, poll = null;
+  var open = false, since = null, seen = {}, poll = null, es = null;
 
   var btn = document.createElement("button");
   btn.textContent = "💬";
@@ -117,14 +117,27 @@ export function buildWebchatWidgetJs(
     log.appendChild(b); log.scrollTop = log.scrollHeight;
   }
 
+  function render(m){
+    if (!m || !m.id || seen[m.id]) return;
+    seen[m.id] = 1; if (m.at) since = m.at;
+    bubble(m.from, m.text);
+  }
+
   function fetchMessages(){
     var url = base + "/messages?sessionId=" + encodeURIComponent(sessionId) + (since ? "&since=" + encodeURIComponent(since) : "");
     fetch(url).then(function(r){ return r.json(); }).then(function(j){
-      (j && j.data || []).forEach(function(m){
-        if (seen[m.id]) return; seen[m.id] = 1; since = m.at;
-        bubble(m.from, m.text);
-      });
+      (j && j.data || []).forEach(render);
     }).catch(function(){});
+  }
+
+  // Live stream (SSE) — instant agent replies with no client library. Native
+  // EventSource; the poll above stays as a fallback if the stream can't open.
+  function startStream(){
+    if (es || typeof EventSource === "undefined") return;
+    try {
+      es = new EventSource(base + "/stream?sessionId=" + encodeURIComponent(sessionId));
+      es.onmessage = function(e){ try { render(JSON.parse(e.data)); } catch(_){} };
+    } catch(_){ es = null; }
   }
 
   form.addEventListener("submit", function(e){
@@ -138,7 +151,7 @@ export function buildWebchatWidgetJs(
   btn.addEventListener("click", function(){
     open = !open;
     panel.style.display = open ? "flex" : "none";
-    if (open){ fetchMessages(); if(!poll) poll = setInterval(fetchMessages, 4000); input.focus(); }
+    if (open){ fetchMessages(); startStream(); if(!poll) poll = setInterval(fetchMessages, 10000); input.focus(); }
     else if (poll){ clearInterval(poll); poll = null; }
   });
 })();`;
