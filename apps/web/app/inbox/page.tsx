@@ -113,6 +113,11 @@ export default function InboxPage() {
   const [notes, setNotes] = useState<Record<string, Note[]>>({});
   const [filterLabel, setFilterLabel] = useState<string | null>(null);
   const [filterSlaBreached, setFilterSlaBreached] = useState(false);
+  // Multi-number inbox (T-035): filter by the WABA number a thread is on.
+  const [filterWabaNumber, setFilterWabaNumber] = useState<string | null>(null);
+  const [wabaNumbers, setWabaNumbers] = useState<
+    Array<{ id: string; label: string | null; displayPhoneNumber: string | null; phoneNumberId: string }>
+  >([]);
   const [labelDraft, setLabelDraft] = useState<Record<string, string>>({});
   const [noteDraft, setNoteDraft] = useAutoSave<Record<string, string>>(
     `inbox-note-drafts:${userScope}`,
@@ -140,8 +145,9 @@ export default function InboxPage() {
     else if (assignment !== "all") params.set("assignment", assignment);
     if (filterLabel) params.set("label", filterLabel);
     if (filterSlaBreached) params.set("slaBreached", "true");
+    if (filterWabaNumber) params.set("wabaNumberId", filterWabaNumber);
     return `/api/v1/conversations?${params.toString()}`;
-  }, [user?.role, assignment, filterLabel, filterSlaBreached]);
+  }, [user?.role, assignment, filterLabel, filterSlaBreached, filterWabaNumber]);
 
   const {
     data: convos,
@@ -164,6 +170,24 @@ export default function InboxPage() {
       .then(setCounts)
       .catch(() => setCounts(null));
   }, [user, convos]);
+
+  // Multi-number inbox: load the tenant's WABA numbers so the filter shows
+  // up only when there's more than one. Fails quiet for agents without
+  // waba:configure — the filter simply stays hidden.
+  useEffect(() => {
+    if (!user) return;
+    api
+      .get<
+        Array<{
+          id: string;
+          label: string | null;
+          displayPhoneNumber: string | null;
+          phoneNumberId: string;
+        }>
+      >("/api/v1/whatsapp/numbers")
+      .then(setWabaNumbers)
+      .catch(() => setWabaNumbers([]));
+  }, [user]);
 
   useEffect(() => {
     if (user) {
@@ -410,11 +434,27 @@ export default function InboxPage() {
             {label}
           </button>
         ))}
-        {(filterLabel || filterSlaBreached) && (
+        {wabaNumbers.length > 1 && (
+          <select
+            value={filterWabaNumber ?? ""}
+            onChange={(e) => setFilterWabaNumber(e.target.value || null)}
+            className="rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-700 hover:bg-slate-50"
+            title="Filter by WhatsApp number"
+          >
+            <option value="">All numbers</option>
+            {wabaNumbers.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.label || n.displayPhoneNumber || n.phoneNumberId}
+              </option>
+            ))}
+          </select>
+        )}
+        {(filterLabel || filterSlaBreached || filterWabaNumber) && (
           <button
             onClick={() => {
               setFilterLabel(null);
               setFilterSlaBreached(false);
+              setFilterWabaNumber(null);
             }}
             className="text-slate-500 hover:underline"
           >

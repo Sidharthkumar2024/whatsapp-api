@@ -288,12 +288,60 @@ model Tenant {
   contactRetentionScores   ContactRetentionScore[]
   retentionConfig          RetentionConfig?
   analyticsReportSchedules AnalyticsReportSchedule[]
+  wabaNumbers              WabaNumber[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([parentTenantId])
   @@index([status])
+}
+
+// Multi-number inbox (DoubleTick-style): a tenant can run several WABA
+// phone numbers behind one inbox. The tenant's original single number
+// (Tenant.wabaPhoneNumber / wabaAccessToken) remains the canonical
+// PRIMARY and every existing send path keeps using it untouched; this
+// table holds that primary (mirrored, isPrimary=true) PLUS any extra
+// numbers. Inbound routing and conversation-scoped replies resolve
+// through here so each thread stays on the number it arrived on.
+model WabaNumber {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // Meta's phone_number_id — the routing key on BOTH inbound
+  // (webhook metadata.phone_number_id) and outbound (graph API path).
+  // Globally unique: a phone_number_id maps to exactly one WABA number.
+  phoneNumberId      String  @unique
+  // Human-readable +E.164 shown in the inbox number picker.
+  displayPhoneNumber String?
+  // Operator-friendly label ("Sales", "Support").
+  label              String?
+  wabaId             String?
+
+  // Encrypted per-number access token (T-094 style). NULL means "reuse
+  // the tenant's primary token" — true for the mirrored primary row and
+  // for extra numbers under the same WABA/app.
+  accessToken String?
+
+  // Meta health mirror (populated by the config sync where available).
+  qualityRating      String?
+  messagingLimitTier String?
+  accountStatus      String?
+
+  // Exactly one number per tenant is the primary (mirrors the Tenant
+  // columns). Enforced in the service layer, not a DB constraint, since
+  // Postgres partial-unique needs a raw migration we avoid here.
+  isPrimary Boolean @default(false)
+  status    String  @default("ACTIVE") // ACTIVE | DISABLED
+
+  conversations Conversation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, status])
 }
 
 enum ProductCategory {
@@ -1359,6 +1407,12 @@ model Conversation {
   agentId String?
   agent   User?   @relation("ConversationAgent", fields: [agentId], references: [id])
 
+  // Multi-number inbox: which WABA number this thread arrived on / replies
+  // from. NULL = the tenant's primary number (back-compat for existing
+  // rows and single-number tenants).
+  wabaNumberId String?
+  wabaNumber   WabaNumber? @relation(fields: [wabaNumberId], references: [id])
+
   lastMessageAt  DateTime?
   lastInboundAt  DateTime? // for SLA computation
   lastOutboundAt DateTime? // for first-response computation
@@ -1396,6 +1450,7 @@ model Conversation {
   @@index([labels])
   @@index([slaBreachedAt])
   @@index([tenantId, adSourceId])
+  @@index([tenantId, wabaNumberId])
 }
 
 model Message {

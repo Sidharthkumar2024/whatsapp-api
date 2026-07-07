@@ -45,6 +45,13 @@ import {
   verifyMetaSignature,
 } from "../services/whatsappWebhook.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import {
+  listNumbers,
+  addNumber,
+  updateNumber,
+  removeNumber,
+  resolveInboundNumber,
+} from "../services/wabaNumber.service";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import {
   ComplianceScope,
@@ -122,10 +129,16 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
         const phoneNumberId = change.value?.metadata?.phone_number_id;
         if (!phoneNumberId) continue;
 
-        const tenant = await prisma.tenant.findFirst({
-          where: { wabaPhoneNumber: phoneNumberId },
+        // Multi-number inbox: the message may have arrived on the tenant's
+        // primary number OR any extra WabaNumber. Resolve both the owning
+        // tenant and the number row to stamp on the conversation.
+        const inbound = await resolveInboundNumber(phoneNumberId);
+        if (!inbound) continue;
+        const tenant = await prisma.tenant.findUnique({
+          where: { id: inbound.tenantId },
         });
         if (!tenant) continue;
+        const inboundWabaNumberId = inbound.wabaNumberId || null;
 
         // Inbound messages
         for (const msg of change.value.messages ?? []) {
@@ -181,7 +194,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               contactId: contact.id,
               isActive: true,
             },
-            select: { id: true, agentId: true },
+            select: { id: true, agentId: true, wabaNumberId: true },
           });
 
           // Auto-assign on new conversations or when no agent is on it.
@@ -213,6 +226,11 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               // A new inbound after the previous SLA was breached resets the
               // timer; clear so the SLA worker can re-evaluate.
               slaBreachedAt: null,
+              // Backfill the number on a pre-multi-number thread (first touch
+              // wins; don't re-point a thread already bound to a number).
+              ...(inboundWabaNumberId && !existingConvo?.wabaNumberId
+                ? { wabaNumberId: inboundWabaNumberId }
+                : {}),
             },
             create: {
               tenantId: tenant.id,
@@ -221,6 +239,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               lastInboundAt: now,
               isActive: true,
               agentId: assignedAgentId ?? undefined,
+              wabaNumberId: inboundWabaNumberId,
               ...referralCreate,
             },
           });
@@ -752,6 +771,108 @@ router.post(
         ...extractRequestMeta(req),
       });
       res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ----------------------------------------------------------------------------
+// Multi-number inbox (T-035): manage the extra WABA numbers behind the inbox.
+// The tenant's primary number is mirrored here (isPrimary) and cannot be
+// removed/disabled through these routes — it's owned by /config.
+// ----------------------------------------------------------------------------
+
+const addNumberSchema = z.object({
+  phoneNumberId: z.string().trim().min(1).max(120),
+  displayPhoneNumber: z.string().trim().max(40).nullable().optional(),
+  label: z.string().trim().max(60).nullable().optional(),
+  wabaId: z.string().trim().max(120).nullable().optional(),
+  accessToken: z.string().trim().min(10).max(5000).nullable().optional(),
+});
+
+const updateNumberSchema = z.object({
+  label: z.string().trim().max(60).nullable().optional(),
+  displayPhoneNumber: z.string().trim().max(40).nullable().optional(),
+  status: z.enum(["ACTIVE", "DISABLED"]).optional(),
+  accessToken: z.string().trim().min(10).max(5000).nullable().optional(),
+  clearAccessToken: z.boolean().optional(),
+});
+
+router.get(
+  "/numbers",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const data = await listNumbers(req.tenantId!);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/numbers",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = addNumberSchema.parse(req.body);
+      const data = await addNumber(req.tenantId!, body);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "WabaNumber",
+        resourceId: data.id,
+        newValues: { phoneNumberId: data.phoneNumberId, label: data.label },
+        ...extractRequestMeta(req),
+      });
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.patch(
+  "/numbers/:id",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = updateNumberSchema.parse(req.body);
+      const data = await updateNumber(req.tenantId!, req.params.id, body);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "WabaNumber",
+        resourceId: data.id,
+        newValues: { label: data.label, status: data.status },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete(
+  "/numbers/:id",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await removeNumber(req.tenantId!, req.params.id);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "DELETE",
+        resource: "WabaNumber",
+        resourceId: req.params.id,
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true });
     } catch (err) {
       next(err);
     }

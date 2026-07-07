@@ -43,6 +43,9 @@ const listSchema = z.object({
   isActive: z.coerce.boolean().optional(),
   label: z.string().trim().min(1).max(40).optional(),
   slaBreached: z.coerce.boolean().optional(),
+  // Multi-number inbox (T-035): filter threads by the WABA number they
+  // arrived on / reply from.
+  wabaNumberId: z.string().trim().min(1).max(40).optional(),
 });
 
 interface ConversationCursor {
@@ -87,6 +90,7 @@ router.get(
       // q.assignment === "all" (or undefined) → no agent filter
       if (typeof q.isActive === "boolean") where.isActive = q.isActive;
       if (q.label) where.labels = { has: q.label };
+      if (q.wabaNumberId) where.wabaNumberId = q.wabaNumberId;
       if (q.slaBreached === true) where.slaBreachedAt = { not: null };
       if (q.slaBreached === false) where.slaBreachedAt = null;
       // Conversations snoozed until a future time drop out of the active inbox.

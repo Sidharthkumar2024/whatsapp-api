@@ -5,6 +5,7 @@ import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { ComplianceScope, enforceCompliance } from "./compliance.service";
+import { resolveSendIdentity } from "./wabaNumber.service";
 
 // =====================================================================
 // Shared outbound-reply pipeline. The agent inbox routes and (soon) the
@@ -65,6 +66,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
     where: { id: conversationId, tenantId },
     include: { contact: { select: { id: true, phoneNumber: true, optedOut: true } } },
   });
+  // (conversation.wabaNumberId selects the sending number below.)
   if (!conversation) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
   }
@@ -87,7 +89,13 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
 
   // Gate checks before we mutate Meta state.
   await assertCanAffordMessage(tenantId);
-  const config = await getTenantWabaConfig(tenantId);
+  // Multi-number inbox: send from the number this thread is bound to when
+  // set; otherwise fall back to the tenant's primary credentials.
+  const boundIdentity = await resolveSendIdentity(
+    tenantId,
+    conversation.wabaNumberId,
+  );
+  const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
   const metaMessageId = await sendWhatsAppText({

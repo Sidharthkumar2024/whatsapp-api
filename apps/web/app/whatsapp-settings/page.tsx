@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { WabaNumbersPanel } from "../../src/components/WabaNumbersPanel";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface WhatsAppConfig {
@@ -623,6 +624,10 @@ export default function WhatsAppSettingsPage() {
             </ul>
           </div>
         </aside>
+      </div>
+
+      <div className="mt-6">
+        <WabaNumbersPanel />
       </div>
     </DashboardShell>
   );
