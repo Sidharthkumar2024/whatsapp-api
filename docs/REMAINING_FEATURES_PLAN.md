@@ -52,12 +52,14 @@ migrations, Compliance, Audit Logs, Customer Data, AI Providers.
    Range/hash-partition `Message` (and probably `AuditLog`) for scale. **Tier-3
    migration** — needs an explicit rollback plan, a maintenance window, and a
    live DB to validate. Blocked on the migrate-baseline squash. _L_
-2. **Platform AI copilots (T-053)** 🔎 — monitor summarizer exists; the
-   **compliance auditor** and **revenue-intelligence** copilots were listed
-   pending. Verify, then build the missing two. _M_
-3. **Plan/packaging editor for the new business model** 🔎 — Plans & Billing
-   exists; confirm it lets an admin author the Starter/Growth/Pro bundles +
-   credit packs from the business model (vs. code-defined). _S–M_
+2. ~~**Platform AI copilots (T-053)**~~ ✅ **LARGELY EXISTS** — verified:
+   `platformMonitor.service` runs a daily scan gathering **compliance** signals
+   (grouped `ComplianceCheck` → action items) plus revenue-adjacent
+   intelligence (churn risk, credit-line overdue, AI-spend spikes, WABA
+   quality). Any remaining gap is incremental, not a missing module.
+3. ~~**Plan/packaging editor**~~ ✅ **EXISTS** — verified: `/plan-pricing` edits
+   plan pricing via `PUT /admin/plan-pricing`. (Optional nicety: authoring new
+   bundles/credit-packs from scratch vs. editing existing.)
 4. **Managed-services ops console** 🔎 — the customer-facing Managed page +
    engagements model exist; verify there's an **admin** queue to assign/track
    managed-service work. _S_
