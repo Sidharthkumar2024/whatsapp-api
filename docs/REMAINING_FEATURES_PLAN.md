@@ -22,10 +22,11 @@ posts, insights, citations, store locator, AI visibility), NPS, integrations
 text-back, templates, QR/forms/widgets.
 
 **Remaining:**
-1. **Live web-chat transport** ✅ — the widget currently **polls** every 4s.
-   Upgrade to the existing Socket.IO realtime channel for instant delivery +
-   typing indicators. _S_ (backend emit already exists; add a widget socket
-   client + a public socket namespace).
+1. ~~**Live web-chat transport**~~ ✅ **DONE** (`2b747d8`) — the widget now
+   streams agent replies instantly over **SSE** (native EventSource, zero
+   dependency) backed by a per-session **Redis pub/sub** channel
+   (multi-replica correct); the 4s poll is retained as a fallback. Verified
+   live end-to-end. (Optional extra: typing indicators.)
 2. **Instagram / Facebook connect wizards** ✅ — today the account/page is
    linked via existing settings and the **webhook is pasted manually** into the
    Meta app. Add a guided OAuth connect (Embedded-Signup-style) that also
