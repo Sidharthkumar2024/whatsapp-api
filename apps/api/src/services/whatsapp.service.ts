@@ -11,6 +11,7 @@ export {
   sendWhatsAppList,
   sendWhatsAppCtaUrl,
   sendWhatsAppCatalog,
+  sendWhatsAppMpm,
   sendWhatsAppOrderDetails,
   getWhatsAppProvider,
   type WhatsAppProvider,

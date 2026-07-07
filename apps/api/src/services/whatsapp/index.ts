@@ -6,6 +6,7 @@ import type {
   SendCtaUrlArgs,
   SendListArgs,
   SendMediaArgs,
+  SendMpmArgs,
   SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
@@ -63,6 +64,7 @@ function bindContext(
     sendList: (args) => adapter.sendList(args, ctx),
     sendCtaUrl: (args) => adapter.sendCtaUrl(args, ctx),
     sendCatalog: (args) => adapter.sendCatalog(args, ctx),
+    sendMpm: (args) => adapter.sendMpm(args, ctx),
     sendOrderDetails: (args) => adapter.sendOrderDetails(args, ctx),
   };
 }
@@ -439,6 +441,34 @@ export async function sendWhatsAppCatalog(
         body: args.body,
         thumbnailProductId: args.thumbnailProductId,
         footer: args.footer,
+      }),
+  });
+  return result.providerMessageId;
+}
+
+/** Multi-Product Message — interactive product list from the catalog. */
+export async function sendWhatsAppMpm(
+  args: SendMpmArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendMpm({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        headerText: args.headerText,
+        body: args.body,
+        footer: args.footer,
+        catalogId: args.catalogId,
+        sections: args.sections,
       }),
   });
   return result.providerMessageId;

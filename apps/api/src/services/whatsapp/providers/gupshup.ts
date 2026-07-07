@@ -2,6 +2,7 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
   SendButtonsArgs,
   SendCatalogArgs,
+  SendMpmArgs,
   SendContext,
   SendCtaUrlArgs,
   SendListArgs,
@@ -215,6 +216,14 @@ export const gupshupProvider: WhatsAppProvider = {
       ErrorCodes.BAD_REQUEST,
       400,
       "Catalog messages are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
+    );
+  },
+
+  async sendMpm(_args: SendMpmArgs, _ctx?: SendContext): Promise<SendResult> {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Multi-product messages are not supported on the Gupshup adapter yet — route this tenant through Meta Cloud.",
     );
   },
 

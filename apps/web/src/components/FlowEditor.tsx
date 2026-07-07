@@ -94,6 +94,7 @@ const NODE_PILL_STYLES: Record<string, string> = {
   LIST: "bg-emerald-700 text-white",
   CTA_URL: "bg-blue-700 text-white",
   CATALOG: "bg-teal-700 text-white",
+  PRODUCT_LIST: "bg-teal-600 text-white",
   PAYMENT: "bg-green-700 text-white",
   LINK_BOT: "bg-slate-700 text-white",
   API_CONTROLLED_MESSAGE: "bg-orange-700 text-white",
@@ -459,6 +460,14 @@ export function FlowEditor({
                     ? { body: "", displayText: "Open", url: "https://" }
                     : type === "CATALOG"
                       ? { body: "", thumbnailProductId: "" }
+                      : type === "PRODUCT_LIST"
+                        ? {
+                            catalogId: "",
+                            header: "Shop with us",
+                            body: "Browse our products and add to cart:",
+                            sectionTitle: "Products",
+                            footer: "",
+                          }
                       : type === "LINK_BOT"
                         ? { flowId: "" }
                         : type === "PAYMENT"
@@ -1036,6 +1045,8 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "url": "https://api.example.com/reply", "method": "POST", "responsePath": "data.message" }';
       case "CATALOG":
         return '{ "body": "Browse our catalog", "thumbnailProductId": "SKU-123" }';
+      case "PRODUCT_LIST":
+        return '{ "catalogId": "commerce-catalog-id", "header": "Shop with us", "body": "Browse and add to cart:", "sectionTitle": "Products" }';
       case "LINK_BOT":
         return '{ "flowId": "cuid-of-target-bot" }';
       case "PAYMENT":
@@ -1293,6 +1304,60 @@ function NodeConfigForm({
               value={str("thumbnailProductId")}
               onChange={(e) => patch({ thumbnailProductId: e.target.value })}
               placeholder="SKU-123"
+              className={fieldInput}
+            />
+          </label>
+        </div>
+      );
+    case "PRODUCT_LIST":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Commerce catalog ID
+            <input
+              value={str("catalogId")}
+              onChange={(e) => patch({ catalogId: e.target.value })}
+              placeholder="commerce-catalog-id"
+              className={fieldInput}
+            />
+            <span className="mt-0.5 block text-[10px] font-normal text-slate-400">
+              A catalog synced to Meta (must have a metaCatalogId). In-stock
+              products are sent as a browse-and-cart product list.
+            </span>
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Header
+            <input
+              value={str("header")}
+              onChange={(e) => patch({ header: e.target.value })}
+              placeholder="Shop with us"
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Body text
+            <textarea
+              rows={2}
+              value={str("body")}
+              onChange={(e) => patch({ body: e.target.value })}
+              placeholder="Browse our products and add to cart:"
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Section title
+            <input
+              value={str("sectionTitle")}
+              onChange={(e) => patch({ sectionTitle: e.target.value })}
+              placeholder="Products"
+              className={fieldInput}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Footer (optional)
+            <input
+              value={str("footer")}
+              onChange={(e) => patch({ footer: e.target.value })}
               className={fieldInput}
             />
           </label>

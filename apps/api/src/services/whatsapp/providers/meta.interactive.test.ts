@@ -127,6 +127,45 @@ describe("metaProvider interactive", () => {
     });
   });
 
+  it("sendMpm emits a product_list payload with catalog + sections", async () => {
+    fetchMock.mockResolvedValue(okResponse({ messages: [{ id: "wamid.mpm" }] }));
+    const { metaProvider } = await import("./meta");
+
+    const result = await metaProvider.sendMpm({
+      phoneNumberId: "PN1",
+      accessToken: "tok",
+      to: "919999999999",
+      headerText: "Shop with us",
+      body: "Browse our products and add to cart:",
+      footer: "Prices incl. GST",
+      catalogId: "CAT-99",
+      sections: [
+        { title: "Bestsellers", productRetailerIds: ["SKU-1", "SKU-2"] },
+      ],
+    });
+
+    expect(result.providerMessageId).toBe("wamid.mpm");
+    const [, init] = fetchMock.mock.calls[0];
+    const body = JSON.parse(init?.body as string);
+    expect(body.type).toBe("interactive");
+    expect(body.interactive.type).toBe("product_list");
+    expect(body.interactive.header).toEqual({ type: "text", text: "Shop with us" });
+    expect(body.interactive.body).toEqual({
+      text: "Browse our products and add to cart:",
+    });
+    expect(body.interactive.footer).toEqual({ text: "Prices incl. GST" });
+    expect(body.interactive.action.catalog_id).toBe("CAT-99");
+    expect(body.interactive.action.sections).toEqual([
+      {
+        title: "Bestsellers",
+        product_items: [
+          { product_retailer_id: "SKU-1" },
+          { product_retailer_id: "SKU-2" },
+        ],
+      },
+    ]);
+  });
+
   it("sendOrderDetails emits an order_details payload with minor-unit amounts", async () => {
     fetchMock.mockResolvedValue(okResponse({ messages: [{ id: "wamid.pay" }] }));
     const { metaProvider } = await import("./meta");

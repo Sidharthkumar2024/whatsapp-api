@@ -122,6 +122,26 @@ export interface OrderItem {
   retailerId?: string;
 }
 
+/** Multi-Product Message — an interactive list of catalog products the
+ *  customer can browse and add to cart, grouped into sections. */
+export interface MpmSection {
+  title: string;
+  /** Catalog retailer ids of the products in this section. */
+  productRetailerIds: string[];
+}
+
+export interface SendMpmArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  headerText: string;
+  body: string;
+  footer?: string;
+  /** The Meta catalog these products live in. */
+  catalogId: string;
+  sections: MpmSection[];
+}
+
 export interface SendOrderDetailsArgs {
   phoneNumberId: string;
   accessToken: string;
@@ -181,5 +201,6 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendList(args: SendListArgs, ctx?: SendContext): Promise<SendResult>;
   sendCtaUrl(args: SendCtaUrlArgs, ctx?: SendContext): Promise<SendResult>;
   sendCatalog(args: SendCatalogArgs, ctx?: SendContext): Promise<SendResult>;
+  sendMpm(args: SendMpmArgs, ctx?: SendContext): Promise<SendResult>;
   sendOrderDetails(args: SendOrderDetailsArgs, ctx?: SendContext): Promise<SendResult>;
 }

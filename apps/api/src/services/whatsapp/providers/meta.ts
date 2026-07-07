@@ -2,6 +2,7 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type {
   SendButtonsArgs,
   SendCatalogArgs,
+  SendMpmArgs,
   SendContext,
   SendCtaUrlArgs,
   SendListArgs,
@@ -208,6 +209,31 @@ export const metaProvider: WhatsAppProvider = {
         action: {
           name: "catalog_message",
           parameters: { thumbnail_product_retailer_id: args.thumbnailProductId },
+        },
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendMpm(args: SendMpmArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "product_list",
+        header: { type: "text", text: args.headerText },
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          catalog_id: args.catalogId,
+          sections: args.sections.map((s) => ({
+            title: s.title,
+            product_items: s.productRetailerIds.map((id) => ({
+              product_retailer_id: id,
+            })),
+          })),
         },
       },
     });

@@ -8,6 +8,7 @@ import {
   sendWhatsAppList,
   sendWhatsAppCtaUrl,
   sendWhatsAppCatalog,
+  sendWhatsAppMpm,
   sendWhatsAppOrderDetails,
 } from "../whatsapp.service";
 import type {
@@ -982,6 +983,78 @@ const catalogHandler: NodeHandler = {
   },
 };
 
+// PRODUCT_LIST — the WhatsApp Commerce Bot. Sends an interactive
+// Multi-Product Message built from the tenant's commerce catalog so the
+// customer browses products and adds to cart in-chat. Config: catalogId
+// (a CommerceCatalog with a linked metaCatalogId), body/header/footer.
+// Products are the IN_STOCK CatalogProducts of that catalog (capped at
+// 30 — Meta's MPM limit).
+const productListHandler: NodeHandler = {
+  type: "PRODUCT_LIST",
+  label: "Send product list (commerce bot)",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const catalogRowId = getConfig<string>(node, "catalogId", "").trim();
+    if (!catalogRowId) {
+      throw new FlowRuntimeError("PRODUCT_LIST node missing 'catalogId' config", node.id);
+    }
+    const headerText =
+      interpolate(getConfig<string>(node, "header", "Shop with us"), ctx.vars).trim() ||
+      "Shop with us";
+    const body =
+      interpolate(getConfig<string>(node, "body", "Browse our products and add to cart:"), ctx.vars).trim() ||
+      "Browse our products and add to cart:";
+    const footer =
+      interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    const sectionTitle =
+      interpolate(getConfig<string>(node, "sectionTitle", "Products"), ctx.vars).trim() ||
+      "Products";
+
+    // Resolve the catalog + its Meta catalog id (required for MPM).
+    const catalog = await prisma.commerceCatalog.findFirst({
+      where: { id: catalogRowId, tenantId: ctx.tenantId },
+      select: { metaCatalogId: true },
+    });
+    if (!catalog?.metaCatalogId) {
+      return {
+        nextNodeId: node.next ?? null,
+        trail: { skipped: "catalog not found or not synced to Meta (no metaCatalogId)" },
+      };
+    }
+
+    const products = await prisma.catalogProduct.findMany({
+      where: { tenantId: ctx.tenantId, catalogId: catalogRowId, availability: "IN_STOCK" },
+      select: { retailerId: true },
+      take: 30, // Meta MPM caps at 30 items across sections
+    });
+    if (products.length === 0) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: "no in-stock products" } };
+    }
+
+    return sendContentNode(node, ctx, {
+      nodeType: "PRODUCT_LIST",
+      logContent: `[Product list: ${products.length} items]`,
+      trail: { productList: true, count: products.length },
+      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        sendWhatsAppMpm({
+          tenantId,
+          phoneNumberId,
+          accessToken,
+          to,
+          headerText,
+          body,
+          footer,
+          catalogId: catalog.metaCatalogId!,
+          sections: [
+            {
+              title: sectionTitle,
+              productRetailerIds: products.map((p) => p.retailerId),
+            },
+          ],
+        }),
+    });
+  },
+};
+
 // API_CONTROLLED_MESSAGE — call an external API and send its returned text as
 // a WhatsApp message. The API response is the message content (optionally
 // drilled into via responsePath). Outbound fetch is SSRF-guarded + time-boxed.
@@ -1153,6 +1226,7 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   LIST: listHandler,
   CTA_URL: ctaUrlHandler,
   CATALOG: catalogHandler,
+  PRODUCT_LIST: productListHandler,
   PAYMENT: paymentHandler,
   LINK_BOT: linkBotHandler,
   API_CONTROLLED_MESSAGE: apiControlledMessageHandler,
