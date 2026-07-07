@@ -18,6 +18,7 @@ import {
   updateIntegration,
 } from "../services/integrations.service";
 import { syncGoogleSheetContacts } from "../services/googleSheetsSync.service";
+import { isCrmProvider, syncAllContactsToCrm } from "../services/crmSync.service";
 
 // Integrations Hub routes (Complete Planning PDF §2.22). Tenant-scoped
 // connector catalog + connection management, gated by INTEGRATION_MANAGE.
@@ -131,6 +132,23 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const integration = await getIntegration(req.tenantId!, req.params.id);
+
+      // CRM providers (HubSpot / Zoho): bulk-push the tenant's contacts.
+      if (isCrmProvider(integration.provider)) {
+        const result = await syncAllContactsToCrm(req.tenantId!, integration.id);
+        await logAudit({
+          tenantId: req.tenantId!,
+          userId: req.userId!,
+          action: "UPDATE",
+          resource: "Integration",
+          resourceId: integration.id,
+          newValues: { action: "crm_contact_sync", ...result },
+          ...extractRequestMeta(req),
+        });
+        res.json({ success: true, data: result });
+        return;
+      }
+
       if (integration.provider !== "GOOGLE_SHEETS") {
         res.status(400).json({
           success: false,

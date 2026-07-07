@@ -14,6 +14,7 @@ export type ConnectorCategory =
   | "productivity"
   | "automation"
   | "payments"
+  | "crm"
   | "custom";
 
 export interface Connector {
@@ -35,6 +36,8 @@ export const CONNECTOR_CATALOG: Connector[] = [
   { provider: IntegrationProvider.N8N, name: "n8n", category: "automation", authType: "webhook", description: "Trigger n8n workflows from events." },
   { provider: IntegrationProvider.PAYPAL, name: "PayPal", category: "payments", authType: "apikey", description: "Accept payments via PayPal." },
   { provider: IntegrationProvider.PAYU, name: "PayU", category: "payments", authType: "apikey", description: "Accept payments via PayU." },
+  { provider: IntegrationProvider.HUBSPOT, name: "HubSpot", category: "crm", authType: "apikey", description: "Sync contacts to HubSpot CRM (private-app token)." },
+  { provider: IntegrationProvider.ZOHO_CRM, name: "Zoho CRM", category: "crm", authType: "apikey", description: "Sync contacts to Zoho CRM (OAuth access token)." },
   { provider: IntegrationProvider.CUSTOM_WEBHOOK, name: "Custom Webhook", category: "custom", authType: "webhook", description: "Send events to any HTTPS endpoint." },
 ];
 

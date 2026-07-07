@@ -16,6 +16,7 @@ import {
   enrollContactForAddedTags,
   enrollContactsForCreatedTrigger,
 } from "../services/dripSequence.service";
+import { syncContactToCrms } from "../services/crmSync.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -246,6 +247,13 @@ router.post(
         });
       }
 
+      // Native CRM sync (T-039): push to connected HubSpot/Zoho. No-throw.
+      void syncContactToCrms(req.tenantId!, {
+        name: contact.name,
+        phoneNumber: contact.phoneNumber,
+        email: contact.email,
+      });
+
       res.status(201).json({ success: true, data: contact });
     } catch (err) {
       next(err);
@@ -330,6 +338,14 @@ router.patch(
           });
         }
       }
+
+      // Native CRM sync (T-039): re-push the updated contact. No-throw.
+      void syncContactToCrms(req.tenantId!, {
+        name: updated.name,
+        phoneNumber: updated.phoneNumber,
+        email: updated.email,
+      });
+
       res.json({ success: true, data: updated });
     } catch (err) {
       next(err);

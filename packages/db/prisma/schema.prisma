@@ -3812,6 +3812,8 @@ enum IntegrationProvider {
   N8N
   PAYPAL
   PAYU
+  HUBSPOT
+  ZOHO_CRM
   CUSTOM_WEBHOOK
 }
 
