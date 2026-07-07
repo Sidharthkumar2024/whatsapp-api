@@ -7,6 +7,7 @@ import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { ComplianceScope, enforceCompliance } from "./compliance.service";
 import { resolveSendIdentity } from "./wabaNumber.service";
 import { sendInstagramReply } from "./igSend.service";
+import { sendFacebookReply } from "./facebook.service";
 
 // =====================================================================
 // Shared outbound-reply pipeline. The agent inbox routes and (soon) the
@@ -102,6 +103,13 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       conversation.channelUserId
     ) {
       void sendInstagramReply(tenantId, conversation.channelUserId, body).catch(
+        () => undefined,
+      );
+    } else if (
+      conversation.channel === ConversationChannel.FACEBOOK &&
+      conversation.channelUserId
+    ) {
+      void sendFacebookReply(tenantId, conversation.channelUserId, body).catch(
         () => undefined,
       );
     }
