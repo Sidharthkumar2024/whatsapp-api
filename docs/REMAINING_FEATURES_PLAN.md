@@ -72,8 +72,9 @@ Products, Support tickets, Team, Branding & theme, Domains, whitelabel, channels
 **Remaining:**
 1. **Partner role split — Owner / Admin / Staff (T-030b)** ✅ — partner users
    are one role today; add sub-roles + permission scoping within a partner. _M_
-2. **Branding preview sandbox (T-042 partner)** 🔎 — live preview of the
-   partner's theme/branding before publishing. _S_
+2. ~~**Branding preview sandbox (T-042 partner)**~~ ✅ **ALREADY EXISTS** —
+   verified: `/partner/theme` has a live CSS-variable preview of the draft
+   branding. No action.
 3. **Cross-customer analytics rollup** 🔎 — a partner-level usage/revenue
    dashboard across all their customers. _M_
 
@@ -85,8 +86,9 @@ Already shipped: inbox, assignment/routing, SLA timers, canned replies, notes,
 labels, AI reply suggestions, sentiment, kanban, follow-ups.
 
 **Remaining:**
-1. **Agent "My Queue" home** 🔎 — a focused landing (assigned conversations +
-   SLA countdowns + CSAT) instead of the bare inbox. _S_
+1. **Agent "My Queue" home** ✅ **DONE** (`89f587d`) — `/agent/home` with workload
+   tiles (open / awaiting-reply / SLA-breached) + most-urgent threads; now the
+   agent default landing.
 2. **Mobile voice notes/attachments** — same as User-side #3. _M_
 
 ---
