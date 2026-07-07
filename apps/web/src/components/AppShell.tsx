@@ -127,6 +127,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/inbox", "/agent/inbox"],
       },
       {
+        href: "/channels",
+        label: "Channels",
+        icon: MessageSquare,
+        roles: BUSINESS_ROLES,
+        product: "inbox",
+      },
+      {
         href: "/webchat",
         label: "Web chat widget",
         icon: MessageSquare,
