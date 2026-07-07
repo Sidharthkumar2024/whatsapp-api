@@ -1,0 +1,90 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  igFindUnique: vi.fn(),
+  decryptTokenIfNeeded: vi.fn((s: string) => s),
+}));
+
+vi.mock("@nexaflow/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nexaflow/db")>();
+  return {
+    ...actual,
+    prisma: { instagramAccount: { findUnique: mocks.igFindUnique } },
+  };
+});
+vi.mock("../lib/tokenCrypto", () => ({
+  decryptTokenIfNeeded: mocks.decryptTokenIfNeeded,
+}));
+
+import {
+  buildIgMessagePayload,
+  sendInstagramDm,
+  sendInstagramReply,
+} from "./igSend.service";
+
+describe("buildIgMessagePayload", () => {
+  it("shapes the Graph messaging payload", () => {
+    expect(buildIgMessagePayload("psid1", "hello")).toEqual({
+      recipient: { id: "psid1" },
+      message: { text: "hello" },
+    });
+  });
+});
+
+describe("sendInstagramDm", () => {
+  const realFetch = global.fetch;
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    global.fetch = fetchMock as unknown as typeof fetch;
+    fetchMock.mockReset();
+  });
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it("sends a Bearer-authorized POST and reports success", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    const r = await sendInstagramDm("tok", "psid1", "hi");
+    expect(r.ok).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain("/me/messages");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok");
+  });
+
+  it("returns an error result on a non-2xx", async () => {
+    fetchMock.mockResolvedValue(new Response("bad", { status: 400 }));
+    const r = await sendInstagramDm("tok", "psid1", "hi");
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("Instagram 400");
+  });
+});
+
+describe("sendInstagramReply", () => {
+  const realFetch = global.fetch;
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    global.fetch = fetchMock as unknown as typeof fetch;
+    fetchMock.mockReset();
+    mocks.igFindUnique.mockReset();
+    mocks.decryptTokenIfNeeded.mockImplementation((s: string) => s);
+  });
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it("skips when Instagram is not connected", async () => {
+    mocks.igFindUnique.mockResolvedValue({ connected: false, accessToken: null });
+    const r = await sendInstagramReply("t1", "psid1", "hi");
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/not connected/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("delivers when connected with a token", async () => {
+    mocks.igFindUnique.mockResolvedValue({ connected: true, accessToken: "enc" });
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    const r = await sendInstagramReply("t1", "psid1", "hi");
+    expect(r.ok).toBe(true);
+    expect(mocks.decryptTokenIfNeeded).toHaveBeenCalledWith("enc");
+  });
+});

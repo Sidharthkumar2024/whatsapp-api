@@ -6,6 +6,7 @@ import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { ComplianceScope, enforceCompliance } from "./compliance.service";
 import { resolveSendIdentity } from "./wabaNumber.service";
+import { sendInstagramReply } from "./igSend.service";
 
 // =====================================================================
 // Shared outbound-reply pipeline. The agent inbox routes and (soon) the
@@ -92,6 +93,18 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       where: { id: conversation.id },
       data: { lastMessageAt: new Date(), lastOutboundAt: new Date() },
     });
+    // Instagram: deliver the reply back to the user via the Graph API.
+    // Fire-and-forget — the message is already persisted for the inbox, so
+    // a delivery failure must not fail the agent's reply. (Webchat is
+    // delivered by the visitor's poll; FB outbound is a follow-up.)
+    if (
+      conversation.channel === ConversationChannel.INSTAGRAM &&
+      conversation.channelUserId
+    ) {
+      void sendInstagramReply(tenantId, conversation.channelUserId, body).catch(
+        () => undefined,
+      );
+    }
     return { message, metaMessageId: "", conversation };
   }
 
