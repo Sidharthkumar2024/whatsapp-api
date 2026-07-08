@@ -1185,6 +1185,14 @@ model Contact {
   // resolves it.
   npsAskedAt DateTime?
 
+  // Identity merge (T-043): when a person is reached on multiple channels
+  // (WhatsApp + Instagram + …) their alias contacts point at one primary
+  // profile. Additive + reversible — no data is moved; merged aliases are
+  // just hidden from the main list and surfaced under the primary.
+  mergedIntoId String?
+  mergedInto   Contact?  @relation("ContactMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  aliases      Contact[] @relation("ContactMerge")
+
   // Relations
   conversations   Conversation[]
   leads           Lead[]
@@ -1203,6 +1211,7 @@ model Contact {
   @@index([lifecycleStage])
   @@index([source])
   @@index([tenantId, channel])
+  @@index([tenantId, mergedIntoId])
 }
 
 // NPS survey responses (Phase C). One row per captured 0–10 score. The

@@ -69,6 +69,8 @@ export default function ContactsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [sourceFilter, setSourceFilter] = useState("");
+  // Identity merge: the contact currently being linked into another (T-043).
+  const [mergeAliasId, setMergeAliasId] = useState<string | null>(null);
 
   async function refresh() {
     try {
@@ -107,6 +109,19 @@ export default function ContactsPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Re-opt-in failed");
+    }
+  }
+
+  // Identity merge (T-043): link `aliasId` into `primaryId` — the alias then
+  // hides from the list and shows under the primary's profile.
+  async function mergeInto(aliasId: string, primaryId: string) {
+    if (!primaryId || primaryId === aliasId) return;
+    try {
+      await api.post(`/api/v1/contacts/${primaryId}/merge`, { aliasId });
+      setMergeAliasId(null);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Merge failed");
     }
   }
 
@@ -213,9 +228,46 @@ export default function ContactsPage() {
             {contacts.map((c) => (
               <tr key={c.id}>
                 <td className="px-4 py-3 font-medium">
-                  {c.name}
+                  <div className="flex items-center gap-1.5">
+                    <span>{c.name}</span>
+                    {user.role !== "AGENT" && (
+                      <button
+                        onClick={() =>
+                          setMergeAliasId(mergeAliasId === c.id ? null : c.id)
+                        }
+                        title="Merge this contact into another person's profile"
+                        className="text-[11px] text-slate-400 hover:text-indigo-600"
+                      >
+                        🔗
+                      </button>
+                    )}
+                  </div>
                   {c.email && (
                     <div className="text-[11px] text-slate-500">{c.email}</div>
+                  )}
+                  {mergeAliasId === c.id && (
+                    <div className="mt-1 flex items-center gap-1">
+                      <select
+                        defaultValue=""
+                        onChange={(e) => mergeInto(c.id, e.target.value)}
+                        className="max-w-[160px] rounded border border-slate-300 px-1 py-0.5 text-[11px]"
+                      >
+                        <option value="">Merge into…</option>
+                        {contacts
+                          .filter((o) => o.id !== c.id)
+                          .map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.name} ({o.phoneNumber})
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        onClick={() => setMergeAliasId(null)}
+                        className="text-[11px] text-slate-400 hover:underline"
+                      >
+                        cancel
+                      </button>
+                    </div>
                   )}
                 </td>
                 <td className="px-4 py-3 font-mono text-xs">{c.phoneNumber}</td>

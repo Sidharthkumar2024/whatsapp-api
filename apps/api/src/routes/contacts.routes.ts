@@ -17,6 +17,11 @@ import {
   enrollContactsForCreatedTrigger,
 } from "../services/dripSequence.service";
 import { syncContactToCrms } from "../services/crmSync.service";
+import {
+  mergeContacts,
+  unmergeContact,
+  getIdentityGroup,
+} from "../services/contactMerge.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -33,6 +38,9 @@ const listSchema = z.object({
   tag: z.string().trim().optional(),
   optedOut: z.coerce.boolean().optional(),
   source: z.enum(LEAD_SOURCES).optional(),
+  // Identity merge (T-043): merged alias contacts are hidden by default so
+  // the list shows one row per person. Pass includeMerged=true to see all.
+  includeMerged: z.coerce.boolean().optional(),
 });
 
 const createSchema = z.object({
@@ -92,6 +100,8 @@ router.get("/", requirePermission(Permissions.CONTACT_READ), async (req: Request
     if (q.tag) where.tags = { has: q.tag };
     if (typeof q.optedOut === "boolean") where.optedOut = q.optedOut;
     if (q.source) where.source = q.source;
+    // Hide merged aliases unless explicitly requested.
+    if (!q.includeMerged) where.mergedIntoId = null;
 
     const [total, items] = await prisma.$transaction([
       prisma.contact.count({ where }),
@@ -469,6 +479,69 @@ router.post(
         success: true,
         data: { created: result.count, skipped: contacts.length - result.count },
       });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// --- Identity merge (T-043) -------------------------------------------------
+
+// GET /contacts/:id/identities — the person's linked identities across channels.
+router.get(
+  "/:id/identities",
+  requirePermission(Permissions.CONTACT_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const data = await getIdentityGroup(req.tenantId!, req.params.id);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /contacts/:id/merge { aliasId } — link aliasId into this contact.
+router.post(
+  "/:id/merge",
+  requirePermission(Permissions.CONTACT_CREATE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { aliasId } = z.object({ aliasId: z.string().cuid() }).parse(req.body);
+      const result = await mergeContacts(req.tenantId!, req.params.id, aliasId);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "Contact",
+        resourceId: req.params.id,
+        newValues: { merged: aliasId, ...result },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /contacts/:id/unmerge — detach this contact from its primary.
+router.post(
+  "/:id/unmerge",
+  requirePermission(Permissions.CONTACT_CREATE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await unmergeContact(req.tenantId!, req.params.id);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "Contact",
+        resourceId: req.params.id,
+        newValues: { unmerged: true },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: { unmerged: true } });
     } catch (err) {
       next(err);
     }
