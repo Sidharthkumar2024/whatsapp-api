@@ -16,7 +16,7 @@ import {
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission, requireRole } from "../middleware/rbac";
+import { requirePermission, requireRole, requirePartnerRole } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { authService } from "../services/auth.service";
 import { sendEmail } from "../services/email.service";
@@ -524,6 +524,7 @@ router.get(
 router.get(
   "/domains/health",
   requirePermission(Permissions.CLIENT_CREATE),
+  requirePartnerRole("OWNER", "ADMIN"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const partner = await assertPartnerTenant(req.tenantId!);
@@ -544,6 +545,7 @@ router.get(
 router.get(
   "/domains/health/last-run",
   requirePermission(Permissions.CLIENT_CREATE),
+  requirePartnerRole("OWNER", "ADMIN"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertPartnerTenant(req.tenantId!);
@@ -562,6 +564,7 @@ router.get(
 router.post(
   "/domains/health/refresh",
   requirePermission(Permissions.CLIENT_CREATE),
+  requirePartnerRole("OWNER", "ADMIN"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertPartnerTenant(req.tenantId!);
@@ -633,6 +636,7 @@ const changeCustomerStatusSchema = z.object({
 router.post(
   "/customers",
   requirePermission(Permissions.CLIENT_CREATE),
+  requirePartnerRole("OWNER", "ADMIN"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const partner = await assertPartnerTenant(req.tenantId!);
@@ -781,6 +785,7 @@ router.post(
 router.patch(
   "/customers/:customerId/plan",
   requirePermission(Permissions.CLIENT_CREATE),
+  requirePartnerRole("OWNER", "ADMIN"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const partner = await assertPartnerTenant(req.tenantId!);
@@ -904,6 +909,7 @@ router.patch(
 router.patch(
   "/customers/:customerId/status",
   requirePermission(Permissions.CLIENT_CREATE),
+  requirePartnerRole("OWNER", "ADMIN"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const partner = await assertPartnerTenant(req.tenantId!);
@@ -980,6 +986,7 @@ router.patch(
 router.post(
   "/customers/:customerId/admin-reset",
   requirePermission(Permissions.CLIENT_CREATE),
+  requirePartnerRole("OWNER", "ADMIN"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const partner = await assertPartnerTenant(req.tenantId!);
@@ -1095,10 +1102,11 @@ router.post(
   },
 );
 
-// GET /api/v1/partner/team
+// GET /api/v1/partner/team — Owner-only (team management, T-030b).
 router.get(
   "/team",
   requirePermission(Permissions.TEAM_MANAGE),
+  requirePartnerRole("OWNER"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertPartnerTenant(req.tenantId!);
@@ -1110,6 +1118,7 @@ router.get(
           email: true,
           name: true,
           role: true,
+          partnerRole: true,
           status: true,
           lastLoginAt: true,
           createdAt: true,
@@ -1126,15 +1135,27 @@ const inviteSchema = z.object({
   email: z.string().email(),
   name: z.string().min(1).max(120),
   password: z.string().min(8),
-  role: z.enum([UserRole.WHITE_LABEL_ADMIN, UserRole.TEAM_LEAD]).default(
-    UserRole.TEAM_LEAD,
-  ),
+  // Partner sub-role (T-030b). Platform role stays WHITE_LABEL_ADMIN for all
+  // members; partnerRole is the finer tier. Default STAFF (least privilege).
+  partnerRole: z.enum(["OWNER", "ADMIN", "STAFF"]).default("STAFF"),
 });
 
-// POST /api/v1/partner/team
+// Count remaining OWNERs so we never orphan a partner (last-owner guard).
+async function partnerOwnerCount(tenantId: string, excludeUserId?: string) {
+  return prisma.user.count({
+    where: {
+      tenantId,
+      partnerRole: "OWNER",
+      ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
+    },
+  });
+}
+
+// POST /api/v1/partner/team — Owner-only.
 router.post(
   "/team",
   requirePermission(Permissions.TEAM_MANAGE),
+  requirePartnerRole("OWNER"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertPartnerTenant(req.tenantId!);
@@ -1151,7 +1172,10 @@ router.post(
           email: body.email.toLowerCase(),
           name: body.name,
           password: passwordHash,
-          role: body.role,
+          // All partner members carry the WHITE_LABEL_ADMIN platform role so
+          // base partner access works; partnerRole scopes what they can do.
+          role: UserRole.WHITE_LABEL_ADMIN,
+          partnerRole: body.partnerRole,
           status: UserStatus.ACTIVE,
           tenantId: req.tenantId!,
           emailVerified: new Date(),
@@ -1161,6 +1185,7 @@ router.post(
           email: true,
           name: true,
           role: true,
+          partnerRole: true,
           status: true,
           createdAt: true,
         },
@@ -1175,6 +1200,105 @@ router.post(
         ...extractRequestMeta(req),
       });
       res.status(201).json({ success: true, data: user });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+const roleUpdateSchema = z.object({
+  partnerRole: z.enum(["OWNER", "ADMIN", "STAFF"]),
+});
+
+// PATCH /api/v1/partner/team/:id/role — change a member's partner sub-role.
+// Owner-only; refuses to demote the last remaining OWNER.
+router.patch(
+  "/team/:id/role",
+  requirePermission(Permissions.TEAM_MANAGE),
+  requirePartnerRole("OWNER"),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await assertPartnerTenant(req.tenantId!);
+      const { partnerRole } = roleUpdateSchema.parse(req.body);
+      const member = await prisma.user.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
+        select: { id: true, partnerRole: true },
+      });
+      if (!member) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
+      }
+      // Block demoting the final owner (would orphan the partner).
+      if (
+        member.partnerRole === "OWNER" &&
+        partnerRole !== "OWNER" &&
+        (await partnerOwnerCount(req.tenantId!, member.id)) === 0
+      ) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "Cannot demote the last owner. Promote another owner first.",
+        );
+      }
+      const updated = await prisma.user.update({
+        where: { id: member.id },
+        data: { partnerRole },
+        select: { id: true, email: true, name: true, role: true, partnerRole: true, status: true },
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "PartnerTeamMember",
+        resourceId: updated.id,
+        newValues: { partnerRole },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// DELETE /api/v1/partner/team/:id — remove a member. Owner-only; can't remove
+// yourself or the last owner.
+router.delete(
+  "/team/:id",
+  requirePermission(Permissions.TEAM_MANAGE),
+  requirePartnerRole("OWNER"),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await assertPartnerTenant(req.tenantId!);
+      if (req.params.id === req.userId) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "You cannot remove yourself.");
+      }
+      const member = await prisma.user.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
+        select: { id: true, partnerRole: true },
+      });
+      if (!member) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
+      }
+      if (
+        member.partnerRole === "OWNER" &&
+        (await partnerOwnerCount(req.tenantId!, member.id)) === 0
+      ) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "Cannot remove the last owner.",
+        );
+      }
+      await prisma.user.delete({ where: { id: member.id } });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "DELETE",
+        resource: "PartnerTeamMember",
+        resourceId: member.id,
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: { removed: true } });
     } catch (err) {
       next(err);
     }
@@ -1501,6 +1625,7 @@ router.get(
 // PATCH /api/v1/partner/customers/:customerId/products/:productKey
 router.patch(
   "/customers/:customerId/products/:productKey",
+  requirePartnerRole("OWNER", "ADMIN"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = z

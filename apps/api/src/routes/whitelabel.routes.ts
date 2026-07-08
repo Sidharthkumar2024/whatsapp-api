@@ -6,7 +6,7 @@ import {
   Permissions,
 } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requirePermission, requirePartnerRole } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   getBranding,
@@ -60,6 +60,9 @@ router.use(requireAuth);
 router.use(
   requirePermission(Permissions.WHITELABEL_CONFIG)
 );
+// Branding, theme & domains are Owner-only within a partner (T-030b).
+// SUPER_ADMIN and other platform roles pass through (see requirePartnerRole).
+router.use(requirePartnerRole("OWNER"));
 
 // ============================================================================
 // ROUTES

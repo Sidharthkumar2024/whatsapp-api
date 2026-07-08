@@ -952,6 +952,13 @@ enum UserRole {
   AGENT // Support/sales agent
 }
 
+// Sub-role within a white-label partner org (T-030b). Additive to UserRole.
+enum PartnerRole {
+  OWNER // full access incl. wallet, commissions, branding, domains, team
+  ADMIN // day-to-day: customers, demos, proposals, products, tickets
+  STAFF // view + handle support tickets
+}
+
 enum UserStatus {
   ACTIVE
   PENDING_EMAIL_VERIFICATION
@@ -985,6 +992,11 @@ model User {
   name             String
   password         String // Hashed
   role             UserRole
+  // Partner sub-role (T-030b) — ONLY meaningful for members of a WHITE_LABEL
+  // partner tenant. Orthogonal to `role` (which stays WHITE_LABEL_ADMIN for
+  // all partner members). Null on non-partner users; a null value on a
+  // partner member is treated as OWNER for back-compat.
+  partnerRole      PartnerRole?
   status           UserStatus @default(PENDING_EMAIL_VERIFICATION)
   emailVerified    DateTime?
   twoFactorEnabled Boolean    @default(false)

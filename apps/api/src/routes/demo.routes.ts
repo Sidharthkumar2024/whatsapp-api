@@ -11,7 +11,7 @@ import {
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requirePermission, requirePartnerRole } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
 import {
@@ -113,6 +113,9 @@ router.use(requireAuth, requireTenantScope);
 router.use(
   requirePermission(Permissions.CLIENT_CREATE)
 );
+// Demos are Admin/Owner within a partner (T-030b); STAFF can't. SUPER_ADMIN
+// passes through requirePartnerRole.
+router.use(requirePartnerRole("OWNER", "ADMIN"));
 
 // ============================================================================
 // ROUTES

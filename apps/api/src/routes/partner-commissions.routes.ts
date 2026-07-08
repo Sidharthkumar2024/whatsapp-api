@@ -15,7 +15,7 @@ import { z } from "zod";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requireRole } from "../middleware/rbac";
+import { requireRole, requirePartnerRole } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   getPartnerCommissionSummary,
@@ -50,6 +50,9 @@ const listSchema = z.object({
 router.get(
   "/",
   requireRole(UserRole.WHITE_LABEL_ADMIN, UserRole.SUPER_ADMIN),
+  // Commissions are Owner-only within a partner (T-030b). SUPER_ADMIN passes
+  // through requirePartnerRole and keeps full access.
+  requirePartnerRole("OWNER"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const q = listSchema.parse(req.query);

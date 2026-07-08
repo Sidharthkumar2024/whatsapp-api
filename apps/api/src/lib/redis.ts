@@ -142,6 +142,9 @@ export interface CachedAuthContext {
   role: string;
   tenantId: string | null;
   tenantStatus: string | null;
+  // Partner sub-role (T-030b); null for non-partner users. Optional so older
+  // cached entries deserialize cleanly (treated as OWNER downstream).
+  partnerRole?: string | null;
   // ms epoch — if set, every JWT with iat * 1000 < revokedAt is rejected.
   revokedAt: number | null;
 }
