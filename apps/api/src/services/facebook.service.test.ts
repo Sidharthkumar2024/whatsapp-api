@@ -20,8 +20,10 @@ import {
   parseFacebookWebhook,
   processFacebookEvents,
   buildFbMessagePayload,
+  buildFbAttachmentPayload,
   sendFacebookMessage,
   sendFacebookReply,
+  sendFacebookMediaReply,
 } from "./facebook.service";
 
 describe("parseFacebookWebhook", () => {
@@ -121,5 +123,21 @@ describe("outbound", () => {
     const r = await sendFacebookReply("t1", "U", "hi");
     expect(r.ok).toBe(true);
     expect(mocks.decryptTokenIfNeeded).toHaveBeenCalledWith("enc");
+  });
+
+  it("buildFbAttachmentPayload shapes an image attachment", () => {
+    expect(buildFbAttachmentPayload("U", "https://x/i.jpg")).toEqual({
+      recipient: { id: "U" },
+      message: { attachment: { type: "image", payload: { url: "https://x/i.jpg", is_reusable: true } } },
+    });
+  });
+
+  it("sendFacebookMediaReply posts the attachment when connected", async () => {
+    mocks.socialFindFirst.mockResolvedValue({ accessToken: "enc" });
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    const r = await sendFacebookMediaReply("t1", "U", "https://x/i.jpg");
+    expect(r.ok).toBe(true);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(init.body as string).message.attachment.type).toBe("image");
   });
 });

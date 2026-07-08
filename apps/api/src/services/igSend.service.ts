@@ -26,20 +26,25 @@ export function buildIgMessagePayload(recipientId: string, text: string) {
   };
 }
 
-/** POST the DM to the Graph API using the page/IG access token. */
-export async function sendInstagramDm(
+/** Pure: the Graph messaging payload for an image attachment. */
+export function buildIgAttachmentPayload(recipientId: string, url: string) {
+  return {
+    recipient: { id: recipientId },
+    message: {
+      attachment: { type: "image", payload: { url, is_reusable: true } },
+    },
+  };
+}
+
+async function postToGraph(
   token: string,
-  recipientId: string,
-  text: string,
+  payload: object,
 ): Promise<IgSendResult> {
   try {
     const res = await fetch(`${META_GRAPH_BASE}/me/messages`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(buildIgMessagePayload(recipientId, text)),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
     });
     if (res.ok) return { ok: true };
     const body = await res.text().catch(() => "");
@@ -47,6 +52,25 @@ export async function sendInstagramDm(
   } catch (err) {
     return { ok: false, error: `Instagram request failed: ${(err as Error).message}` };
   }
+}
+
+/** POST a text DM to the Graph API using the page/IG access token. */
+export async function sendInstagramDm(
+  token: string,
+  recipientId: string,
+  text: string,
+): Promise<IgSendResult> {
+  return postToGraph(token, buildIgMessagePayload(recipientId, text));
+}
+
+/** Resolve + decrypt the tenant's connected IG token, or null. */
+async function resolveInstagramToken(tenantId: string): Promise<string | null> {
+  const account = await prisma.instagramAccount.findUnique({
+    where: { tenantId },
+    select: { accessToken: true, connected: true },
+  });
+  if (!account?.connected || !account.accessToken) return null;
+  return decryptTokenIfNeeded(account.accessToken);
 }
 
 /**
@@ -60,14 +84,19 @@ export async function sendInstagramReply(
   text: string,
 ): Promise<IgSendResult> {
   if (!recipientId) return { ok: false, error: "No Instagram recipient id." };
-  const account = await prisma.instagramAccount.findUnique({
-    where: { tenantId },
-    select: { accessToken: true, connected: true },
-  });
-  if (!account?.connected || !account.accessToken) {
-    return { ok: false, error: "Instagram is not connected." };
-  }
-  const token = decryptTokenIfNeeded(account.accessToken);
-  if (!token) return { ok: false, error: "Instagram token failed to decrypt." };
-  return sendInstagramDm(token, recipientId, text);
+  const token = await resolveInstagramToken(tenantId);
+  if (!token) return { ok: false, error: "Instagram is not connected." };
+  return postToGraph(token, buildIgMessagePayload(recipientId, text));
+}
+
+/** Deliver an image attachment to an Instagram DM. Never throws. */
+export async function sendInstagramMediaReply(
+  tenantId: string,
+  recipientId: string,
+  url: string,
+): Promise<IgSendResult> {
+  if (!recipientId) return { ok: false, error: "No Instagram recipient id." };
+  const token = await resolveInstagramToken(tenantId);
+  if (!token) return { ok: false, error: "Instagram is not connected." };
+  return postToGraph(token, buildIgAttachmentPayload(recipientId, url));
 }

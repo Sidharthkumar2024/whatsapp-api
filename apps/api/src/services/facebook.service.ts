@@ -129,19 +129,22 @@ export function buildFbMessagePayload(recipientId: string, text: string) {
   return { recipient: { id: recipientId }, message: { text } };
 }
 
-export async function sendFacebookMessage(
-  token: string,
-  recipientId: string,
-  text: string,
-): Promise<FbSendResult> {
+/** Pure: the Graph messaging payload for an image attachment. */
+export function buildFbAttachmentPayload(recipientId: string, url: string) {
+  return {
+    recipient: { id: recipientId },
+    message: {
+      attachment: { type: "image", payload: { url, is_reusable: true } },
+    },
+  };
+}
+
+async function postToGraph(token: string, payload: object): Promise<FbSendResult> {
   try {
     const res = await fetch(`${META_GRAPH_BASE}/me/messages`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(buildFbMessagePayload(recipientId, text)),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
     });
     if (res.ok) return { ok: true };
     const body = await res.text().catch(() => "");
@@ -151,17 +154,16 @@ export async function sendFacebookMessage(
   }
 }
 
-/**
- * Deliver an agent reply to a Messenger user. Resolves the tenant's
- * connected FACEBOOK page token. Returns a skip result (never throws) when
- * Messenger isn't configured, so the persisted inbox message still stands.
- */
-export async function sendFacebookReply(
-  tenantId: string,
+export async function sendFacebookMessage(
+  token: string,
   recipientId: string,
   text: string,
 ): Promise<FbSendResult> {
-  if (!recipientId) return { ok: false, error: "No Facebook recipient id." };
+  return postToGraph(token, buildFbMessagePayload(recipientId, text));
+}
+
+/** Resolve + decrypt the tenant's connected FACEBOOK page token, or null. */
+async function resolveFacebookToken(tenantId: string): Promise<string | null> {
   const account = await prisma.socialAccount.findFirst({
     where: {
       tenantId,
@@ -170,8 +172,33 @@ export async function sendFacebookReply(
     },
     select: { accessToken: true },
   });
-  if (!account?.accessToken) return { ok: false, error: "Facebook is not connected." };
-  const token = decryptTokenIfNeeded(account.accessToken);
-  if (!token) return { ok: false, error: "Facebook token failed to decrypt." };
-  return sendFacebookMessage(token, recipientId, text);
+  if (!account?.accessToken) return null;
+  return decryptTokenIfNeeded(account.accessToken);
+}
+
+/**
+ * Deliver an agent text reply to a Messenger user. Never throws — a skip
+ * result leaves the persisted inbox message standing.
+ */
+export async function sendFacebookReply(
+  tenantId: string,
+  recipientId: string,
+  text: string,
+): Promise<FbSendResult> {
+  if (!recipientId) return { ok: false, error: "No Facebook recipient id." };
+  const token = await resolveFacebookToken(tenantId);
+  if (!token) return { ok: false, error: "Facebook is not connected." };
+  return postToGraph(token, buildFbMessagePayload(recipientId, text));
+}
+
+/** Deliver an image attachment to a Messenger user. Never throws. */
+export async function sendFacebookMediaReply(
+  tenantId: string,
+  recipientId: string,
+  url: string,
+): Promise<FbSendResult> {
+  if (!recipientId) return { ok: false, error: "No Facebook recipient id." };
+  const token = await resolveFacebookToken(tenantId);
+  if (!token) return { ok: false, error: "Facebook is not connected." };
+  return postToGraph(token, buildFbAttachmentPayload(recipientId, url));
 }

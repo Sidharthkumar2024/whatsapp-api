@@ -18,8 +18,10 @@ vi.mock("../lib/tokenCrypto", () => ({
 
 import {
   buildIgMessagePayload,
+  buildIgAttachmentPayload,
   sendInstagramDm,
   sendInstagramReply,
+  sendInstagramMediaReply,
 } from "./igSend.service";
 
 describe("buildIgMessagePayload", () => {
@@ -86,5 +88,21 @@ describe("sendInstagramReply", () => {
     const r = await sendInstagramReply("t1", "psid1", "hi");
     expect(r.ok).toBe(true);
     expect(mocks.decryptTokenIfNeeded).toHaveBeenCalledWith("enc");
+  });
+
+  it("buildIgAttachmentPayload shapes an image attachment", () => {
+    expect(buildIgAttachmentPayload("psid1", "https://x/i.jpg")).toEqual({
+      recipient: { id: "psid1" },
+      message: { attachment: { type: "image", payload: { url: "https://x/i.jpg", is_reusable: true } } },
+    });
+  });
+
+  it("sendInstagramMediaReply posts the attachment when connected", async () => {
+    mocks.igFindUnique.mockResolvedValue({ connected: true, accessToken: "enc" });
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    const r = await sendInstagramMediaReply("t1", "psid1", "https://x/i.jpg");
+    expect(r.ok).toBe(true);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(init.body as string).message.attachment.type).toBe("image");
   });
 });

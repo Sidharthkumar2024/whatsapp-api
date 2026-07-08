@@ -6,8 +6,8 @@ import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { ComplianceScope, enforceCompliance } from "./compliance.service";
 import { resolveSendIdentity } from "./wabaNumber.service";
-import { sendInstagramReply } from "./igSend.service";
-import { sendFacebookReply } from "./facebook.service";
+import { sendInstagramReply, sendInstagramMediaReply } from "./igSend.service";
+import { sendFacebookReply, sendFacebookMediaReply } from "./facebook.service";
 import { publishWebchatMessage } from "./webchatStream.service";
 
 // =====================================================================
@@ -101,27 +101,25 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       where: { id: conversation.id },
       data: { lastMessageAt: new Date(), lastOutboundAt: new Date() },
     });
-    // Instagram/Facebook: deliver the text reply back via the Graph API.
-    // Fire-and-forget — the message is already persisted for the inbox, so a
-    // delivery failure must not fail the agent's reply. Only send when there's
-    // text (attachment delivery to IG/FB is a follow-up; the media still shows
-    // in the agent inbox regardless).
+    // Instagram/Facebook: deliver the reply back via the Graph API — text
+    // and/or an image attachment. Fire-and-forget: the message is already
+    // persisted for the inbox, so a delivery failure never fails the reply.
     if (
       conversation.channel === ConversationChannel.INSTAGRAM &&
-      conversation.channelUserId &&
-      body
+      conversation.channelUserId
     ) {
-      void sendInstagramReply(tenantId, conversation.channelUserId, body).catch(
-        () => undefined,
-      );
+      const to = conversation.channelUserId;
+      if (body) void sendInstagramReply(tenantId, to, body).catch(() => undefined);
+      if (input.mediaUrl)
+        void sendInstagramMediaReply(tenantId, to, input.mediaUrl).catch(() => undefined);
     } else if (
       conversation.channel === ConversationChannel.FACEBOOK &&
-      conversation.channelUserId &&
-      body
+      conversation.channelUserId
     ) {
-      void sendFacebookReply(tenantId, conversation.channelUserId, body).catch(
-        () => undefined,
-      );
+      const to = conversation.channelUserId;
+      if (body) void sendFacebookReply(tenantId, to, body).catch(() => undefined);
+      if (input.mediaUrl)
+        void sendFacebookMediaReply(tenantId, to, input.mediaUrl).catch(() => undefined);
     } else if (
       conversation.channel === ConversationChannel.WEBCHAT &&
       conversation.channelUserId
