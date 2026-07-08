@@ -53,6 +53,11 @@ describe("buildWebchatWidgetJs", () => {
     expect(js).toContain("/stream?sessionId=");
   });
 
+  it("renders a transient typing indicator on typing events", () => {
+    expect(js).toContain('"typing"');
+    expect(js).toContain("showTyping");
+  });
+
   it("JSON-escapes a malicious tenant id (no code break-out)", () => {
     const evil = buildWebchatWidgetJs('"};alert(1);//', {});
     // The value is JSON-encoded, so the injected quote is backslash-escaped —

@@ -61,6 +61,22 @@ export async function publishWebchatMessage(
   }
 }
 
+/** Publish a transient "business is typing" ping to a visitor's stream. */
+export async function publishWebchatTyping(
+  tenantId: string,
+  sessionId: string,
+): Promise<void> {
+  try {
+    await ensureClients();
+    await pub!.publish(
+      webchatChannel(tenantId, sessionId),
+      JSON.stringify({ type: "typing" }),
+    );
+  } catch {
+    /* Redis down — typing is best-effort, ignore. */
+  }
+}
+
 /**
  * Subscribe an SSE connection to a session's stream. Returns an async
  * unsubscribe. One Redis subscription is shared across all local listeners

@@ -34,6 +34,7 @@ vi.mock("redis", () => ({ createClient: () => makeClient() }));
 import {
   webchatChannel,
   publishWebchatMessage,
+  publishWebchatTyping,
   subscribeWebchat,
   closeWebchatStream,
 } from "./webchatStream.service";
@@ -78,6 +79,15 @@ describe("publish/subscribe", () => {
     });
     expect(got).toHaveLength(1);
     expect(JSON.parse(got[0])).toMatchObject({ id: "m2", text: "yo" });
+    await unsub();
+  });
+
+  it("publishes a typing ping as a type-only event (no id)", async () => {
+    const got: string[] = [];
+    const unsub = await subscribeWebchat("t1", "s1", (raw) => got.push(raw));
+    await publishWebchatTyping("t1", "s1");
+    expect(got).toHaveLength(1);
+    expect(JSON.parse(got[0])).toEqual({ type: "typing" });
     await unsub();
   });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -240,6 +240,17 @@ export default function InboxPage() {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Delete note failed");
     }
+  }
+
+  // Throttled "agent is typing" ping — only meaningful for non-WhatsApp
+  // (web chat) threads, where the visitor's widget shows a typing indicator.
+  // Leading-edge, at most once per 2s per conversation; best-effort.
+  const typingSentAt = useRef<Record<string, number>>({});
+  function pingTyping(conversationId: string) {
+    const now = Date.now();
+    if (now - (typingSentAt.current[conversationId] ?? 0) < 2000) return;
+    typingSentAt.current[conversationId] = now;
+    void api.post(`/api/v1/conversations/${conversationId}/typing`).catch(() => {});
   }
 
   async function addLabel(conversationId: string) {
@@ -834,12 +845,13 @@ export default function InboxPage() {
               >
                 <input
                   value={drafts[c.id] ?? ""}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setDrafts((current) => ({
                       ...current,
                       [c.id]: event.target.value,
-                    }))
-                  }
+                    }));
+                    if (c.channel && c.channel !== "WHATSAPP") pingTyping(c.id);
+                  }}
                   list={`canned-${c.id}`}
                   placeholder={
                     cannedReplies.length > 0

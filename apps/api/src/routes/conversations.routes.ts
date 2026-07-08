@@ -13,6 +13,7 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { sendConversationReply } from "../services/conversationSend.service";
+import { publishWebchatTyping } from "../services/webchatStream.service";
 import {
   requestPaymentInConversation,
   refreshPaymentStatus,
@@ -468,6 +469,29 @@ router.delete(
         data: { labels: next },
       });
       res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Agent "is typing" ping — for WEBCHAT threads, pushed to the visitor's live
+// stream so the widget shows a typing indicator. No persistence; best-effort.
+router.post(
+  "/:id/typing",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const convo = await prisma.conversation.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
+        select: { channel: true, channelUserId: true },
+      });
+      if (convo?.channel === "WEBCHAT" && convo.channelUserId) {
+        void publishWebchatTyping(req.tenantId!, convo.channelUserId).catch(
+          () => undefined,
+        );
+      }
+      res.status(204).end();
     } catch (err) {
       next(err);
     }

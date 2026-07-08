@@ -117,9 +117,30 @@ export function buildWebchatWidgetJs(
     log.appendChild(b); log.scrollTop = log.scrollHeight;
   }
 
+  var typingEl = null, typingTimer = null;
+  function showTyping(){
+    if (!typingEl){
+      typingEl = document.createElement("div");
+      typingEl.textContent = "•••";
+      style(typingEl, {maxWidth:"60%",margin:"6px 0",padding:"8px 12px",borderRadius:"12px",
+        background:"#fff",color:"#94a3b8",border:"1px solid #e2e8f0",fontStyle:"italic"});
+    }
+    if (typingEl.parentNode !== log) log.appendChild(typingEl);
+    log.scrollTop = log.scrollHeight;
+    if (typingTimer) clearTimeout(typingTimer);
+    typingTimer = setTimeout(hideTyping, 5000);
+  }
+  function hideTyping(){
+    if (typingEl && typingEl.parentNode) typingEl.parentNode.removeChild(typingEl);
+    if (typingTimer){ clearTimeout(typingTimer); typingTimer = null; }
+  }
+
   function render(m){
-    if (!m || !m.id || seen[m.id]) return;
+    if (!m) return;
+    if (m.type === "typing"){ showTyping(); return; }
+    if (!m.id || seen[m.id]) return;
     seen[m.id] = 1; if (m.at) since = m.at;
+    hideTyping();
     bubble(m.from, m.text);
   }
 
