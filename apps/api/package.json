@@ -14,7 +14,8 @@
     "start:api": "DOTENV_CONFIG_PATH=../../.env APP_MODE=api node dist/index.js",
     "start:worker": "DOTENV_CONFIG_PATH=../../.env APP_MODE=worker node dist/index.js",
     "lint": "eslint src --ext .ts",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "test:coverage": "vitest run --passWithNoTests --coverage --coverage.reporter=text-summary"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.16.0",
@@ -51,6 +52,7 @@
     "@types/nodemailer": "^8.0.0",
     "@typescript-eslint/eslint-plugin": "^6.0.0",
     "@typescript-eslint/parser": "^6.0.0",
+    "@vitest/coverage-v8": "^1.6.1",
     "eslint": "^8.52.0",
     "tsx": "^4.0.0",
     "typescript": "^5.2.0",

@@ -99,8 +99,8 @@ jobs:
         run: npm run generate --workspace=@nexaflow/db
       - name: Push schema to test database
         run: npx prisma db push --schema packages/db/prisma/schema.prisma --skip-generate
-      - name: Run API unit tests
-        run: npm run test --workspace=@nexaflow/api
+      - name: Run API unit tests (with coverage)
+        run: npm run test:coverage --workspace=@nexaflow/api
 
   audit:
     name: Dependency audit (informational)
