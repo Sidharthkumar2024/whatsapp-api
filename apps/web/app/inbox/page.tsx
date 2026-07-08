@@ -297,6 +297,28 @@ export default function InboxPage() {
     }
   }
 
+  // Send an image by public URL, with the current draft as an optional caption.
+  async function sendImage(conversationId: string) {
+    const mediaUrl = window.prompt("Public image URL to send:");
+    if (!mediaUrl || !/^https?:\/\//i.test(mediaUrl)) return;
+    const caption = drafts[conversationId]?.trim() || undefined;
+    setSending((c) => ({ ...c, [conversationId]: true }));
+    setErr(null);
+    try {
+      await api.post(`/api/v1/conversations/${conversationId}/reply`, {
+        body: caption ?? "",
+        mediaUrl,
+        mediaType: "image",
+      });
+      setDrafts((c) => ({ ...c, [conversationId]: "" }));
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Failed to send image");
+    } finally {
+      setSending((c) => ({ ...c, [conversationId]: false }));
+    }
+  }
+
   // The AI helpers below all use the per-conversation routes that ship
   // with the agent-scope guard (loadConversationForAi in slice #95). The
   // older /api/v1/ai/sentiment + /api/v1/ai/reply-suggestions endpoints
@@ -867,6 +889,15 @@ export default function InboxPage() {
                     </option>
                   ))}
                 </datalist>
+                <button
+                  type="button"
+                  onClick={() => sendImage(c.id)}
+                  disabled={sending[c.id]}
+                  title="Send an image by URL (current text becomes the caption)"
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  🖼️
+                </button>
                 <button
                   type="submit"
                   disabled={sending[c.id] || !(drafts[c.id] ?? "").trim()}

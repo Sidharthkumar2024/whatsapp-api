@@ -1,6 +1,6 @@
 import { prisma, ConversationChannel } from "@nexaflow/db";
 import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow/shared";
-import { sendWhatsAppText } from "./whatsapp.service";
+import { sendWhatsAppText, sendWhatsAppMedia } from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
@@ -45,7 +45,11 @@ export async function getTenantWabaConfig(
 export interface SendConversationReplyInput {
   tenantId: string;
   conversationId: string;
+  /** Text body (caption when media is attached). May be empty for media-only. */
   body: string;
+  /** Optional media attachment (image/video/document) sent with the reply. */
+  mediaUrl?: string;
+  mediaType?: "image" | "video" | "document";
   /** Attributed actor for the wallet-debit audit trail; omit for system/automation sends. */
   actorUserId?: string;
   /** Debit reason; defaults to `Conversation reply <id>`. */
@@ -89,26 +93,31 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
         direction: MessageDirection.OUTBOUND,
         status: MessageStatus.SENT,
         content: body,
+        mediaUrl: input.mediaUrl ?? null,
+        mediaType: input.mediaType ?? null,
       },
     });
     await prisma.conversation.update({
       where: { id: conversation.id },
       data: { lastMessageAt: new Date(), lastOutboundAt: new Date() },
     });
-    // Instagram: deliver the reply back to the user via the Graph API.
-    // Fire-and-forget — the message is already persisted for the inbox, so
-    // a delivery failure must not fail the agent's reply. (Webchat is
-    // delivered by the visitor's poll; FB outbound is a follow-up.)
+    // Instagram/Facebook: deliver the text reply back via the Graph API.
+    // Fire-and-forget — the message is already persisted for the inbox, so a
+    // delivery failure must not fail the agent's reply. Only send when there's
+    // text (attachment delivery to IG/FB is a follow-up; the media still shows
+    // in the agent inbox regardless).
     if (
       conversation.channel === ConversationChannel.INSTAGRAM &&
-      conversation.channelUserId
+      conversation.channelUserId &&
+      body
     ) {
       void sendInstagramReply(tenantId, conversation.channelUserId, body).catch(
         () => undefined,
       );
     } else if (
       conversation.channel === ConversationChannel.FACEBOOK &&
-      conversation.channelUserId
+      conversation.channelUserId &&
+      body
     ) {
       void sendFacebookReply(tenantId, conversation.channelUserId, body).catch(
         () => undefined,
@@ -123,6 +132,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
         id: message.id,
         from: "business",
         text: body,
+        mediaUrl: input.mediaUrl ?? null,
         at: message.createdAt,
       }).catch(() => undefined);
     }
@@ -153,13 +163,24 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
-  const metaMessageId = await sendWhatsAppText({
-    tenantId,
-    phoneNumberId: config.phoneNumberId,
-    accessToken: config.accessToken,
-    to: conversation.contact.phoneNumber.replace(/^\+/, ""),
-    body,
-  });
+  const to = conversation.contact.phoneNumber.replace(/^\+/, "");
+  const metaMessageId = input.mediaUrl
+    ? await sendWhatsAppMedia({
+        tenantId,
+        phoneNumberId: config.phoneNumberId,
+        accessToken: config.accessToken,
+        to,
+        mediaType: input.mediaType ?? "image",
+        link: input.mediaUrl,
+        caption: body || undefined,
+      })
+    : await sendWhatsAppText({
+        tenantId,
+        phoneNumberId: config.phoneNumberId,
+        accessToken: config.accessToken,
+        to,
+        body,
+      });
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, {
     actorUserId: input.actorUserId,
@@ -172,6 +193,8 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       direction: MessageDirection.OUTBOUND,
       status: MessageStatus.SENT,
       content: body,
+      mediaUrl: input.mediaUrl ?? null,
+      mediaType: input.mediaType ?? null,
       metaMessageId,
     },
   });

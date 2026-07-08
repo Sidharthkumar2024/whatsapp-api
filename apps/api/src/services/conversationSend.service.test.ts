@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   convUpdate: vi.fn(),
   msgCreate: vi.fn(),
   sendWhatsAppText: vi.fn(),
+  sendWhatsAppMedia: vi.fn(),
+  publishWebchatMessage: vi.fn(() => Promise.resolve()),
   assertCanSend: vi.fn(),
   recordSend: vi.fn(),
   assertCanAffordMessage: vi.fn(),
@@ -28,7 +30,13 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
     },
   };
 });
-vi.mock("./whatsapp.service", () => ({ sendWhatsAppText: mocks.sendWhatsAppText }));
+vi.mock("./whatsapp.service", () => ({
+  sendWhatsAppText: mocks.sendWhatsAppText,
+  sendWhatsAppMedia: mocks.sendWhatsAppMedia,
+}));
+vi.mock("./webchatStream.service", () => ({
+  publishWebchatMessage: mocks.publishWebchatMessage,
+}));
 vi.mock("./sendThrottle.service", () => ({
   assertCanSend: mocks.assertCanSend,
   recordSend: mocks.recordSend,
@@ -120,6 +128,56 @@ describe("sendConversationReply", () => {
       sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "hi" }),
     ).rejects.toThrow(/opted out/i);
     expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+  });
+
+  it("sends a WhatsApp image via sendWhatsAppMedia (caption = body)", async () => {
+    happyPath();
+    mocks.sendWhatsAppMedia.mockResolvedValue("wamid.media");
+    const out = await sendConversationReply({
+      tenantId: "t1",
+      conversationId: "c1",
+      body: "look at this",
+      mediaUrl: "https://cdn.example.com/pic.jpg",
+      mediaType: "image",
+    });
+    expect(out.metaMessageId).toBe("wamid.media");
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mediaType: "image",
+        link: "https://cdn.example.com/pic.jpg",
+        caption: "look at this",
+      }),
+    );
+    // debited like any WhatsApp send.
+    expect(mocks.debitMessage).toHaveBeenCalled();
+  });
+
+  it("persists media on a WEBCHAT reply and publishes the mediaUrl", async () => {
+    mocks.convFindFirst.mockResolvedValue({
+      id: "c1",
+      channel: "WEBCHAT",
+      channelUserId: "sess-9",
+      contact: { id: "ct1", phoneNumber: "webchat:sess-9", optedOut: false },
+    });
+    await sendConversationReply({
+      tenantId: "t1",
+      conversationId: "c1",
+      body: "",
+      mediaUrl: "https://cdn.example.com/pic.jpg",
+      mediaType: "image",
+    });
+    expect(mocks.sendWhatsAppMedia).not.toHaveBeenCalled();
+    expect(mocks.msgCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ mediaUrl: "https://cdn.example.com/pic.jpg" }),
+      }),
+    );
+    expect(mocks.publishWebchatMessage).toHaveBeenCalledWith(
+      "t1",
+      "sess-9",
+      expect.objectContaining({ mediaUrl: "https://cdn.example.com/pic.jpg" }),
+    );
   });
 
   it("persists a WEBCHAT reply without a WhatsApp send or wallet debit", async () => {

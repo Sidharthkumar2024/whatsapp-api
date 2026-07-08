@@ -76,9 +76,16 @@ function decodeCursor(raw: string): ConversationCursor | null {
   }
 }
 
-const replySchema = z.object({
-  body: z.string().min(1).max(4096),
-});
+const replySchema = z
+  .object({
+    body: z.string().max(4096).optional().default(""),
+    mediaUrl: z.string().url().max(2000).optional(),
+    mediaType: z.enum(["image", "video", "document"]).optional(),
+  })
+  // Either text or media must be present.
+  .refine((b) => b.body.trim().length > 0 || !!b.mediaUrl, {
+    message: "Provide a message body or a media attachment.",
+  });
 
 router.get(
   "/",
@@ -508,6 +515,8 @@ router.post(
         tenantId: req.tenantId!,
         conversationId: req.params.id,
         body: body.body,
+        mediaUrl: body.mediaUrl,
+        mediaType: body.mediaType,
         actorUserId: req.userId,
         reason: "Inbox reply",
         // Preserve this path's prior behavior: the inbox reply did not run the
@@ -559,6 +568,7 @@ router.post(
         messageId: message.id,
         contactId: conversation.contactId,
         content: body.body,
+        mediaUrl: body.mediaUrl ?? null,
         agentId: req.userId,
         createdAt: message.createdAt.toISOString(),
       };

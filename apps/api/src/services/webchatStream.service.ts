@@ -16,6 +16,7 @@ export interface WebchatStreamMessage {
   id: string;
   from: "visitor" | "business";
   text: string;
+  mediaUrl?: string | null;
   at: string | Date;
 }
 

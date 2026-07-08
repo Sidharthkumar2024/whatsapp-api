@@ -106,14 +106,22 @@ export function buildWebchatWidgetJs(
   bubble("business", CFG.greeting);
 
   function style(el, o){ for (var k in o) el.style[k] = o[k]; }
-  function bubble(from, text){
-    var b = document.createElement("div");
-    b.textContent = text;
+  function bubble(from, text, mediaUrl){
     var mine = from === "visitor";
+    var b = document.createElement("div");
     style(b, {maxWidth:"78%",margin:"6px 0",padding:"8px 12px",borderRadius:"12px",
       whiteSpace:"pre-wrap",wordBreak:"break-word",
       background: mine ? CFG.color : "#fff", color: mine ? "#fff" : "#0f172a",
       marginLeft: mine ? "auto" : "0", border: mine ? "none" : "1px solid #e2e8f0"});
+    if (mediaUrl){
+      var img = document.createElement("img");
+      img.src = mediaUrl; img.alt = "attachment"; img.loading = "lazy";
+      style(img, {maxWidth:"100%",borderRadius:"8px",display:"block"});
+      b.appendChild(img);
+      if (text){ var cap = document.createElement("div"); cap.textContent = text; cap.style.marginTop = "6px"; b.appendChild(cap); }
+    } else {
+      b.textContent = text;
+    }
     log.appendChild(b); log.scrollTop = log.scrollHeight;
   }
 
@@ -141,7 +149,7 @@ export function buildWebchatWidgetJs(
     if (!m.id || seen[m.id]) return;
     seen[m.id] = 1; if (m.at) since = m.at;
     hideTyping();
-    bubble(m.from, m.text);
+    bubble(m.from, m.text, m.mediaUrl);
   }
 
   function fetchMessages(){
