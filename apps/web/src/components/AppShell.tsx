@@ -584,6 +584,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["SUPER_ADMIN"],
       },
       {
+        href: "/platform-settings",
+        label: "Platform Settings",
+        icon: Settings,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
         href: "/recharge-requests",
         label: "Recharge requests",
         icon: WalletCards,

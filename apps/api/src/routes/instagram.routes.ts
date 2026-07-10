@@ -28,8 +28,12 @@ const router = Router();
 
 // --- PUBLIC webhook (Meta calls this; no auth) ---
 // Verification handshake: echo hub.challenge when the verify token matches.
-router.get("/webhook", (req, res) => {
-  const verifyToken = process.env.IG_VERIFY_TOKEN || process.env.META_WEBHOOK_VERIFY_TOKEN;
+router.get("/webhook", async (req, res) => {
+  const { getMetaWebhookVerifyToken } = await import(
+    "../services/platformSettings.service"
+  );
+  const verifyToken =
+    process.env.IG_VERIFY_TOKEN || (await getMetaWebhookVerifyToken());
   if (req.query["hub.mode"] === "subscribe" && req.query["hub.verify_token"] === verifyToken) {
     res.status(200).send(String(req.query["hub.challenge"] ?? ""));
     return;

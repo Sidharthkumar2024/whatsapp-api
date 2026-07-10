@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import { prisma } from "@nexaflow/db";
 import { buildLowBalanceEmail, sendEmail } from "./email.service";
+import { getWebUrl } from "./platformSettings.service";
 import {
   getQueueConnection,
   getWalletReconciliationQueue,
@@ -128,6 +129,7 @@ export async function scanLowBalanceAlerts(): Promise<{
             balanceCredits: w.balanceCredits,
             threshold: w.lowBalanceThreshold,
             isEmpty: result.isEmpty,
+            appUrl: await getWebUrl(),
           }),
         );
         sent += 1;

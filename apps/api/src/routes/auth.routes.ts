@@ -32,6 +32,7 @@ import {
   buildVerifyEmailEmail,
   buildWelcomeEmail,
 } from "../services/email.service";
+import { getWebUrl } from "../services/platformSettings.service";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import {
   gateTwoFactor,
@@ -716,6 +717,7 @@ router.post(
                 to: user.email,
                 recipientName: user.name?.split(" ")[0] || "there",
                 tenantName: user.tenant.name,
+                appUrl: await getWebUrl(),
               }),
             );
           }

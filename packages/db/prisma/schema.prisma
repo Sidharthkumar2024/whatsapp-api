@@ -5401,3 +5401,30 @@ model OrderItem {
 
   @@index([orderId])
 }
+
+// =====================================================================
+// Platform settings (T-050) — a single admin-configurable row so a fresh
+// install is set up from the SuperAdmin panel instead of hardcoded env.
+// Holds the platform domain (web/api URLs used in emails, links, embeds)
+// and the Meta APP-level credentials for WhatsApp Embedded Signup +
+// webhook verification. Per-tenant WABA tokens stay on the Tenant row.
+// Resolver reads this first, then env, then a neutral default.
+// =====================================================================
+model PlatformSetting {
+  // Fixed id — there is only ever one row (see PLATFORM_SETTING_ID).
+  id String @id
+
+  // Platform domain.
+  webUrl String?
+  apiUrl String?
+
+  // Meta app-level credentials (WhatsApp Embedded Signup + webhooks).
+  metaAppId              String?
+  metaConfigId           String? // Embedded Signup configuration id
+  metaWebhookVerifyToken String?
+  // App secret, envelope-encrypted (tokenCrypto). Never returned raw.
+  metaAppSecretCiphertext String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

@@ -10,9 +10,12 @@ import {
 
 const router = Router();
 
-router.get("/webhook", (req: Request, res: Response) => {
+router.get("/webhook", async (req: Request, res: Response) => {
+  const { getMetaWebhookVerifyToken } = await import(
+    "../services/platformSettings.service"
+  );
   const verifyToken =
-    process.env.FB_VERIFY_TOKEN || process.env.META_WEBHOOK_VERIFY_TOKEN;
+    process.env.FB_VERIFY_TOKEN || (await getMetaWebhookVerifyToken());
   if (
     req.query["hub.mode"] === "subscribe" &&
     req.query["hub.verify_token"] === verifyToken

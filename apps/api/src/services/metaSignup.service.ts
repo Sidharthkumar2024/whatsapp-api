@@ -63,9 +63,10 @@ function tokenPreview(token: string): string {
   return `${token.slice(0, 6)}…${token.slice(-4)}`;
 }
 
-function requireMetaAppCreds(): { appId: string; appSecret: string } {
-  const appId = process.env.META_APP_ID;
-  const appSecret = process.env.META_APP_SECRET;
+async function requireMetaAppCreds(): Promise<{ appId: string; appSecret: string }> {
+  // Platform Settings (admin panel) first, then env (T-050).
+  const { getMetaAppCredentials } = await import("./platformSettings.service");
+  const { appId, appSecret } = await getMetaAppCredentials();
   if (
     !appId ||
     !appSecret ||
@@ -75,7 +76,7 @@ function requireMetaAppCreds(): { appId: string; appSecret: string } {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Meta Embedded Signup is not configured. Set META_APP_ID and META_APP_SECRET on the API server.",
+      "Meta Embedded Signup is not configured. Set the Meta App ID + App Secret in Platform Settings (or META_APP_ID / META_APP_SECRET env).",
     );
   }
   return { appId, appSecret };
@@ -93,7 +94,7 @@ export async function exchangeMetaCodeForToken(args: {
   code: string;
   redirectUri?: string;
 }): Promise<{ accessToken: string; expiresAt: Date | null }> {
-  const { appId, appSecret } = requireMetaAppCreds();
+  const { appId, appSecret } = await requireMetaAppCreds();
   const params = new URLSearchParams({
     client_id: appId,
     client_secret: appSecret,

@@ -620,6 +620,8 @@ async function notifyAgentDisabled(input: {
   // Lazy import to avoid the circular dep — emails service doesn't pull
   // in aiAgent service, but importing at top would create the cycle.
   const { sendEmail, buildAgentDisabledEmail } = await import("./email.service");
+  const { getWebUrl } = await import("./platformSettings.service");
+  const appUrl = await getWebUrl();
   const tenant = await prisma.tenant.findUnique({
     where: { id: input.tenantId },
     select: { name: true },
@@ -642,6 +644,7 @@ async function notifyAgentDisabled(input: {
         tenantName: tenant.name,
         agentName: input.agentName,
         reason: input.reason,
+        appUrl,
       }),
     );
   }

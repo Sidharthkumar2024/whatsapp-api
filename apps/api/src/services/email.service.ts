@@ -283,7 +283,10 @@ export function buildVerifyEmailEmail(
 // when to fire — usually a service or worker that detected the event.
 // ---------------------------------------------------------------------------
 
-const APP_URL = process.env.WEB_URL ?? "https://medscrub.in";
+// Neutral fallback only — the real value comes from the caller via
+// opts.appUrl (resolved from platform settings → WEB_URL env). No
+// tenant/brand-specific domain is hardcoded here (T-050).
+const DEFAULT_APP_URL = process.env.WEB_URL ?? "http://localhost:3000";
 
 function fmtCredits(n: number): string {
   return n.toLocaleString("en-US");
@@ -297,8 +300,10 @@ export function buildWelcomeEmail(opts: {
   to: string;
   recipientName: string;
   tenantName: string;
+  appUrl?: string;
 }): EmailPayload {
   const { to, recipientName, tenantName } = opts;
+  const APP_URL = opts.appUrl ?? DEFAULT_APP_URL;
   return {
     to,
     subject: "Welcome to NexaFlow AI 👋",
@@ -332,9 +337,11 @@ export function buildLowBalanceEmail(opts: {
   balanceCredits: number;
   threshold: number;
   isEmpty: boolean;
+  appUrl?: string;
 }): EmailPayload {
   const { to, recipientName, tenantName, balanceCredits, threshold, isEmpty } =
     opts;
+  const APP_URL = opts.appUrl ?? DEFAULT_APP_URL;
   const urgency = isEmpty
     ? "Sending is blocked until you recharge"
     : `You'll hit zero soon at the current send rate`;
@@ -374,8 +381,10 @@ export function buildAgentDisabledEmail(opts: {
   tenantName: string;
   agentName: string;
   reason: string;
+  appUrl?: string;
 }): EmailPayload {
   const { to, recipientName, tenantName, agentName, reason } = opts;
+  const APP_URL = opts.appUrl ?? DEFAULT_APP_URL;
   return {
     to,
     subject: `[${tenantName}] AI agent "${agentName}" is disabled`,
