@@ -50,7 +50,8 @@ RUN cd apps/api && npx tsc
 FROM node:20-alpine AS runtime
 WORKDIR /app
 
-RUN apk add --no-cache libc6-compat openssl
+# DejaVu provides deterministic glyphs for server-rendered branded post text.
+RUN apk add --no-cache libc6-compat openssl font-dejavu
 
 ENV NODE_ENV=production
 ENV PORT=3001

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   buildGoogleBusinessProfileOAuthUrl,
+  buildGoogleLocalPostBody,
   buildGoogleReviewResourceName,
   mapGoogleStarRating,
   normalizeGoogleLocation,
@@ -100,5 +101,47 @@ describe("Google Business Profile normalizers", () => {
     ).toBe("accounts/123/locations/987/reviews/review-abc");
     expect(buildGoogleReviewResourceName("locations/987", "review-abc")).toBeNull();
     expect(buildGoogleReviewResourceName("accounts/123/locations/987", "")).toBeNull();
+  });
+});
+
+describe("Google local post payload", () => {
+  it("sends exactly one hosted branded image and one native URL CTA", () => {
+    expect(
+      buildGoogleLocalPostBody({
+        summary: "New season, new look.",
+        mediaUrl: "https://media.example.com/gmb/post.png",
+        callToActionType: "BOOK",
+        callToActionUrl: "https://cutz.example.com/book",
+      }),
+    ).toEqual({
+      languageCode: "en-US",
+      topicType: "STANDARD",
+      summary: "New season, new look.",
+      media: [
+        {
+          mediaFormat: "PHOTO",
+          sourceUrl: "https://media.example.com/gmb/post.png",
+        },
+      ],
+      callToAction: {
+        actionType: "BOOK",
+        url: "https://cutz.example.com/book",
+      },
+    });
+  });
+
+  it("emits CALL without a URL and omits absent media", () => {
+    expect(
+      buildGoogleLocalPostBody({
+        summary: "Call us today.",
+        callToActionType: "CALL",
+        callToActionUrl: null,
+      }),
+    ).toEqual({
+      languageCode: "en-US",
+      topicType: "STANDARD",
+      summary: "Call us today.",
+      callToAction: { actionType: "CALL" },
+    });
   });
 });

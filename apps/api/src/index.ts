@@ -123,6 +123,7 @@ import adminLanguagesRoutes from "./routes/admin-languages.routes";
 import adminPartnerOverviewRoutes from "./routes/admin-partner-overview.routes";
 import adminPlanPricingRoutes from "./routes/admin-plan-pricing.routes";
 import adminGoogleConfigRoutes from "./routes/admin-google-config.routes";
+import adminStorageConfigRoutes from "./routes/admin-storage-config.routes";
 import adminGoogleLoginRoutes from "./routes/admin-google-login.routes";
 import googleAuthRoutes from "./routes/google-auth.routes";
 import connectedAccountsRoutes from "./routes/connected-accounts.routes";
@@ -131,6 +132,10 @@ import adminSmtpRoutes from "./routes/admin-smtp.routes";
 import adminAiTemplateCategoriesRoutes from "./routes/admin-ai-template-categories.routes";
 import adminAiRoutingRoutes from "./routes/admin-ai-routing.routes";
 import { primeGoogleOAuthCache } from "./services/googleOAuthConfig.service";
+import {
+  primeObjectStorageCache,
+  registerObjectStorageResolver,
+} from "./services/objectStorageConfig.service";
 import currencySettingsRoutes from "./routes/currency-settings.routes";
 import languageSettingsRoutes from "./routes/language-settings.routes";
 import numberMigrationsRoutes from "./routes/number-migrations.routes";
@@ -480,6 +485,7 @@ app.use("/api/v1/admin/ai-prompts", adminAiPromptsRoutes);
 app.use("/api/v1/admin/partner-overview", adminPartnerOverviewRoutes);
 app.use("/api/v1/admin/plan-pricing", adminPlanPricingRoutes);
 app.use("/api/v1/admin/google-config", adminGoogleConfigRoutes);
+app.use("/api/v1/admin/storage-config", adminStorageConfigRoutes);
 app.use("/api/v1/admin/google-login-config", adminGoogleLoginRoutes);
 app.use("/api/v1/admin/smtp-config", adminSmtpRoutes);
 app.use("/api/v1/admin/ai-template-categories", adminAiTemplateCategoriesRoutes);
@@ -487,6 +493,10 @@ app.use("/api/v1/admin/ai-routing", adminAiRoutingRoutes);
 // Best-effort: warm the Google OAuth config cache so gmbGoogle prefers stored
 // creds over env. Never blocks startup (falls back to env on failure).
 void primeGoogleOAuthCache();
+// Register the storage resolver first (so uploads prefer DB config even before
+// the async prime finishes), then warm the cache from the DB.
+registerObjectStorageResolver();
+void primeObjectStorageCache();
 app.use("/api/v1/admin/languages", adminLanguagesRoutes);
 app.use("/api/v1/currency-settings", currencySettingsRoutes);
 app.use("/api/v1/language-settings", languageSettingsRoutes);

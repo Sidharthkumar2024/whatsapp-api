@@ -1,5 +1,6 @@
 import { prisma, GmbPostStatus } from "@nexaflow/db";
 import { createGoogleLocalPost } from "./gmbGoogle.service";
+import { ensureBrandedPostMedia } from "./gmbBrandedImage.service";
 
 // =====================================================================
 // AdGrowly GMB — Scheduled-post publisher (planning PDF §3 Post Scheduler).
@@ -47,7 +48,14 @@ export interface PublishResult {
 export async function publishDuePosts(tenantId: string, now: Date = new Date()): Promise<PublishResult> {
   const due = await prisma.gmbPost.findMany({
     where: { tenantId, status: GmbPostStatus.SCHEDULED, scheduledAt: { lte: now } },
-    select: { id: true, summary: true, callToActionType: true, callToActionUrl: true, locationLabel: true },
+    select: {
+      id: true,
+      summary: true,
+      mediaUrl: true,
+      callToActionType: true,
+      callToActionUrl: true,
+      locationLabel: true,
+    },
   });
   if (due.length === 0) return { published: 0, live: 0, localOnly: 0, failed: 0, ids: [] };
 
@@ -66,24 +74,30 @@ export async function publishDuePosts(tenantId: string, now: Date = new Date()):
 
     if (location?.placeId && location.secretId) {
       try {
+        // Preserve a user-supplied image. Otherwise snapshot the current
+        // tenant BrandKit into one hosted PNG and persist it before calling
+        // Google, so retries reuse the same stable URL.
+        const mediaUrl =
+          post.mediaUrl ?? (await ensureBrandedPostMedia(tenantId, post.id));
         await createGoogleLocalPost({
           tenantId,
           locationId: location.id,
           locationResourceName: location.placeId,
           secretId: location.secretId,
           summary: post.summary,
+          mediaUrl,
           callToActionType: post.callToActionType,
           callToActionUrl: post.callToActionUrl,
         });
-        await prisma.gmbPost.update({
-          where: { id: post.id },
+        await prisma.gmbPost.updateMany({
+          where: { id: post.id, tenantId },
           data: { status: GmbPostStatus.PUBLISHED, publishedAt: now, error: null },
         });
         live += 1;
         ids.push(post.id);
       } catch (e) {
-        await prisma.gmbPost.update({
-          where: { id: post.id },
+        await prisma.gmbPost.updateMany({
+          where: { id: post.id, tenantId },
           data: {
             status: GmbPostStatus.FAILED,
             error: (e instanceof Error ? e.message : "Google publish failed.").slice(0, 500),
@@ -95,8 +109,8 @@ export async function publishDuePosts(tenantId: string, now: Date = new Date()):
     }
 
     // No connected location — record the post as published locally.
-    await prisma.gmbPost.update({
-      where: { id: post.id },
+    await prisma.gmbPost.updateMany({
+      where: { id: post.id, tenantId },
       data: { status: GmbPostStatus.PUBLISHED, publishedAt: now, error: null },
     });
     localOnly += 1;

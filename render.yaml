@@ -107,6 +107,23 @@ services:
         sync: false
       - key: SENTRY_TRACES_SAMPLE_RATE
         value: "0.1"
+      # Stable public object hosting used by the GMB branded-image worker.
+      - key: AWS_REGION
+        value: ap-south-1
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_BUCKET_NAME
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_PUBLIC_BASE_URL
+        sync: false
+      - key: S3_FORCE_PATH_STYLE
+        value: "false"
+      - key: GMB_BRANDED_IMAGE_INCLUDE_PHONE
+        value: "false"
 
   # --------------------------------------------------------------------------
   # Workers — BullMQ scan jobs + dispatch (APP_MODE=worker)
@@ -188,6 +205,46 @@ services:
           type: web
           name: nexaflow-api
           envVarKey: SENTRY_DSN
+      - key: AWS_REGION
+        fromService:
+          type: web
+          name: nexaflow-api
+          envVarKey: AWS_REGION
+      - key: AWS_ACCESS_KEY_ID
+        fromService:
+          type: web
+          name: nexaflow-api
+          envVarKey: AWS_ACCESS_KEY_ID
+      - key: AWS_SECRET_ACCESS_KEY
+        fromService:
+          type: web
+          name: nexaflow-api
+          envVarKey: AWS_SECRET_ACCESS_KEY
+      - key: S3_BUCKET_NAME
+        fromService:
+          type: web
+          name: nexaflow-api
+          envVarKey: S3_BUCKET_NAME
+      - key: S3_ENDPOINT
+        fromService:
+          type: web
+          name: nexaflow-api
+          envVarKey: S3_ENDPOINT
+      - key: S3_PUBLIC_BASE_URL
+        fromService:
+          type: web
+          name: nexaflow-api
+          envVarKey: S3_PUBLIC_BASE_URL
+      - key: S3_FORCE_PATH_STYLE
+        fromService:
+          type: web
+          name: nexaflow-api
+          envVarKey: S3_FORCE_PATH_STYLE
+      - key: GMB_BRANDED_IMAGE_INCLUDE_PHONE
+        fromService:
+          type: web
+          name: nexaflow-api
+          envVarKey: GMB_BRANDED_IMAGE_INCLUDE_PHONE
 
   # --------------------------------------------------------------------------
   # Redis (Key Value) — shared by API + worker

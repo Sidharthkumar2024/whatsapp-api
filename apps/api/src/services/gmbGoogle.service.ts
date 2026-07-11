@@ -940,19 +940,45 @@ export async function updateGoogleReviewReply(input: {
 
 /**
  * Create a Google Business Profile local post. The location's stored resource
- * name ("accounts/…/locations/…") anchors the call; CTA is included only when
- * both an action type and a URL exist (CALL-style CTAs without URLs are
- * dropped rather than rejected). Used by the scheduled-post publisher.
+ * name ("accounts/…/locations/…") anchors the call. Google requires CALL to
+ * omit its URL; other CTA types require one. A single public image is sent to
+ * match NexaFlow's one-branded-image product constraint.
  */
-export async function createGoogleLocalPost(input: {
+export interface GoogleLocalPostInput {
   tenantId: string;
   locationId: string;
   locationResourceName: string;
   secretId: string;
   summary: string;
+  mediaUrl?: string | null;
   callToActionType?: string | null;
   callToActionUrl?: string | null;
-}) {
+}
+
+export function buildGoogleLocalPostBody(
+  input: Pick<
+    GoogleLocalPostInput,
+    "summary" | "mediaUrl" | "callToActionType" | "callToActionUrl"
+  >,
+) {
+  const callToAction =
+    input.callToActionType === "CALL"
+      ? { actionType: "CALL" }
+      : input.callToActionType && input.callToActionUrl
+        ? { actionType: input.callToActionType, url: input.callToActionUrl }
+        : null;
+  return {
+    languageCode: "en-US",
+    topicType: "STANDARD",
+    summary: input.summary,
+    ...(input.mediaUrl
+      ? { media: [{ mediaFormat: "PHOTO", sourceUrl: input.mediaUrl }] }
+      : {}),
+    ...(callToAction ? { callToAction } : {}),
+  };
+}
+
+export async function createGoogleLocalPost(input: GoogleLocalPostInput) {
   const body = await googleJson<{ name?: string; state?: string; createTime?: string }>({
     tenantId: input.tenantId,
     locationId: input.locationId,
@@ -960,14 +986,7 @@ export async function createGoogleLocalPost(input: {
     operation: "GBP_CREATE_LOCAL_POST",
     method: "POST",
     url: `${MY_BUSINESS_BASE}/${input.locationResourceName}/localPosts`,
-    body: {
-      languageCode: "en",
-      topicType: "STANDARD",
-      summary: input.summary,
-      ...(input.callToActionType && input.callToActionUrl
-        ? { callToAction: { actionType: input.callToActionType, url: input.callToActionUrl } }
-        : {}),
-    },
+    body: buildGoogleLocalPostBody(input),
   });
   return {
     name: body.name ?? null,

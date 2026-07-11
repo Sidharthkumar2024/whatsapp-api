@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.16.0",
+    "@aws-sdk/client-s3": "^3.1085.0",
     "@prisma/client": "^5.1.0",
     "@sentry/node": "^8.0.0",
     "@socket.io/redis-adapter": "^8.3.0",
@@ -41,6 +42,7 @@
     "prom-client": "^15.1.0",
     "qrcode": "^1.5.4",
     "redis": "^4.6.0",
+    "sharp": "^0.35.3",
     "socket.io": "^4.7.0",
     "zod": "^3.22.0"
   },

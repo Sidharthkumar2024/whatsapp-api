@@ -4698,6 +4698,28 @@ model GoogleOAuthConfig {
   updatedAt       DateTime @updatedAt
 }
 
+// SuperAdmin "Object Storage — S3/R2 Configuration". Single platform-level row
+// for the public asset bucket used to host branded GMB post images (and any
+// future channel media). The secret access key is envelope-encrypted at rest
+// and never returned raw. A sync in-memory cache lets the storage lib prefer
+// these values (when enabled) over environment variables.
+model ObjectStorageConfig {
+  id                    String  @id @default(cuid())
+  bucket                String  @default("")
+  region                String  @default("")
+  endpoint              String? // S3-compatible endpoint (e.g. Cloudflare R2); blank = AWS S3
+  publicBaseUrl         String  @default("") // stable public HTTPS CDN/origin for delivery
+  forcePathStyle        Boolean @default(false)
+  accessKeyId           String  @default("")
+  secretAccessKeyCipher String?
+  secretAccessKeyLast4  String?
+  enabled               Boolean @default(false)
+
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
 // SuperAdmin "Sign in with Google" (SSO login) credentials — independent of
 // the GMB GoogleOAuthConfig above. The client secret is envelope-encrypted at
 // rest; allowedDomains (optional CSV) restricts which email domains may sign in.

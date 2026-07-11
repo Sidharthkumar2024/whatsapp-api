@@ -4,8 +4,8 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 // =====================================================================
 // Brand kit — the logo / phone / website / colors used to compose branded GMB
 // post designs. One kit per tenant. Pure helpers (palette presets, hex
-// validation, design-spec builder) are unit-tested; a later slice rasterizes
-// the design + hosts it as the post's mediaUrl.
+// validation, design-spec builder) are shared by the live preview contract and
+// the server-side rasterizer that hosts the post's final mediaUrl.
 // =====================================================================
 
 export interface BrandKitPublic {
@@ -56,8 +56,10 @@ export function toPublicBrandKit(row: BrandKitRow | null): BrandKitPublic {
     logoUrl: row.logoUrl,
     phone: row.phone,
     website: row.website,
-    primaryColor: row.primaryColor,
-    secondaryColor: row.secondaryColor,
+    // Revalidate values read from storage too. This keeps the SVG renderer
+    // safe if a legacy/imported row bypassed today's route validation.
+    primaryColor: normalizeHex(row.primaryColor, DEFAULTS.primaryColor),
+    secondaryColor: normalizeHex(row.secondaryColor, DEFAULTS.secondaryColor),
   };
 }
 
@@ -102,6 +104,7 @@ function clampUrl(raw: unknown): string | null {
 }
 
 export interface BrandedDesignSpec {
+  businessName: string | null;
   caption: string;
   logoUrl: string | null;
   phone: string | null;
@@ -128,9 +131,14 @@ const CTA_LABELS: Record<string, string> = {
  */
 export function buildBrandedDesign(
   kit: BrandKitPublic,
-  post: { caption: string; callToActionType?: string | null },
+  post: {
+    caption: string;
+    callToActionType?: string | null;
+    businessName?: string | null;
+  },
 ): BrandedDesignSpec {
   return {
+    businessName: post.businessName?.trim() || null,
     caption: post.caption,
     logoUrl: kit.logoUrl,
     phone: kit.phone,
