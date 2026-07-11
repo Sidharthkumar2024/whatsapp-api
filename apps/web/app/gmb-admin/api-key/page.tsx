@@ -6,6 +6,7 @@ import { DashboardShell } from "../../../src/components/DashboardShell";
 import { GmbAdminConsole } from "../../../src/components/GmbAdminConsole";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { API_BASE, api, ApiClientError, tokenStore } from "../../../src/lib/api";
+import { resolveApiBase } from "../../../src/lib/apiBase";
 
 interface ApiKeyItem {
   id: string;
@@ -45,7 +46,7 @@ function formatDate(value: string | null): string {
 }
 
 function apiBaseForDisplay(): string {
-  return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+  return resolveApiBase();
 }
 
 function sampleCurl(baseUrl: string): string {

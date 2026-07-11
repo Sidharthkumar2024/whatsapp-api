@@ -5,6 +5,7 @@ import { Download, ExternalLink } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { API_BASE, api, ApiClientError, tokenStore } from "../../src/lib/api";
+import { resolveApiBase } from "../../src/lib/apiBase";
 
 interface ApiKeyItem {
   id: string;
@@ -553,7 +554,7 @@ export default function DeveloperPage() {
 }
 
 function apiBaseForDisplay(): string {
-  return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+  return resolveApiBase();
 }
 
 function sampleCurl(baseUrl: string): string {

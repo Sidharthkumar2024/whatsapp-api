@@ -3,9 +3,9 @@ import type {
   AuthTokens,
   AuthUserPublic,
 } from "@nexaflow/shared";
+import { resolveApiBase } from "./apiBase";
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+export const API_BASE = resolveApiBase();
 
 const ACCESS_KEY = "nx_access";
 const REFRESH_KEY = "nx_refresh";

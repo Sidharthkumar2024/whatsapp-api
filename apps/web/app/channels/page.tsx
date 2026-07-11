@@ -11,6 +11,7 @@ import Link from "next/link";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api } from "../../src/lib/api";
+import { resolveApiBase } from "../../src/lib/apiBase";
 
 type Status = "connected" | "not_connected" | "available" | "unknown";
 
@@ -25,7 +26,7 @@ interface ChannelCard {
   configureLabel?: string;
 }
 
-const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+const apiBase = resolveApiBase();
 
 function StatusPill({ status }: { status: Status }) {
   const map: Record<Status, { label: string; cls: string }> = {

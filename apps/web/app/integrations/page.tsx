@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { resolveApiBase } from "../../src/lib/apiBase";
 
 interface Connector {
   provider: string;
@@ -122,8 +123,7 @@ export default function IntegrationsPage() {
   const CRM_PROVIDERS = new Set(["HUBSPOT", "ZOHO_CRM"]);
 
   // Store webhooks point at the API host, not the Next.js origin.
-  const apiBase =
-    process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+  const apiBase = resolveApiBase();
 
   function webhookUrlFor(i: Integration): string | null {
     if (i.provider === "SHOPIFY") {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { api, ApiClientError, tokenStore } from "../lib/api";
+import { resolveApiBase } from "../lib/apiBase";
 
 // useInbox (T-103). WS-first realtime updates with a polling fallback so
 // the page works on any network that blocks WebSocket upgrades. The hook
@@ -32,7 +33,7 @@ interface UseInboxResult<T> {
 }
 
 function getApiBase(): string {
-  return process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+  return resolveApiBase();
 }
 
 export function useInbox<T>({
