@@ -10,9 +10,9 @@
     "dev:api": "DOTENV_CONFIG_PATH=../../.env APP_MODE=api tsx watch src/index.ts",
     "dev:worker": "DOTENV_CONFIG_PATH=../../.env APP_MODE=worker tsx watch src/index.ts",
     "build": "tsc",
-    "start": "DOTENV_CONFIG_PATH=../../.env node dist/index.js",
-    "start:api": "DOTENV_CONFIG_PATH=../../.env APP_MODE=api node dist/index.js",
-    "start:worker": "DOTENV_CONFIG_PATH=../../.env APP_MODE=worker node dist/index.js",
+    "start": "DOTENV_CONFIG_PATH=../../.env tsx src/index.ts",
+    "start:api": "DOTENV_CONFIG_PATH=../../.env APP_MODE=api tsx src/index.ts",
+    "start:worker": "DOTENV_CONFIG_PATH=../../.env APP_MODE=worker tsx src/index.ts",
     "lint": "eslint src --ext .ts",
     "test": "vitest run --passWithNoTests",
     "test:coverage": "vitest run --passWithNoTests --coverage --coverage.reporter=text-summary"
@@ -44,6 +44,7 @@
     "redis": "^4.6.0",
     "sharp": "^0.35.3",
     "socket.io": "^4.7.0",
+    "tsx": "^4.0.0",
     "zod": "^3.22.0"
   },
   "devDependencies": {
@@ -56,7 +57,6 @@
     "@typescript-eslint/parser": "^6.0.0",
     "@vitest/coverage-v8": "^1.6.1",
     "eslint": "^8.52.0",
-    "tsx": "^4.0.0",
     "typescript": "^5.2.0",
     "vitest": "^1.0.0"
   }
