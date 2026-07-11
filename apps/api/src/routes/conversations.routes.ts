@@ -13,6 +13,7 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { sendConversationReply } from "../services/conversationSend.service";
+import { sendFormMessage } from "../services/whatsappFormSend.service";
 import { publishWebchatTyping } from "../services/webchatStream.service";
 import {
   requestPaymentInConversation,
@@ -288,6 +289,50 @@ router.post(
         resource: "Message",
         resourceId: message.id,
         newValues: { conversationId: req.params.id, metaMessageId },
+        ...extractRequestMeta(req),
+      });
+
+      res.status(201).json({ success: true, data: message });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Send a published WhatsApp Form into this conversation as an interactive
+// message. Gated by CONVERSATION_REPLY like the text-reply path above.
+const sendFormSchema = z.object({ formId: z.string().min(1) });
+
+router.post(
+  "/:id/send-form",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { formId } = sendFormSchema.parse(req.body);
+      const { message } = await sendFormMessage({
+        tenantId: req.tenantId!,
+        formId,
+        conversationId: req.params.id,
+        actorUserId: req.userId,
+        reason: `Conversation form send ${req.params.id}`,
+      });
+
+      try {
+        emitToConversation(req.tenantId!, req.params.id, "message:sent", {
+          conversationId: req.params.id,
+          message,
+        });
+      } catch {
+        // Realtime is best-effort; the message is already persisted.
+      }
+
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "Message",
+        resourceId: message.id,
+        newValues: { conversationId: req.params.id, formId },
         ...extractRequestMeta(req),
       });
 

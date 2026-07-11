@@ -28,7 +28,8 @@ type WebhookEvent =
   | "CAMPAIGN_COMPLETED"
   | "CONVERSATION_ASSIGNED"
   | "APPOINTMENT_BOOKED"
-  | "TOKEN_EXPIRING";
+  | "TOKEN_EXPIRING"
+  | "FORM_SUBMITTED";
 
 interface DeliveryAttempt {
   ok: boolean;

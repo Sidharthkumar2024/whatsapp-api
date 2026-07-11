@@ -91,6 +91,10 @@ export default function InboxPage() {
     },
   );
   const [sending, setSending] = useState<Record<string, boolean>>({});
+  /** Published, sendable forms (loaded once); and the conversation whose form
+   *  picker menu is open. */
+  const [sendableForms, setSendableForms] = useState<Array<{ id: string; name: string }>>([]);
+  const [formMenuFor, setFormMenuFor] = useState<string | null>(null);
   const [sentiments, setSentiments] = useState<Record<string, Sentiment>>({});
   const [analyzing, setAnalyzing] = useState<Record<string, boolean>>({});
   const [suggestions, setSuggestions] = useState<Record<string, ReplySuggestion[]>>({});
@@ -199,6 +203,17 @@ export default function InboxPage() {
         .get<CannedReply[]>("/api/v1/canned-replies")
         .then(setCannedReplies)
         .catch(() => setCannedReplies([]));
+      // Sendable forms for the composer's "Form" button: published + synced to Meta.
+      api
+        .get<Array<{ id: string; name: string; status: string; metaFlowId?: string | null }>>(
+          "/api/v1/whatsapp-forms",
+        )
+        .then((fs) =>
+          setSendableForms(
+            fs.filter((f) => f.status === "PUBLISHED" && f.metaFlowId).map((f) => ({ id: f.id, name: f.name })),
+          ),
+        )
+        .catch(() => setSendableForms([]));
     }
   }, [user]);
 
@@ -314,6 +329,21 @@ export default function InboxPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to send image");
+    } finally {
+      setSending((c) => ({ ...c, [conversationId]: false }));
+    }
+  }
+
+  // Send a published WhatsApp Form into the conversation as an interactive message.
+  async function sendForm(conversationId: string, formId: string) {
+    setFormMenuFor(null);
+    setSending((c) => ({ ...c, [conversationId]: true }));
+    setErr(null);
+    try {
+      await api.post(`/api/v1/conversations/${conversationId}/send-form`, { formId });
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Failed to send form");
     } finally {
       setSending((c) => ({ ...c, [conversationId]: false }));
     }
@@ -898,6 +928,36 @@ export default function InboxPage() {
                 >
                   🖼️
                 </button>
+                {sendableForms.length > 0 && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setFormMenuFor((v) => (v === c.id ? null : c.id))}
+                      disabled={sending[c.id]}
+                      title="Send a WhatsApp form"
+                      className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      📋
+                    </button>
+                    {formMenuFor === c.id && (
+                      <div className="absolute bottom-full right-0 z-10 mb-1 w-56 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
+                        <p className="px-3 py-1 text-[11px] uppercase tracking-wide text-slate-400">
+                          Send a form
+                        </p>
+                        {sendableForms.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => sendForm(c.id, f.id)}
+                            className="block w-full truncate px-3 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50"
+                          >
+                            {f.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <button
                   type="submit"
                   disabled={sending[c.id] || !(drafts[c.id] ?? "").trim()}

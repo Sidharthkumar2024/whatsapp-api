@@ -24,11 +24,32 @@ describe("buildGmbCaption", () => {
     expect(c.callToActionType).toBe("LEARN_MORE");
   });
 
-  it("adds an emoji only in playful tone", () => {
-    const plain = buildGmbCaption({ businessName: "Acme", type: GmbPostType.OFFER, topic: "x" });
+  it("professional and friendly tones produce genuinely different copy", () => {
+    const pro = buildGmbCaption({ businessName: "Acme", type: GmbPostType.OFFER, topic: "x", tone: "professional" });
+    const friendly = buildGmbCaption({ businessName: "Acme", type: GmbPostType.OFFER, topic: "x", tone: "friendly" });
+    expect(pro.summary).not.toBe(friendly.summary);
+    // friendly is the upbeat, emoji-led voice; professional is measured (no emoji).
+    expect(friendly.summary.startsWith("🎉")).toBe(true);
+    expect(/[🎉📅✨]/u.test(pro.summary)).toBe(false);
+  });
+
+  it("legacy tones normalize (playful→friendly, warm→professional)", () => {
     const playful = buildGmbCaption({ businessName: "Acme", type: GmbPostType.OFFER, topic: "x", tone: "playful" });
-    expect(plain.summary.startsWith("🎉")).toBe(false);
-    expect(playful.summary.startsWith("🎉")).toBe(true);
+    const friendly = buildGmbCaption({ businessName: "Acme", type: GmbPostType.OFFER, topic: "x", tone: "friendly" });
+    expect(playful.summary).toBe(friendly.summary);
+    const warm = buildGmbCaption({ businessName: "Acme", type: GmbPostType.OFFER, topic: "x", tone: "warm" });
+    const pro = buildGmbCaption({ businessName: "Acme", type: GmbPostType.OFFER, topic: "x", tone: "professional" });
+    expect(warm.summary).toBe(pro.summary);
+  });
+
+  it("niche flavor makes copy industry-specific", () => {
+    const salon = buildGmbCaption({ businessName: "Acme", type: GmbPostType.UPDATE, niche: "salon" });
+    const restaurant = buildGmbCaption({ businessName: "Acme", type: GmbPostType.UPDATE, niche: "restaurant" });
+    expect(salon.summary).toContain("stylists");
+    expect(restaurant.summary).toContain("dishes");
+    // Unknown niche falls back to the generic catalog without throwing.
+    const generic = buildGmbCaption({ businessName: "Acme", type: GmbPostType.UPDATE, niche: "does-not-exist" });
+    expect(generic.summary).toContain("Acme");
   });
 
   it("every generated CTA is a valid GMB CTA type", () => {

@@ -6,7 +6,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { GmbLocationSwitcher } from "../../src/components/GmbLocationSwitcher";
 import { useAuth } from "../../src/hooks/useAuth";
+import { useGmbLocation } from "../../src/hooks/useGmbLocation";
 import { api, ApiClientError } from "../../src/lib/api";
 
 const METRIC_FIELDS = [
@@ -76,7 +78,7 @@ const toIso = (d: string) => (d ? new Date(d).toISOString() : undefined);
 
 export default function GmbInsightsPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
-  const [locationId, setLocationId] = useState("");
+  const [locationId] = useGmbLocation();
   const [items, setItems] = useState<Insight[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -103,7 +105,9 @@ export default function GmbInsightsPage() {
 
   useEffect(() => {
     if (user) void refresh();
-  }, [user]);
+    // Reload when the shared location selection changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, locationId]);
 
   async function record(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -158,10 +162,9 @@ export default function GmbInsightsPage() {
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
-      <label className="mb-4 block max-w-md text-sm font-medium text-slate-700">
-        Location ID
-        <input value={locationId} onChange={(e) => setLocationId(e.target.value)} onBlur={() => void refresh()} placeholder="loc_…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-      </label>
+      <div className="mb-4">
+        <GmbLocationSwitcher />
+      </div>
 
       {summary && (
         <div className="mb-6 grid gap-4 sm:grid-cols-4">

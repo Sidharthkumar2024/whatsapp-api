@@ -159,6 +159,26 @@ export interface SendOrderDetailsArgs {
   items: OrderItem[];
 }
 
+export interface SendFlowArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  /** Body text shown above the CTA button that opens the form. */
+  body: string;
+  /** Meta flow id — `WhatsAppForm.metaFlowId` (form must be published). */
+  flowId: string;
+  /** Opaque token echoed back in the nfm_reply submission for correlation. */
+  flowToken: string;
+  /** Label on the button that opens the form (≤ 20 chars). */
+  ctaLabel: string;
+  /** First screen id. Our generator always emits "FORM". */
+  screenId?: string;
+  header?: string;
+  footer?: string;
+  /** "published" (default) or "draft" for testing an unpublished flow. */
+  mode?: "published" | "draft";
+}
+
 /**
  * Stable, provider-agnostic shape returned by every send. Today only the
  * provider's own message id matters; quoted shape leaves room for future
@@ -203,4 +223,5 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendCatalog(args: SendCatalogArgs, ctx?: SendContext): Promise<SendResult>;
   sendMpm(args: SendMpmArgs, ctx?: SendContext): Promise<SendResult>;
   sendOrderDetails(args: SendOrderDetailsArgs, ctx?: SendContext): Promise<SendResult>;
+  sendFlow(args: SendFlowArgs, ctx?: SendContext): Promise<SendResult>;
 }

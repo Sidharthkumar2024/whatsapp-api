@@ -6,7 +6,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { GmbLocationSwitcher } from "../../src/components/GmbLocationSwitcher";
 import { useAuth } from "../../src/hooks/useAuth";
+import { useGmbLocation } from "../../src/hooks/useGmbLocation";
 import { api, ApiClientError } from "../../src/lib/api";
 
 type NapField = "match" | "mismatch" | "na";
@@ -48,7 +50,7 @@ function FieldBadge({ label, state }: { label: string; state: NapField }) {
 
 export default function GmbCitationsPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
-  const [locationId, setLocationId] = useState("");
+  const [locationId] = useGmbLocation();
   const [items, setItems] = useState<Citation[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -59,6 +61,31 @@ export default function GmbCitationsPage() {
   const [napName, setNapName] = useState("");
   const [napAddress, setNapAddress] = useState("");
   const [napPhone, setNapPhone] = useState("");
+  const [scan, setScan] = useState<{ mismatches: { directory: string }[]; missingRecommended: string[]; consistencyScore: number } | null>(null);
+  const [scanning, setScanning] = useState(false);
+
+  async function runScan() {
+    if (!locationId) {
+      setErr("Select a location to scan.");
+      return;
+    }
+    setScanning(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const res = await api.post<{ mismatches: { directory: string }[]; missingRecommended: string[]; consistencyScore: number }>(
+        "/api/v1/gmb/citations/scan",
+        { locationId },
+      );
+      setScan(res);
+      setNotice(`Scan complete — ${Math.round(res.consistencyScore * 100)}% consistent.`);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to scan citations.");
+    } finally {
+      setScanning(false);
+    }
+  }
 
   async function refresh() {
     try {
@@ -77,7 +104,9 @@ export default function GmbCitationsPage() {
 
   useEffect(() => {
     if (user) void refresh();
-  }, [user]);
+    // Reload when the shared location selection changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, locationId]);
 
   async function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -135,10 +164,50 @@ export default function GmbCitationsPage() {
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
-      <label className="mb-4 block max-w-md text-sm font-medium text-slate-700">
-        Location ID
-        <input value={locationId} onChange={(e) => setLocationId(e.target.value)} onBlur={() => void refresh()} placeholder="loc_…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-      </label>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <GmbLocationSwitcher />
+        <button
+          type="button"
+          onClick={() => void runScan()}
+          disabled={scanning}
+          title="Recompute NAP consistency and list directories you're missing"
+          className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          {scanning ? "Scanning…" : "✨ Scan citations"}
+        </button>
+      </div>
+
+      {scan && (
+        <div className="mb-6 grid gap-4 sm:grid-cols-2">
+          <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-sm font-semibold text-slate-900">NAP mismatches ({scan.mismatches.length})</p>
+            {scan.mismatches.length === 0 ? (
+              <p className="mt-1 text-sm text-emerald-600">All tracked listings are consistent. ✓</p>
+            ) : (
+              <ul className="mt-2 space-y-1 text-sm text-slate-600">
+                {scan.mismatches.map((m) => (
+                  <li key={m.directory} className="flex items-center gap-2">
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-red-500" />
+                    {m.directory}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-sm font-semibold text-slate-900">Get listed on ({scan.missingRecommended.length})</p>
+            {scan.missingRecommended.length === 0 ? (
+              <p className="mt-1 text-sm text-emerald-600">You're on every recommended directory. ✓</p>
+            ) : (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {scan.missingRecommended.map((d) => (
+                  <span key={d} className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700">{d}</span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {summary && (
         <div className="mb-6 grid gap-4 sm:grid-cols-4">

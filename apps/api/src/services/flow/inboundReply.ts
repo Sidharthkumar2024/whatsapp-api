@@ -10,6 +10,7 @@ export interface InboundMessageLike {
     type?: string;
     button_reply?: { id: string; title: string };
     list_reply?: { id: string; title: string };
+    nfm_reply?: { name?: string; body?: string; response_json?: string };
   };
   button?: { payload?: string; text?: string };
 }
@@ -20,6 +21,16 @@ export function extractInboundReply(msg: InboundMessageLike): {
   /** Human-readable content for the message log. */
   inboundBody: string;
 } {
+  // A WhatsApp Flow (form) submission is handled by the dedicated
+  // form-response path (correlated on flow_token). It must NOT trigger keyword
+  // flows or resume a generic WAIT_FOR_REPLY, so flowReplyText stays undefined.
+  if (msg.interactive?.nfm_reply) {
+    return {
+      flowReplyText: undefined,
+      inboundBody: msg.interactive.nfm_reply.body || "[form reply]",
+    };
+  }
+
   const interactiveReply =
     msg.interactive?.button_reply ?? msg.interactive?.list_reply;
   const replyId = interactiveReply?.id ?? msg.button?.payload;

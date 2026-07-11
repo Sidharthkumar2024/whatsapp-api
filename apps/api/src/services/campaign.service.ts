@@ -28,6 +28,7 @@ import {
 interface CampaignAudience {
   contactIds?: string[];
   tags?: string[];
+  groupIds?: string[]; // saved ContactGroups to broadcast to
   filterSpec?: SegmentFilterSpec;
   numbers?: string[]; // broadcast: raw recipient numbers (CSV upload)
   optedOut?: false;
@@ -80,6 +81,17 @@ async function resolveAudience(
     return resolved;
   }
 
+  // Group targeting: expand saved ContactGroups into their member contact ids
+  // and union with any explicit contactIds.
+  const idSet = new Set(audience.contactIds ?? []);
+  if (audience.groupIds?.length) {
+    const members = await prisma.contactGroupMember.findMany({
+      where: { tenantId, groupId: { in: audience.groupIds } },
+      select: { contactId: true },
+    });
+    for (const m of members) idSet.add(m.contactId);
+  }
+
   // Omnichannel guard: WhatsApp broadcasts target WhatsApp contacts only
   // (webchat/IG/FB contacts carry synthetic phones).
   const where: Record<string, unknown> = {
@@ -87,12 +99,90 @@ async function resolveAudience(
     optedOut: false,
     channel: ConversationChannel.WHATSAPP,
   };
-  if (audience.contactIds?.length) where.id = { in: audience.contactIds };
+  if (idSet.size) where.id = { in: [...idSet] };
   if (audience.tags?.length) where.tags = { hasSome: audience.tags };
   return prisma.contact.findMany({
     where,
     select: { id: true, phoneNumber: true },
   });
+}
+
+// Broadcast auto-retry: failed recipients are re-sent once, RETRY_DELAY_MS
+// after the run. One automatic pass keeps transient failures (a bad number
+// format, a brief provider blip) from silently dropping recipients, without
+// hammering permanently-invalid numbers.
+const MAX_AUTO_RETRIES = 1;
+const RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
+
+interface CampaignForRecord {
+  id: string;
+  tenantId: string;
+  templateId: string | null;
+  template: { bodyText: string };
+}
+
+/** Upsert the contact's active conversation + persist an outbound campaign
+ *  message (SENT or FAILED). One place both the initial dispatch and the retry
+ *  record delivery, so a FAILED row always marks who to re-send to. */
+async function recordCampaignMessage(
+  campaign: CampaignForRecord,
+  contactId: string,
+  opts: { status: MessageStatus; metaMessageId?: string; failureReason?: string },
+): Promise<void> {
+  const existing = await prisma.conversation.findFirst({
+    where: { tenantId: campaign.tenantId, contactId, isActive: true },
+    select: { id: true },
+  });
+  const convoId = existing
+    ? (await prisma.conversation.update({
+        where: { id: existing.id },
+        data: { lastMessageAt: new Date() },
+        select: { id: true },
+      })).id
+    : (await prisma.conversation.create({
+        data: { tenantId: campaign.tenantId, contactId, isActive: true, lastMessageAt: new Date() },
+        select: { id: true },
+      })).id;
+  await prisma.message.create({
+    data: {
+      conversationId: convoId,
+      direction: MessageDirection.OUTBOUND,
+      status: opts.status,
+      content: campaign.template.bodyText,
+      templateId: campaign.templateId,
+      campaignId: campaign.id,
+      metaMessageId: opts.metaMessageId ?? null,
+      failureReason: opts.failureReason ?? null,
+    },
+  });
+}
+
+/** Contacts whose send FAILED for this campaign and never later succeeded — the
+ *  audience for an automatic retry. Excludes anyone with a SENT row (a retry
+ *  that already worked, or a mixed state) and de-dupes per contact. */
+export async function findFailedRecipients(
+  tenantId: string,
+  campaignId: string,
+): Promise<Array<{ id: string; phoneNumber: string }>> {
+  const rows = await prisma.message.findMany({
+    where: { campaignId, direction: MessageDirection.OUTBOUND },
+    select: { status: true, conversation: { select: { contactId: true } } },
+  });
+  const failed = new Set<string>();
+  const sent = new Set<string>();
+  for (const m of rows) {
+    const contactId = m.conversation?.contactId;
+    if (!contactId) continue;
+    if (m.status === MessageStatus.FAILED) failed.add(contactId);
+    else sent.add(contactId);
+  }
+  const retryIds = [...failed].filter((id) => !sent.has(id));
+  if (retryIds.length === 0) return [];
+  const contacts = await prisma.contact.findMany({
+    where: { tenantId, id: { in: retryIds }, optedOut: false, channel: ConversationChannel.WHATSAPP },
+    select: { id: true, phoneNumber: true },
+  });
+  return contacts;
 }
 
 export async function dispatchCampaign(campaignId: string): Promise<void> {
@@ -237,6 +327,13 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       sent += 1;
     } catch (err) {
       failed += 1;
+      // Record a FAILED message so the auto-retry knows exactly who to re-send
+      // to. Best-effort: a recording hiccup must not abort the whole batch.
+      const reason = err instanceof Error ? err.message.slice(0, 500) : "send failed";
+      await recordCampaignMessage(campaign, contact.id, {
+        status: MessageStatus.FAILED,
+        failureReason: reason,
+      }).catch((e) => console.error("[campaign] failed to record failure", e));
       console.error("[campaign] send failed for contact", contact.id, err);
     }
   }
@@ -248,12 +345,89 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
         ? CampaignStatus.PAUSED // hit quota immediately — leave for next cycle
         : CampaignStatus.COMPLETED;
 
+  // Schedule one automatic retry pass when some sends failed and we haven't
+  // already retried. The retry scan re-dispatches only the failed recipients.
+  const shouldRetry = failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
+  const nextRetryAt = shouldRetry ? new Date(Date.now() + RETRY_DELAY_MS) : null;
+
   await prisma.campaign.update({
     where: { id: campaign.id },
     data: {
       status: finalStatus,
       completedAt: finalStatus === CampaignStatus.COMPLETED ? new Date() : null,
       sentCount: sent,
+      failedCount: failed,
+      nextRetryAt,
+    },
+  });
+}
+
+/**
+ * Automatic retry pass: re-send the broadcast to the recipients whose first
+ * send failed. Runs once per campaign (retryCount caps it), records a SENT
+ * message on recovery so the contact drops out of the failed set, and always
+ * clears nextRetryAt so it can't loop. Halts cleanly on throttle/wallet limits.
+ */
+export async function retryCampaign(campaignId: string): Promise<void> {
+  const campaign = await prisma.campaign.findUnique({
+    where: { id: campaignId },
+    include: { template: true, tenant: true },
+  });
+  if (!campaign || !campaign.nextRetryAt) return;
+
+  // Clear the retry marker up-front for the guard cases so a bad campaign
+  // can't be re-scanned forever.
+  const clear = () => prisma.campaign.update({ where: { id: campaign.id }, data: { nextRetryAt: null } });
+  if (campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
+  if (!campaign.tenant.wabaPhoneNumber || !campaign.tenant.wabaAccessToken) return void (await clear());
+  const accessToken = decryptTokenIfNeeded(campaign.tenant.wabaAccessToken);
+  if (!accessToken) return void (await clear());
+
+  const recipients = await findFailedRecipients(campaign.tenantId, campaign.id);
+  const throttleOpts = { phoneNumberId: campaign.tenant.wabaPhoneNumber };
+  let recovered = 0;
+
+  for (const contact of recipients) {
+    let gate = await canSendNow(campaign.tenantId, throttleOpts);
+    if (!gate.allowed && gate.retryAfterMs) {
+      await new Promise((r) => setTimeout(r, gate.retryAfterMs));
+      gate = await canSendNow(campaign.tenantId, throttleOpts);
+    }
+    if (!gate.allowed) break; // throttle exhausted — stop this pass
+    try {
+      await assertCanAffordMessage(campaign.tenantId);
+    } catch (err) {
+      if (err instanceof ApiError && err.statusCode === 402) break; // unfunded — stop
+      throw err;
+    }
+    try {
+      const metaMessageId = await sendWhatsAppTemplate({
+        tenantId: campaign.tenantId,
+        phoneNumberId: campaign.tenant.wabaPhoneNumber,
+        accessToken,
+        to: contact.phoneNumber.replace(/^\+/, ""),
+        templateName: campaign.template.name,
+        languageCode: campaign.template.language ?? "en_US",
+      });
+      await recordSend(campaign.tenantId, throttleOpts);
+      await debitMessage(campaign.tenantId, metaMessageId, { reason: `Campaign ${campaign.id} retry` });
+      await recordCampaignMessage(campaign, contact.id, { status: MessageStatus.SENT, metaMessageId });
+      recovered += 1;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message.slice(0, 500) : "retry failed";
+      await recordCampaignMessage(campaign, contact.id, {
+        status: MessageStatus.FAILED,
+        failureReason: reason,
+      }).catch(() => undefined);
+    }
+  }
+
+  await prisma.campaign.update({
+    where: { id: campaign.id },
+    data: {
+      retryCount: { increment: 1 },
+      nextRetryAt: null,
+      sentCount: { increment: recovered },
     },
   });
 }
@@ -289,6 +463,29 @@ async function scanScheduledCampaigns(): Promise<number> {
   });
   for (const c of due) {
     await enqueueCampaign(c.id);
+  }
+  return due.length;
+}
+
+/** Enqueue a retry pass for a campaign (deduped like dispatch). */
+export async function enqueueCampaignRetry(campaignId: string): Promise<void> {
+  const q = getCampaignQueue();
+  await q.add(
+    "dispatch",
+    { campaignId, kind: "retry" },
+    { jobId: makeBullJobId("retry", campaignId) },
+  );
+}
+
+/** Find campaigns whose auto-retry is due and enqueue a retry pass for each. */
+async function scanDueRetries(): Promise<number> {
+  const due = await prisma.campaign.findMany({
+    where: { nextRetryAt: { lte: new Date() } },
+    select: { id: true },
+    take: 100,
+  });
+  for (const c of due) {
+    await enqueueCampaignRetry(c.id);
   }
   return due.length;
 }
@@ -348,9 +545,14 @@ export async function startCampaignWorker(): Promise<void> {
     async (job) => {
       if (job.name === SCAN_JOB_NAME) {
         const enqueued = await scanScheduledCampaigns();
-        return { enqueued };
+        const retries = await scanDueRetries();
+        return { enqueued, retries };
       }
-      const data = job.data as { campaignId: string };
+      const data = job.data as { campaignId: string; kind?: string };
+      if (data.kind === "retry") {
+        await retryCampaign(data.campaignId);
+        return { retried: data.campaignId };
+      }
       await dispatchCampaign(data.campaignId);
       return { dispatched: data.campaignId };
     },

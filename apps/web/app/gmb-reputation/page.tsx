@@ -7,6 +7,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
+import { useGmbLocation } from "../../src/hooks/useGmbLocation";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface Review {
@@ -60,7 +61,7 @@ export default function GmbReputationPage() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [selectedLocationId, setSelectedLocationId] = useState("");
+  const [selectedLocationId, setSelectedLocationId] = useGmbLocation();
   const [statusFilter, setStatusFilter] = useState<ReviewStatusFilter>("");
 
   const [manualLocationId, setManualLocationId] = useState("");
@@ -131,6 +132,27 @@ export default function GmbReputationPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to log review.");
+    }
+  }
+
+  async function autoDraftReplies() {
+    setBusy("auto-draft");
+    setErr(null);
+    setNotice(null);
+    try {
+      const res = await api.post<{ drafted: number; scanned: number }>("/api/v1/gmb/reviews/auto-draft", {
+        ...(selectedLocationId ? { locationId: selectedLocationId } : {}),
+      });
+      setNotice(
+        res.drafted > 0
+          ? `Drafted ${res.drafted} replies — review and send each below.`
+          : "No un-answered reviews to draft.",
+      );
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to auto-draft replies.");
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -264,6 +286,15 @@ export default function GmbReputationPage() {
             className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy === "sync" ? "Syncing..." : selectedCanSyncFromGoogle ? "Sync Google reviews" : "Refresh stats"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void autoDraftReplies()}
+            disabled={busy === "auto-draft"}
+            title="AI-draft a reply for every un-answered review; you approve + send each"
+            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {busy === "auto-draft" ? "Drafting…" : "✨ Auto-draft replies"}
           </button>
         </div>
         <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-500">

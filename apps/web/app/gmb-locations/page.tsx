@@ -58,6 +58,7 @@ export default function GmbLocationsPage() {
   const [city, setCity] = useState("");
   const [refreshToken, setRefreshToken] = useState("");
   const [accountName, setAccountName] = useState("");
+  const [showManualToken, setShowManualToken] = useState(false);
 
   async function refresh() {
     try {
@@ -237,7 +238,9 @@ export default function GmbLocationsPage() {
             <p className="mt-1 text-sm text-slate-500">
               {connection?.connected
                 ? `Connected${connection.label ? ` as ${connection.label}` : ""}${connection.last4 ? ` · token ends ${connection.last4}` : ""}.`
-                : "Not connected yet. Use OAuth when configured, or save a refresh token from Google Cloud for manual setup."}
+                : connection?.configured
+                  ? "One click to connect: approve access in Google, and your locations, reviews and insights sync automatically."
+                  : "Google connect isn't set up yet. Ask your platform admin to add the Google OAuth credentials (Platform → Google API Config)."}
             </p>
             {connection?.connectedAt && (
               <p className="mt-1 text-xs text-slate-400">
@@ -277,29 +280,40 @@ export default function GmbLocationsPage() {
           </div>
         </div>
         {!connection?.connected && (
-          <form onSubmit={saveToken} className="mt-4 grid gap-3 border-t border-slate-100 pt-4 lg:grid-cols-[1fr,220px,auto]">
-            <input
-              value={refreshToken}
-              onChange={(e) => setRefreshToken(e.target.value)}
-              required
-              type="password"
-              placeholder="Google refresh token"
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              value={accountName}
-              onChange={(e) => setAccountName(e.target.value)}
-              placeholder="accounts/123 (optional)"
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-            />
+          <div className="mt-4 border-t border-slate-100 pt-4">
             <button
-              type="submit"
-              disabled={busy === "token"}
-              className="rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              type="button"
+              onClick={() => setShowManualToken((v) => !v)}
+              className="text-xs font-medium text-slate-500 hover:text-slate-700"
             >
-              Save token
+              {showManualToken ? "Hide advanced setup" : "Advanced: connect with a refresh token instead"}
             </button>
-          </form>
+            {showManualToken && (
+              <form onSubmit={saveToken} className="mt-3 grid gap-3 lg:grid-cols-[1fr,220px,auto]">
+                <input
+                  value={refreshToken}
+                  onChange={(e) => setRefreshToken(e.target.value)}
+                  required
+                  type="password"
+                  placeholder="Google refresh token"
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  value={accountName}
+                  onChange={(e) => setAccountName(e.target.value)}
+                  placeholder="accounts/123 (optional)"
+                  className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={busy === "token"}
+                  className="rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  Save token
+                </button>
+              </form>
+            )}
+          </div>
         )}
       </section>
 

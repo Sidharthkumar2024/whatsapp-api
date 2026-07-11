@@ -35,7 +35,8 @@ export type RealtimeEvent =
   | "conversation:assigned"
   | "conversation:updated"
   | "lead:created"
-  | "appointment:booked";
+  | "appointment:booked"
+  | "form:submitted";
 
 interface AuthedSocketData {
   userId: string;

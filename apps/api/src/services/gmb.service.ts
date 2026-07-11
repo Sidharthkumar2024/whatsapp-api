@@ -2,6 +2,7 @@ import { prisma, GmbPostStatus, GmbPostType } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { GMB_PROMPT_KEYS, postCaptionVariables, resolveFeaturePrompt } from "./gmbAiPrompts.service";
 import { runTenantLlmJson } from "./ai.service";
+import { nicheCaption, normalizeTone, type PostTone } from "./gmbNiche";
 
 // =====================================================================
 // GMB AI Manager service (Complete Planning PDF §2.19, Phase 11).
@@ -29,7 +30,10 @@ export interface CaptionInput {
   businessName: string;
   type?: GmbPostType;
   topic?: string; // the offer / event / update subject
-  tone?: "friendly" | "professional" | "playful";
+  /** Two supported tones. Legacy values (warm/playful) are normalized. */
+  tone?: PostTone | string;
+  /** Business niche key (restaurant, salon, clinic…) for industry-specific copy. */
+  niche?: string;
 }
 
 export interface CaptionDraft {
@@ -38,35 +42,24 @@ export interface CaptionDraft {
   callToActionType: GmbCtaType;
 }
 
-/** Draft a Business-Profile post caption. Deterministic + template-based. */
-export function buildGmbCaption(input: CaptionInput): CaptionDraft {
-  const name = input.businessName.trim() || "We";
-  const type = input.type ?? GmbPostType.UPDATE;
-  const topic = input.topic?.trim();
-  const playful = input.tone === "playful";
+const CTA_BY_TYPE: Record<GmbPostType, GmbCtaType> = {
+  [GmbPostType.OFFER]: "ORDER",
+  [GmbPostType.EVENT]: "LEARN_MORE",
+  [GmbPostType.UPDATE]: "LEARN_MORE",
+};
 
-  if (type === GmbPostType.OFFER) {
-    const body = topic || "a limited-time deal";
-    return {
-      type,
-      summary: `${playful ? "🎉 " : ""}Special offer at ${name}: ${body}. Don't miss out — visit us today!`,
-      callToActionType: "ORDER",
-    };
-  }
-  if (type === GmbPostType.EVENT) {
-    const body = topic || "an upcoming event";
-    return {
-      type,
-      summary: `${playful ? "📅 " : ""}${name} invites you to ${body}. Save the date and join us!`,
-      callToActionType: "LEARN_MORE",
-    };
-  }
-  const body = topic || "something new to share";
-  return {
-    type: GmbPostType.UPDATE,
-    summary: `${playful ? "✨ " : ""}News from ${name}: ${body}. Reach out to learn more.`,
-    callToActionType: "LEARN_MORE",
-  };
+/** Draft a Business-Profile post caption. Deterministic, niche- and tone-aware. */
+export function buildGmbCaption(input: CaptionInput): CaptionDraft {
+  const type = input.type ?? GmbPostType.UPDATE;
+  const tone = normalizeTone(input.tone);
+  const summary = nicheCaption({
+    businessName: input.businessName,
+    type,
+    topic: input.topic,
+    tone,
+    niche: input.niche,
+  });
+  return { type, summary, callToActionType: CTA_BY_TYPE[type] };
 }
 
 /**
@@ -84,7 +77,12 @@ export async function draftGmbCaption(
   try {
     const resolved = await resolveFeaturePrompt(
       GMB_PROMPT_KEYS.postCaption,
-      postCaptionVariables({ businessName: input.businessName, topic: input.topic, tone: input.tone }),
+      postCaptionVariables({
+        businessName: input.businessName,
+        topic: input.topic,
+        tone: normalizeTone(input.tone),
+        niche: input.niche,
+      }),
     );
     const out = await runTenantLlmJson<{ summary: string }>({
       tenantId,

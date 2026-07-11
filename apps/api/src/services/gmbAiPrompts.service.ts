@@ -44,11 +44,13 @@ export function postCaptionVariables(input: {
   businessName: string;
   topic?: string | null;
   tone?: string | null;
+  niche?: string | null;
 }): PromptVars {
   return {
     business: input.businessName.trim() || "our business",
     topic: (input.topic ?? "").trim(),
     tone: (input.tone ?? "friendly").trim(),
+    niche: (input.niche ?? "").trim() || "local business",
   };
 }
 
@@ -122,7 +124,7 @@ export const GMB_PROMPT_SEEDS: Record<GmbPromptKey, string> = {
   [GMB_PROMPT_KEYS.reviewReply]:
     "Hi {{author}}, thank you for your {{rating}}-star review of {{business}}. We appreciate your feedback and hope to welcome you again soon.",
   [GMB_PROMPT_KEYS.postCaption]:
-    "{{topic}} at {{business}} — visit us today! Written in a {{tone}} tone.",
+    "Write a Google Business Profile post for {{business}}, a {{niche}}, about: {{topic}}. Use a {{tone}} tone and end with a clear invitation to act.",
   [GMB_PROMPT_KEYS.description]:
     "Write a compelling Google Business Profile description for {{business}}, naturally including: {{keywords}}.",
   [GMB_PROMPT_KEYS.keywordIdeas]:
@@ -195,6 +197,7 @@ const SAMPLE_VARS: Record<GmbPromptKey, PromptVars> = {
     businessName: "Acme Cafe",
     topic: "Diwali weekend special",
     tone: "friendly",
+    niche: "Restaurant & Cafe",
   }),
   [GMB_PROMPT_KEYS.description]: descriptionVariables({
     businessName: "Acme Cafe",

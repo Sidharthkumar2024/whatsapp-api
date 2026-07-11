@@ -6,7 +6,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { GmbLocationSwitcher } from "../../src/components/GmbLocationSwitcher";
 import { useAuth } from "../../src/hooks/useAuth";
+import { useGmbLocation } from "../../src/hooks/useGmbLocation";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface KeywordIdea {
@@ -83,7 +85,7 @@ const BUCKET_STYLES: Record<string, string> = {
 
 export default function GmbRankingPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
-  const [locationId, setLocationId] = useState("");
+  const [locationId] = useGmbLocation();
   const [category, setCategory] = useState("");
   const [city, setCity] = useState("");
   const [services, setServices] = useState("");
@@ -110,7 +112,9 @@ export default function GmbRankingPage() {
 
   useEffect(() => {
     if (user) void refreshKeywords();
-  }, [user]);
+    // Reload when the shared location selection changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, locationId]);
 
   async function generate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -221,10 +225,9 @@ export default function GmbRankingPage() {
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
-      <label className="mb-4 block max-w-md text-sm font-medium text-slate-700">
-        Location ID
-        <input value={locationId} onChange={(e) => setLocationId(e.target.value)} onBlur={() => void refreshKeywords()} placeholder="loc_…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-      </label>
+      <div className="mb-4">
+        <GmbLocationSwitcher />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">

@@ -1653,6 +1653,12 @@ model Campaign {
   clickCount      Int @default(0)
   conversionCount Int @default(0)
 
+  // Broadcast auto-retry: recipients whose send failed are re-sent once after
+  // nextRetryAt (default +24h). retryCount caps the number of automatic passes.
+  failedCount Int       @default(0)
+  retryCount  Int       @default(0)
+  nextRetryAt DateTime?
+
   // Relations
   messages Message[]
 
@@ -1664,6 +1670,7 @@ model Campaign {
 
   @@index([tenantId])
   @@index([status])
+  @@index([nextRetryAt])
   @@index([createdAt])
 }
 
@@ -1727,6 +1734,7 @@ enum WebhookEvent {
   CONVERSATION_ASSIGNED
   APPOINTMENT_BOOKED
   TOKEN_EXPIRING
+  FORM_SUBMITTED
 }
 
 model Webhook {
@@ -3806,6 +3814,7 @@ enum GmbPostType {
 
 enum GmbPostStatus {
   DRAFT
+  PENDING_APPROVAL
   SCHEDULED
   PUBLISHED
   FAILED
@@ -3839,6 +3848,44 @@ model GmbPost {
 
   @@index([tenantId, status])
   @@index([tenantId, scheduledAt])
+}
+
+// Opt-in per-tenant GMB autopilot. When enabled, a worker sweep auto-drafts
+// `postsPerRun` posts into the PENDING_APPROVAL queue every `cadenceHours` and
+// (optionally) pre-drafts replies for un-answered reviews — the operator still
+// approves before anything publishes. Default disabled.
+model GmbAutopilotConfig {
+  id               String    @id @default(cuid())
+  tenantId         String    @unique
+  enabled          Boolean   @default(false)
+  businessName     String
+  niche            String    @default("general")
+  tone             String    @default("friendly")
+  postsPerRun      Int       @default(3)
+  cadenceHours     Int       @default(168) // weekly
+  autoDraftReplies Boolean   @default(true)
+  replyTone        String    @default("warm")
+  lastRunAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([enabled])
+}
+
+// Per-tenant brand kit used to compose branded GMB post designs (logo header,
+// phone footer, website, color combo). One kit per tenant; a later slice
+// rasterizes a branded design + hosts it as the post's mediaUrl. The live
+// composer preview renders from these fields client-side.
+model BrandKit {
+  id             String   @id @default(cuid())
+  tenantId       String   @unique
+  logoUrl        String?
+  phone          String?
+  website        String?
+  primaryColor   String   @default("#0f766e")
+  secondaryColor String   @default("#065f46")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 // =====================================================================
@@ -5091,6 +5138,30 @@ model WhatsAppForm {
   updatedAt   DateTime @updatedAt
 
   @@index([tenantId])
+}
+
+// One row per WhatsApp Form send; correlates the nfm_reply webhook back to the
+// form/contact via the opaque flowToken. Created BEFORE the provider send so a
+// fast-returning webhook can always correlate. status: SENT (awaiting
+// submission) | SUBMITTED.
+model WhatsAppFormResponse {
+  id             String    @id @default(cuid())
+  tenantId       String
+  formId         String
+  contactId      String?
+  conversationId String?
+  flowRunId      String? // set when sent by a SEND_FORM chatbot node that waits
+  flowToken      String    @unique
+  status         String    @default("SENT")
+  answers        Json      @default("{}") // { [questionId]: { label, value } } label-resolved
+  raw            Json? // raw response_json fields for debugging/re-mapping
+  metaMessageId  String? // outbound flow message id
+  sentAt         DateTime  @default(now())
+  submittedAt    DateTime?
+
+  @@index([tenantId, formId, submittedAt])
+  @@index([tenantId, contactId])
+  @@index([tenantId, conversationId])
 }
 
 // Contact segment: a saved audience defined by lead source(s). Targets

@@ -181,6 +181,10 @@ import {
   stopGmbAutoSyncWorker,
 } from "./services/gmbAutoSync.service";
 import {
+  startGmbAutopilotWorker,
+  stopGmbAutopilotWorker,
+} from "./services/gmbAutopilotScheduler.service";
+import {
   startSearchIndexWorker,
   stopSearchIndexWorker,
 } from "./services/search.service";
@@ -612,6 +616,7 @@ async function startWorkers(): Promise<void> {
   await startGmbPostPublisherWorker();
   await startGmbReportScheduleWorker();
   await startGmbAutoSyncWorker();
+  await startGmbAutopilotWorker();
   await startSearchIndexWorker();
   await startDemoExpiryWorker();
   await startAiVisibilityWorker();
@@ -643,6 +648,7 @@ function stopWorkers(): void {
   stopGmbPostPublisherWorker();
   stopGmbReportScheduleWorker();
   stopGmbAutoSyncWorker();
+  stopGmbAutopilotWorker();
   stopSearchIndexWorker();
   stopDemoExpiryWorker();
   stopAiVisibilityWorker();

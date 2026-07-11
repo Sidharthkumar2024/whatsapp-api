@@ -7,11 +7,12 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { GmbBrandedPreview, type BrandKitLite } from "../../src/components/GmbBrandedPreview";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 
 const TYPES = ["UPDATE", "OFFER", "EVENT"] as const;
-const TONES = ["friendly", "professional", "playful"] as const;
+const TONES = ["friendly", "professional"] as const;
 
 // Content calendar (Adgrowly GMB Panel design): chip colors per post type.
 const TYPE_CHIP: Record<string, string> = {
@@ -39,6 +40,25 @@ export default function GmbPage() {
   const [type, setType] = useState<string>("UPDATE");
   const [topic, setTopic] = useState("");
   const [tone, setTone] = useState<string>("friendly");
+  const [niche, setNiche] = useState<string>("general");
+  const [niches, setNiches] = useState<{ key: string; label: string }[]>([]);
+  const [brandKit, setBrandKit] = useState<BrandKitLite>({
+    logoUrl: null,
+    phone: null,
+    website: null,
+    primaryColor: "#0f766e",
+    secondaryColor: "#065f46",
+  });
+  const [palettes, setPalettes] = useState<{ key: string; label: string; primary: string; secondary: string }[]>([]);
+  const [savingKit, setSavingKit] = useState(false);
+  const [autopilot, setAutopilot] = useState<{ enabled: boolean; cadenceHours: number; postsPerRun: number; autoDraftReplies: boolean; lastRunAt: string | null }>({
+    enabled: false,
+    cadenceHours: 168,
+    postsPerRun: 3,
+    autoDraftReplies: true,
+    lastRunAt: null,
+  });
+  const [savingAutopilot, setSavingAutopilot] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,7 +88,75 @@ export default function GmbPage() {
       .get<{ feature: string; label: string; credits: number }[]>("/api/v1/gmb/credit-costs")
       .then(setCosts)
       .catch(() => setCosts([]));
+    api
+      .get<{ key: string; label: string }[]>("/api/v1/gmb/posts/niches")
+      .then(setNiches)
+      .catch(() => setNiches([]));
+    api
+      .get<BrandKitLite>("/api/v1/gmb/brand-kit")
+      .then(setBrandKit)
+      .catch(() => undefined);
+    api
+      .get<{ key: string; label: string; primary: string; secondary: string }[]>("/api/v1/gmb/brand-kit/palettes")
+      .then(setPalettes)
+      .catch(() => setPalettes([]));
+    api
+      .get<{ enabled: boolean; cadenceHours: number; postsPerRun: number; autoDraftReplies: boolean; lastRunAt: string | null; businessName: string }>("/api/v1/gmb/autopilot")
+      .then((c) => {
+        setAutopilot({ enabled: c.enabled, cadenceHours: c.cadenceHours, postsPerRun: c.postsPerRun, autoDraftReplies: c.autoDraftReplies, lastRunAt: c.lastRunAt });
+        if (c.businessName && !businessName) setBusinessName(c.businessName);
+      })
+      .catch(() => undefined);
   }, [user]);
+
+  async function saveAutopilot(next: Partial<typeof autopilot>) {
+    const merged = { ...autopilot, ...next };
+    setAutopilot(merged);
+    if (merged.enabled && !businessName.trim()) {
+      setErr("Enter a business name before enabling autopilot.");
+      setAutopilot((a) => ({ ...a, enabled: false }));
+      return;
+    }
+    setSavingAutopilot(true);
+    setErr(null);
+    try {
+      await api.put("/api/v1/gmb/autopilot", {
+        enabled: merged.enabled,
+        businessName: businessName.trim() || "our business",
+        niche,
+        tone,
+        postsPerRun: merged.postsPerRun,
+        cadenceHours: merged.cadenceHours,
+        autoDraftReplies: merged.autoDraftReplies,
+      });
+      setNotice(merged.enabled ? "Autopilot on — it will draft posts on schedule for your approval." : "Autopilot off.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to save autopilot.");
+    } finally {
+      setSavingAutopilot(false);
+    }
+  }
+
+  async function saveBrandKit() {
+    setSavingKit(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const saved = await api.put<BrandKitLite>("/api/v1/gmb/brand-kit", {
+        logoUrl: brandKit.logoUrl || null,
+        phone: brandKit.phone || null,
+        website: brandKit.website || null,
+        primaryColor: brandKit.primaryColor,
+        secondaryColor: brandKit.secondaryColor,
+      });
+      setBrandKit(saved);
+      setNotice("Brand kit saved.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to save brand kit.");
+    } finally {
+      setSavingKit(false);
+    }
+  }
 
   async function generate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -81,6 +169,7 @@ export default function GmbPage() {
         type,
         topic: topic.trim() || undefined,
         tone,
+        niche,
       });
       setTopic("");
       setNotice("Draft post generated.");
@@ -125,6 +214,48 @@ export default function GmbPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to publish.");
+    }
+  }
+
+  async function runAutopilot() {
+    if (!businessName.trim()) {
+      setErr("Enter a business name first.");
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const drafts = await api.post<GmbPost[]>("/api/v1/gmb/posts/autopilot", {
+        businessName: businessName.trim(),
+        niche,
+        tone,
+        count: 5,
+      });
+      setNotice(`Autopilot drafted ${drafts.length} posts — review and approve them below.`);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Autopilot could not draft posts.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approve(id: string, schedule: boolean) {
+    setErr(null);
+    setNotice(null);
+    try {
+      let scheduledAt: string | null = null;
+      if (schedule) {
+        const when = window.prompt("Schedule at (ISO date-time, e.g. 2026-08-01T09:00:00Z):");
+        if (!when) return;
+        scheduledAt = new Date(when).toISOString();
+      }
+      await api.post(`/api/v1/gmb/posts/${id}/approve`, { scheduledAt });
+      setNotice(scheduledAt ? "Approved and scheduled." : "Approved — moved to drafts.");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to approve.");
     }
   }
 
@@ -269,11 +400,19 @@ export default function GmbPage() {
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[340px,1fr]">
-        <form onSubmit={generate} className="h-fit rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="space-y-6">
+        <form onSubmit={generate} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">AI draft</h2>
           <label className="mt-4 block text-sm font-medium text-slate-700">
             Business name
             <input value={businessName} onChange={(e) => setBusinessName(e.target.value)} required maxLength={120} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          </label>
+          <label className="mt-3 block text-sm font-medium text-slate-700">
+            Business type
+            <select value={niche} onChange={(e) => setNiche(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+              {niches.length === 0 && <option value="general">General business</option>}
+              {niches.map((n) => <option key={n.key} value={n.key}>{n.label}</option>)}
+            </select>
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Type
@@ -299,6 +438,68 @@ export default function GmbPage() {
               </button>
             );
           })()}
+          <button
+            type="button"
+            onClick={() => void runAutopilot()}
+            disabled={busy}
+            className="mt-2 w-full rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            ✨ Autopilot: draft a week of posts
+          </button>
+          <p className="mt-1 text-center text-[11px] text-slate-400">Drafts land in an approval queue — nothing publishes without your OK.</p>
+
+          {/* Scheduled autopilot — the cron that drafts on a cadence automatically */}
+          <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-3">
+            <label className="flex items-center justify-between text-sm font-medium text-slate-700">
+              <span>Run autopilot on a schedule</span>
+              <input
+                type="checkbox"
+                checked={autopilot.enabled}
+                disabled={savingAutopilot}
+                onChange={(e) => void saveAutopilot({ enabled: e.target.checked })}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+            </label>
+            <p className="mt-1 text-[11px] text-slate-500">Auto-drafts posts (and review replies) on a cadence — you still approve each one.</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <label className="text-[11px] font-medium text-slate-600">
+                Every
+                <select
+                  value={autopilot.cadenceHours}
+                  onChange={(e) => void saveAutopilot({ cadenceHours: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
+                >
+                  <option value={24}>Day</option>
+                  <option value={72}>3 days</option>
+                  <option value={168}>Week</option>
+                  <option value={336}>2 weeks</option>
+                </select>
+              </label>
+              <label className="text-[11px] font-medium text-slate-600">
+                Posts / run
+                <input
+                  type="number"
+                  min={1}
+                  max={14}
+                  value={autopilot.postsPerRun}
+                  onChange={(e) => void saveAutopilot({ postsPerRun: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
+                />
+              </label>
+            </div>
+            <label className="mt-2 flex items-center gap-2 text-[11px] text-slate-600">
+              <input
+                type="checkbox"
+                checked={autopilot.autoDraftReplies}
+                onChange={(e) => void saveAutopilot({ autoDraftReplies: e.target.checked })}
+                className="rounded border-slate-300"
+              />
+              Also draft replies for new reviews
+            </label>
+            {autopilot.lastRunAt && (
+              <p className="mt-2 text-[11px] text-slate-400">Last run: {new Date(autopilot.lastRunAt).toLocaleString()}</p>
+            )}
+          </div>
           {costs.length > 0 && (
             <details className="mt-4 text-xs text-slate-500">
               <summary className="cursor-pointer font-medium text-slate-600">AI credit costs</summary>
@@ -314,6 +515,66 @@ export default function GmbPage() {
           )}
         </form>
 
+        {/* Brand kit — logo / phone / website / colors used in the branded design */}
+        <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-sm font-semibold text-slate-900">Brand kit</h2>
+          <p className="mt-0.5 text-xs text-slate-500">Used to compose your branded post design.</p>
+          <label className="mt-3 block text-xs font-medium text-slate-600">
+            Logo URL
+            <input value={brandKit.logoUrl ?? ""} onChange={(e) => setBrandKit((k) => ({ ...k, logoUrl: e.target.value }))} placeholder="https://…/logo.png" className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+          </label>
+          <label className="mt-2 block text-xs font-medium text-slate-600">
+            Phone
+            <input value={brandKit.phone ?? ""} onChange={(e) => setBrandKit((k) => ({ ...k, phone: e.target.value }))} placeholder="+91 98765 43210" className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+          </label>
+          <label className="mt-2 block text-xs font-medium text-slate-600">
+            Website
+            <input value={brandKit.website ?? ""} onChange={(e) => setBrandKit((k) => ({ ...k, website: e.target.value }))} placeholder="https://yoursite.com" className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+          </label>
+          <p className="mt-3 text-xs font-medium text-slate-600">Color combo</p>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {palettes.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                title={p.label}
+                onClick={() => setBrandKit((k) => ({ ...k, primaryColor: p.primary, secondaryColor: p.secondary }))}
+                className={`h-7 w-7 overflow-hidden rounded-full border-2 ${brandKit.primaryColor === p.primary ? "border-slate-900" : "border-white"}`}
+                style={{ background: `linear-gradient(135deg, ${p.primary} 50%, ${p.secondary} 50%)` }}
+              />
+            ))}
+          </div>
+          <div className="mt-3 flex items-center gap-3">
+            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+              Primary
+              <input type="color" value={brandKit.primaryColor} onChange={(e) => setBrandKit((k) => ({ ...k, primaryColor: e.target.value }))} className="h-7 w-9 rounded border border-slate-300" />
+            </label>
+            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+              Secondary
+              <input type="color" value={brandKit.secondaryColor} onChange={(e) => setBrandKit((k) => ({ ...k, secondaryColor: e.target.value }))} className="h-7 w-9 rounded border border-slate-300" />
+            </label>
+          </div>
+          <button
+            type="button"
+            onClick={() => void saveBrandKit()}
+            disabled={savingKit}
+            className="mt-4 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {savingKit ? "Saving…" : "Save brand kit"}
+          </button>
+        </div>
+        </div>
+
+        <div className="space-y-6">
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Live branded preview</p>
+          <GmbBrandedPreview
+            kit={brandKit}
+            businessName={businessName}
+            caption={items[0]?.summary ?? ""}
+            ctaType={items[0]?.callToActionType ?? (type === "OFFER" ? "ORDER" : "LEARN_MORE")}
+          />
+        </div>
         <section className="rounded-md border border-slate-200 bg-white shadow-sm">
           {items.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">No posts yet.</div>
@@ -344,12 +605,20 @@ export default function GmbPage() {
                       )}
                     </div>
                     <div className="flex flex-none gap-2">
-                      {p.status !== "PUBLISHED" && (
+                      {p.status === "PENDING_APPROVAL" && (
+                        <>
+                          <button onClick={() => void approve(p.id, false)} className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700">Approve</button>
+                          <button onClick={() => void approve(p.id, true)} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Approve + schedule</button>
+                        </>
+                      )}
+                      {p.status !== "PUBLISHED" && p.status !== "PENDING_APPROVAL" && (
                         <button onClick={() => void publishNow(p.id)} className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700">
                           {p.status === "FAILED" ? "Retry" : "Publish now"}
                         </button>
                       )}
-                      <button onClick={() => void schedule(p.id)} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Schedule</button>
+                      {p.status !== "PENDING_APPROVAL" && (
+                        <button onClick={() => void schedule(p.id)} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Schedule</button>
+                      )}
                       <button onClick={() => void remove(p.id)} className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Delete</button>
                     </div>
                   </div>
@@ -358,6 +627,7 @@ export default function GmbPage() {
             </ul>
           )}
         </section>
+        </div>
       </div>
     </DashboardShell>
   );

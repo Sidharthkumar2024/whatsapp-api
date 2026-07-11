@@ -31,6 +31,7 @@ import {
 } from "./types";
 import { aiFlowNodeHandlers } from "./aiNodes";
 import { assertSafeOutboundUrl } from "../../lib/ssrfGuard";
+import { sendFormMessage } from "../whatsappFormSend.service";
 
 // ----------------------------------------------------------------------------
 // Variable interpolation helper — replaces {{var.path}} in strings.
@@ -1211,6 +1212,59 @@ const linkBotHandler: NodeHandler = {
   },
 };
 
+// SEND_FORM — send a published WhatsApp Form (Meta Flow) to the contact.
+// Uses the dedicated form-send pipeline (it mints the flow_token + response
+// row). When `waitForSubmission` is set, the run parks WAITING on this node and
+// is resumed by resumeFormWaitingRun once the customer submits. Soft-skips (like
+// the other content nodes) on missing contact / opt-out / unpublished form /
+// unfunded / throttled so a bad config never crashes the whole run.
+const sendFormHandler: NodeHandler = {
+  type: "SEND_FORM",
+  label: "Send WhatsApp form",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const formId = getConfig<string>(node, "formId", "").trim();
+    if (!formId) {
+      throw new FlowRuntimeError("SEND_FORM node missing 'formId' config", node.id);
+    }
+    if (!ctx.contactId) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: "no contactId" } };
+    }
+    const waitForSubmission = Boolean(getConfig<boolean>(node, "waitForSubmission", false));
+    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim() || undefined;
+    const ctaLabel =
+      interpolate(getConfig<string>(node, "ctaLabel", ""), ctx.vars).trim() || undefined;
+
+    try {
+      const { flowToken } = await sendFormMessage({
+        tenantId: ctx.tenantId,
+        formId,
+        conversationId: ctx.conversationId ?? undefined,
+        contactId: ctx.contactId,
+        bodyText: body,
+        ctaLabel,
+        flowRunId: waitForSubmission ? ctx.runId : undefined,
+        reason: `Flow SEND_FORM node ${node.id}`,
+      });
+      if (waitForSubmission) {
+        return {
+          waitForReply: true,
+          nextNodeId: node.next ?? null,
+          vars: { awaitingFormToken: flowToken, waitingForReply: true },
+          trail: { sent: true, waiting: true },
+        };
+      }
+      return { nextNodeId: node.next ?? null, trail: { sent: true } };
+    } catch (err) {
+      // A bad config (draft form, no WABA, opted-out contact, unfunded) must
+      // not crash the run — record it on the trail and continue.
+      if (err instanceof ApiError) {
+        return { nextNodeId: node.next ?? null, trail: { skipped: err.message } };
+      }
+      throw err;
+    }
+  },
+};
+
 // ----------------------------------------------------------------------------
 // Registry
 // ----------------------------------------------------------------------------
@@ -1238,6 +1292,7 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   AGENT_TRANSFER: agentTransferHandler,
   AI_RESPONSE: aiResponseHandler,
   WEBHOOK: webhookHandler,
+  SEND_FORM: sendFormHandler,
   ...aiFlowNodeHandlers,
 };
 

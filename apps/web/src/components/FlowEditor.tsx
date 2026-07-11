@@ -106,6 +106,7 @@ const NODE_PILL_STYLES: Record<string, string> = {
   AGENT_TRANSFER: "bg-cyan-600 text-white",
   AI_RESPONSE: "bg-violet-600 text-white",
   WEBHOOK: "bg-orange-600 text-white",
+  SEND_FORM: "bg-emerald-600 text-white",
   WAIT_FOR_REPLY: "bg-rose-600 text-white",
   SWITCH: "bg-yellow-600 text-white",
   FILTER: "bg-stone-600 text-white",
@@ -207,6 +208,10 @@ function makeSubtitle(node: NexaNode): string | undefined {
   }
   if (node.type === "SEND_TEMPLATE" && typeof c.templateName === "string") {
     return c.templateName;
+  }
+  if (node.type === "SEND_FORM") {
+    const name = typeof c.formName === "string" && c.formName ? c.formName : "choose a form";
+    return c.waitForSubmission ? `${name} · waits` : name;
   }
   if (node.type === "CREATE_LEAD" && typeof c.title === "string") {
     return c.title;
@@ -543,7 +548,9 @@ export function FlowEditor({
                                           }
                                         : type === "FILTER"
                                           ? { requireTag: "" }
-                                          : {};
+                                          : type === "SEND_FORM"
+                                            ? { formId: "", body: "", ctaLabel: "Fill form", waitForSubmission: false }
+                                            : {};
       const position = dropPosition ?? { x: 200, y: 200 + nodeCounter.current * 30 };
       const newNode: NexaNode = {
         id: newId,
@@ -1077,6 +1084,86 @@ function ConfigHint({ type }: { type: string }) {
 const fieldInput =
   "mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs focus:border-emerald-500 focus:outline-none";
 
+// SEND_FORM config: pick a published form, set the body/CTA, and choose whether
+// the flow waits for the submission before continuing. Fetches forms itself so
+// no extra prop plumbing is needed.
+function SendFormConfig({
+  config,
+  patch,
+}: {
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const [forms, setForms] = useState<Array<{ id: string; name: string; status: string; metaFlowId?: string | null }>>([]);
+  useEffect(() => {
+    api
+      .get<Array<{ id: string; name: string; status: string; metaFlowId?: string | null }>>(
+        "/api/v1/whatsapp-forms",
+      )
+      .then(setForms)
+      .catch(() => setForms([]));
+  }, []);
+  const sendable = forms.filter((f) => f.status === "PUBLISHED" && f.metaFlowId);
+  const str = (k: string, d = "") => (typeof config[k] === "string" ? (config[k] as string) : d);
+
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-medium text-slate-600">
+        Form
+        <select
+          value={str("formId")}
+          onChange={(e) => {
+            const f = sendable.find((x) => x.id === e.target.value);
+            patch({ formId: e.target.value, formName: f?.name ?? "" });
+          }}
+          className={fieldInput}
+        >
+          <option value="">Select a published form…</option>
+          {sendable.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {sendable.length === 0 && (
+        <p className="text-[11px] text-amber-600">
+          No sendable forms yet — publish a form and connect the WhatsApp Business API first.
+        </p>
+      )}
+      <label className="block text-xs font-medium text-slate-600">
+        Message text (optional)
+        <textarea
+          rows={2}
+          value={str("body")}
+          onChange={(e) => patch({ body: e.target.value })}
+          placeholder="Please fill this quick form 👇"
+          className={fieldInput}
+        />
+      </label>
+      <label className="block text-xs font-medium text-slate-600">
+        Button label
+        <input
+          value={str("ctaLabel")}
+          onChange={(e) => patch({ ctaLabel: e.target.value })}
+          placeholder="Fill form"
+          maxLength={20}
+          className={fieldInput}
+        />
+      </label>
+      <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+        <input
+          type="checkbox"
+          checked={Boolean(config.waitForSubmission)}
+          onChange={(e) => patch({ waitForSubmission: e.target.checked })}
+          className="rounded border-slate-300"
+        />
+        Wait for submission before continuing
+      </label>
+    </div>
+  );
+}
+
 function NodeConfigForm({
   type,
   config,
@@ -1149,6 +1236,8 @@ function NodeConfigForm({
         </div>
       );
     }
+    case "SEND_FORM":
+      return <SendFormConfig config={config} patch={patch} />;
     case "DELAY":
       return (
         <label className="block text-xs font-medium text-slate-600">

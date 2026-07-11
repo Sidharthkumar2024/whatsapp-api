@@ -5,6 +5,7 @@ import type {
   SendMpmArgs,
   SendContext,
   SendCtaUrlArgs,
+  SendFlowArgs,
   SendListArgs,
   SendMediaArgs,
   SendOrderDetailsArgs,
@@ -278,6 +279,38 @@ export const metaProvider: WhatsAppProvider = {
               items,
               subtotal: { value: totalValue, offset: OFFSET },
             },
+          },
+        },
+      },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  // WhatsApp Flows — send a published Flow (WhatsApp Form) as an interactive
+  // "flow" message. The user taps `flow_cta` to open the form; on submit, the
+  // answers arrive as an inbound `interactive.nfm_reply` carrying `flow_token`.
+  async sendFlow(args: SendFlowArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "flow",
+        ...(args.header ? { header: { type: "text", text: args.header } } : {}),
+        body: { text: args.body },
+        ...(args.footer ? { footer: { text: args.footer } } : {}),
+        action: {
+          name: "flow",
+          parameters: {
+            flow_message_version: "3",
+            flow_token: args.flowToken,
+            flow_id: args.flowId,
+            flow_cta: args.ctaLabel,
+            flow_action: "navigate",
+            flow_action_payload: { screen: args.screenId ?? "FORM" },
+            ...(args.mode === "draft" ? { mode: "draft" } : {}),
           },
         },
       },

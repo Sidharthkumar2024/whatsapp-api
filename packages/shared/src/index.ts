@@ -748,6 +748,9 @@ export interface MetaWebhookEntry {
           type: string;
           button_reply?: { id: string; title: string };
           list_reply?: { id: string; title: string };
+          // WhatsApp Flow (form) submission. `response_json` is a JSON string:
+          // { "flow_token": "...", "q_<questionId>": <string | string[]>, ... }
+          nfm_reply?: { name?: string; body?: string; response_json?: string };
         };
         // Legacy quick-reply button (template button taps).
         button?: { payload?: string; text?: string };

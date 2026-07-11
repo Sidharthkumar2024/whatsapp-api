@@ -29,6 +29,13 @@ import {
   schedulePost,
   updatePost,
 } from "../services/gmb.service";
+import { listNiches } from "../services/gmbNiche";
+import { getBrandKit, saveBrandKit, PALETTE_PRESETS } from "../services/brandKit.service";
+import { draftAutopilotPosts, approvePost, draftPendingReviewReplies } from "../services/gmbAutopilot.service";
+import {
+  getAutopilotConfig,
+  saveAutopilotConfig,
+} from "../services/gmbAutopilotScheduler.service";
 import {
   createLocation,
   deleteLocation,
@@ -69,8 +76,10 @@ import {
   getCitation,
   getCitationSummary,
   listCitations,
+  scanCitations,
   updateCitation,
 } from "../services/gmbCitation.service";
+import { recommendedDirectories } from "../services/gmbCitationScan";
 import {
   clusterKeywordIdeas,
   createIdeaSet,
@@ -181,7 +190,9 @@ const generateSchema = z.object({
   businessName: z.string().trim().min(1).max(120),
   type: z.nativeEnum(GmbPostType).optional(),
   topic: z.string().trim().max(300).optional(),
-  tone: z.enum(["friendly", "professional", "playful"]).optional(),
+  // Unified to two tones; legacy values are normalized server-side.
+  tone: z.enum(["professional", "friendly", "warm", "playful"]).optional(),
+  niche: z.string().trim().max(40).optional(),
   locationLabel: z.string().trim().max(160).optional(),
   scheduledAt: z.string().datetime().optional(),
 });
@@ -222,6 +233,186 @@ router.post("/posts", async (req: RequestWithAuth, res: Response, next: NextFunc
       ...extractRequestMeta(req),
     });
     res.status(201).json({ success: true, data: post });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Niche catalog for the post-composer picker (industry-specific templates).
+router.get("/posts/niches", async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: listNiches() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Brand kit (logo / phone / website / colors) used to compose branded post designs.
+router.get("/brand-kit", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await getBrandKit(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/brand-kit/palettes", async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: PALETTE_PRESETS });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const brandKitSchema = z.object({
+  logoUrl: z.string().url().max(500).nullable().optional(),
+  phone: z.string().trim().max(40).nullable().optional(),
+  website: z.string().url().max(500).nullable().optional(),
+  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  secondaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+});
+
+router.put("/brand-kit", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = brandKitSchema.parse(req.body);
+    const kit = await saveBrandKit(req.tenantId!, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "BrandKit",
+      resourceId: req.tenantId!,
+      newValues: { fields: Object.keys(body) },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: kit });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Scheduled autopilot config (opt-in cron that auto-drafts on a cadence).
+router.get("/autopilot", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await getAutopilotConfig(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const autopilotConfigSchema = z.object({
+  enabled: z.boolean(),
+  businessName: z.string().trim().min(1).max(120),
+  niche: z.string().trim().max(40).optional(),
+  tone: z.enum(["professional", "friendly"]).optional(),
+  postsPerRun: z.number().int().min(1).max(14).optional(),
+  cadenceHours: z.number().int().min(1).max(720).optional(),
+  autoDraftReplies: z.boolean().optional(),
+  replyTone: z.enum(["warm", "professional"]).optional(),
+});
+
+router.put("/autopilot", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = autopilotConfigSchema.parse(req.body);
+    const cfg = await saveAutopilotConfig(req.tenantId!, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "GmbAutopilotConfig",
+      resourceId: req.tenantId!,
+      newValues: { enabled: cfg.enabled, cadenceHours: cfg.cadenceHours },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: cfg });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Manual "run autopilot now" — runs one sweep pass immediately (drafts due work
+// for THIS tenant only, regardless of cadence, by forcing a run).
+router.post("/autopilot/run", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const cfg = await getAutopilotConfig(req.tenantId!);
+    if (!cfg.enabled) {
+      const posts = await draftAutopilotPosts(req.tenantId!, {
+        businessName: cfg.businessName || "our business",
+        niche: cfg.niche,
+        tone: cfg.tone,
+        count: cfg.postsPerRun,
+        createdByUserId: req.userId,
+      });
+      res.json({ success: true, data: { postsDrafted: posts.length, repliesDrafted: 0, note: "autopilot not enabled — drafted a one-off batch" } });
+      return;
+    }
+    // Enabled: force this tenant's due work through the shared sweep by clearing
+    // its lastRunAt is overkill; just draft directly for immediate feedback.
+    const posts = await draftAutopilotPosts(req.tenantId!, {
+      businessName: cfg.businessName,
+      niche: cfg.niche,
+      tone: cfg.tone,
+      count: cfg.postsPerRun,
+      createdByUserId: req.userId,
+    });
+    let repliesDrafted = 0;
+    if (cfg.autoDraftReplies) {
+      const r = await draftPendingReviewReplies(req.tenantId!, {
+        tone: cfg.replyTone === "professional" ? "professional" : "warm",
+      });
+      repliesDrafted = r.drafted;
+    }
+    res.json({ success: true, data: { postsDrafted: posts.length, repliesDrafted } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Autopilot: draft a batch of posts into the PENDING_APPROVAL queue.
+const autopilotSchema = z.object({
+  businessName: z.string().trim().min(1).max(120),
+  niche: z.string().trim().max(40).optional(),
+  tone: z.enum(["professional", "friendly", "warm", "playful"]).optional(),
+  count: z.number().int().min(1).max(14).optional(),
+  topics: z.array(z.string().trim().max(300)).max(14).optional(),
+});
+
+router.post("/posts/autopilot", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = autopilotSchema.parse(req.body);
+    const posts = await draftAutopilotPosts(req.tenantId!, { ...body, createdByUserId: req.userId });
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "CREATE",
+      resource: "GmbPost",
+      resourceId: posts[0]?.id ?? "batch",
+      newValues: { autopilot: true, drafted: posts.length },
+      ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: posts });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Approve a pending/draft post → SCHEDULED (with a time) or DRAFT.
+const approveSchema = z.object({ scheduledAt: z.string().datetime().nullable().optional() });
+
+router.post("/posts/:id/approve", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { scheduledAt } = approveSchema.parse(req.body ?? {});
+    const post = await approvePost(req.tenantId!, req.params.id, { scheduledAt });
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "GmbPost",
+      resourceId: post.id,
+      newValues: { approved: true, status: post.status },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: post });
   } catch (err) {
     next(err);
   }
@@ -655,6 +846,24 @@ router.post("/reviews/:id/draft-reply", async (req: RequestWithAuth, res: Respon
   }
 });
 
+// Auto-draft replies for all un-answered reviews (they stay NEW = awaiting
+// approval; the operator then publishes each via /reviews/:id/reply).
+const autoDraftSchema = z.object({
+  locationId: z.string().cuid().optional(),
+  tone: z.enum(["warm", "professional"]).optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+
+router.post("/reviews/auto-draft", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = autoDraftSchema.parse(req.body ?? {});
+    const result = await draftPendingReviewReplies(req.tenantId!, body);
+    res.json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Approve + record a reply. Google-synced reviews publish to Business Profile;
 // manually logged reviews remain local-only.
 router.post("/reviews/:id/reply", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
@@ -1025,6 +1234,31 @@ router.get("/citations/summary", async (req: RequestWithAuth, res: Response, nex
   try {
     const { locationId } = citationSummarySchema.parse(req.query);
     res.json({ success: true, data: await getCitationSummary(req.tenantId!, locationId) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Recommended directories for a niche (the citation to-do checklist).
+router.get("/citations/recommended", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const niche = typeof req.query.niche === "string" ? req.query.niche : undefined;
+    res.json({ success: true, data: recommendedDirectories(niche) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Scan a location's citations for NAP inconsistencies + missing directories.
+const citationScanSchema = z.object({
+  locationId: z.string().cuid(),
+  niche: z.string().trim().max(40).optional(),
+});
+
+router.post("/citations/scan", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { locationId, niche } = citationScanSchema.parse(req.body);
+    res.json({ success: true, data: await scanCitations(req.tenantId!, locationId, niche) });
   } catch (err) {
     next(err);
   }

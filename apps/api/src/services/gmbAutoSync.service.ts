@@ -8,21 +8,25 @@
 //   - a 30-day insights snapshot from the Performance API,
 // on a fixed cadence with zero customer action.
 //
-// Piggybacks on the gmb-post-publisher queue with a distinct job name
-// (same pattern the wallet alerts worker uses on wallet-reconciliation)
-// — no new queue plumbing. Per-location failures are logged and skipped;
-// one broken credential can't stall the fleet. Every Google call is
-// already logged to GoogleApiLog by googleJson, so the admin API monitor
-// shows sync health per tenant.
+// Runs on its OWN dedicated queue (GMB_AUTO_SYNC). It previously piggybacked on
+// the gmb-post-publisher queue, but multiple competing BullMQ Workers on one
+// queue each receive only a share of the jobs — so an auto-sync job could be
+// consumed by the post-publisher worker (which runs its own sweep and ignores
+// the job name) and the sync would be silently skipped. A dedicated queue
+// (mirroring gmbReportScheduler) guarantees every scheduled job runs the sync.
+// Per-location failures are logged and skipped; one broken credential can't
+// stall the fleet. Every Google call is logged to GoogleApiLog by googleJson.
 // ============================================================================
 
 import { Worker } from "bullmq";
 import { prisma, GmbLocationStatus } from "@nexaflow/db";
 import {
   getQueueConnection,
+  getGmbAutoSyncQueue,
   getGmbPostPublisherQueue,
+  QueueNames,
   trackWorker,
-  type GmbPostPublisherJobData,
+  type GmbAutoSyncJobData,
 } from "../lib/queue";
 import {
   syncGoogleReviewsForLocation,
@@ -32,7 +36,10 @@ import {
 const SYNC_INTERVAL_MS = Number(
   process.env.GMB_AUTO_SYNC_INTERVAL_MS ?? `${6 * 60 * 60 * 1000}`,
 ); // every 6 hours by default
-const SYNC_JOB_NAME = "gmb-auto-sync";
+const SYNC_JOB_NAME = "sweep";
+// Job name used by the old piggyback on the gmb-post-publisher queue — removed
+// on startup so a redeploy doesn't leave a stale scheduler enqueuing there.
+const LEGACY_PIGGYBACK_JOB_NAME = "gmb-auto-sync";
 const MAX_LOCATIONS_PER_SWEEP = 200;
 
 export interface GmbAutoSyncSummary {
@@ -100,7 +107,7 @@ export async function sweepGmbAutoSync(): Promise<GmbAutoSyncSummary> {
   return summary;
 }
 
-let gmbAutoSyncWorker: Worker<GmbPostPublisherJobData> | null = null;
+let gmbAutoSyncWorker: Worker<GmbAutoSyncJobData> | null = null;
 
 export async function startGmbAutoSyncWorker(): Promise<void> {
   if (gmbAutoSyncWorker) return;
@@ -111,7 +118,13 @@ export async function startGmbAutoSyncWorker(): Promise<void> {
     return;
   }
 
-  const q = getGmbPostPublisherQueue();
+  // One-time migration: drop the old scheduler that enqueued onto the shared
+  // gmb-post-publisher queue, so it stops firing after this deploy.
+  await getGmbPostPublisherQueue()
+    .removeJobScheduler(LEGACY_PIGGYBACK_JOB_NAME)
+    .catch(() => undefined);
+
+  const q = getGmbAutoSyncQueue();
   try {
     await q.removeJobScheduler(SYNC_JOB_NAME).catch(() => undefined);
     await q.upsertJobScheduler(
@@ -127,10 +140,9 @@ export async function startGmbAutoSyncWorker(): Promise<void> {
     return;
   }
 
-  gmbAutoSyncWorker = new Worker<GmbPostPublisherJobData>(
-    "gmb-post-publisher",
-    async (job) => {
-      if (job.name !== SYNC_JOB_NAME) return; // not ours
+  gmbAutoSyncWorker = new Worker<GmbAutoSyncJobData>(
+    QueueNames.GMB_AUTO_SYNC,
+    async () => {
       const summary = await sweepGmbAutoSync();
       if (summary.locations > 0) {
         console.log(
@@ -144,8 +156,10 @@ export async function startGmbAutoSyncWorker(): Promise<void> {
     },
   );
   gmbAutoSyncWorker.on("failed", (job, err) => {
-    if (job?.name !== SYNC_JOB_NAME) return;
     console.error(`[gmb-auto-sync] job ${job?.id} failed:`, err?.message);
+  });
+  gmbAutoSyncWorker.on("error", (err) => {
+    console.error("[gmb-auto-sync] worker error:", err.message);
   });
   trackWorker(gmbAutoSyncWorker);
 }

@@ -30,6 +30,7 @@ import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.servic
 import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
 import { extractInboundReply } from "../services/flow/inboundReply";
+import { handleFormSubmission } from "../services/whatsappFormResponse.service";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { fireAutomation } from "../services/automationRunner.service";
 import { sendToTenant as sendPushToTenant } from "../services/pushNotification.service";
@@ -266,6 +267,23 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           });
           if (!inboundMessage) {
             continue;
+          }
+
+          // WhatsApp Form (Flow) submission: parse + store the answers,
+          // correlated on flow_token. Fire-and-forget — the 200 is already
+          // sent and the message-id dedupe above guarantees this runs once.
+          if (
+            msg.interactive?.type === "nfm_reply" &&
+            msg.interactive.nfm_reply?.response_json
+          ) {
+            void handleFormSubmission({
+              tenantId: tenant.id,
+              contactId: contact.id,
+              conversationId: conversation.id,
+              responseJson: msg.interactive.nfm_reply.response_json,
+            }).catch((err) =>
+              console.warn("[whatsapp:form-reply]", (err as Error).message),
+            );
           }
 
           const realtimePayload = {

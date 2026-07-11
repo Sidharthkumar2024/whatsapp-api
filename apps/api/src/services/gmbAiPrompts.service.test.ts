@@ -44,6 +44,7 @@ describe("postCaptionVariables", () => {
       business: "Acme",
       topic: "Diwali sale",
       tone: "friendly",
+      niche: "local business",
     });
   });
 });

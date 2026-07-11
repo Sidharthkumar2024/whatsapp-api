@@ -13,6 +13,7 @@ export {
   sendWhatsAppCatalog,
   sendWhatsAppMpm,
   sendWhatsAppOrderDetails,
+  sendWhatsAppFlow,
   getWhatsAppProvider,
   type WhatsAppProvider,
 } from "./whatsapp";

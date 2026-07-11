@@ -4,6 +4,7 @@ import type {
   SendCatalogArgs,
   SendContext,
   SendCtaUrlArgs,
+  SendFlowArgs,
   SendListArgs,
   SendMediaArgs,
   SendMpmArgs,
@@ -66,6 +67,7 @@ function bindContext(
     sendCatalog: (args) => adapter.sendCatalog(args, ctx),
     sendMpm: (args) => adapter.sendMpm(args, ctx),
     sendOrderDetails: (args) => adapter.sendOrderDetails(args, ctx),
+    sendFlow: (args) => adapter.sendFlow(args, ctx),
   };
 }
 
@@ -504,6 +506,39 @@ export async function sendWhatsAppOrderDetails(
   return result.providerMessageId;
 }
 
+/** Back-compat: forwards through the factory. WhatsApp Flow (form) message. */
+export async function sendWhatsAppFlow(
+  args: SendFlowArgs & ProviderSelector,
+): Promise<string> {
+  const provider = await getWhatsAppProvider({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+  const result = await sampledSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    providerKey: providerKeyToEnum(provider.key),
+    // No INTERACTIVE variant in WhatsAppSendKind; bucket under TEXT (a
+    // content message) to avoid a migration — see sendWhatsAppButtons.
+    kind: WhatsAppSendKind.TEXT,
+    send: () =>
+      provider.sendFlow({
+        phoneNumberId: args.phoneNumberId,
+        accessToken: args.accessToken,
+        to: args.to,
+        body: args.body,
+        flowId: args.flowId,
+        flowToken: args.flowToken,
+        ctaLabel: args.ctaLabel,
+        screenId: args.screenId,
+        header: args.header,
+        footer: args.footer,
+        mode: args.mode,
+      }),
+  });
+  return result.providerMessageId;
+}
+
 export type {
   WhatsAppProvider,
   SendTextArgs,
@@ -514,5 +549,6 @@ export type {
   SendCtaUrlArgs,
   SendCatalogArgs,
   SendOrderDetailsArgs,
+  SendFlowArgs,
   SendResult,
 };

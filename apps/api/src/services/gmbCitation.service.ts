@@ -1,5 +1,6 @@
 import { prisma, GmbCitationStatus } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { buildCitationScan } from "./gmbCitationScan";
 
 // =====================================================================
 // AdGrowly GMB — Citations service (planning PDF). Tracks a location's NAP
@@ -294,6 +295,38 @@ export async function updateCitation(tenantId: string, id: string, input: Update
 export async function deleteCitation(tenantId: string, id: string) {
   await findCitationOrThrow(tenantId, id);
   await prisma.gmbCitation.delete({ where: { id } });
+}
+
+/**
+ * Scan a location's tracked citations: recompute NAP consistency, stamp
+ * `lastCheckedAt` on every row, and return the mismatch report plus the
+ * niche-relevant directories not yet tracked. On-demand and (via a worker)
+ * schedulable. No directory submission — detection + a checklist only.
+ */
+export async function scanCitations(
+  tenantId: string,
+  locationId: string,
+  niche?: string | null,
+) {
+  const canonical = await findLocationNapOrThrow(tenantId, locationId);
+  const rows = await prisma.gmbCitation.findMany({
+    where: { tenantId, locationId },
+    orderBy: { directory: "asc" },
+  });
+  // Stamp lastCheckedAt so the UI shows a fresh "checked just now".
+  if (rows.length > 0) {
+    await prisma.gmbCitation.updateMany({
+      where: { tenantId, locationId },
+      data: { lastCheckedAt: new Date() },
+    });
+  }
+  const scanInput = rows.map((row) => ({
+    id: row.id,
+    directory: row.directory,
+    status: String(row.status),
+    nap: { name: row.napName, address: row.napAddress, phone: row.napPhone } as Nap,
+  }));
+  return buildCitationScan(canonical, scanInput, niche);
 }
 
 export async function getCitationSummary(tenantId: string, locationId?: string) {

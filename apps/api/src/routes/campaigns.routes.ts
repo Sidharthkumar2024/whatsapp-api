@@ -34,6 +34,8 @@ router.use(requireAuth, requireTenantScope, requireFeature("campaigns"));
 const audienceSchema = z.object({
   contactIds: z.array(z.string().cuid()).optional(),
   tags: z.array(z.string()).optional(),
+  // Saved ContactGroups to broadcast to (expanded to members at dispatch).
+  groupIds: z.array(z.string().cuid()).optional(),
   // Broadcast: raw recipient numbers uploaded via CSV.
   numbers: z.array(z.string()).max(100_000).optional(),
   allowDuplicates: z.boolean().optional(),

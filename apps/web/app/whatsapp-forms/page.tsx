@@ -35,6 +35,27 @@ interface Form {
   description: string | null;
   status: string;
   questions: Question[];
+  metaFlowId?: string | null;
+}
+
+interface AnswerValue {
+  label: string;
+  value: string | string[];
+}
+interface FormResponseItem {
+  id: string;
+  contactName: string | null;
+  contactPhone: string | null;
+  status: string;
+  answers: Record<string, AnswerValue>;
+  submittedAt: string | null;
+  sentAt: string;
+}
+interface FormResponsePage {
+  items: FormResponseItem[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 const TYPE_LABELS: Record<QType, string> = {
@@ -73,6 +94,8 @@ export default function WhatsAppFormsPage() {
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
   const [flowJson, setFlowJson] = useState<string | null>(null);
+  const [view, setView] = useState<"builder" | "responses">("builder");
+  const [sendFor, setSendFor] = useState<Form | null>(null);
 
   async function refresh() {
     try {
@@ -181,6 +204,18 @@ export default function WhatsAppFormsPage() {
     }
   }
 
+  async function sendTest(form: Form, phoneNumber: string) {
+    setErr(null);
+    setOk(null);
+    try {
+      await api.post(`/api/v1/whatsapp-forms/${form.id}/send`, { phoneNumber });
+      setOk(`Form sent to ${phoneNumber}.`);
+      setSendFor(null);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to send the form.");
+    }
+  }
+
   async function viewFlowJson() {
     if (!editing) return;
     try {
@@ -213,43 +248,76 @@ export default function WhatsAppFormsPage() {
                 Build interactive forms (like Google Forms) that customers fill out inside WhatsApp.
               </p>
             </div>
-            <button
-              onClick={createForm}
-              className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-            >
-              New form
-            </button>
-          </header>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {forms.map((f) => (
-              <div key={f.id} className="rounded-lg border border-slate-200 bg-white p-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-medium text-slate-900">{f.name}</h3>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs ${
-                      f.status === "PUBLISHED" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"
-                    }`}
-                  >
-                    {f.status === "PUBLISHED" ? "Published" : "Draft"}
-                  </span>
-                </div>
-                <p className="mt-1 text-sm text-slate-500">{f.questions.length} fields</p>
-                <div className="mt-3 flex items-center gap-3 text-xs">
-                  <button onClick={() => setEditing(f)} className="text-emerald-700 hover:underline">
-                    Edit
-                  </button>
-                  <button onClick={() => remove(f.id)} className="text-red-600 hover:underline">
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ))}
-            {forms.length === 0 && (
-              <div className="col-span-full rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
-                No forms yet. Create one to collect structured replies inside WhatsApp.
-              </div>
+            {view === "builder" && (
+              <button
+                onClick={createForm}
+                className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+              >
+                New form
+              </button>
             )}
+          </header>
+
+          <div className="mb-5 flex gap-1 border-b border-slate-200">
+            {(["builder", "responses"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium capitalize ${
+                  view === v
+                    ? "border-emerald-600 text-emerald-700"
+                    : "border-transparent text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                {v === "builder" ? "Builder" : "Responses"}
+              </button>
+            ))}
           </div>
+
+          {view === "builder" ? (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {forms.map((f) => (
+                <div key={f.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-medium text-slate-900">{f.name}</h3>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs ${
+                        f.status === "PUBLISHED" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {f.status === "PUBLISHED" ? "Published" : "Draft"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-500">{f.questions.length} fields</p>
+                  {f.status === "PUBLISHED" && !f.metaFlowId && (
+                    <p className="mt-2 rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-700">
+                      Published locally — connect the WhatsApp Business API to send.
+                    </p>
+                  )}
+                  <div className="mt-3 flex items-center gap-3 text-xs">
+                    <button onClick={() => setEditing(f)} className="text-emerald-700 hover:underline">
+                      Edit
+                    </button>
+                    {f.status === "PUBLISHED" && f.metaFlowId && (
+                      <button onClick={() => setSendFor(f)} className="text-slate-700 hover:underline">
+                        Send test
+                      </button>
+                    )}
+                    <button onClick={() => remove(f.id)} className="text-red-600 hover:underline">
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {forms.length === 0 && (
+                <div className="col-span-full rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
+                  No forms yet. Create one to collect structured replies inside WhatsApp.
+                </div>
+              )}
+            </div>
+          ) : (
+            <ResponsesPanel forms={forms} />
+          )}
         </>
       ) : (
         <div>
@@ -458,6 +526,14 @@ export default function WhatsAppFormsPage() {
         </div>
       )}
 
+      {sendFor && (
+        <SendTestModal
+          form={sendFor}
+          onClose={() => setSendFor(null)}
+          onSend={(phone) => sendTest(sendFor, phone)}
+        />
+      )}
+
       {flowJson !== null && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -483,6 +559,204 @@ export default function WhatsAppFormsPage() {
         </div>
       )}
     </DashboardShell>
+  );
+}
+
+// Responses tab: pick a form, view its submissions in a per-question table.
+function ResponsesPanel({ forms }: { forms: Form[] }) {
+  const [formId, setFormId] = useState<string>("");
+  const [data, setData] = useState<FormResponsePage | null>(null);
+  const [page, setPage] = useState(1);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const selected = forms.find((f) => f.id === formId);
+
+  useEffect(() => {
+    // Default to the first form once forms load.
+    if (!formId && forms.length) setFormId(forms[0].id);
+  }, [forms, formId]);
+
+  useEffect(() => {
+    if (!formId) return;
+    let cancelled = false;
+    setLoading(true);
+    setLoadErr(null);
+    api
+      .get<FormResponsePage>(`/api/v1/whatsapp-forms/${formId}/responses?page=${page}&pageSize=25`)
+      .then((d) => {
+        if (!cancelled) setData(d);
+      })
+      .catch((e) => {
+        if (!cancelled) setLoadErr(e instanceof ApiClientError ? e.message : "Unable to load responses.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [formId, page]);
+
+  function renderValue(v: AnswerValue | undefined): string {
+    if (!v) return "—";
+    return Array.isArray(v.value) ? v.value.join(", ") : v.value;
+  }
+
+  if (forms.length === 0) {
+    return (
+      <div className="rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
+        Create and publish a form first, then send it to collect responses.
+      </div>
+    );
+  }
+
+  const questions = selected?.questions ?? [];
+  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+
+  return (
+    <div>
+      <div className="mb-4 flex items-center gap-3">
+        <select
+          value={formId}
+          onChange={(e) => {
+            setPage(1);
+            setFormId(e.target.value);
+          }}
+          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+        >
+          {forms.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+        {data && <span className="text-sm text-slate-500">{data.total} responses</span>}
+      </div>
+
+      {loadErr && (
+        <div className="mb-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{loadErr}</div>
+      )}
+
+      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <table className="min-w-full text-sm">
+          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-3 py-2 font-medium">Contact</th>
+              <th className="px-3 py-2 font-medium">Submitted</th>
+              {questions
+                .filter((q) => q.type !== "CAPTION")
+                .map((q) => (
+                  <th key={q.id} className="px-3 py-2 font-medium">
+                    {q.label || q.type}
+                  </th>
+                ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {loading ? (
+              <tr>
+                <td colSpan={questions.length + 2} className="px-3 py-6 text-center text-slate-400">
+                  Loading…
+                </td>
+              </tr>
+            ) : data && data.items.length > 0 ? (
+              data.items.map((r) => (
+                <tr key={r.id} className="text-slate-700">
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <div className="font-medium text-slate-900">{r.contactName || r.contactPhone || "—"}</div>
+                    {r.contactName && r.contactPhone && (
+                      <div className="text-xs text-slate-400">{r.contactPhone}</div>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-slate-500">
+                    {r.submittedAt ? new Date(r.submittedAt).toLocaleString() : (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-400">awaiting</span>
+                    )}
+                  </td>
+                  {questions
+                    .filter((q) => q.type !== "CAPTION")
+                    .map((q) => (
+                      <td key={q.id} className="px-3 py-2">
+                        {renderValue(r.answers[q.id])}
+                      </td>
+                    ))}
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={questions.length + 2} className="px-3 py-6 text-center text-slate-400">
+                  No responses yet.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {data && totalPages > 1 && (
+        <div className="mt-3 flex items-center justify-end gap-2 text-sm">
+          <button
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page <= 1}
+            className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
+          >
+            Prev
+          </button>
+          <span className="text-slate-500">
+            {page} / {totalPages}
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            disabled={page >= totalPages}
+            className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Small modal to send a published form to a phone number for testing.
+function SendTestModal({
+  form,
+  onClose,
+  onSend,
+}: {
+  form: Form;
+  onClose: () => void;
+  onSend: (phone: string) => void;
+}) {
+  const [phone, setPhone] = useState("");
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <h3 className="mb-1 font-medium text-slate-900">Send “{form.name}”</h3>
+        <p className="mb-3 text-xs text-slate-500">
+          Enter a WhatsApp number (with country code) to send this form as an interactive message.
+        </p>
+        <input
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          placeholder="+15551234567"
+          className="mb-4 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+        />
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            Cancel
+          </button>
+          <button
+            onClick={() => onSend(phone.trim())}
+            disabled={!/^\+?\d{7,15}$/.test(phone.trim())}
+            className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            Send
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

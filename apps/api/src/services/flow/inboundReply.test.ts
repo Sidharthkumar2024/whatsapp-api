@@ -46,4 +46,18 @@ describe("extractInboundReply", () => {
     expect(r.flowReplyText).toBeUndefined();
     expect(r.inboundBody).toBe("[image]");
   });
+
+  it("does not route a form (nfm_reply) submission into the flow engine", () => {
+    const r = extractInboundReply({
+      type: "interactive",
+      interactive: {
+        type: "nfm_reply",
+        nfm_reply: { name: "flow", body: "Sent", response_json: "{\"flow_token\":\"t1\"}" },
+      },
+    });
+    // Form submissions are handled by the dedicated form-response path, so the
+    // flow engine must see no routable reply text.
+    expect(r.flowReplyText).toBeUndefined();
+    expect(r.inboundBody).toBe("Sent");
+  });
 });

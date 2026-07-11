@@ -17,7 +17,7 @@ describe("connector catalog", () => {
   it("each connector has a valid authType + category", () => {
     for (const c of getConnectorCatalog()) {
       expect(["apikey", "oauth", "webhook"]).toContain(c.authType);
-      expect(["ecommerce", "productivity", "automation", "payments", "custom"]).toContain(
+      expect(["ecommerce", "productivity", "automation", "payments", "crm", "custom"]).toContain(
         c.category,
       );
       expect(c.name.length).toBeGreaterThan(0);

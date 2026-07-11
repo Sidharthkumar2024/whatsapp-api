@@ -27,6 +27,8 @@ export const QueueNames = {
   ANALYTICS_REPORTS: "analytics-reports",
   GMB_POST_PUBLISHER: "gmb-post-publisher",
   GMB_REPORT_SCHEDULE: "gmb-report-schedule",
+  GMB_AUTOPILOT: "gmb-autopilot",
+  GMB_AUTO_SYNC: "gmb-auto-sync",
   TEMPLATE_STATUS_SYNC: "template-status-sync",
   SOCIAL_PUBLISH: "social-publish",
   SEARCH_INDEX: "search-index",
@@ -38,6 +40,8 @@ export type QueueName = (typeof QueueNames)[keyof typeof QueueNames];
 
 interface CampaignDispatchData {
   campaignId: string;
+  /** "retry" re-sends only the failed recipients; absent = full dispatch. */
+  kind?: "retry";
 }
 interface CampaignScanData {
   kind: "scan-scheduled";
@@ -65,6 +69,8 @@ export type WebhookJobData = WebhookDeliveryData;
 export type WabaTokenExpiryJobData = { kind: "scan" };
 export type GmbPostPublisherJobData = { kind: "sweep" };
 export type GmbReportScheduleJobData = { kind: "sweep" };
+export type GmbAutopilotJobData = { kind: "sweep" };
+export type GmbAutoSyncJobData = { kind: "sweep" };
 export type TemplateStatusSyncJobData = { kind: "sweep" };
 export type KnowledgeBaseEmbeddingJobData =
   | { tenantId: string; entryId: string }
@@ -140,6 +146,14 @@ export function getWabaTokenExpiryQueue(): Queue<WabaTokenExpiryJobData> {
 
 export function getGmbPostPublisherQueue(): Queue<GmbPostPublisherJobData> {
   return makeQueue<GmbPostPublisherJobData>(QueueNames.GMB_POST_PUBLISHER);
+}
+
+export function getGmbAutopilotQueue(): Queue<GmbAutopilotJobData> {
+  return makeQueue<GmbAutopilotJobData>(QueueNames.GMB_AUTOPILOT);
+}
+
+export function getGmbAutoSyncQueue(): Queue<GmbAutoSyncJobData> {
+  return makeQueue<GmbAutoSyncJobData>(QueueNames.GMB_AUTO_SYNC);
 }
 
 export function getGmbReportScheduleQueue(): Queue<GmbReportScheduleJobData> {

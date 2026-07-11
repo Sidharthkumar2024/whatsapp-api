@@ -18,6 +18,9 @@ import {
   updateForm,
 } from "../services/whatsappForm.service";
 import { buildFlowJson } from "../services/whatsappFlowJson";
+import { sendFormMessage } from "../services/whatsappFormSend.service";
+import { listFormResponses } from "../services/whatsappFormResponse.service";
+import { logAudit, extractRequestMeta } from "../services/audit.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE));
@@ -90,6 +93,59 @@ router.get("/:id/flow-json", async (req: RequestWithAuth, res: Response, next: N
 router.post("/:id/publish", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, data: await setFormStatus(req.tenantId!, req.params.id, true) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// List submitted responses for a form (newest first, paginated).
+router.get("/:id/responses", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    // Ensures the form exists + belongs to this tenant before listing.
+    await getForm(req.tenantId!, req.params.id);
+    const page = Number(req.query.page) || 1;
+    const pageSize = Number(req.query.pageSize) || 25;
+    const data = await listFormResponses(req.tenantId!, req.params.id, { page, pageSize });
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Send a published form to a phone number (test) or an existing contact.
+const sendSchema = z
+  .object({
+    phoneNumber: z.string().regex(/^\+?\d{7,15}$/).optional(),
+    contactId: z.string().min(1).optional(),
+    bodyText: z.string().trim().max(1024).optional(),
+    ctaLabel: z.string().trim().max(20).optional(),
+  })
+  .refine((v) => Boolean(v.phoneNumber || v.contactId), {
+    message: "phoneNumber or contactId is required.",
+  });
+
+router.post("/:id/send", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = sendSchema.parse(req.body);
+    const result = await sendFormMessage({
+      tenantId: req.tenantId!,
+      formId: req.params.id,
+      phoneNumber: body.phoneNumber,
+      contactId: body.contactId,
+      bodyText: body.bodyText,
+      ctaLabel: body.ctaLabel,
+      actorUserId: req.userId,
+    });
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "CREATE",
+      resource: "WhatsAppFormResponse",
+      resourceId: result.responseId,
+      newValues: { formId: req.params.id, conversationId: result.conversationId },
+      ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: result });
   } catch (err) {
     next(err);
   }
