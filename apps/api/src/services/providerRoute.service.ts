@@ -19,6 +19,11 @@ export interface ProviderRouteSafe {
    *  masked except for the last few chars. Null when no config is set
    *  or decryption failed. */
   configPreview: Record<string, string> | null;
+  /** Health-based failover target (provider smart-selection "Slice 2").
+   *  Null when no fallback is configured. */
+  fallbackProviderKey: WhatsAppProviderKey | null;
+  /** Redacted preview of the fallback provider's encrypted config. */
+  fallbackConfigPreview: Record<string, string> | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,6 +59,8 @@ function toSafe(row: {
   phoneNumberId: string | null;
   isActive: boolean;
   config: string | null;
+  fallbackProviderKey: WhatsAppProviderKey | null;
+  fallbackConfig: string | null;
   createdAt: Date;
   updatedAt: Date;
 }): ProviderRouteSafe {
@@ -64,6 +71,8 @@ function toSafe(row: {
     phoneNumberId: row.phoneNumberId,
     isActive: row.isActive,
     configPreview: redactConfig(decryptTokenIfNeeded(row.config)),
+    fallbackProviderKey: row.fallbackProviderKey,
+    fallbackConfigPreview: redactConfig(decryptTokenIfNeeded(row.fallbackConfig)),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -85,6 +94,8 @@ export async function createProviderRoute(input: {
   phoneNumberId?: string | null;
   isActive?: boolean;
   config?: Record<string, unknown> | null;
+  fallbackProviderKey?: WhatsAppProviderKey | null;
+  fallbackConfig?: Record<string, unknown> | null;
 }): Promise<ProviderRouteSafe> {
   const tenant = await prisma.tenant.findUnique({
     where: { id: input.tenantId },
@@ -119,6 +130,10 @@ export async function createProviderRoute(input: {
     input.config && typeof input.config === "object"
       ? encryptToken(JSON.stringify(input.config))
       : null;
+  const fallbackConfig =
+    input.fallbackConfig && typeof input.fallbackConfig === "object"
+      ? encryptToken(JSON.stringify(input.fallbackConfig))
+      : null;
 
   const created = await prisma.providerRoute.create({
     data: {
@@ -127,6 +142,8 @@ export async function createProviderRoute(input: {
       phoneNumberId,
       isActive: input.isActive ?? true,
       config,
+      fallbackProviderKey: input.fallbackProviderKey ?? null,
+      fallbackConfig,
     },
   });
   return toSafe(created);
@@ -139,6 +156,9 @@ export async function updateProviderRoute(input: {
   /** Pass `undefined` to leave config untouched, `null` to clear it,
    *  or an object to replace + re-encrypt. */
   config?: Record<string, unknown> | null | undefined;
+  /** Same tri-state semantics as `config`: undefined = leave, null = clear. */
+  fallbackProviderKey?: WhatsAppProviderKey | null | undefined;
+  fallbackConfig?: Record<string, unknown> | null | undefined;
 }): Promise<ProviderRouteSafe> {
   const data: Record<string, unknown> = {};
   if (input.providerKey !== undefined) data.providerKey = input.providerKey;
@@ -147,6 +167,39 @@ export async function updateProviderRoute(input: {
     data.config = null;
   } else if (input.config !== undefined) {
     data.config = encryptToken(JSON.stringify(input.config));
+  }
+  if (input.fallbackProviderKey !== undefined) {
+    data.fallbackProviderKey = input.fallbackProviderKey; // null clears it
+  }
+  if (input.fallbackConfig === null) {
+    data.fallbackConfig = null;
+  } else if (input.fallbackConfig !== undefined) {
+    data.fallbackConfig = encryptToken(JSON.stringify(input.fallbackConfig));
+  }
+
+  // Reject a fallback that equals the primary. A PATCH may change only one of
+  // the two, so resolve the effective post-update pair against the stored row
+  // BEFORE writing — never persist an invalid state and then report an error.
+  if (input.providerKey !== undefined || input.fallbackProviderKey !== undefined) {
+    const current = await prisma.providerRoute.findUnique({
+      where: { id: input.id },
+      select: { providerKey: true, fallbackProviderKey: true },
+    });
+    if (!current) {
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Provider route not found.");
+    }
+    const effectivePrimary = input.providerKey ?? current.providerKey;
+    const effectiveFallback =
+      input.fallbackProviderKey !== undefined
+        ? input.fallbackProviderKey
+        : current.fallbackProviderKey;
+    if (effectiveFallback && effectiveFallback === effectivePrimary) {
+      throw new ApiError(
+        ErrorCodes.BAD_REQUEST,
+        400,
+        "Fallback provider must differ from the primary provider.",
+      );
+    }
   }
 
   try {

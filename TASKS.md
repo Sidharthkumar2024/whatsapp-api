@@ -113,32 +113,35 @@ The FINAL PDF locks in four surfaces we hadn't tracked as explicit slices. None 
 ### Compliance + safety
 - T-010 Tenant suspension at request layer — ✅ already enforced in `requireAuth` auth-context cache
 - T-011 SSRF protection on flow WEBHOOK node — ✅ shipped (`ssrfGuard.ts`)
-- T-012 Per-account login throttle (currently only IP-level)
-- T-013 Encrypt `Tenant.wabaAccessToken` at rest
+- ~~T-012 Per-account login throttle~~ ✅ shipped as **T-091** (see Done, June 2026)
+- ~~T-013 Encrypt `Tenant.wabaAccessToken` at rest~~ ✅ shipped as **T-094** (see Done, June 2026)
+- T-014 Automated compliance suspension ladder (WARN→THROTTLE→BLOCK→SUSPEND) + template-rejection-rate / suspicious-bulk-send / provider-route-health monitors — ✅ shipped 2026-07-12: `ComplianceEscalation` model, `complianceEscalation.service.ts` (15-min BullMQ scan), `platformMonitor.service.ts` gatherers, `campaign.service.ts` dispatch gate. SUSPEND requires SuperAdmin confirmation (`compliance-escalations.routes.ts`) — never fully automatic.
 
 ### Wallet
 - T-020b Low-balance email alerts (in-app banner shipped on dashboard)
-- T-021 Auto-recharge config
-- T-022 Postpaid credit line with billing cycle
-- T-023 Daily reconciliation worker — recompute balance from ledger sum, alert on drift
+- T-021 Auto-recharge config — ✅ shipped pre-existing (`autoRecharge.service.ts`, `customerWalletSettings.service.ts`)
+- T-022 Postpaid credit line with billing cycle — **partial**:
+  - ✅ Credit-line limit enforcement (`assertCanAffordMessage` POSTPAID path), `CreditLine` model + `creditLine.service.ts`, overdue-line monitor (`classifyCreditLineOverdue`).
+  - ✅ Read-only cycle-usage statement shipped 2026-07-13: `postpaidStatement.service.ts` (`computeCycleBounds` + `getPostpaidCycleStatement`) + `GET /api/v1/wallets/postpaid-statement`, summing the current calendar-month metered debits per postpaid wallet from the existing ledger. Pure reporting, no money mutation. 8 tests; live-verified.
+  - ⏳ **Still open — needs product decision before the money path is written** (billing correctness = a CLAUDE.md-protected area): auto-generate an Invoice for a cycle's accrued usage + reconcile payment→balance reset. Open questions: (1) calendar-month vs rolling anchor per tenant; (2) does issuing the invoice reset the wallet balance, or does *payment* reset it; (3) auto-suspend on non-payment past dueDate, or leave to the overdue monitor (already built). The read-only statement above is the foundation this will build on.
+- ~~T-023 Daily reconciliation worker — recompute balance from ledger sum, alert on drift~~ ✅ already shipped pre-existing (`walletReconciliation.service.ts`: ledger-sum + last-snapshot drift checks, `RECONCILIATION_DRIFT` audit rows, read-only by design, 6h BullMQ scan, last-run inspection) — was listed here stale
+- ~~T-023b Auto-suspend wallets stuck at zero balance~~ ✅ shipped 2026-07-12: `walletAlerts.service.ts` `scanZeroBalanceSuspensions()` (72h grace via `WALLET_ZERO_BALANCE_SUSPEND_GRACE_HOURS`, auto-reactivate on top-up)
+- ~~T-023c Compensating credit for accepted-then-hard-failed sends~~ ✅ shipped 2026-07-12: `billing.service.ts` `compensateFailedMessage()`, wired into the WhatsApp status-webhook FAILED transition
 
 ### Partner Portal (blueprint §1.2, §7)
 - T-030b Partner role split (Owner / Admin / Staff enum) — optional; WHITE_LABEL_ADMIN + TEAM_LEAD used for now
-- T-031 Partner commissions schema + payout report
-- T-032 Partner commissions schema + payout report
-- T-033 Partner team management
-- T-034 Demo workspace template + expiry + conversion (§11)
+- ~~T-031 Partner commissions schema + payout report~~ ✅ already shipped pre-existing (`PartnerCommission` model, `partnerCommission.service.ts` accrue→summary→list→mark-paid, `partner-commissions.routes.ts`, `/partner/commissions` + `/partner-commissions` pages) — was listed here stale
+- T-033 Partner team management — partial: team list/invite shipped (T-030); richer role/seat management still open
+- ~~T-034 Demo workspace template + expiry + conversion (§11)~~ ✅ already shipped pre-existing (`DemoTenant` model, `demo.service.ts` + `demoExpiry.service.ts` + `demoConversion.service.ts`, `demo.routes.ts`, `/partner/demos` page) — was listed here stale
+- ~~T-043 Partner-facing module enable/disable matrix~~ ✅ already shipped pre-existing at `/partner/products` — was listed here stale
 
 ### White-label polish (blueprint §1.3, §4, §8)
 - T-040 Real SSL provisioning (Cloudflare for SaaS)
-- T-041 Custom email sender domain UI
-- T-042 Branding preview mode (sandboxed iframe)
-- T-043 Module enable/disable matrix UI (currently flag toggles per-tenant)
+- ~~T-041 Custom email sender domain UI~~ ✅ already shipped pre-existing (`apps/web/app/partner/whitelabel/page.tsx` email-sender section) — was listed here stale
+- T-042 Branding preview mode (sandboxed iframe of the real customer portal) — partial: an inline color/logo mockup preview shipped 2026-07-12 on `/partner/whitelabel`; a real sandboxed iframe of the live portal is still open
 
 ### AI (blueprint §6)
 - T-050b Remaining AI workflow nodes — ✅ shipped (RECOMMEND, CHURN_PREDICT, ROUTE_BEST_AGENT)
-- T-051 AI Knowledge Base — schema, content sources, RAG index
-- T-052 AI Agent Builder — `AiAgent` model + visual builder + runtime
 - T-053 SuperAdmin AI — Platform Monitor, Compliance Auditor, Support Copilot, Revenue Intelligence
 - T-054 Partner AI — Partner Assistant, Demo Builder, Sales Proposal Generator
 - T-055 Template AI generator + approval predictor
@@ -177,15 +180,26 @@ Detailed plan in [`docs/PHASE_D_STORAGE_PLAN.md`](docs/PHASE_D_STORAGE_PLAN.md).
 - T-062 Scheduled report exports — on-demand CSV + PDF shipped 2026-06-02 (`/dashboard/analytics` + `/api/v1/analytics/export.csv|pdf`); scheduled email delivery shipped 2026-06-03 (`/api/v1/analytics/report-schedule` + BullMQ worker)
 
 ### Tests
-- T-070 E2E test for auth flow (signup → verify → login → refresh → logout)
-- T-071 E2E test for send-throttle + wallet debit
-- T-072 Integration test for flow runtime (DELAY resume, CONDITION branching, WEBHOOK node)
+- ~~T-070 E2E test for auth flow~~ ✅ shipped 2026-07-12 (see Done)
+- ~~T-071 E2E test for send-throttle + wallet debit~~ ✅ shipped 2026-07-12 (see Done) — `sendThrottle.service.ts` already had full coverage; the real gap was the wallet-debit ledger side
+- ~~T-072 Integration test for flow runtime~~ ✅ already shipped pre-existing (`flow/engine.test.ts`) — was listed here stale
 
 ---
 
 ## Done (recent)
 
 Collapsed at the end of each calendar month.
+
+### July 2026
+- ✅ **Provider smart-selection "Slice 2" — health-based failover** — the consumer the Slice-1 telemetry comment always promised. New `providerCircuit.service.ts` reads the `ProviderHealthSample` rows already recorded per send and computes a per-(tenant, provider) circuit verdict (pure `classifyCircuit()` + cached, fail-safe `isCircuitOpen()`). The whatsapp factory (`getWhatsAppProvider`) now routes to a route's configured `fallbackProviderKey` when the primary's circuit is open. Opt-in per route (nullable `ProviderRoute.fallbackProviderKey`/`fallbackConfig` → zero change for existing tenants), master kill-switch `PROVIDER_FAILOVER_ENABLED`, and fail-safe (any telemetry error keeps the primary — a monitoring problem can never *cause* a failover). SuperAdmin CRUD (`provider-routes.routes.ts` + `providerRoute.service.ts`) accepts/encrypts/redacts the fallback config exactly like the primary and rejects a fallback equal to the primary before writing. 30 new tests (11 pure circuit, 8 factory-failover, 3 route-service, + updated mocks); live round-trip verified secrets redact and the self-ref guard returns 400. Env: `PROVIDER_CIRCUIT_{WINDOW_MINUTES,MIN_SAMPLES,FAILURE_THRESHOLD,CACHE_TTL_MS}`.
+- ✅ **T-070 Auth flow E2E test** — `auth.routes.e2e.test.ts`: real Express app + real HTTP (native `fetch`, no supertest) + real JWT/bcrypt, mounting the actual router and error-handler middleware over an in-memory fake Prisma store. Walks signup → verify-email → login → refresh (rotation + old-token revocation) → logout, plus T-091 lockout, validation, and duplicate-signup edge cases. 5 tests.
+- ✅ **T-071 Wallet-debit path test** — `billing.walletDebit.test.ts`: `assertCanAffordMessage`/`debitMessage` — PREPAID/POSTPAID limits, suspended-wallet refusal, idempotent MESSAGE_DEBIT ledger keying, never-throw-after-send contract. 13 tests. (`sendThrottle.service.ts` already had full coverage — this closed the actual gap on the debit side.)
+- ✅ **Tier 5 — Partner/white-label polish** — `/partner/whitelabel` rewritten: real branding form (logo/favicon/colors/font) wired to `GET/PUT /api/v1/partner/whitelabel`, a live inline color/logo preview panel, and a real domain-status section (`GET /api/v1/domains?portalType=PARTNER`) replacing a fake `setTimeout` verify flow.
+- ✅ **Tier 4 — Provider/BSP depth** — real adapters for 360dialog, Twilio, and Haptik (`services/whatsapp/providers/{dialog360,twilio,haptik}.ts`), registered in the provider factory; per-tenant provider-route health monitor (`gatherProviderRouteHealthSignals`/`classifyProviderRouteHealth` in `platformMonitor.service.ts`, distinct from the pre-existing platform-wide `PROVIDER_HEALTH_DEGRADED` gatherer).
+- ✅ **Tier 3 — Wallet lifecycle automation** — `walletAlerts.service.ts` `scanZeroBalanceSuspensions()` (auto-suspend PREPAID wallets stuck at zero past a configurable grace period, auto-reactivate on top-up) and `billing.service.ts` `compensateFailedMessage()` (credits back the exact original debit when Meta hard-fails a message post-acceptance, wired into the WhatsApp status webhook).
+- ✅ **Tier 2 — Compliance suspension workflow + monitors** — `ComplianceEscalation` model + `complianceEscalation.service.ts`: signal-weighted WARN→THROTTLE→BLOCK→SUSPEND ladder (15-min BullMQ scan), new `platformMonitor.service.ts` gatherers (template-rejection-rate, suspicious-bulk-send-velocity, provider-route-health), `campaign.service.ts` dispatch gate refusing sends at BLOCK/SUSPEND. SUSPEND always requires SuperAdmin confirmation via `compliance-escalations.routes.ts` — never fully automatic, matching the existing manual-suspend design.
+- ✅ **Tier 1 — Integrations Hub UI + small fixes** — `apps/web/app/dashboard/integrations/page.tsx` rewritten from a placeholder into a full connector grid/connect-modal UI over the pre-existing 12-connector backend; `aiAgentTool.service.ts` `lookupOrder()` wired to the real `order.service.ts` (was hardcoded `found: false`); `reportsOverview.service.ts` `pendingCount()` computed via `$queryRaw` (was a hardcoded `0`); `/partner/dashboard` now shows an explicit "showing placeholder data" banner on API failure instead of silently rendering fabricated numbers.
+- 🧹 **TASKS.md staleness cleanup** — corrected several IDs that were marked open despite being shipped (T-012/T-013 duplicated as T-091/T-094; T-051/T-052 double-listed in both Next Up and Backlog; T-032 a literal duplicate of T-031; T-041 and T-043 already built; T-072 already covered by pre-existing `flow/engine.test.ts`). Root cause: `docs/BLUEPRINT_PHASE_AUDIT.md` was found ~510 commits stale during this pass — treat it as unreliable until it's re-run.
 
 ### June 2026
 - ✅ **WhatsApp Template Builder (reference parity)** — 2-step Create Template wizard for all 3 categories and every sub-type (Custom, Catalogue, Flows, Order Details, Carousel, OTP) with live phone preview, Meta authoring-policy enforcement, and sample/example values. Full Meta lifecycle: submit → status sync (webhook + 12h fallback worker) → delete. List page with Category/Type/Search filters + Sync Templates; SuperAdmin per-tenant oversight on `/tenants/:id`. Pure, tested shape logic in `whatsappTemplate.service.ts` (~27 cases). See ADR-041.

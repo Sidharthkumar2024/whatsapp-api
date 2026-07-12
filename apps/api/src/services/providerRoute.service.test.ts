@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   tenantFindUnique: vi.fn(),
   routeFindMany: vi.fn(),
   routeFindFirst: vi.fn(),
+  routeFindUnique: vi.fn(),
   routeCreate: vi.fn(),
   routeUpdate: vi.fn(),
   routeDelete: vi.fn(),
@@ -15,6 +16,7 @@ vi.mock("@nexaflow/db", () => ({
     providerRoute: {
       findMany: mocks.routeFindMany,
       findFirst: mocks.routeFindFirst,
+      findUnique: mocks.routeFindUnique,
       create: mocks.routeCreate,
       update: mocks.routeUpdate,
       delete: mocks.routeDelete,
@@ -43,6 +45,8 @@ function fakeRow(overrides: Record<string, unknown> = {}): Record<string, unknow
     phoneNumberId: null,
     isActive: true,
     config: null,
+    fallbackProviderKey: null,
+    fallbackConfig: null,
     createdAt: NOW,
     updatedAt: NOW,
     ...overrides,
@@ -154,6 +158,66 @@ describe("providerRoute.service", () => {
     await expect(deleteProviderRoute("rt_missing")).rejects.toMatchObject({
       statusCode: 404,
     });
+  });
+
+  it("create encrypts the fallback config and returns its redacted preview (Slice 2)", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ id: "t_1" });
+    mocks.routeFindFirst.mockResolvedValue(null);
+    mocks.routeCreate.mockImplementation(async ({ data }) =>
+      fakeRow({ ...data, id: "rt_fb" }),
+    );
+
+    const { createProviderRoute } = await import("./providerRoute.service");
+    const created = await createProviderRoute({
+      tenantId: "t_1",
+      providerKey: "GUPSHUP" as never,
+      fallbackProviderKey: "META" as never,
+      fallbackConfig: { accessToken: "meta_fallback_secret_token" },
+    });
+
+    const callArgs = mocks.routeCreate.mock.calls[0][0];
+    const writtenFallback = callArgs.data.fallbackConfig as string;
+    expect(callArgs.data.fallbackProviderKey).toBe("META");
+    expect(writtenFallback).not.toContain("meta_fallback_secret_token");
+    expect(writtenFallback.startsWith("v1:")).toBe(true);
+    expect(created.fallbackProviderKey).toBe("META");
+    expect(created.fallbackConfigPreview).toEqual({
+      accessToken: "met•••oken", // 26 chars
+    });
+  });
+
+  it("update rejects a fallback equal to the primary before writing (Slice 2)", async () => {
+    // Existing row is GUPSHUP primary; caller tries to set GUPSHUP fallback.
+    mocks.routeFindUnique.mockResolvedValue({
+      providerKey: "GUPSHUP",
+      fallbackProviderKey: null,
+    });
+    const { updateProviderRoute } = await import("./providerRoute.service");
+    await expect(
+      updateProviderRoute({
+        id: "rt_1",
+        fallbackProviderKey: "GUPSHUP" as never,
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    // The invalid state was never persisted.
+    expect(mocks.routeUpdate).not.toHaveBeenCalled();
+  });
+
+  it("update allows a distinct fallback and clears it on null (Slice 2)", async () => {
+    mocks.routeFindUnique.mockResolvedValue({
+      providerKey: "GUPSHUP",
+      fallbackProviderKey: null,
+    });
+    mocks.routeUpdate.mockImplementation(async ({ data }) =>
+      fakeRow({ ...data, id: "rt_1" }),
+    );
+    const { updateProviderRoute } = await import("./providerRoute.service");
+
+    await updateProviderRoute({ id: "rt_1", fallbackProviderKey: "META" as never });
+    expect(mocks.routeUpdate.mock.calls[0][0].data.fallbackProviderKey).toBe("META");
+
+    await updateProviderRoute({ id: "rt_1", fallbackProviderKey: null });
+    expect(mocks.routeUpdate.mock.calls[1][0].data.fallbackProviderKey).toBeNull();
   });
 
   it("list passes through the redaction so secrets never leave the service", async () => {

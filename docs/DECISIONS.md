@@ -786,3 +786,48 @@ Format:
 - **Consequences**:
   - 7 unit tests on the pure normalizer + `rowToUsableConfig` (mapping, R2 `region=auto`, disabled/incomplete → null, non-HTTPS/credentialed URL rejected, decrypt-failure → null). Live-verified: SuperAdmin save→persist→redact, `usable:true` when complete, non-SuperAdmin → 403. Full suite 1990/1990 green.
   - Real uploads still need real S3/R2 creds; with none set (DB disabled + placeholder env), branded-image posts to connected locations fail with the clear "storage not configured" error already recorded on the post. Same encrypt-at-rest + env-fallback pattern can host future channel media.
+
+## ADR-046 — Automated compliance escalation ladder: enforce the reversible, confirm the severe
+
+- **Date**: 2026-07-12
+- **Status**: Accepted. Closes the long-open "suspension workflow (warn→throttle→block→suspend) + monitors" compliance gap (no prior T-ID; tracked now as T-014).
+- **Context**: `compliance.service.ts` only did per-send checks. Nothing watched a tenant's *aggregate* behaviour over time, so a number spamming its way toward a Meta ban, or a tenant whose template-rejection rate was spiking, escalated only when a human happened to notice. A banned WhatsApp number kills a tenant's business, so this is high-risk to leave manual — but *automatic suspension* is itself dangerous: a false positive that auto-suspends a paying tenant is nearly as bad as the ban it prevents.
+- **Decision**:
+  - **A signal-weighted ladder, not a single threshold.** New `platformMonitor.service.ts` gatherers emit severity-tagged signals — template-rejection-rate (`classifyTemplateRejectionRate`), suspicious-bulk-send velocity (`classifyBulkSendVelocity`), per-tenant provider-route health (`classifyProviderRouteHealth`). `complianceEscalation.service.ts` `computeLadderStage()` (pure, 11 tests incl. a monotonic-escalation assertion) maps the mix of URGENT/HIGH/MEDIUM counts to `NONE|WARN|THROTTLE|BLOCK|SUSPEND`.
+  - **The automation stops one rung short of the hardest-to-reverse action.** THROTTLE and BLOCK are applied automatically (`setTenantThrottleOverride` in Redis; `campaign.service.dispatchCampaign` refuses to dispatch at BLOCK/SUSPEND). But reaching the SUSPEND rung does **not** flip `Tenant.status` — it raises a `COMPLIANCE_ESCALATION_SUSPEND_PENDING` PlatformActionItem into the existing SuperAdmin triage queue and leaves the throttle in place. A human confirms via `POST /admin/compliance-escalations/:tenantId/confirm-suspend`. This is the same "confirm the severe, automate the reversible" line the codebase already draws for manual suspension.
+  - **State lives in one `ComplianceEscalation` row per tenant** (stage, reason, signalCodes, `pendingSuspendConfirmation`, `autoManaged`, stageChangedAt/By), scanned every 15 min by a BullMQ worker. Manual `overrideStage`/`clearEscalation` set `autoManaged=false` so an operator decision isn't stomped by the next scan. Every transition writes an AuditLog (`COMPLIANCE_ESCALATION_*` actions).
+- **Consequences**:
+  - New: `ComplianceEscalation` model + `ComplianceEscalationStage` enum, `complianceEscalation.service.ts` (+worker), `compliance-escalations.routes.ts` (SuperAdmin), `setTenantThrottleOverride`/`getTenantThrottleOverride` on `sendThrottle.service.ts`, 4 new `PlatformActionCode`s. ~31 new tests across ladder + monitors + the dispatch gate.
+  - The monitors reuse the `PlatformActionItem`/`upsertItem` dedupe pattern, so a persistent bad signal re-opens the same triage item rather than flooding the queue.
+
+## ADR-047 — Wallet lifecycle automation: auto-suspend the dust, compensate the phantom charge
+
+- **Date**: 2026-07-12
+- **Status**: Accepted. Closes two untracked wallet gaps: auto-halt at zero balance, and compensating credits for accepted-then-failed sends.
+- **Context**: (1) A PREPAID wallet at zero with no auto-recharge kept "working" — each send failed its own affordability check, but nothing suspended the wallet, so the tenant sat in a broken-but-active state indefinitely. (2) The billing hook debits on Meta *acceptance*; when Meta later hard-fails delivery via a status webhook, the tenant had paid for a message that never arrived, with no reversal.
+- **Decision**:
+  - **Grace-then-suspend, auto-reactivate on recovery.** `walletAlerts.service.scanZeroBalanceSuspensions()` stamps `Wallet.zeroBalanceSince` when a PREPAID balance first hits zero, auto-suspends after `WALLET_ZERO_BALANCE_SUSPEND_GRACE_HOURS` (default 72h) *only when auto-recharge is off*, and auto-reactivates the moment a top-up pushes the balance back over the low-balance threshold — clearing the stamp. Reactivation is applied in app code over a small pre-fetched set (Prisma can't compare two columns in a `where`). Runs on the existing wallet-alerts worker tick.
+  - **Compensate the exact original amount, keyed distinctly.** `billing.compensateFailedMessage()` reads the original `MESSAGE_DEBIT`'s `amountCredits` and credits back *that* value (not a freshly recomputed cost — pricing may have changed), as a `CREDIT_REVERSAL` with `referenceType:"MessageCompensation"` so it can never collide with the original debit's idempotency key nor double-fire. No-op when no original debit exists. Wired into the WhatsApp status webhook's FAILED transition.
+- **Consequences**: `WALLET_AUTO_SUSPENDED`/`WALLET_AUTO_REACTIVATED` audit actions; `Wallet.zeroBalanceSince` column (additive). 9 new tests. Both actions are ledger-based and idempotent, per the wallet review checklist — no balance mutation without a paired transaction.
+
+## ADR-048 — 360dialog / Twilio / Haptik adapters: honest capability, explicit confidence
+
+- **Date**: 2026-07-12
+- **Status**: Accepted. Three provider enum values that had no adapter behind them now have real send code.
+- **Context**: `WhatsAppProviderKey` offered META/GUPSHUP/DIALOG_360/TWILIO/HAPTIK, but only the first two had adapters — selecting any of the other three silently did nothing. The provider-abstraction module is Claude-owned, so leaving selectable-but-dead options is an architectural drift.
+- **Decision**:
+  - **Meta-Cloud-compatible where the provider is, honest stubs where it isn't.** `dialog360.ts` implements all 10 `WhatsAppProvider` methods against 360dialog's `waba-v2` API (`D360-API-KEY` header). `twilio.ts` implements text/template/media for real (Basic auth, `whatsapp:+E164`, ContentSid+ContentVariables) but **throws a clear not-implemented on the interactive methods** rather than pretending — Twilio's interactive-message shape is different enough that a silent wrong-send would be worse than an explicit failure.
+  - **Haptik is shipped but flagged lower-confidence in its own header comment** (configurable base URL/auth via `ctx.config` or env, default Bearer) — the public API surface is less well-documented, and the code says so rather than implying parity.
+  - All three register in the factory `ADAPTERS` map; the `providerKeyToEnum` switch already had their cases.
+- **Consequences**: 24 new adapter tests (mocked fetch). Real traffic still needs real per-provider creds via the `ProviderRoute.config` path (ADR-019). Interactive Twilio/Haptik sends surface a controlled error, not a fabricated success.
+
+## ADR-049 — Provider health-based failover: opt-in, cached, fail-safe circuit breaker
+
+- **Date**: 2026-07-13
+- **Status**: Accepted. The consumer the Slice-1 telemetry comment always promised (provider smart-selection "Slice 2").
+- **Context**: `providerRouter.service.ts` recorded a `ProviderHealthSample` per send but nothing consumed it — routing was 100% static via `ProviderRoute`. A tenant whose primary BSP was mid-outage kept sending into the failure until an operator manually re-routed. This touches the hot send path for every tenant, so the bar for "don't destabilise it" is high.
+- **Decision**:
+  - **A circuit breaker over the samples already recorded, not a new probe.** `providerCircuit.service.ts` exposes a pure `classifyCircuit()` (opens when failure-rate ≥ threshold over ≥ min samples in a short rolling window) and a cached, fail-safe `isCircuitOpen()`. The factory routes to a route's `fallbackProviderKey` when the primary's circuit is open.
+  - **Three guardrails because it's the send path.** (1) *Opt-in per route* — nullable `ProviderRoute.fallbackProviderKey`/`fallbackConfig`, so a tenant with no fallback configured never even consults the circuit; zero behaviour change on upgrade. (2) *Fail-safe* — any circuit-check error resolves to "closed/use primary", so a telemetry problem can never *cause* a failover. (3) *Cheap* — the verdict is cached in-process with a short TTL (`PROVIDER_CIRCUIT_CACHE_TTL_MS`), so the common case is a Map lookup; each replica computing its own verdict is acceptable because a stale verdict costs at most one extra attempt, self-correcting. Recovery is time-decay: a short window empties once the primary stops failing, and "no recent samples" is treated as healthy (bias toward the operator's configured primary). Master kill-switch `PROVIDER_FAILOVER_ENABLED`.
+  - **The fallback config is a first-class secret.** SuperAdmin CRUD encrypts/redacts `fallbackConfig` exactly like `config`, and rejects a fallback equal to the primary *before* writing (never persist an invalid state then report an error).
+- **Consequences**: `providerCircuit.service.ts` (+`classifyCircuit` unit tests), factory-failover tests, extended `providerRoute.service.ts`/route + 5 `PROVIDER_CIRCUIT_*`/`PROVIDER_FAILOVER_ENABLED` env vars. 30 new tests; live round-trip confirmed redaction + the self-ref 400. Natural follow-up: in-send retry (catch a live send failure and immediately re-attempt on the fallback) composes with, but is distinct from, this pre-emptive health-based selection.

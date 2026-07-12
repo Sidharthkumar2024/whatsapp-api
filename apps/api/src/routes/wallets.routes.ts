@@ -23,6 +23,7 @@ import {
   transferWalletCredits,
   updateWalletSettings,
 } from "../services/wallet.service";
+import { getPostpaidCycleStatement } from "../services/postpaidStatement.service";
 
 const router = Router();
 
@@ -143,6 +144,25 @@ router.get(
       }
       const alert = await getWalletAlertStatus(req.tenantId);
       res.json({ success: true, data: alert });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// GET /api/v1/wallets/postpaid-statement — read-only current-cycle usage
+// statement for the caller's own tenant (part of T-022). Defined before the
+// "/:tenantId" param route so "postpaid-statement" isn't captured as an id.
+router.get(
+  "/postpaid-statement",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      if (!req.tenantId) {
+        res.json({ success: true, data: null });
+        return;
+      }
+      const statement = await getPostpaidCycleStatement(req.tenantId);
+      res.json({ success: true, data: statement });
     } catch (err) {
       next(err);
     }

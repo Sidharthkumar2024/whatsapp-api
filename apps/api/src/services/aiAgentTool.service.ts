@@ -1,5 +1,6 @@
 import { prisma, LeadStatus } from "@nexaflow/db";
 import { pickNextAgent } from "./routing.service";
+import { getOrder } from "./order.service";
 
 // T-052 slice 3: AI Agent tool dispatch.
 //
@@ -233,18 +234,39 @@ async function lookupContact(
 }
 
 async function lookupOrder(
-  _ctx: ToolDispatchContext,
+  ctx: ToolDispatchContext,
   args: Record<string, unknown>,
 ): Promise<ToolDispatchResult> {
-  // We don't have an Order model yet (T-051+T-052 don't require it). This
-  // returns a controlled "not implemented" response so the model can
-  // gracefully escalate rather than seeing a 500. When an integrations
-  // slice adds Shopify/WooCommerce, this becomes a real lookup.
   const orderId = readString(args, "orderId");
   if (!orderId) return fail("LOOKUP_ORDER", "Missing 'orderId' argument.");
+  let order;
+  try {
+    order = await getOrder(ctx.tenantId, orderId);
+  } catch {
+    // Not found or belongs to another tenant — mask both as "not found"
+    // rather than leaking which case it was.
+    return ok("LOOKUP_ORDER", { found: false });
+  }
+  // Privacy boundary: a customer-facing agent may only see its own contact's
+  // orders, even though the order is tenant-scoped-valid. This stops the
+  // model from being tricked into disclosing another customer's order by ID
+  // guess within the same tenant.
+  if (ctx.contactId && order.contactId && order.contactId !== ctx.contactId) {
+    return ok("LOOKUP_ORDER", { found: false });
+  }
   return ok("LOOKUP_ORDER", {
-    found: false,
-    reason: "Order lookup is not connected to an e-commerce integration yet.",
+    found: true,
+    orderId: order.id,
+    status: order.status,
+    currency: order.currency,
+    total: order.total,
+    itemCount: order.itemCount,
+    items: order.items.map((i) => ({
+      title: i.title,
+      quantity: i.quantity,
+      unitPrice: i.unitPrice,
+    })),
+    createdAt: order.createdAt,
   });
 }
 

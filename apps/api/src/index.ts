@@ -101,6 +101,7 @@ import metaAdsRoutes from "./routes/meta-ads.routes";
 import googleAdsRoutes from "./routes/google-ads.routes";
 import devicesRoutes from "./routes/devices.routes";
 import complianceRoutes from "./routes/compliance.routes";
+import complianceEscalationsRoutes from "./routes/compliance-escalations.routes";
 import walletRiskRoutes from "./routes/wallet-risk.routes";
 import platformMonitorRoutes from "./routes/platform-monitor.routes";
 import agentPerformanceRoutes from "./routes/agent-performance.routes";
@@ -213,6 +214,10 @@ import {
   startWalletReconciliationWorker,
   stopWalletReconciliationWorker,
 } from "./services/walletReconciliation.service";
+import {
+  startComplianceEscalationWorker,
+  stopComplianceEscalationWorker,
+} from "./services/complianceEscalation.service";
 import {
   startWalletAlertsWorker,
   stopWalletAlertsWorker,
@@ -579,6 +584,7 @@ app.use("/api/v1/meta-ads", metaAdsRoutes);
 app.use("/api/v1/google-ads", googleAdsRoutes);
 app.use("/api/v1/devices", devicesRoutes);
 app.use("/api/v1/compliance", complianceRoutes);
+app.use("/api/v1/admin/compliance-escalations", complianceEscalationsRoutes);
 app.use("/api/v1/wallet-risk", walletRiskRoutes);
 app.use("/api/v1/admin/platform-monitor", platformMonitorRoutes);
 app.use("/api/v1/agent-performance", agentPerformanceRoutes);
@@ -612,6 +618,7 @@ async function startWorkers(): Promise<void> {
   await startWabaTokenExpiryWorker();
   await startKnowledgeBaseEmbeddingWorker();
   await startWalletReconciliationWorker();
+  await startComplianceEscalationWorker();
   await startWalletAlertsWorker();
   await startAutoRechargeWorker();
   await startDripWorker();
@@ -644,6 +651,7 @@ function stopWorkers(): void {
   stopWabaTokenExpiryWorker();
   stopKnowledgeBaseEmbeddingWorker();
   stopWalletReconciliationWorker();
+  stopComplianceEscalationWorker();
   stopWalletAlertsWorker();
   stopAutoRechargeWorker();
   stopDripWorker();

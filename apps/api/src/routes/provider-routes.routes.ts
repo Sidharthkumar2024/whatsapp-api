@@ -1,6 +1,6 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { Permissions, UserRole } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import { WhatsAppProviderKey } from "@nexaflow/db";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { requirePermission, requireRole } from "../middleware/rbac";
@@ -29,12 +29,17 @@ const createSchema = z.object({
   phoneNumberId: z.string().trim().min(1).max(120).nullable().optional(),
   isActive: z.boolean().optional(),
   config: z.record(z.string(), z.unknown()).nullable().optional(),
+  // Health-based failover target (provider smart-selection "Slice 2").
+  fallbackProviderKey: z.nativeEnum(WhatsAppProviderKey).nullable().optional(),
+  fallbackConfig: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 const updateSchema = z.object({
   providerKey: z.nativeEnum(WhatsAppProviderKey).optional(),
   isActive: z.boolean().optional(),
   config: z.record(z.string(), z.unknown()).nullable().optional(),
+  fallbackProviderKey: z.nativeEnum(WhatsAppProviderKey).nullable().optional(),
+  fallbackConfig: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 const listQuerySchema = z.object({
@@ -59,12 +64,21 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
+      if (body.fallbackProviderKey && body.fallbackProviderKey === body.providerKey) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "Fallback provider must differ from the primary provider.",
+        );
+      }
       const created = await createProviderRoute({
         tenantId: body.tenantId,
         providerKey: body.providerKey,
         phoneNumberId: body.phoneNumberId,
         isActive: body.isActive,
         config: body.config ?? null,
+        fallbackProviderKey: body.fallbackProviderKey ?? null,
+        fallbackConfig: body.fallbackConfig ?? null,
       });
       await logAudit({
         tenantId: created.tenantId,
@@ -79,6 +93,10 @@ router.post(
           isActive: created.isActive,
           configKeys: created.configPreview
             ? Object.keys(created.configPreview)
+            : [],
+          fallbackProviderKey: created.fallbackProviderKey,
+          fallbackConfigKeys: created.fallbackConfigPreview
+            ? Object.keys(created.fallbackConfigPreview)
             : [],
         },
         ...extractRequestMeta(req),
@@ -100,6 +118,8 @@ router.patch(
         providerKey: body.providerKey,
         isActive: body.isActive,
         config: body.config,
+        fallbackProviderKey: body.fallbackProviderKey,
+        fallbackConfig: body.fallbackConfig,
       });
       await logAudit({
         tenantId: updated.tenantId,
@@ -113,6 +133,10 @@ router.patch(
           isActive: updated.isActive,
           configKeys: updated.configPreview
             ? Object.keys(updated.configPreview)
+            : [],
+          fallbackProviderKey: updated.fallbackProviderKey,
+          fallbackConfigKeys: updated.fallbackConfigPreview
+            ? Object.keys(updated.fallbackConfigPreview)
             : [],
         },
         ...extractRequestMeta(req),

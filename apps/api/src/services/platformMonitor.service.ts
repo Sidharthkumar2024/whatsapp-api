@@ -10,6 +10,7 @@ import {
   WalletRiskTier,
   WhatsAppProviderKey,
   ComplianceVerdict,
+  TemplateStatus,
   type Prisma,
 } from "@nexaflow/db";
 import {
@@ -19,6 +20,7 @@ import {
   trackWorker,
   type PlatformMonitorJobData,
 } from "../lib/queue";
+import { getTenantProviderStats } from "./providerRouter.service";
 
 // ----------------------------------------------------------------------------
 // AI Platform Monitor / Autonomous SaaS Operator (PRD-v2 §8, Sprint 2).
@@ -1016,6 +1018,257 @@ async function gatherWabaQualitySignals(now: Date): Promise<number> {
 }
 
 // ----------------------------------------------------------------------------
+// Template rejection-rate signals — feeds the compliance escalation ladder.
+// A tenant with a meaningful volume of Meta template decisions (APPROVED or
+// REJECTED) in the last 30 days and a high rejection share is flagged; low
+// volume is skipped so a single early rejection doesn't trip an alert.
+// ----------------------------------------------------------------------------
+
+const TEMPLATE_REJECTION_MIN_DECIDED = 5;
+const TEMPLATE_REJECTION_HIGH_RATE = 0.4;
+const TEMPLATE_REJECTION_URGENT_RATE = 0.7;
+
+export function classifyTemplateRejectionRate(args: {
+  decided: number;
+  rejected: number;
+}): { severity: PlatformActionSeverity | null; rate: number } {
+  if (args.decided < TEMPLATE_REJECTION_MIN_DECIDED) {
+    return { severity: null, rate: 0 };
+  }
+  const rate = args.rejected / args.decided;
+  if (rate >= TEMPLATE_REJECTION_URGENT_RATE) {
+    return { severity: PlatformActionSeverity.URGENT, rate };
+  }
+  if (rate >= TEMPLATE_REJECTION_HIGH_RATE) {
+    return { severity: PlatformActionSeverity.HIGH, rate };
+  }
+  return { severity: null, rate };
+}
+
+async function gatherTemplateRejectionSignals(now: Date): Promise<number> {
+  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const grouped = await prisma.whatsAppTemplate.groupBy({
+    by: ["tenantId", "status"],
+    _count: { _all: true },
+    where: {
+      updatedAt: { gte: since },
+      status: { in: [TemplateStatus.APPROVED, TemplateStatus.REJECTED] },
+    },
+  });
+  if (grouped.length === 0) return 0;
+
+  const byTenant = new Map<string, { decided: number; rejected: number }>();
+  for (const row of grouped) {
+    const entry = byTenant.get(row.tenantId) ?? { decided: 0, rejected: 0 };
+    entry.decided += row._count._all;
+    if (row.status === TemplateStatus.REJECTED) entry.rejected += row._count._all;
+    byTenant.set(row.tenantId, entry);
+  }
+
+  const tenantIds = [...byTenant.keys()];
+  const tenants = await prisma.tenant.findMany({
+    where: { id: { in: tenantIds } },
+    select: { id: true, name: true },
+  });
+  const tenantName = new Map(tenants.map((t) => [t.id, t.name]));
+
+  let written = 0;
+  const today = dayKey(now);
+  for (const [tenantId, counts] of byTenant) {
+    const { severity, rate } = classifyTemplateRejectionRate(counts);
+    if (!severity) continue;
+
+    await upsertItem({
+      code: PlatformActionCode.TEMPLATE_REJECTION_RATE,
+      severity,
+      title: `${tenantName.get(tenantId) ?? "Tenant"}: ${Math.round(rate * 100)}% template rejection rate`,
+      body: `${counts.rejected} of ${counts.decided} templates submitted in the last 30 days were rejected by Meta. Review template content against WhatsApp's commerce/marketing policies.`,
+      targetTenantId: tenantId,
+      context: { decided: counts.decided, rejected: counts.rejected, rate },
+      dedupeKey: `${PlatformActionCode.TEMPLATE_REJECTION_RATE}:${tenantId}:${today}`,
+    });
+    written += 1;
+  }
+  return written;
+}
+
+// ----------------------------------------------------------------------------
+// Suspicious bulk-send signals — feeds the compliance escalation ladder.
+// Two independent heuristics, both grounded in the Campaign table (no new
+// schema needed): a brand-new tenant sending a large volume immediately
+// (classic abuse pattern), and a tenant whose last-24h send volume spikes
+// far above its own trailing baseline.
+// ----------------------------------------------------------------------------
+
+const NEW_TENANT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const NEW_TENANT_VOLUME_THRESHOLD = 1000;
+const SPIKE_MIN_VOLUME = 500;
+const SPIKE_MULTIPLIER = 5;
+
+export function classifyBulkSendVelocity(args: {
+  tenantAgeMs: number;
+  last24hSent: number;
+  trailingDailyAverage: number;
+}): { severity: PlatformActionSeverity | null; reason: string | null } {
+  if (args.tenantAgeMs < NEW_TENANT_AGE_MS && args.last24hSent >= NEW_TENANT_VOLUME_THRESHOLD) {
+    return {
+      severity: PlatformActionSeverity.HIGH,
+      reason: `New account (< 7 days old) sent ${args.last24hSent} messages in 24h — classic abuse pattern.`,
+    };
+  }
+  if (
+    args.last24hSent >= SPIKE_MIN_VOLUME &&
+    args.trailingDailyAverage > 0 &&
+    args.last24hSent >= args.trailingDailyAverage * SPIKE_MULTIPLIER
+  ) {
+    return {
+      severity: PlatformActionSeverity.HIGH,
+      reason: `Send volume spiked to ${args.last24hSent} in 24h, ${(args.last24hSent / args.trailingDailyAverage).toFixed(1)}x the trailing 7-day daily average (${Math.round(args.trailingDailyAverage)}).`,
+    };
+  }
+  return { severity: null, reason: null };
+}
+
+async function gatherSuspiciousBulkSendSignals(now: Date): Promise<number> {
+  const since24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const since7d = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const [last24h, trailing7d] = await Promise.all([
+    prisma.campaign.groupBy({
+      by: ["tenantId"],
+      _sum: { sentCount: true },
+      where: { createdAt: { gte: since24h } },
+      having: { sentCount: { _sum: { gt: 0 } } },
+    }),
+    prisma.campaign.groupBy({
+      by: ["tenantId"],
+      _sum: { sentCount: true },
+      where: { createdAt: { gte: since7d, lt: since24h } },
+    }),
+  ]);
+  if (last24h.length === 0) return 0;
+
+  const trailingByTenant = new Map(
+    trailing7d.map((r) => [r.tenantId, r._sum.sentCount ?? 0]),
+  );
+  const tenantIds = last24h.map((r) => r.tenantId);
+  const tenants = await prisma.tenant.findMany({
+    where: { id: { in: tenantIds } },
+    select: { id: true, name: true, createdAt: true },
+  });
+  const tenantById = new Map(tenants.map((t) => [t.id, t]));
+
+  let written = 0;
+  const today = dayKey(now);
+  for (const row of last24h) {
+    const tenant = tenantById.get(row.tenantId);
+    if (!tenant) continue;
+    const last24hSent = row._sum.sentCount ?? 0;
+    const trailingTotal = trailingByTenant.get(row.tenantId) ?? 0;
+    const trailingDailyAverage = trailingTotal / 6; // 6 days (7d window minus the last 24h)
+
+    const { severity, reason } = classifyBulkSendVelocity({
+      tenantAgeMs: now.getTime() - tenant.createdAt.getTime(),
+      last24hSent,
+      trailingDailyAverage,
+    });
+    if (!severity || !reason) continue;
+
+    await upsertItem({
+      code: PlatformActionCode.SUSPICIOUS_BULK_SEND,
+      severity,
+      title: `${tenant.name}: suspicious send volume`,
+      body: reason,
+      targetTenantId: tenant.id,
+      context: { last24hSent, trailingDailyAverage },
+      dedupeKey: `${PlatformActionCode.SUSPICIOUS_BULK_SEND}:${tenant.id}:${today}`,
+    });
+    written += 1;
+  }
+  return written;
+}
+
+// ----------------------------------------------------------------------------
+// Provider route health signals (Tier 4) — alerts a SuperAdmin when a
+// tenant's WhatsApp BSP is underperforming, using the ProviderHealthSample
+// telemetry already recorded on every send (providerRouter.service.ts).
+//
+// Deliberately alerting rather than auto-switching: rerouting where a
+// tenant's messages get sent is itself a high-blast-radius action (wrong
+// provider credentials, different rate-table pricing, different feature
+// support) — the same reasoning that keeps compliance-escalation SUSPEND
+// behind a human confirmation. A SuperAdmin reviews the numbers and flips
+// the ProviderRoute manually via the existing admin UI.
+// ----------------------------------------------------------------------------
+
+const PROVIDER_HEALTH_WINDOW_HOURS = 6;
+const PROVIDER_HEALTH_MIN_SAMPLES = 20;
+const PROVIDER_HEALTH_URGENT_SUCCESS_RATE = 0.5;
+const PROVIDER_HEALTH_HIGH_SUCCESS_RATE = 0.8;
+
+export function classifyProviderRouteHealth(args: {
+  totalSends: number;
+  successRate: number;
+}): { severity: PlatformActionSeverity | null } {
+  if (args.totalSends < PROVIDER_HEALTH_MIN_SAMPLES) return { severity: null };
+  if (args.successRate < PROVIDER_HEALTH_URGENT_SUCCESS_RATE) {
+    return { severity: PlatformActionSeverity.URGENT };
+  }
+  if (args.successRate < PROVIDER_HEALTH_HIGH_SUCCESS_RATE) {
+    return { severity: PlatformActionSeverity.HIGH };
+  }
+  return { severity: null };
+}
+
+async function gatherProviderRouteHealthSignals(now: Date): Promise<number> {
+  const since = new Date(now.getTime() - PROVIDER_HEALTH_WINDOW_HOURS * 60 * 60 * 1000);
+  const recentTenants = await prisma.providerHealthSample.findMany({
+    where: { createdAt: { gte: since } },
+    select: { tenantId: true },
+    distinct: ["tenantId"],
+    take: 500,
+  });
+  if (recentTenants.length === 0) return 0;
+
+  const tenants = await prisma.tenant.findMany({
+    where: { id: { in: recentTenants.map((t) => t.tenantId) } },
+    select: { id: true, name: true },
+  });
+  const tenantName = new Map(tenants.map((t) => [t.id, t.name]));
+
+  let written = 0;
+  const today = dayKey(now);
+  for (const { tenantId } of recentTenants) {
+    const window = await getTenantProviderStats(tenantId, PROVIDER_HEALTH_WINDOW_HOURS);
+    for (const stats of window.providers) {
+      const { severity } = classifyProviderRouteHealth(stats);
+      if (!severity) continue;
+
+      const topError = stats.topErrors[0];
+      await upsertItem({
+        code: PlatformActionCode.PROVIDER_ROUTE_UNHEALTHY,
+        severity,
+        title: `${tenantName.get(tenantId) ?? "Tenant"}: ${stats.providerKey} success rate ${Math.round(stats.successRate * 100)}%`,
+        body:
+          `${stats.failureCount} of ${stats.totalSends} sends failed on ${stats.providerKey} in the last ${PROVIDER_HEALTH_WINDOW_HOURS}h.` +
+          (topError ? ` Most common error: ${topError.code} (${topError.count}x).` : "") +
+          " Review the provider route and consider failing over to an alternate BSP.",
+        targetTenantId: tenantId,
+        context: {
+          providerKey: stats.providerKey,
+          totalSends: stats.totalSends,
+          successRate: stats.successRate,
+          topErrors: stats.topErrors,
+        },
+        dedupeKey: `${PlatformActionCode.PROVIDER_ROUTE_UNHEALTHY}:${tenantId}:${stats.providerKey}:${today}`,
+      });
+      written += 1;
+    }
+  }
+  return written;
+}
+
+// ----------------------------------------------------------------------------
 // Orchestration
 // ----------------------------------------------------------------------------
 
@@ -1029,6 +1282,9 @@ export interface ScanResult {
   onboardingStalledItems: number;
   creditLineOverdueItems: number;
   wabaQualityItems: number;
+  templateRejectionItems: number;
+  suspiciousBulkSendItems: number;
+  providerRouteItems: number;
   total: number;
 }
 
@@ -1046,6 +1302,9 @@ export async function runDailyScan(): Promise<ScanResult> {
   let onboardingStalledItems = 0;
   let creditLineOverdueItems = 0;
   let wabaQualityItems = 0;
+  let templateRejectionItems = 0;
+  let suspiciousBulkSendItems = 0;
+  let providerRouteItems = 0;
   try {
     walletItems = await gatherWalletRiskSignals(now);
   } catch (err) {
@@ -1115,6 +1374,30 @@ export async function runDailyScan(): Promise<ScanResult> {
       (err as Error).message,
     );
   }
+  try {
+    templateRejectionItems = await gatherTemplateRejectionSignals(now);
+  } catch (err) {
+    console.warn(
+      "[platform-monitor] template rejection scan failed:",
+      (err as Error).message,
+    );
+  }
+  try {
+    suspiciousBulkSendItems = await gatherSuspiciousBulkSendSignals(now);
+  } catch (err) {
+    console.warn(
+      "[platform-monitor] suspicious bulk-send scan failed:",
+      (err as Error).message,
+    );
+  }
+  try {
+    providerRouteItems = await gatherProviderRouteHealthSignals(now);
+  } catch (err) {
+    console.warn(
+      "[platform-monitor] provider route health scan failed:",
+      (err as Error).message,
+    );
+  }
   return {
     walletItems,
     complianceItems,
@@ -1125,6 +1408,9 @@ export async function runDailyScan(): Promise<ScanResult> {
     onboardingStalledItems,
     creditLineOverdueItems,
     wabaQualityItems,
+    templateRejectionItems,
+    suspiciousBulkSendItems,
+    providerRouteItems,
     total:
       walletItems +
       complianceItems +
@@ -1134,7 +1420,10 @@ export async function runDailyScan(): Promise<ScanResult> {
       churnRiskItems +
       onboardingStalledItems +
       creditLineOverdueItems +
-      wabaQualityItems,
+      wabaQualityItems +
+      templateRejectionItems +
+      suspiciousBulkSendItems +
+      providerRouteItems,
   };
 }
 

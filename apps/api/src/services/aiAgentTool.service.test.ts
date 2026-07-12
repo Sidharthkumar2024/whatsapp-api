@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   appointmentCreate: vi.fn(),
   conversationUpdate: vi.fn(),
   whatsAppTemplateFindFirst: vi.fn(),
+  orderFindFirst: vi.fn(),
   pickNextAgent: vi.fn(),
 }));
 
@@ -22,6 +23,7 @@ vi.mock("@nexaflow/db", () => ({
     appointment: { create: mocks.appointmentCreate },
     conversation: { update: mocks.conversationUpdate },
     whatsAppTemplate: { findFirst: mocks.whatsAppTemplateFindFirst },
+    order: { findFirst: mocks.orderFindFirst },
   },
   LeadStatus: { NEW: "NEW" },
 }));
@@ -254,14 +256,62 @@ describe("aiAgentTool.dispatchAgentTool", () => {
   });
 
   // ---- LOOKUP_ORDER ----
-  it("LOOKUP_ORDER returns controlled not-implemented (no integration yet)", async () => {
+  it("LOOKUP_ORDER returns order details for the contact's own order", async () => {
+    mocks.orderFindFirst.mockResolvedValue({
+      id: "order_1",
+      tenantId: "tenant_1",
+      contactId: "contact_1",
+      status: "PLACED",
+      currency: "USD",
+      subtotal: 100,
+      total: 100,
+      note: null,
+      paymentRef: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      items: [{ id: "i1", productId: null, title: "Widget", unitPrice: 100, quantity: 1 }],
+    });
+    const out = await dispatchAgentTool(baseCtx, {
+      tool: "LOOKUP_ORDER",
+      arguments: { orderId: "order_1" },
+    });
+    expect(out.ok).toBe(true);
+    expect(out.ok === true && out.result.found).toBe(true);
+    expect(out.ok === true && out.result.orderId).toBe("order_1");
+    expect(mocks.orderFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "order_1", tenantId: "tenant_1" } }),
+    );
+  });
+
+  it("LOOKUP_ORDER masks a nonexistent/other-tenant order as not found", async () => {
+    mocks.orderFindFirst.mockResolvedValue(null);
     const out = await dispatchAgentTool(baseCtx, {
       tool: "LOOKUP_ORDER",
       arguments: { orderId: "ORD-1" },
     });
     expect(out.ok).toBe(true);
     expect(out.ok === true && out.result.found).toBe(false);
-    expect(out.ok === true && out.result.reason).toMatch(/integration/);
+  });
+
+  it("LOOKUP_ORDER masks another contact's order as not found (privacy boundary)", async () => {
+    mocks.orderFindFirst.mockResolvedValue({
+      id: "order_2",
+      tenantId: "tenant_1",
+      contactId: "someone_else",
+      status: "PLACED",
+      currency: "USD",
+      subtotal: 50,
+      total: 50,
+      note: null,
+      paymentRef: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      items: [],
+    });
+    const out = await dispatchAgentTool(baseCtx, {
+      tool: "LOOKUP_ORDER",
+      arguments: { orderId: "order_2" },
+    });
+    expect(out.ok).toBe(true);
+    expect(out.ok === true && out.result.found).toBe(false);
   });
 
   // ---- SEND_TEMPLATE ----

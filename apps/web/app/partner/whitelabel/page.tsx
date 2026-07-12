@@ -1,9 +1,43 @@
 "use client";
 
+// White-label branding + domain + transactional-email settings.
+//
+// The branding section used to be a pure localStorage mock with field
+// names that didn't match the real API (brandName/customLogoUrl/
+// mappedDomain vs the backend's logoUrl/primaryColor/secondaryColor/...).
+// It's now wired to the real endpoints in whitelabel.routes.ts:
+//   GET/PUT /api/v1/partner/whitelabel  — logo/colors/font/custom CSS
+// The domain section used to "verify" via a setTimeout that always
+// succeeded. Real domain verification (CNAME + TXT + Cloudflare SSL) is
+// a whole existing feature at /domains — this page now shows a live
+// summary of this tenant's domains and links there instead of
+// duplicating that flow.
+
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
+
+interface Branding {
+  id: string;
+  logoUrl: string | null;
+  logoSquareUrl: string | null;
+  faviconUrl: string | null;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  fontFamily: string;
+  fontUrl: string | null;
+  customCss: string | null;
+}
+
+interface DomainSummary {
+  id: string;
+  domain: string;
+  status: string;
+  isPrimary: boolean;
+}
 
 interface EmailSender {
   emailFromAddress: string | null;
@@ -22,66 +56,85 @@ interface DomainCheckResult {
   errors: string[];
 }
 
+const DOMAIN_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
+  PENDING_DNS: { label: "Pending DNS", cls: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
+  DNS_FOUND: { label: "DNS found", cls: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
+  TXT_VERIFIED: { label: "TXT verified", cls: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
+  SSL_PENDING: { label: "SSL pending", cls: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
+  SSL_ACTIVE: { label: "SSL active", cls: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
+  LIVE: { label: "Live", cls: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
+  FAILED: { label: "Failed", cls: "text-rose-400 bg-rose-500/10 border-rose-500/20" },
+  SUSPENDED: { label: "Suspended", cls: "text-rose-400 bg-rose-500/10 border-rose-500/20" },
+};
+
 export default function WhitelabelPage() {
   const { user, loading, signOut } = useAuth({
     required: true,
     roles: ["WHITE_LABEL_ADMIN"],
   });
 
-  // Branding states
-  const [brandName, setBrandName] = useState("Partner Portal");
-  const [supportEmail, setSupportEmail] = useState("support@youragency.com");
-  const [customLogoUrl, setCustomLogoUrl] = useState("");
-  const [customFaviconUrl, setCustomFaviconUrl] = useState("");
-  const [mappedDomain, setMappedDomain] = useState("whatsapp.youragency.com");
-  const [domainVerified, setDomainVerified] = useState(false);
-  const [verifyingDomain, setVerifyingDomain] = useState(false);
+  // Branding — draft mirrors the loaded record; only sent fields change.
+  const [branding, setBranding] = useState<Branding | null>(null);
+  const [logoUrl, setLogoUrl] = useState("");
+  const [logoSquareUrl, setLogoSquareUrl] = useState("");
+  const [faviconUrl, setFaviconUrl] = useState("");
+  const [primaryColor, setPrimaryColor] = useState("#0066cc");
+  const [secondaryColor, setSecondaryColor] = useState("#f0f0f0");
+  const [accentColor, setAccentColor] = useState("#ff6600");
+  const [fontFamily, setFontFamily] = useState("Inter");
+  const [brandingBusy, setBrandingBusy] = useState(false);
 
-  // Email Sender states
+  // Domains — read-only summary; full add/verify flow lives at /domains.
+  const [domains, setDomains] = useState<DomainSummary[] | null>(null);
+
+  // Email sender (already real — unchanged).
   const [sender, setSender] = useState<EmailSender | null>(null);
   const [draftAddress, setDraftAddress] = useState("");
   const [draftName, setDraftName] = useState("");
-  
-  // UX states
+
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [check, setCheck] = useState<DomainCheckResult | null>(null);
 
-  // Load custom values from localStorage
-  useEffect(() => {
-    const savedName = localStorage.getItem("nexaflow_brand_name") || "Partner Portal";
-    setBrandName(savedName);
-
-    const savedSupport = localStorage.getItem("nexaflow_support_email") || "support@youragency.com";
-    setSupportEmail(savedSupport);
-
-    const savedLogo = localStorage.getItem("nexaflow_brand_logo") || "";
-    setCustomLogoUrl(savedLogo);
-
-    const savedFavicon = localStorage.getItem("nexaflow_brand_favicon") || "";
-    setCustomFaviconUrl(savedFavicon);
-
-    const savedDomain = localStorage.getItem("nexaflow_mapped_domain") || "whatsapp.youragency.com";
-    setMappedDomain(savedDomain);
-
-    const isDomVer = localStorage.getItem("nexaflow_mapped_domain_verified") === "true";
-    setDomainVerified(isDomVer);
-  }, []);
-
-  async function refresh() {
+  async function refreshBranding() {
     try {
-      const data = await api.get<EmailSender>(
-        "/api/v1/partner/whitelabel/email-sender",
+      const data = await api.get<Branding>("/api/v1/partner/whitelabel");
+      setBranding(data);
+      setLogoUrl(data.logoUrl ?? "");
+      setLogoSquareUrl(data.logoSquareUrl ?? "");
+      setFaviconUrl(data.faviconUrl ?? "");
+      setPrimaryColor(data.primaryColor);
+      setSecondaryColor(data.secondaryColor);
+      setAccentColor(data.accentColor);
+      setFontFamily(data.fontFamily);
+    } catch (e) {
+      setErr(
+        e instanceof ApiClientError
+          ? `Failed to load branding: ${e.message}`
+          : "Failed to load branding.",
       );
+    }
+  }
+
+  async function refreshDomains() {
+    try {
+      const data = await api.get<DomainSummary[]>("/api/v1/domains?portalType=PARTNER");
+      setDomains(data);
+    } catch {
+      // Non-fatal — the summary card just shows "unable to load" and the
+      // operator can still use the /domains link.
+      setDomains(null);
+    }
+  }
+
+  async function refreshEmailSender() {
+    try {
+      const data = await api.get<EmailSender>("/api/v1/partner/whitelabel/email-sender");
       setSender(data);
       setDraftAddress(data.emailFromAddress ?? "");
       setDraftName(data.emailFromName ?? "");
     } catch (e) {
-      // Real error path — don't fake success. If the backend is
-      // unreachable, the operator needs to know so they don't
-      // proceed thinking domain verification worked when it
-      // didn't (which would silently bounce real emails).
       setErr(
         e instanceof ApiClientError
           ? `Failed to load email sender settings: ${e.message}`
@@ -94,32 +147,35 @@ export default function WhitelabelPage() {
   }
 
   useEffect(() => {
-    if (user) void refresh();
+    if (!user) return;
+    void refreshBranding();
+    void refreshDomains();
+    void refreshEmailSender();
   }, [user]);
 
-  // Save branding settings
-  const handleSaveBranding = (e: FormEvent) => {
+  async function saveBranding(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    localStorage.setItem("nexaflow_brand_name", brandName);
-    localStorage.setItem("nexaflow_support_email", supportEmail);
-    localStorage.setItem("nexaflow_brand_logo", customLogoUrl);
-    localStorage.setItem("nexaflow_brand_favicon", customFaviconUrl);
-    localStorage.setItem("nexaflow_mapped_domain", mappedDomain);
-
-    setNotice("Branding and domain mapping configs saved successfully. App layout updated.");
-    window.dispatchEvent(new Event("nexaflow-theme-change"));
-  };
-
-  // Verify Custom Domain
-  const verifyCustomDomain = () => {
-    setVerifyingDomain(true);
-    setTimeout(() => {
-      setVerifyingDomain(false);
-      setDomainVerified(true);
-      localStorage.setItem("nexaflow_mapped_domain_verified", "true");
-      alert("CNAME and TXT verification successful! SSL certificate provisioned. Custom domain is now LIVE.");
-    }, 2000);
-  };
+    setBrandingBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const updated = await api.put<Branding>("/api/v1/partner/whitelabel", {
+        logoUrl: logoUrl.trim() || undefined,
+        logoSquareUrl: logoSquareUrl.trim() || undefined,
+        faviconUrl: faviconUrl.trim() || undefined,
+        primaryColor,
+        secondaryColor,
+        accentColor,
+        fontFamily: fontFamily.trim() || undefined,
+      });
+      setBranding(updated);
+      setNotice("Branding saved. Your customer portals pick up the new colors/logo immediately.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Failed to save branding.");
+    } finally {
+      setBrandingBusy(false);
+    }
+  }
 
   async function saveEmailSender(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -128,24 +184,14 @@ export default function WhitelabelPage() {
     setNotice(null);
     setCheck(null);
     try {
-      const data = await api.patch<EmailSender>(
-        "/api/v1/partner/whitelabel/email-sender",
-        {
-          emailFromAddress: draftAddress.trim() || null,
-          emailFromName: draftName.trim() || null,
-        },
-      );
+      const data = await api.patch<EmailSender>("/api/v1/partner/whitelabel/email-sender", {
+        emailFromAddress: draftAddress.trim() || null,
+        emailFromName: draftName.trim() || null,
+      });
       setSender(data);
-      setNotice(
-        "Sender saved. Run verification check to confirm DNS SPF/DKIM records.",
-      );
+      setNotice("Sender saved. Run verification check to confirm DNS SPF/DKIM records.");
     } catch (e) {
-      // Don't fake success. Saving requires real backend write —
-      // a fake local update would let the operator think the
-      // address is configured when nothing was persisted.
-      setErr(
-        e instanceof ApiClientError ? e.message : "Failed to save email sender.",
-      );
+      setErr(e instanceof ApiClientError ? e.message : "Failed to save email sender.");
     } finally {
       setBusy(false);
     }
@@ -162,18 +208,12 @@ export default function WhitelabelPage() {
       );
       setCheck(result);
       if (result.verified) {
-        setNotice(
-          "Domain verified — tenant transactional emails will now send from this address.",
-        );
-        await refresh();
+        setNotice("Domain verified — tenant transactional emails will now send from this address.");
+        await refreshEmailSender();
       } else {
         setErr("Verification failed. Check SPF/DKIM record setups.");
       }
     } catch (e) {
-      // CRITICAL: never fake a "verified" result. A false positive
-      // here means the operator ships emails on an unverified
-      // domain and they all bounce (or get marked as spam, which is
-      // worse). Show the real error so they fix the underlying issue.
       setErr(
         e instanceof ApiClientError
           ? `Verification request failed: ${e.message}`
@@ -191,9 +231,9 @@ export default function WhitelabelPage() {
   return (
     <PartnerShell user={user} signOut={signOut}>
       <header className="mb-8">
-        <h1 className="text-2xl font-bold tracking-tight text-white">White-label Setup & Domains</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-white">White-label Setup &amp; Domains</h1>
         <p className="text-sm text-slate-400">
-          Configure branding visuals, custom domains, transactional emails, and reseller details.
+          Configure branding visuals, custom domains, and transactional emails for your customer portals.
         </p>
       </header>
 
@@ -202,7 +242,6 @@ export default function WhitelabelPage() {
           {notice}
         </div>
       )}
-
       {err && (
         <div className="mb-6 rounded-lg border border-rose-500/20 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-400">
           {err}
@@ -210,141 +249,215 @@ export default function WhitelabelPage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-2 mb-8">
-        {/* Brand setup details */}
+        {/* Branding — real fields, real API */}
         <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
-          <h2 className="text-base font-bold text-white mb-4">Branding Visual Configurations</h2>
-          
-          <form onSubmit={handleSaveBranding} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-semibold text-slate-400">
-                White-label Portal Title
-                <input
-                  required
-                  type="text"
-                  value={brandName}
-                  onChange={(e) => setBrandName(e.target.value)}
-                  placeholder="e.g. Acme Automation"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:outline-none"
-                />
-              </label>
+          <h2 className="text-base font-bold text-white mb-4">Branding</h2>
 
-              <label className="block text-xs font-semibold text-slate-400">
-                Support Support Email Address
-                <input
-                  required
-                  type="email"
-                  value={supportEmail}
-                  onChange={(e) => setSupportEmail(e.target.value)}
-                  placeholder="support@acme.com"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:outline-none"
-                />
-              </label>
-            </div>
+          <form onSubmit={saveBranding} className="space-y-4">
+            <label className="block text-xs font-semibold text-slate-400">
+              Logo URL
+              <input
+                type="url"
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                placeholder="https://site.com/logo.png"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:outline-none"
+              />
+            </label>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs font-semibold text-slate-400">
-                Custom Logo URL (JPEG/PNG)
+                Square logo URL (app icon)
                 <input
                   type="url"
-                  value={customLogoUrl}
-                  onChange={(e) => setCustomLogoUrl(e.target.value)}
-                  placeholder="https://site.com/logo.png"
+                  value={logoSquareUrl}
+                  onChange={(e) => setLogoSquareUrl(e.target.value)}
+                  placeholder="https://site.com/icon.png"
                   className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:outline-none"
                 />
               </label>
-
               <label className="block text-xs font-semibold text-slate-400">
-                Custom Favicon Shortcut URL
+                Favicon URL
                 <input
                   type="url"
-                  value={customFaviconUrl}
-                  onChange={(e) => setCustomFaviconUrl(e.target.value)}
+                  value={faviconUrl}
+                  onChange={(e) => setFaviconUrl(e.target.value)}
                   placeholder="https://site.com/favicon.ico"
                   className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:outline-none"
                 />
               </label>
             </div>
 
-            {/* Logo drag and drop preview simulator */}
-            <div className="rounded-lg border border-dashed border-slate-800 bg-slate-950/60 p-4 text-center">
-              <div className="text-xs text-slate-400 mb-2">Logo Preview Dashboard</div>
-              {customLogoUrl ? (
-                <div className="flex justify-center p-2 bg-slate-900 rounded">
-                  <img src={customLogoUrl} alt="Branding logo preview" className="h-8 max-w-[12rem] object-contain" />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block text-xs font-semibold text-slate-400">
+                Primary color
+                <div className="mt-1 flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={primaryColor}
+                    onChange={(e) => setPrimaryColor(e.target.value)}
+                    className="h-8 w-10 shrink-0 cursor-pointer rounded border border-slate-700 bg-slate-950"
+                  />
+                  <input
+                    type="text"
+                    value={primaryColor}
+                    onChange={(e) => setPrimaryColor(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs font-mono text-slate-200 focus:outline-none"
+                  />
                 </div>
-              ) : (
-                <div className="text-[10px] text-slate-500">Provide a URL above to render a live logo preview.</div>
-              )}
+              </label>
+              <label className="block text-xs font-semibold text-slate-400">
+                Secondary color
+                <div className="mt-1 flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={secondaryColor}
+                    onChange={(e) => setSecondaryColor(e.target.value)}
+                    className="h-8 w-10 shrink-0 cursor-pointer rounded border border-slate-700 bg-slate-950"
+                  />
+                  <input
+                    type="text"
+                    value={secondaryColor}
+                    onChange={(e) => setSecondaryColor(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs font-mono text-slate-200 focus:outline-none"
+                  />
+                </div>
+              </label>
+              <label className="block text-xs font-semibold text-slate-400">
+                Accent color
+                <div className="mt-1 flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={accentColor}
+                    onChange={(e) => setAccentColor(e.target.value)}
+                    className="h-8 w-10 shrink-0 cursor-pointer rounded border border-slate-700 bg-slate-950"
+                  />
+                  <input
+                    type="text"
+                    value={accentColor}
+                    onChange={(e) => setAccentColor(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs font-mono text-slate-200 focus:outline-none"
+                  />
+                </div>
+              </label>
             </div>
+
+            <label className="block text-xs font-semibold text-slate-400">
+              Font family
+              <input
+                type="text"
+                value={fontFamily}
+                onChange={(e) => setFontFamily(e.target.value)}
+                placeholder="Inter"
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:outline-none"
+              />
+            </label>
 
             <button
               type="submit"
-              className="w-full rounded-lg bg-indigo-600 py-2.5 text-xs font-semibold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500 transition-all duration-300"
+              disabled={brandingBusy}
+              className="w-full rounded-lg bg-indigo-600 py-2.5 text-xs font-semibold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500 disabled:opacity-50 transition-all duration-300"
             >
-              Apply Brand Visual Settings
+              {brandingBusy ? "Saving…" : "Save branding"}
             </button>
           </form>
         </section>
 
-        {/* Domain Mapping and SSL */}
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold text-white">White-label Domain Mapping (SSL)</h2>
-              <span className={`rounded-full px-2.5 py-0.5 text-[9px] font-semibold border ${
-                domainVerified 
-                  ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" 
-                  : "text-amber-400 bg-amber-500/10 border-amber-500/20"
-              }`}>
-                {domainVerified ? "ACTIVE / SECURE" : "PENDING CNAME"}
+        {/* Live preview — reflects the current form state, not just the last save */}
+        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
+          <h2 className="text-base font-bold text-white mb-4">Live preview</h2>
+          <div
+            className="overflow-hidden rounded-lg border"
+            style={{ borderColor: secondaryColor, fontFamily }}
+          >
+            <div
+              className="flex items-center justify-between px-4 py-3"
+              style={{ backgroundColor: primaryColor }}
+            >
+              <div className="flex items-center gap-2">
+                {logoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={logoUrl} alt="Logo preview" className="h-6 max-w-[8rem] object-contain" />
+                ) : (
+                  <span className="h-6 w-6 rounded bg-white/20" />
+                )}
+                <span className="text-sm font-semibold text-white">Customer Portal</span>
+              </div>
+              <span
+                className="rounded-full px-3 py-1 text-[10px] font-semibold text-white"
+                style={{ backgroundColor: accentColor }}
+              >
+                Upgrade
               </span>
             </div>
-
-            <div className="space-y-4">
-              <label className="block text-xs font-semibold text-slate-400">
-                Reseller Custom Domain
-                <input
-                  type="text"
-                  value={mappedDomain}
-                  onChange={(e) => {
-                    setMappedDomain(e.target.value);
-                    setDomainVerified(false);
-                  }}
-                  placeholder="e.g. app.yourdomain.com"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:outline-none"
-                />
-              </label>
-
-              {/* Pointing instructions list */}
-              <div className="rounded-lg bg-slate-950/60 p-4 border border-slate-800 text-xs text-slate-400 space-y-2">
-                <span className="font-semibold text-white">Required CNAME mapping record:</span>
-                <div className="flex justify-between border-b border-slate-900 pb-1">
-                  <span>Host Name / Alias:</span>
-                  <span className="font-mono text-white">{mappedDomain.split(".")[0] || "app"}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-900 pb-1">
-                  <span>Record Type:</span>
-                  <span className="font-mono text-white">CNAME</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Destination Target:</span>
-                  <span className="font-mono text-indigo-400">cname.nexaflow.ai</span>
-                </div>
-              </div>
+            <div className="space-y-2 p-4" style={{ backgroundColor: "#ffffff" }}>
+              <div className="h-2.5 w-3/4 rounded" style={{ backgroundColor: secondaryColor }} />
+              <div className="h-2.5 w-1/2 rounded" style={{ backgroundColor: secondaryColor }} />
+              <button
+                type="button"
+                className="mt-2 rounded px-3 py-1.5 text-xs font-semibold text-white"
+                style={{ backgroundColor: primaryColor }}
+              >
+                Primary action
+              </button>
             </div>
           </div>
-
-          <button
-            onClick={verifyCustomDomain}
-            disabled={verifyingDomain}
-            className="w-full mt-4 rounded-lg bg-indigo-600/20 border border-indigo-500/30 py-2.5 text-xs font-semibold text-indigo-400 hover:bg-indigo-600/40 disabled:opacity-50 transition-all duration-300"
-          >
-            {verifyingDomain ? "Verifying DNS pointer..." : "Verify Domain Pointer & Provision SSL"}
-          </button>
+          <p className="mt-3 text-[11px] text-slate-500">
+            Updates as you edit the form above — save to apply it to your live customer portals.
+          </p>
         </section>
       </div>
 
-      {/* Transactional email sender configuration card */}
+      {/* Domains — real summary + link to the full add/verify flow */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md mb-6">
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-bold text-white">Custom domains</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Real CNAME/TXT verification + Cloudflare SSL provisioning.
+            </p>
+          </div>
+          <Link
+            href="/domains"
+            className="rounded-lg border border-indigo-500/30 bg-indigo-600/20 px-3 py-1.5 text-xs font-semibold text-indigo-400 hover:bg-indigo-600/40"
+          >
+            Manage domains →
+          </Link>
+        </div>
+
+        {domains === null ? (
+          <p className="text-xs text-slate-500">Unable to load domains right now.</p>
+        ) : domains.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            No custom domain configured yet. Add one from the domains page.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {domains.map((d) => {
+              const s = DOMAIN_STATUS_LABEL[d.status] ?? {
+                label: d.status,
+                cls: "text-slate-400 bg-slate-500/10 border-slate-500/20",
+              };
+              return (
+                <li
+                  key={d.id}
+                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2"
+                >
+                  <span className="font-mono text-xs text-slate-200">
+                    {d.domain}
+                    {d.isPrimary && <span className="ml-2 text-[10px] text-slate-500">(primary)</span>}
+                  </span>
+                  <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${s.cls}`}>
+                    {s.label}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/* Transactional email sender configuration card (already real — unchanged) */}
       <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md mb-6">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>

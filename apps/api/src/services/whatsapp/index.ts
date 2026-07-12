@@ -16,8 +16,12 @@ import type {
 } from "./types";
 import { metaProvider } from "./providers/meta";
 import { gupshupProvider } from "./providers/gupshup";
+import { dialog360Provider } from "./providers/dialog360";
+import { twilioProvider } from "./providers/twilio";
+import { haptikProvider } from "./providers/haptik";
 import { decryptTokenIfNeeded } from "../../lib/tokenCrypto";
 import { recordSample } from "../providerRouter.service";
+import { isCircuitOpen } from "../providerCircuit.service";
 
 // Factory + back-compat thin wrappers (T-005 steps 1 + 2).
 //
@@ -33,7 +37,9 @@ import { recordSample } from "../providerRouter.service";
 const ADAPTERS: Partial<Record<WhatsAppProviderKey, WhatsAppProvider>> = {
   [WhatsAppProviderKey.META]: metaProvider,
   [WhatsAppProviderKey.GUPSHUP]: gupshupProvider,
-  // Future: dialog360, twilio, haptik adapters land here.
+  [WhatsAppProviderKey.DIALOG_360]: dialog360Provider,
+  [WhatsAppProviderKey.TWILIO]: twilioProvider,
+  [WhatsAppProviderKey.HAPTIK]: haptikProvider,
 };
 
 export interface ProviderSelector {
@@ -89,6 +95,13 @@ function parseRouteConfig(raw: string | null | undefined): SendContext["config"]
   }
 }
 
+/** Master kill-switch for health-based failover. Defaults ON, but the real
+ *  gate is per-route: failover only ever happens for routes that carry a
+ *  `fallbackProviderKey`, so ON is safe for tenants who never configured one. */
+function failoverEnabled(): boolean {
+  return (process.env.PROVIDER_FAILOVER_ENABLED ?? "true").toLowerCase() !== "false";
+}
+
 /**
  * Resolve which provider handles a send. Lookup order:
  *
@@ -100,6 +113,13 @@ function parseRouteConfig(raw: string | null | undefined): SendContext["config"]
  * into the returned provider so the adapter receives it via `ctx`
  * on every send. Decrypt / parse failures degrade silently to the
  * adapter's env-based credentials path.
+ *
+ * Health-based failover (provider smart-selection "Slice 2"): when the
+ * resolved route has a `fallbackProviderKey` and the primary provider's
+ * circuit is open (recent failure rate past threshold — see
+ * providerCircuit.service.ts), the fallback adapter + its own decrypted
+ * config are returned instead, until the primary recovers. This is opt-in
+ * per route and fail-safe: any circuit-check error keeps the primary.
  *
  * Unknown providerKey entries (e.g. a future provider that isn't
  * implemented in this build) also fall back to Meta with a warning;
@@ -127,6 +147,22 @@ export async function getWhatsAppProvider(
       }));
 
     if (!row) return metaProvider;
+
+    // Health-based failover: only when a fallback is configured, the fallback
+    // adapter is actually registered, and the primary's circuit has tripped.
+    if (
+      failoverEnabled() &&
+      row.fallbackProviderKey &&
+      ADAPTERS[row.fallbackProviderKey] &&
+      (await isCircuitOpen(tenantId, row.providerKey))
+    ) {
+      const fallback = ADAPTERS[row.fallbackProviderKey]!;
+      console.warn(
+        `[whatsapp:factory] primary ${row.providerKey} circuit open for tenant ${tenantId}; failing over to ${row.fallbackProviderKey}.`,
+      );
+      return bindContext(fallback, parseRouteConfig(row.fallbackConfig));
+    }
+
     const adapter = ADAPTERS[row.providerKey];
     if (!adapter) {
       console.warn(

@@ -10,9 +10,9 @@ import {
 // Every outbound WhatsApp send funnels through whatsapp/index.ts's
 // sendWhatsAppText / sendWhatsAppTemplate wrappers. Slice 1 wires those
 // wrappers to write a ProviderHealthSample after each attempt (success or
-// failure) so we have data to reason about. Slice 2 will use the same
-// table to drive smart selection between Meta-Direct / Gupshup / Twilio /
-// Haptik / 360dialog.
+// failure) so we have data to reason about. Slice 2 (shipped —
+// `providerCircuit.service.ts`) consumes this table to drive health-based
+// failover between the primary provider and a route's configured fallback.
 //
 // Sampling is fire-and-forget — a sample write must never block or fail
 // the send. recordSample swallows errors and logs.

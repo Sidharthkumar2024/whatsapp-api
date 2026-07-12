@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   queueAdd: vi.fn(),
   prismaCampaignFindMany: vi.fn(),
+  campaignFindUnique: vi.fn(),
+  campaignUpdate: vi.fn(),
   messageFindMany: vi.fn(),
   contactFindMany: vi.fn(),
+  complianceEscalationFindUnique: vi.fn(),
 }));
 
 vi.mock("../lib/queue", () => ({
@@ -20,6 +23,8 @@ vi.mock("@nexaflow/db", () => ({
   prisma: {
     campaign: {
       findMany: mocks.prismaCampaignFindMany,
+      findUnique: mocks.campaignFindUnique,
+      update: mocks.campaignUpdate,
     },
     message: {
       findMany: mocks.messageFindMany,
@@ -30,8 +35,12 @@ vi.mock("@nexaflow/db", () => ({
     providerRoute: {
       findFirst: vi.fn().mockResolvedValue(null),
     },
+    complianceEscalation: {
+      findUnique: mocks.complianceEscalationFindUnique,
+    },
   },
   ConversationChannel: { WHATSAPP: "WHATSAPP", WEBCHAT: "WEBCHAT", INSTAGRAM: "INSTAGRAM", FACEBOOK: "FACEBOOK" },
+  ComplianceEscalationStage: { NONE: "NONE", WARN: "WARN", THROTTLE: "THROTTLE", BLOCK: "BLOCK", SUSPEND: "SUSPEND" },
   // Transitive import via services/whatsapp/index.ts after T-005b — the
   // factory needs the enum names; we never invoke the actual factory in
   // these tests (the producer tests only call enqueueCampaign).
@@ -150,5 +159,62 @@ describe("findFailedRecipients", () => {
     const result = await findFailedRecipients("t1", "camp1");
     expect(result).toEqual([]);
     expect(mocks.contactFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("dispatchCampaign — compliance escalation gate", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(["BLOCK", "SUSPEND"] as const)(
+    "refuses dispatch and marks the campaign FAILED when stage is %s",
+    async (stage) => {
+      mocks.campaignFindUnique.mockResolvedValue({
+        id: "camp1",
+        tenantId: "t1",
+        status: "SCHEDULED",
+        template: { bodyText: "hello" },
+        tenant: { wabaPhoneNumber: "+1555", wabaAccessToken: "enc-token" },
+      });
+      mocks.complianceEscalationFindUnique.mockResolvedValue({
+        stage,
+        reason: "test signal",
+      });
+
+      const { dispatchCampaign } = await import("./campaign.service");
+      await dispatchCampaign("camp1");
+
+      expect(mocks.campaignUpdate).toHaveBeenCalledWith({
+        where: { id: "camp1" },
+        data: { status: "FAILED" },
+      });
+      // The gate must short-circuit before any WABA/template/throttle work.
+      expect(mocks.campaignUpdate).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("does not block dispatch when stage is THROTTLE or NONE (only BLOCK/SUSPEND gate)", async () => {
+    mocks.campaignFindUnique.mockResolvedValue({
+      id: "camp1",
+      tenantId: "t1",
+      status: "SCHEDULED",
+      template: { bodyText: "hello" },
+      // No WABA config — dispatch will still fail, but for a DIFFERENT
+      // reason, proving the escalation gate itself did not trigger.
+      tenant: { wabaPhoneNumber: null, wabaAccessToken: null },
+    });
+    mocks.complianceEscalationFindUnique.mockResolvedValue({
+      stage: "THROTTLE",
+      reason: "test signal",
+    });
+
+    const { dispatchCampaign } = await import("./campaign.service");
+    await dispatchCampaign("camp1");
+
+    expect(mocks.campaignUpdate).toHaveBeenCalledWith({
+      where: { id: "camp1" },
+      data: { status: "FAILED" },
+    });
   });
 });

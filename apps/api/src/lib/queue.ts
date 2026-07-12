@@ -34,6 +34,7 @@ export const QueueNames = {
   SEARCH_INDEX: "search-index",
   DEMO_EXPIRY: "demo-expiry",
   AI_VISIBILITY: "ai-visibility",
+  COMPLIANCE_ESCALATION: "compliance-escalation",
 } as const;
 
 export type QueueName = (typeof QueueNames)[keyof typeof QueueNames];
@@ -76,6 +77,7 @@ export type KnowledgeBaseEmbeddingJobData =
   | { tenantId: string; entryId: string }
   | { kind: "embed-stale"; tenantId: string; limit: number };
 export type WalletReconciliationJobData = { kind: "scan" };
+export type ComplianceEscalationJobData = { kind: "scan" };
 export type SearchIndexJobData = { kind: "sweep" };
 export type DemoExpiryJobData = { kind: "sweep" };
 export type AiVisibilityJobData = { kind: "sweep" };
@@ -189,6 +191,12 @@ export function getKnowledgeBaseEmbeddingQueue(): Queue<KnowledgeBaseEmbeddingJo
 export function getWalletReconciliationQueue(): Queue<WalletReconciliationJobData> {
   return makeQueue<WalletReconciliationJobData>(
     QueueNames.WALLET_RECONCILIATION,
+  );
+}
+
+export function getComplianceEscalationQueue(): Queue<ComplianceEscalationJobData> {
+  return makeQueue<ComplianceEscalationJobData>(
+    QueueNames.COMPLIANCE_ESCALATION,
   );
 }
 

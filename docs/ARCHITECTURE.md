@@ -112,31 +112,35 @@ Tenant feature flags layer on top of permissions. The order is:
 
 ---
 
-## Provider abstraction (planned)
+## Provider abstraction (shipped)
 
-Today, `services/whatsapp.service.ts` calls Meta Cloud API directly.
+Every outbound WhatsApp send goes through the `WhatsAppProvider` interface in
+`services/whatsapp/` (ADR-017..020). **No call site outside that factory knows
+which provider is in use** — the old `services/whatsapp.service.ts` is now a
+thin re-exporter.
 
-The blueprint requires a `WhatsAppProvider` interface so we can also route
-through Gupshup / 360dialog / Haptik / Twilio. The interface (per
-`DECISIONS.md` ADR-007) will be:
+Five adapters are registered in the factory's `ADAPTERS` map:
 
-```ts
-interface WhatsAppProvider {
-  sendText(args): Promise<{ providerMessageId: string }>;
-  sendTemplate(args): Promise<{ providerMessageId: string }>;
-  createTemplate(args): Promise<{ providerTemplateId: string }>;
-  getTemplateStatus(id): Promise<TemplateStatus>;
-  updateBusinessProfile(args): Promise<void>;
-  updateDisplayName(args): Promise<void>;
-  getQualityRating(phoneNumberId): Promise<QualityStatus>;
-  getMessagingLimit(phoneNumberId): Promise<MessagingLimit>;
-  configureWebhook(args): Promise<void>;
-}
-```
+| Provider | Adapter | State |
+|---|---|---|
+| Meta Cloud API | `providers/meta.ts` | Full (baseline) |
+| Gupshup | `providers/gupshup.ts` | Full |
+| 360dialog | `providers/dialog360.ts` | Full 10-method (ADR-048) |
+| Twilio | `providers/twilio.ts` | text/template/media real; interactive throws not-implemented (ADR-048) |
+| Haptik | `providers/haptik.ts` | Shipped, flagged lower-confidence (ADR-048) |
 
-A `ProviderRoute` table maps tenant → provider. The factory in
-`services/whatsapp/index.ts` returns the right adapter. **No call site outside
-that factory** should know which provider is in use.
+**Routing.** A `ProviderRoute` table maps `(tenant, optional phoneNumberId)` →
+provider. `getWhatsAppProvider()` resolves phone-scoped route → tenant default
+route → Meta fallback. Per-route `config` is envelope-encrypted (ADR-019),
+decrypted + bound into the adapter's `ctx` at selection time.
+
+**Health-based failover (ADR-049).** Each send writes a `ProviderHealthSample`
+(`providerRouter.service.ts`). A route may set a nullable `fallbackProviderKey`
+(+ encrypted `fallbackConfig`); when the primary's circuit opens — recent
+failure-rate past threshold, computed by `providerCircuit.service.ts` — the
+factory routes to the fallback until the primary recovers. Opt-in per route,
+cached off the hot path, and fail-safe (any telemetry error keeps the primary).
+Master switch `PROVIDER_FAILOVER_ENABLED`.
 
 ---
 

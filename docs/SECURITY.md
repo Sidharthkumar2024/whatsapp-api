@@ -12,13 +12,14 @@ enforcement story. Update it the same PR you change behaviour.
 |---|---|---|
 | **Cross-tenant data leak** | Any Prisma query without `tenantId` | Row-level scoping by JWT-derived `tenantId`; review checklist; tests |
 | **Privilege escalation by role tampering** | Trusting role/`tenantId` from request body | Always source from JWT (`req.userId`, `req.userRole`, `req.tenantId`) |
-| **WABA token theft** | `Tenant.wabaAccessToken` in plain text in DB | Encrypt at rest (planned); secrets never in logs or audit JSON |
+| **WABA token theft** | `Tenant.wabaAccessToken` in DB | Envelope-encrypted at rest (AES-256-GCM, per-record DEK under an HKDF-derived KEK; `v1:` prefix for future KMS swap) — T-094/ADR-024. Legacy plaintext passes through + re-encrypts on next write. Secrets never in logs or audit JSON |
+| **Provider credential theft** | `ProviderRoute.config` / `fallbackConfig` (BSP API keys) in DB | Same envelope encryption as WABA token (ADR-019); reads return a redacted preview (masked values) only — SuperAdmin never sees, and audit logs never record, the raw secret (ADR-049) |
 | **Refresh-token replay** | Stolen refresh JWT | Per-token `jti` in Redis; logout blacklists; rotation on refresh |
 | **Unsigned outbound webhook** | Tenant's external server can't verify origin | HMAC-SHA256 with per-subscription secret, header `X-NexaFlow-Signature` |
 | **Spoofed Meta webhook** | Anyone hitting `/webhooks/whatsapp` | `WHATSAPP_WEBHOOK_TOKEN` on GET handshake; HMAC-SHA256 of raw body against `X-Hub-Signature-256` on POST; fails closed in production without a real `META_APP_SECRET` (ADR-014) |
 | **Quota / wallet bypass** | Direct send call paths skipping the throttle gate | All send paths route through `assertCanSend` → adapter → `recordSend`; reviewed PR-by-PR |
-| **Hostile flow** | Tenant configures WEBHOOK node to scan internal network | 15s timeout; future: deny RFC1918 + cloud-metadata IPs; rate-limit per tenant |
-| **Brute force on login** | Public `/auth/login` | Global rate limit; future: per-IP login throttle + Argon2/bcrypt cost tuning |
+| **Hostile flow** | Tenant configures WEBHOOK node to scan internal network | `ssrfGuard.ts` (T-011) blocks private/RFC1918, localhost, and cloud-metadata hosts with a DNS-verify + timeout; shared with KB-ingest URLs |
+| **Brute force on login** | Public `/auth/login` | Global rate limit + per-account throttle (5 fails / 15 min, email sha256-hashed as the Redis key, checked before bcrypt so lockout can't burn CPU) — T-091 |
 | **Custom-domain takeover** | Tenant uploads a domain they don't own | DNS verification (CNAME + TXT) is gating; domain not served until `LIVE` |
 | **Opt-out violation** | Code path that sends without checking `Contact.optedOut` | Check in `sendWhatsAppText`/`sendWhatsAppTemplate`; STOP keyword handler closes the loop |
 | **AI prompt injection** | User-supplied text in templates / conversations | Validate LLM output with Zod; never let LLM output execute code or escape its tool surface |
@@ -74,7 +75,7 @@ When the Partner Portal ships, partner staff get their own role split
 - `.env.example` carries safe placeholders; new env vars go here in the same PR.
 - WABA tokens, Anthropic keys, payment-provider keys, webhook signing secrets, and JWT secrets are loaded from env at boot.
 - Logs **must not** include tokens. The audit JSON column captures `oldValues` / `newValues`; redact secrets at the call site.
-- Future: secrets manager (AWS / Doppler / 1Password) + envelope-encrypted columns for `wabaAccessToken`.
+- Envelope-encrypted columns are shipped for `Tenant.wabaAccessToken` (T-094) and `ProviderRoute.config`/`fallbackConfig` (ADR-019/049), all via the shared `tokenCrypto` module (`v1:` version prefix for a future KMS swap). Future: a managed secrets backend (AWS / Doppler / 1Password) to hold the KEK instead of `TENANT_TOKEN_ENCRYPTION_KEY` in env.
 
 ---
 

@@ -6,12 +6,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   routeFindFirst: vi.fn(),
+  healthGroupBy: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     providerRoute: {
       findFirst: mocks.routeFindFirst,
+    },
+    providerHealthSample: {
+      groupBy: mocks.healthGroupBy,
     },
   },
   WhatsAppProviderKey: {
@@ -23,9 +27,15 @@ vi.mock("@nexaflow/db", () => ({
   },
 }));
 
+import { resetCircuitCache } from "../providerCircuit.service";
+
 describe("whatsapp factory", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetCircuitCache();
+    // Default: no health samples → circuit closed → primary used. Failover
+    // tests override this per-case.
+    mocks.healthGroupBy.mockResolvedValue([]);
   });
 
   it("returns Meta when no selector is given", async () => {
@@ -61,11 +71,11 @@ describe("whatsapp factory", () => {
     expect(mocks.routeFindFirst).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to Meta when the routed providerKey has no registered adapter", async () => {
+  it("falls back to Meta when the routed providerKey has no registered adapter (defensive path — all 5 real enum values are registered today, so this simulates a future enum value added ahead of its adapter)", async () => {
     mocks.routeFindFirst.mockResolvedValue({
       tenantId: "t1",
       phoneNumberId: null,
-      providerKey: "DIALOG_360", // not registered yet
+      providerKey: "SOME_FUTURE_PROVIDER",
       isActive: true,
     });
     const { getWhatsAppProvider } = await import("./index");
@@ -84,6 +94,25 @@ describe("whatsapp factory", () => {
     const provider = await getWhatsAppProvider({ tenantId: "t1" });
     expect(provider.key).toBe("gupshup");
   });
+
+  it.each([
+    ["DIALOG_360", "360dialog"],
+    ["TWILIO", "twilio"],
+    ["HAPTIK", "haptik"],
+  ] as const)(
+    "returns the %s adapter when the route picks it (Tier 4)",
+    async (providerKey, expectedKey) => {
+      mocks.routeFindFirst.mockResolvedValue({
+        tenantId: "t1",
+        phoneNumberId: null,
+        providerKey,
+        isActive: true,
+      });
+      const { getWhatsAppProvider } = await import("./index");
+      const provider = await getWhatsAppProvider({ tenantId: "t1" });
+      expect(provider.key).toBe(expectedKey);
+    },
+  );
 
   it("falls back to Meta when the ProviderRoute lookup throws", async () => {
     mocks.routeFindFirst.mockRejectedValue(new Error("db down"));
@@ -157,6 +186,115 @@ describe("whatsapp factory", () => {
     const provider = await getWhatsAppProvider({ tenantId: "t1" });
     // Still returns Gupshup — config-parse failure doesn't demote the
     // provider; the adapter just falls through to env at send time.
+    expect(provider.key).toBe("gupshup");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Health-based failover (provider smart-selection "Slice 2").
+// ---------------------------------------------------------------------------
+describe("whatsapp factory — health-based failover", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetCircuitCache();
+    delete process.env.PROVIDER_FAILOVER_ENABLED;
+    // Tight, deterministic thresholds for the tests.
+    process.env.PROVIDER_CIRCUIT_MIN_SAMPLES = "10";
+    process.env.PROVIDER_CIRCUIT_FAILURE_THRESHOLD = "0.5";
+  });
+
+  const primaryGupshupWithMetaFallback = {
+    tenantId: "t1",
+    phoneNumberId: null,
+    providerKey: "GUPSHUP",
+    isActive: true,
+    config: null,
+    fallbackProviderKey: "META",
+    fallbackConfig: null,
+  };
+
+  it("stays on the primary while the circuit is closed (healthy samples)", async () => {
+    mocks.routeFindFirst.mockResolvedValue(primaryGupshupWithMetaFallback);
+    // 20 sends, 1 failure → 5% failure rate → closed.
+    mocks.healthGroupBy.mockResolvedValue([
+      { success: true, _count: { _all: 19 } },
+      { success: false, _count: { _all: 1 } },
+    ]);
+    const { getWhatsAppProvider } = await import("./index");
+    const provider = await getWhatsAppProvider({ tenantId: "t1" });
+    expect(provider.key).toBe("gupshup");
+  });
+
+  it("fails over to the configured fallback when the primary circuit is open", async () => {
+    mocks.routeFindFirst.mockResolvedValue(primaryGupshupWithMetaFallback);
+    // 20 sends, 15 failures → 75% failure rate over ≥min samples → open.
+    mocks.healthGroupBy.mockResolvedValue([
+      { success: true, _count: { _all: 5 } },
+      { success: false, _count: { _all: 15 } },
+    ]);
+    const { getWhatsAppProvider } = await import("./index");
+    const provider = await getWhatsAppProvider({ tenantId: "t1" });
+    expect(provider.key).toBe("meta");
+  });
+
+  it("does NOT fail over below the minimum sample volume, even at 100% failure", async () => {
+    mocks.routeFindFirst.mockResolvedValue(primaryGupshupWithMetaFallback);
+    // Only 3 samples, all failures — too little signal to trip.
+    mocks.healthGroupBy.mockResolvedValue([
+      { success: false, _count: { _all: 3 } },
+    ]);
+    const { getWhatsAppProvider } = await import("./index");
+    const provider = await getWhatsAppProvider({ tenantId: "t1" });
+    expect(provider.key).toBe("gupshup");
+  });
+
+  it("does NOT fail over when no fallback is configured, even with an open circuit", async () => {
+    mocks.routeFindFirst.mockResolvedValue({
+      ...primaryGupshupWithMetaFallback,
+      fallbackProviderKey: null,
+    });
+    mocks.healthGroupBy.mockResolvedValue([
+      { success: false, _count: { _all: 20 } },
+    ]);
+    const { getWhatsAppProvider } = await import("./index");
+    const provider = await getWhatsAppProvider({ tenantId: "t1" });
+    expect(provider.key).toBe("gupshup");
+    // No fallback → the circuit is never even consulted.
+    expect(mocks.healthGroupBy).not.toHaveBeenCalled();
+  });
+
+  it("respects the PROVIDER_FAILOVER_ENABLED=false kill switch", async () => {
+    process.env.PROVIDER_FAILOVER_ENABLED = "false";
+    mocks.routeFindFirst.mockResolvedValue(primaryGupshupWithMetaFallback);
+    mocks.healthGroupBy.mockResolvedValue([
+      { success: false, _count: { _all: 20 } },
+    ]);
+    const { getWhatsAppProvider } = await import("./index");
+    const provider = await getWhatsAppProvider({ tenantId: "t1" });
+    expect(provider.key).toBe("gupshup");
+    expect(mocks.healthGroupBy).not.toHaveBeenCalled();
+  });
+
+  it("stays on the primary (fail-safe) when the health query throws", async () => {
+    mocks.routeFindFirst.mockResolvedValue(primaryGupshupWithMetaFallback);
+    mocks.healthGroupBy.mockRejectedValue(new Error("db down"));
+    const { getWhatsAppProvider } = await import("./index");
+    const provider = await getWhatsAppProvider({ tenantId: "t1" });
+    // A telemetry failure must never *cause* a failover.
+    expect(provider.key).toBe("gupshup");
+  });
+
+  it("does not fail over to an unregistered fallback provider key", async () => {
+    mocks.routeFindFirst.mockResolvedValue({
+      ...primaryGupshupWithMetaFallback,
+      fallbackProviderKey: "SOME_FUTURE_PROVIDER",
+    });
+    mocks.healthGroupBy.mockResolvedValue([
+      { success: false, _count: { _all: 20 } },
+    ]);
+    const { getWhatsAppProvider } = await import("./index");
+    const provider = await getWhatsAppProvider({ tenantId: "t1" });
+    // Fallback adapter missing → the guard skips failover, primary is used.
     expect(provider.key).toBe("gupshup");
   });
 });

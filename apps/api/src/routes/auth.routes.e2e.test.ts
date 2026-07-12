@@ -1,0 +1,421 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Server } from "node:http";
+
+// T-070: E2E test for the auth flow — signup → verify-email → login →
+// refresh → logout — driven through a real Express app + real HTTP
+// requests (not hand-mocked req/res), so route wiring, Zod validation,
+// and the real error-handling middleware are all exercised. JWT signing
+// (auth.service.ts) and bcrypt hashing run for real — only the DB
+// (in-memory fake store, mirroring engine.test.ts's established pattern
+// for multi-model flows), Redis, and outbound email are mocked.
+//
+// process.env.JWT_SECRET must be set BEFORE auth.service.ts's module-level
+// `export const authService = new AuthService()` runs, so every import of
+// modules-under-test is deferred (dynamic `await import`) until after the
+// env is prepared in beforeAll.
+
+process.env.JWT_SECRET = "test-jwt-secret-at-least-32-characters-long";
+
+// ---------------------------------------------------------------------------
+// In-memory fake Prisma store
+// ---------------------------------------------------------------------------
+
+interface FakeUser {
+  id: string;
+  email: string;
+  password: string;
+  name: string;
+  role: string;
+  status: string;
+  tenantId: string | null;
+  emailVerified: Date | null;
+  twoFactorEnabled: boolean;
+  lastLoginAt: Date | null;
+}
+interface FakeTenant {
+  id: string;
+  name: string;
+  type: string;
+  status: string;
+}
+interface FakeEmailVerificationToken {
+  id: string;
+  userId: string;
+  tenantId: string | null;
+  tokenHash: string;
+  expiresAt: Date;
+  usedAt: Date | null;
+}
+
+let userSeq = 0;
+let tenantSeq = 0;
+let tokenSeq = 0;
+
+const users = new Map<string, FakeUser>();
+const tenants = new Map<string, FakeTenant>();
+const verificationTokens = new Map<string, FakeEmailVerificationToken>();
+const auditLogRows: unknown[] = [];
+
+function resetFakeStore() {
+  users.clear();
+  tenants.clear();
+  verificationTokens.clear();
+  auditLogRows.length = 0;
+  userSeq = 0;
+  tenantSeq = 0;
+  tokenSeq = 0;
+}
+
+const userModel = {
+  findFirst: vi.fn(async ({ where }: { where: { email: string } }) => {
+    return [...users.values()].find((u) => u.email === where.email) ?? null;
+  }),
+  findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+    return users.get(where.id) ?? null;
+  }),
+  create: vi.fn(async ({ data }: { data: Partial<FakeUser> }) => {
+    const id = `user_${++userSeq}`;
+    const row: FakeUser = {
+      id,
+      email: data.email!,
+      password: data.password!,
+      name: data.name!,
+      role: data.role!,
+      status: data.status!,
+      tenantId: data.tenantId ?? null,
+      emailVerified: null,
+      twoFactorEnabled: false,
+      lastLoginAt: null,
+    };
+    users.set(id, row);
+    return row;
+  }),
+  update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<FakeUser> }) => {
+    const row = users.get(where.id);
+    if (!row) throw new Error("user not found");
+    Object.assign(row, data);
+    return row;
+  }),
+};
+
+const tenantModel = {
+  create: vi.fn(async ({ data }: { data: Partial<FakeTenant> }) => {
+    const id = `tenant_${++tenantSeq}`;
+    const row: FakeTenant = {
+      id,
+      name: data.name!,
+      type: data.type!,
+      status: data.status!,
+    };
+    tenants.set(id, row);
+    return row;
+  }),
+};
+
+const planModel = {
+  findFirst: vi.fn(async () => null),
+};
+
+const subscriptionModel = {
+  create: vi.fn(async () => null),
+};
+
+const emailVerificationTokenModel = {
+  create: vi.fn(
+    async ({ data }: { data: Partial<FakeEmailVerificationToken> }) => {
+      const id = `evt_${++tokenSeq}`;
+      const row: FakeEmailVerificationToken = {
+        id,
+        userId: data.userId!,
+        tenantId: data.tenantId ?? null,
+        tokenHash: data.tokenHash!,
+        expiresAt: data.expiresAt!,
+        usedAt: null,
+      };
+      verificationTokens.set(id, row);
+      return row;
+    },
+  ),
+  findUnique: vi.fn(async ({ where }: { where: { tokenHash: string } }) => {
+    return [...verificationTokens.values()].find((t) => t.tokenHash === where.tokenHash) ?? null;
+  }),
+  update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<FakeEmailVerificationToken> }) => {
+    const row = verificationTokens.get(where.id);
+    if (!row) throw new Error("verification token not found");
+    Object.assign(row, data);
+    return row;
+  }),
+};
+
+const auditLogModel = {
+  create: vi.fn(async ({ data }: { data: unknown }) => {
+    auditLogRows.push(data);
+    return data;
+  }),
+};
+
+const passwordResetTokenModel = {
+  create: vi.fn(async () => null),
+  findUnique: vi.fn(async () => null),
+  update: vi.fn(async () => null),
+};
+
+const fakePrisma = {
+  user: userModel,
+  tenant: tenantModel,
+  plan: planModel,
+  subscription: subscriptionModel,
+  emailVerificationToken: emailVerificationTokenModel,
+  passwordResetToken: passwordResetTokenModel,
+  auditLog: auditLogModel,
+  // Signup wraps its writes in a callback-style transaction; the fake
+  // store doesn't need real atomicity for these tests, so `tx` is just
+  // the same model object references operating on the same maps.
+  $transaction: vi.fn(async (arg: unknown) => {
+    if (typeof arg === "function") {
+      return (arg as (tx: typeof fakePrisma) => unknown)(fakePrisma);
+    }
+    return Promise.all(arg as Promise<unknown>[]);
+  }),
+};
+
+vi.mock("@nexaflow/db", () => ({ prisma: fakePrisma }));
+
+// ---------------------------------------------------------------------------
+// Redis — in-memory fakes for the refresh-token store + login throttle +
+// auth-context cache the routes call through `../lib/redis`.
+// ---------------------------------------------------------------------------
+
+const activeRefreshTokens = new Map<string, string>(); // jti -> userId
+const blacklistedJtis = new Set<string>();
+const loginFailCounts = new Map<string, number>();
+
+const redisMocks = {
+  storeRefreshToken: vi.fn(async (jti: string, userId: string) => {
+    activeRefreshTokens.set(jti, userId);
+  }),
+  isRefreshTokenActive: vi.fn(async (jti: string) => activeRefreshTokens.has(jti)),
+  isRefreshTokenBlacklisted: vi.fn(async (jti: string) => blacklistedJtis.has(jti)),
+  revokeRefreshToken: vi.fn(async (jti: string) => {
+    activeRefreshTokens.delete(jti);
+    blacklistedJtis.add(jti);
+  }),
+  invalidateAuthContext: vi.fn(async () => {}),
+  clearLoginFails: vi.fn(async (email: string) => {
+    loginFailCounts.delete(email.toLowerCase());
+  }),
+  getLoginFailCount: vi.fn(async (email: string) => loginFailCounts.get(email.toLowerCase()) ?? 0),
+  getLoginThrottleConfig: vi.fn(() => ({ max: 5, windowSeconds: 900 })),
+  recordLoginFail: vi.fn(async (email: string) => {
+    const key = email.toLowerCase();
+    const next = (loginFailCounts.get(key) ?? 0) + 1;
+    loginFailCounts.set(key, next);
+    return { count: next, thresholdHit: next === 5 };
+  }),
+};
+
+vi.mock("../lib/redis", () => redisMocks);
+
+// ---------------------------------------------------------------------------
+// Email + misc side-effect services — mocked so no real SMTP call happens
+// and so the verification-email raw token is capturable for the test.
+// ---------------------------------------------------------------------------
+
+let lastVerifyUrl: string | null = null;
+
+vi.mock("../services/email.service", () => ({
+  sendEmail: vi.fn(async () => {}),
+  buildVerifyEmailEmail: vi.fn((_to: string, verifyUrl: string) => {
+    lastVerifyUrl = verifyUrl;
+    return { to: _to, subject: "verify", html: "" };
+  }),
+  buildPasswordResetEmail: vi.fn(() => ({ to: "", subject: "", html: "" })),
+  buildWelcomeEmail: vi.fn(() => ({ to: "", subject: "", html: "" })),
+}));
+
+vi.mock("../services/platformSettings.service", () => ({
+  getWebUrl: vi.fn(async () => "http://localhost:3000"),
+}));
+
+vi.mock("../services/twoFactor.service", () => ({
+  gateTwoFactor: vi.fn(() => "ok"),
+  verifyUserToken: vi.fn(async () => true),
+  maybeSendLoginOtp: vi.fn(async () => {}),
+}));
+
+vi.mock("../lib/observability", () => ({
+  captureException: vi.fn(),
+}));
+
+// ---------------------------------------------------------------------------
+// Server bootstrap — a real Express app mounting the real router + the
+// real error handler, so the whole HTTP/validation/error-shape contract
+// is exercised, not just the inline route logic.
+// ---------------------------------------------------------------------------
+
+let server: Server;
+let baseUrl: string;
+
+beforeAll(async () => {
+  const express = (await import("express")).default;
+  const { default: authRoutes } = await import("./auth.routes");
+  const { errorHandler } = await import("../middleware/errorHandler");
+
+  const app = express();
+  app.use(express.json());
+  app.use("/api/v1/auth", authRoutes);
+  app.use(errorHandler);
+
+  server = app.listen(0);
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  baseUrl = `http://127.0.0.1:${port}/api/v1/auth`;
+});
+
+afterAll(() => {
+  server?.close();
+});
+
+beforeEach(() => {
+  resetFakeStore();
+  activeRefreshTokens.clear();
+  blacklistedJtis.clear();
+  loginFailCounts.clear();
+  lastVerifyUrl = null;
+  vi.clearAllMocks();
+});
+
+async function post(path: string, body: unknown) {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => null);
+  return { status: res.status, json };
+}
+
+const SIGNUP_BODY = {
+  email: "founder@example.com",
+  password: "correct-horse-battery",
+  name: "Ada Founder",
+  companyName: "Ada Co",
+};
+
+describe("auth E2E: signup → verify → login → refresh → logout", () => {
+  it("walks the full happy path with real JWTs and real bcrypt hashes", async () => {
+    // 1. Signup — creates a PENDING_EMAIL_VERIFICATION user + tenant,
+    //    sends (mocked) a verification email.
+    const signup = await post("/signup", SIGNUP_BODY);
+    expect(signup.status).toBe(201);
+    expect(signup.json.success).toBe(true);
+    expect(signup.json.data.user.email).toBe(SIGNUP_BODY.email);
+    expect(signup.json.data.user.emailVerified).toBe(false);
+    expect(lastVerifyUrl).toMatch(/\/verify-email\?token=/);
+
+    const createdUser = [...users.values()][0];
+    expect(createdUser.status).toBe("PENDING_EMAIL_VERIFICATION");
+    // The stored hash is a real bcrypt hash, not the plaintext password.
+    expect(createdUser.password).not.toBe(SIGNUP_BODY.password);
+    expect(createdUser.password).toMatch(/^\$2[aby]\$/);
+
+    // Login before verifying must be refused.
+    const loginBeforeVerify = await post("/login", {
+      email: SIGNUP_BODY.email,
+      password: SIGNUP_BODY.password,
+    });
+    expect(loginBeforeVerify.status).toBe(403);
+    expect(loginBeforeVerify.json.error.code).toBe("EMAIL_NOT_VERIFIED");
+
+    // 2. Verify email — extract the raw token from the captured verify URL.
+    const rawToken = new URL(lastVerifyUrl!).searchParams.get("token")!;
+    expect(rawToken).toBeTruthy();
+    const verify = await post("/verify-email", { token: rawToken });
+    expect(verify.status).toBe(200);
+    expect(createdUser.status).toBe("ACTIVE");
+    expect(createdUser.emailVerified).not.toBeNull();
+
+    // Re-using the same (now-used) token must fail.
+    const verifyAgain = await post("/verify-email", { token: rawToken });
+    expect(verifyAgain.status).toBe(401);
+
+    // 3. Login — now succeeds, returns a real access + refresh token pair.
+    const login = await post("/login", {
+      email: SIGNUP_BODY.email,
+      password: SIGNUP_BODY.password,
+    });
+    expect(login.status).toBe(200);
+    expect(login.json.data.accessToken).toEqual(expect.any(String));
+    expect(login.json.data.refreshToken).toEqual(expect.any(String));
+    expect(login.json.data.user.email).toBe(SIGNUP_BODY.email);
+    // Real JWT — three dot-separated base64url segments.
+    expect(login.json.data.accessToken.split(".")).toHaveLength(3);
+    expect(createdUser.lastLoginAt).not.toBeNull();
+
+    const firstRefreshToken = login.json.data.refreshToken as string;
+
+    // Wrong password must still be rejected post-verification.
+    const badLogin = await post("/login", {
+      email: SIGNUP_BODY.email,
+      password: "totally-wrong",
+    });
+    expect(badLogin.status).toBe(401);
+    expect(badLogin.json.error.code).toBe("INVALID_CREDENTIALS");
+
+    // 4. Refresh — rotates the token; the old refresh token stops working.
+    const refresh = await post("/refresh", { refreshToken: firstRefreshToken });
+    expect(refresh.status).toBe(200);
+    const rotatedRefreshToken = refresh.json.data.refreshToken as string;
+    expect(rotatedRefreshToken).not.toBe(firstRefreshToken);
+
+    const reuseOldRefresh = await post("/refresh", { refreshToken: firstRefreshToken });
+    expect(reuseOldRefresh.status).toBe(401);
+    expect(reuseOldRefresh.json.error.code).toBe("TOKEN_REVOKED");
+
+    // 5. Logout — revokes the current (rotated) refresh token.
+    const logout = await post("/logout", { refreshToken: rotatedRefreshToken });
+    expect(logout.status).toBe(200);
+    expect(logout.json.success).toBe(true);
+
+    const refreshAfterLogout = await post("/refresh", { refreshToken: rotatedRefreshToken });
+    expect(refreshAfterLogout.status).toBe(401);
+  });
+
+  it("locks out login after the configured number of failed attempts (T-091)", async () => {
+    await post("/signup", SIGNUP_BODY);
+    const rawToken = new URL(lastVerifyUrl!).searchParams.get("token")!;
+    await post("/verify-email", { token: rawToken });
+
+    for (let i = 0; i < 5; i++) {
+      await post("/login", { email: SIGNUP_BODY.email, password: "wrong-password" });
+    }
+
+    const locked = await post("/login", {
+      email: SIGNUP_BODY.email,
+      password: SIGNUP_BODY.password, // even the CORRECT password is refused once locked
+    });
+    expect(locked.status).toBe(429);
+  });
+
+  it("rejects signup with a validation error for a short password", async () => {
+    const res = await post("/signup", { ...SIGNUP_BODY, password: "short" });
+    expect(res.status).toBe(400);
+    expect(res.json.error.code).toBe("BAD_REQUEST");
+  });
+
+  it("rejects a duplicate signup for an already-active account", async () => {
+    await post("/signup", SIGNUP_BODY);
+    const rawToken = new URL(lastVerifyUrl!).searchParams.get("token")!;
+    await post("/verify-email", { token: rawToken });
+
+    const dup = await post("/signup", SIGNUP_BODY);
+    expect(dup.status).toBe(409);
+  });
+
+  it("logout silently succeeds even with an invalid refresh token (never leaks state)", async () => {
+    const res = await post("/logout", { refreshToken: "not-a-real-token" });
+    expect(res.status).toBe(200);
+    expect(res.json.success).toBe(true);
+  });
+});

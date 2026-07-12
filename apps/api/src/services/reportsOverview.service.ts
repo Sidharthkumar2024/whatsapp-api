@@ -6,8 +6,12 @@ import { prisma } from "@nexaflow/db";
 //   open       = active conversations
 //   unassigned = active + no agent
 //   unattended = active + received an inbound but never replied to
-//   pending    = placeholder (0) until a status model exists
+//   pending    = active + the agent's reply is the latest message (awaiting
+//                the customer's next reply)
 // The where-builders are pure + exported so the buckets are unit-testable.
+// `pending` needs a lastOutboundAt > lastInboundAt column-to-column
+// comparison, which Prisma's `where` API can't express — it's the one
+// bucket computed via a parameterized $queryRaw instead of a where-builder.
 // =====================================================================
 
 export function openWhere(tenantId: string) {
@@ -35,13 +39,26 @@ export interface ConversationOverview {
   pending: number;
 }
 
+export async function pendingCount(tenantId: string): Promise<number> {
+  const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`
+    SELECT COUNT(*)::bigint AS count
+    FROM "Conversation"
+    WHERE "tenantId" = ${tenantId}
+      AND "isActive" = true
+      AND "lastOutboundAt" IS NOT NULL
+      AND ("lastInboundAt" IS NULL OR "lastOutboundAt" > "lastInboundAt")
+  `;
+  return Number(rows[0]?.count ?? 0);
+}
+
 export async function getConversationOverview(
   tenantId: string,
 ): Promise<ConversationOverview> {
-  const [open, unassigned, unattended] = await Promise.all([
+  const [open, unassigned, unattended, pending] = await Promise.all([
     prisma.conversation.count({ where: openWhere(tenantId) }),
     prisma.conversation.count({ where: unassignedWhere(tenantId) }),
     prisma.conversation.count({ where: unattendedWhere(tenantId) }),
+    pendingCount(tenantId),
   ]);
-  return { open, unassigned, unattended, pending: 0 };
+  return { open, unassigned, unattended, pending };
 }

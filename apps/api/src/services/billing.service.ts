@@ -229,6 +229,51 @@ export async function debitMessage(
 }
 
 /**
+ * Compensating credit for a message that was accepted (and debited) but
+ * later hard-fails delivery per Meta's own status webhook — the tenant
+ * paid for a send that never reached the recipient. Idempotent per
+ * message via a distinct referenceType so it can never double-fire, and
+ * can never collide with the original MESSAGE_DEBIT's unique key.
+ *
+ * Credits back the EXACT amount the original debit charged (read from
+ * that WalletTransaction), not a freshly recomputed cost — pricing could
+ * have changed between send and this failure callback, and crediting a
+ * different amount than was actually charged would itself be a drift.
+ * No-op if no original debit is found (billing was disabled at send
+ * time, or the debit itself failed) — there's nothing to reverse.
+ */
+export async function compensateFailedMessage(
+  tenantId: string,
+  metaMessageId: string,
+  opts: { reason?: string } = {},
+): Promise<void> {
+  if (!billingEnabled()) return;
+  if (!metaMessageId) return;
+
+  try {
+    const originalDebit = await prisma.walletTransaction.findFirst({
+      where: { tenantId, referenceType: "Message", referenceId: metaMessageId },
+      select: { amountCredits: true },
+    });
+    if (!originalDebit) return;
+
+    await adjustWalletIdempotent({
+      tenantId,
+      actorUserId: null,
+      type: WalletTransactionType.CREDIT_REVERSAL,
+      walletType: WalletType.WHATSAPP_USAGE,
+      direction: WalletTransactionDirection.CREDIT,
+      amountCredits: originalDebit.amountCredits,
+      reason: opts.reason ?? "Compensating credit: message failed delivery after acceptance",
+      referenceType: "MessageCompensation",
+      referenceId: metaMessageId,
+    });
+  } catch (err) {
+    console.error("[billing] compensateFailedMessage failed:", err);
+  }
+}
+
+/**
  * Pre-check for an AI call. Throws 402 if the wallet can't afford it.
  */
 export async function assertCanAffordAi(

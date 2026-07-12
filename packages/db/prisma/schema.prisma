@@ -98,13 +98,13 @@ model Tenant {
   // providerOwnership + creditSource are set per customer (BUSINESS)
   // tenant at provisioning — a HYBRID partner can mix routes/credit
   // sources across its customers.
-  partnerModel         PartnerModel?
-  partnerMarginEnabled Boolean           @default(false)
+  partnerModel             PartnerModel?
+  partnerMarginEnabled     Boolean           @default(false)
   // T-031: % of every child-customer recharge the partner earns as
   // commission (0–100). SuperAdmin sets it on the WHITE_LABEL tenant.
-  partnerCommissionPercent Float @default(0)
-  providerOwnership    ProviderOwnership @default(NEXAFLOW_OWNED)
-  creditSource         CreditSource      @default(CUSTOMER_WALLET)
+  partnerCommissionPercent Float             @default(0)
+  providerOwnership        ProviderOwnership @default(NEXAFLOW_OWNED)
+  creditSource             CreditSource      @default(CUSTOMER_WALLET)
 
   // Branding
   logoUrl     String?
@@ -189,10 +189,13 @@ model Tenant {
   // Missing scopes fall back to `default`; missing `default` is ASSISTED.
   complianceMode Json?
 
-  complianceChecks ComplianceCheck[]
-  partnerProductAccesses       PartnerProductAccess[]  @relation("PartnerProductAccessTenant")
-  customerProductAccesses      CustomerProductAccess[] @relation("CustomerProductAccessTenant")
-  customerProductAccessGrants  CustomerProductAccess[] @relation("CustomerProductAccessPartner")
+  complianceChecks            ComplianceCheck[]
+  // Compliance suspension ladder (warn → throttle → block → suspend) state.
+  // One row per tenant, created lazily by the escalation scan.
+  complianceEscalation        ComplianceEscalation?
+  partnerProductAccesses      PartnerProductAccess[]  @relation("PartnerProductAccessTenant")
+  customerProductAccesses     CustomerProductAccess[] @relation("CustomerProductAccessTenant")
+  customerProductAccessGrants CustomerProductAccess[] @relation("CustomerProductAccessPartner")
 
   // T-041: Custom email sender (white-label). `emailFromAddress`
   // exists already (declared in the Email Configuration block above).
@@ -210,91 +213,91 @@ model Tenant {
   slaMinutes Int @default(30)
 
   // Relations
-  users                    User[]
-  teams                    Team[]
-  whatsappTemplates        WhatsAppTemplate[]
-  contacts                 Contact[]
-  campaigns                Campaign[]
-  conversations            Conversation[]
-  leads                    Lead[]
-  chatbotFlows             ChatbotFlow[]
-  subscriptions            Subscription[]
-  apiKeys                  ApiKey[]
-  apiRequestLogs           ApiRequestLog[]
-  webhooks                 Webhook[]
-  auditLogs                AuditLog[]
-  aiUsage                  AiUsage[]
-  knowledgeBaseEntries     KnowledgeBaseEntry[]
-  aiAgents                 AiAgent[]
-  invoices                 Invoice[]
-  wallets                  Wallet[]
-  walletTransactions       WalletTransaction[]       @relation("TenantWalletTransactions")
-  domains                  Domain[]                  @relation("TenantDomains")
-  partnerDomains           Domain[]                  @relation("PartnerDomains")
-  passwordResetTokens      PasswordResetToken[]
-  emailVerificationTokens  EmailVerificationToken[]
-  cannedReplies            CannedReply[]
-  conversationNotes        ConversationNote[]
-  followUpTasks            FollowUpTask[]
-  paymentOrders            PaymentOrder[]
-  rechargeRequests         RechargeRequest[]
-  customerCurrencySetting  CustomerCurrencySetting?  @relation("CustomerCurrencySettings")
-  partnerCurrencySetting   PartnerCurrencySetting?   @relation("PartnerCurrencySettings")
-  customerLanguageSetting  CustomerLanguageSetting?  @relation("CustomerLanguageSettings")
-  partnerLanguageSetting   PartnerLanguageSetting?   @relation("PartnerLanguageSettings")
-  translationJobs          TranslationJob[]
-  walletCurrencyLedgers    WalletCurrencyLedger[]
-  invoiceCurrencySnapshots InvoiceCurrency[]
-  creditLines              CreditLine[]
-  usageEvents              UsageEvent[]
-  numberMigrations         NumberMigration[]
-  services                 Service[]
-  appointments             Appointment[]
-  flowRuns                 FlowRun[]
-  providerRoutes           ProviderRoute[]
-  branding                 Branding?
-  demoTenant               DemoTenant?
-  createdDemos             DemoTenant[]              @relation("DemoCreatedBy")
-  supportTickets           SupportTicket[]
-  secretVaultEntries       SecretVaultEntry[]
-  aiProviderConfigs        AiProviderConfig[]
-  landingPages             LandingPage[]
-  gmbPosts                 GmbPost[]
-  gmbLocations             GmbLocation[]
-  gmbReviews               GmbReview[]
-  gmbTrackedKeywords       GmbTrackedKeyword[]
-  gmbRankSnapshots         GmbRankSnapshot[]
-  gmbRankGridSnapshots     GmbRankGridSnapshot[]
-  aiVisibilityQueries      AiVisibilityQuery[]
-  aiVisibilityChecks       AiVisibilityCheck[]
-  npsResponses             NpsResponse[]
-  gmbInsightSnapshots      GmbInsightSnapshot[]
-  gmbCitations             GmbCitation[]
-  gmbReports               GmbReport[]
+  users                     User[]
+  teams                     Team[]
+  whatsappTemplates         WhatsAppTemplate[]
+  contacts                  Contact[]
+  campaigns                 Campaign[]
+  conversations             Conversation[]
+  leads                     Lead[]
+  chatbotFlows              ChatbotFlow[]
+  subscriptions             Subscription[]
+  apiKeys                   ApiKey[]
+  apiRequestLogs            ApiRequestLog[]
+  webhooks                  Webhook[]
+  auditLogs                 AuditLog[]
+  aiUsage                   AiUsage[]
+  knowledgeBaseEntries      KnowledgeBaseEntry[]
+  aiAgents                  AiAgent[]
+  invoices                  Invoice[]
+  wallets                   Wallet[]
+  walletTransactions        WalletTransaction[]        @relation("TenantWalletTransactions")
+  domains                   Domain[]                   @relation("TenantDomains")
+  partnerDomains            Domain[]                   @relation("PartnerDomains")
+  passwordResetTokens       PasswordResetToken[]
+  emailVerificationTokens   EmailVerificationToken[]
+  cannedReplies             CannedReply[]
+  conversationNotes         ConversationNote[]
+  followUpTasks             FollowUpTask[]
+  paymentOrders             PaymentOrder[]
+  rechargeRequests          RechargeRequest[]
+  customerCurrencySetting   CustomerCurrencySetting?   @relation("CustomerCurrencySettings")
+  partnerCurrencySetting    PartnerCurrencySetting?    @relation("PartnerCurrencySettings")
+  customerLanguageSetting   CustomerLanguageSetting?   @relation("CustomerLanguageSettings")
+  partnerLanguageSetting    PartnerLanguageSetting?    @relation("PartnerLanguageSettings")
+  translationJobs           TranslationJob[]
+  walletCurrencyLedgers     WalletCurrencyLedger[]
+  invoiceCurrencySnapshots  InvoiceCurrency[]
+  creditLines               CreditLine[]
+  usageEvents               UsageEvent[]
+  numberMigrations          NumberMigration[]
+  services                  Service[]
+  appointments              Appointment[]
+  flowRuns                  FlowRun[]
+  providerRoutes            ProviderRoute[]
+  branding                  Branding?
+  demoTenant                DemoTenant?
+  createdDemos              DemoTenant[]               @relation("DemoCreatedBy")
+  supportTickets            SupportTicket[]
+  secretVaultEntries        SecretVaultEntry[]
+  aiProviderConfigs         AiProviderConfig[]
+  landingPages              LandingPage[]
+  gmbPosts                  GmbPost[]
+  gmbLocations              GmbLocation[]
+  gmbReviews                GmbReview[]
+  gmbTrackedKeywords        GmbTrackedKeyword[]
+  gmbRankSnapshots          GmbRankSnapshot[]
+  gmbRankGridSnapshots      GmbRankGridSnapshot[]
+  aiVisibilityQueries       AiVisibilityQuery[]
+  aiVisibilityChecks        AiVisibilityCheck[]
+  npsResponses              NpsResponse[]
+  gmbInsightSnapshots       GmbInsightSnapshot[]
+  gmbCitations              GmbCitation[]
+  gmbReports                GmbReport[]
   managedServiceEngagements ManagedServiceEngagement[]
-  gmbKeywordIdeaSets       GmbKeywordIdeaSet[]
-  gmbDescriptions          GmbDescription[]
-  gmbAdvisorReports        GmbAdvisorReport[]
-  googleApiLogs            GoogleApiLog[]
-  gmbImageRequests         GmbImageRequest[]
-  integrations             Integration[]
-  callLogs                 CallLog[]
-  virtualNumbers           VirtualNumber[]
-  dripSequences            DripSequence[]
-  dripEnrollments          DripEnrollment[]
-  metaAdsConnection        MetaAdsConnection?
-  metaAdsLeadForms         MetaAdsLeadForm[]
-  metaAdsAudiences         MetaAdsAudience[]
-  googleAdsConnection      GoogleAdsConnection?
-  walletRiskAssessments    WalletRiskAssessment[]
-  providerHealthSamples    ProviderHealthSample[]
-  platformActionItems      PlatformActionItem[]
-  customerHealthScores     CustomerHealthScore[]
-  partnerProposals         Proposal[]                @relation("PartnerProposals")
-  contactRetentionScores   ContactRetentionScore[]
-  retentionConfig          RetentionConfig?
-  analyticsReportSchedules AnalyticsReportSchedule[]
-  wabaNumbers              WabaNumber[]
+  gmbKeywordIdeaSets        GmbKeywordIdeaSet[]
+  gmbDescriptions           GmbDescription[]
+  gmbAdvisorReports         GmbAdvisorReport[]
+  googleApiLogs             GoogleApiLog[]
+  gmbImageRequests          GmbImageRequest[]
+  integrations              Integration[]
+  callLogs                  CallLog[]
+  virtualNumbers            VirtualNumber[]
+  dripSequences             DripSequence[]
+  dripEnrollments           DripEnrollment[]
+  metaAdsConnection         MetaAdsConnection?
+  metaAdsLeadForms          MetaAdsLeadForm[]
+  metaAdsAudiences          MetaAdsAudience[]
+  googleAdsConnection       GoogleAdsConnection?
+  walletRiskAssessments     WalletRiskAssessment[]
+  providerHealthSamples     ProviderHealthSample[]
+  platformActionItems       PlatformActionItem[]
+  customerHealthScores      CustomerHealthScore[]
+  partnerProposals          Proposal[]                 @relation("PartnerProposals")
+  contactRetentionScores    ContactRetentionScore[]
+  retentionConfig           RetentionConfig?
+  analyticsReportSchedules  AnalyticsReportSchedule[]
+  wabaNumbers               WabaNumber[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -550,6 +553,15 @@ model ProviderRoute {
   // 360dialog needs an API key; etc. JSON, envelope-encrypted on write.
   config String?
 
+  // Health-based automatic failover (provider smart-selection "Slice 2").
+  // When set, and the primary `providerKey`'s recent health degrades past
+  // the circuit-breaker threshold, sends are routed here instead until the
+  // primary recovers. NULL (the default) = no failover; existing routes are
+  // unaffected. `fallbackConfig` is the fallback provider's own config blob,
+  // envelope-encrypted on write exactly like `config`.
+  fallbackProviderKey WhatsAppProviderKey?
+  fallbackConfig      String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -746,9 +758,9 @@ model PartnerCurrencySetting {
   partnerTenantId String @unique
   partnerTenant   Tenant @relation("PartnerCurrencySettings", fields: [partnerTenantId], references: [id], onDelete: Cascade)
 
-  defaultCurrencyCode       String  @default("INR")
-  settlementCurrencyCode    String  @default("INR")
-  allowedCurrencies         Json?
+  defaultCurrencyCode         String  @default("INR")
+  settlementCurrencyCode      String  @default("INR")
+  allowedCurrencies           Json?
   passThroughCustomerCurrency Boolean @default(true)
 
   createdByUserId String?
@@ -811,9 +823,9 @@ model Language {
 }
 
 model TranslationKey {
-  id          String @id @default(cuid())
-  namespace   String @default("common")
-  key         String @unique
+  id          String  @id @default(cuid())
+  namespace   String  @default("common")
+  key         String  @unique
   defaultText String
   description String?
 
@@ -826,14 +838,14 @@ model TranslationKey {
 }
 
 model PortalTranslation {
-  id               String @id @default(cuid())
+  id               String         @id @default(cuid())
   translationKeyId String
   translationKey   TranslationKey @relation(fields: [translationKeyId], references: [id], onDelete: Cascade)
   languageCode     String
   language         Language       @relation(fields: [languageCode], references: [code], onDelete: Cascade)
 
   text             String
-  status           String   @default("published")
+  status           String    @default("published")
   reviewedByUserId String?
   reviewedAt       DateTime?
 
@@ -884,13 +896,13 @@ model TranslationJob {
 
   sourceType         TranslationSourceType
   sourceId           String
-  sourceLanguageCode String @default("en")
+  sourceLanguageCode String                @default("en")
   targetLanguageCode String
-  targetLanguage     Language @relation(fields: [targetLanguageCode], references: [code], onDelete: Restrict)
+  targetLanguage     Language              @relation(fields: [targetLanguageCode], references: [code], onDelete: Restrict)
 
-  status        TranslationJobStatus @default(PENDING)
-  previewJson   Json?
-  error         String?
+  status            TranslationJobStatus @default(PENDING)
+  previewJson       Json?
+  error             String?
   requestedByUserId String?
   approvedByUserId  String?
   approvedAt        DateTime?
@@ -987,25 +999,25 @@ model TwoFactorRecoveryCode {
 }
 
 model User {
-  id               String     @id @default(cuid())
-  email            String
-  name             String
-  password         String // Hashed
-  role             UserRole
+  id                     String                  @id @default(cuid())
+  email                  String
+  name                   String
+  password               String // Hashed
+  role                   UserRole
   // Partner sub-role (T-030b) — ONLY meaningful for members of a WHITE_LABEL
   // partner tenant. Orthogonal to `role` (which stays WHITE_LABEL_ADMIN for
   // all partner members). Null on non-partner users; a null value on a
   // partner member is treated as OWNER for back-compat.
-  partnerRole      PartnerRole?
-  status           UserStatus @default(PENDING_EMAIL_VERIFICATION)
-  emailVerified    DateTime?
-  twoFactorEnabled Boolean    @default(false)
-  twoFactorSecret  String? // For TOTP
-  twoFactorMethod  TwoFactorMethod @default(TOTP)
+  partnerRole            PartnerRole?
+  status                 UserStatus              @default(PENDING_EMAIL_VERIFICATION)
+  emailVerified          DateTime?
+  twoFactorEnabled       Boolean                 @default(false)
+  twoFactorSecret        String? // For TOTP
+  twoFactorMethod        TwoFactorMethod         @default(TOTP)
   // Email-OTP second factor: short-lived hashed code + expiry + attempt counter.
-  emailOtpCodeHash  String?
-  emailOtpExpiresAt DateTime?
-  emailOtpAttempts  Int       @default(0)
+  emailOtpCodeHash       String?
+  emailOtpExpiresAt      DateTime?
+  emailOtpAttempts       Int                     @default(0)
   twoFactorRecoveryCodes TwoFactorRecoveryCode[]
 
   // Multi-tenant scoping
@@ -1017,14 +1029,14 @@ model User {
   assignedTeam   Team?   @relation(fields: [assignedTeamId], references: [id])
 
   // Relations
-  conversations      Conversation[]      @relation("ConversationAgent")
-  leads              Lead[]              @relation("LeadAssignee")
+  conversations      Conversation[]        @relation("ConversationAgent")
+  leads              Lead[]                @relation("LeadAssignee")
   apiKeys            ApiKey[]
   auditLogs          AuditLog[]
   walletTransactions WalletTransaction[]
   oauthAccounts      OAuthAccount[]
-  followUpsAssigned  FollowUpTask[]      @relation("FollowUpAssignee")
-  followUpsCreated   FollowUpTask[]      @relation("FollowUpCreator")
+  followUpsAssigned  FollowUpTask[]        @relation("FollowUpAssignee")
+  followUpsCreated   FollowUpTask[]        @relation("FollowUpCreator")
   featureOverrides   UserFeatureOverride[]
 
   lastLoginAt DateTime?
@@ -1091,11 +1103,11 @@ model OAuthAccount {
 // ============================================================================
 
 model Team {
-  id          String  @id @default(cuid())
-  tenantId    String
-  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  name        String
-  description String?
+  id              String  @id @default(cuid())
+  tenantId        String
+  tenant          Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
   // When enabled, new conversations assigned to this team can be auto-routed
   // round-robin across its agents.
   allowAutoAssign Boolean @default(true)
@@ -1177,7 +1189,7 @@ model Contact {
   // by default. Non-WHATSAPP contacts (webchat/IG/FB) carry a synthetic
   // phoneNumber (e.g. "webchat:<session>") and are EXCLUDED from WhatsApp
   // broadcast audiences so a fake number is never sent to Meta.
-  channel           ConversationChannel @default(WHATSAPP)
+  channel ConversationChannel @default(WHATSAPP)
 
   // NPS: pending-ask marker (set when we send the 0–10 question; the
   // inbound handler reads the next numeric reply as the score, then
@@ -1286,7 +1298,7 @@ model Lead {
   closedWonAt DateTime?
   // Source Meta Lead Ad lead id, when imported from a lead form. Used to make
   // the lead-sync idempotent (one Lead per Meta lead, even across re-fetches).
-  metaLeadId String?
+  metaLeadId  String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -1450,7 +1462,7 @@ model Conversation {
   // Omnichannel: the channel this thread is on, and the external identity
   // on that channel (IG/FB page-scoped id, or a webchat session id). NULL
   // channelUserId for WhatsApp (the contact's phone is the identity).
-  channel      ConversationChannel @default(WHATSAPP)
+  channel       ConversationChannel @default(WHATSAPP)
   channelUserId String?
 
   teamId String?
@@ -1569,17 +1581,17 @@ model WhatsAppTemplate {
   // Catalogue templates only: CATALOG_MESSAGE | MPM (multi-product message)
   catalogFormat String?
 
-  headerType String? @default("NONE") // NONE | TEXT | IMAGE | VIDEO | DOCUMENT
-  headerText String?
+  headerType     String? @default("NONE") // NONE | TEXT | IMAGE | VIDEO | DOCUMENT
+  headerText     String?
   headerMediaUrl String? // sample media for non-text headers
-  bodyText   String // Main message
-  footerText String?
+  bodyText       String // Main message
+  footerText     String?
   // Up to 10 typed buttons (Meta components): [{ type, text, url?, phoneNumber?, ... }]
-  buttons    Json?
+  buttons        Json?
   // Carousel templates only: up to 10 cards, each { headerType, headerMediaUrl?, bodyText, buttons[] }
-  carousel   Json?
+  carousel       Json?
   // Example values for variables, surfaced to Meta on submit: { body: string[], header?: string }
-  samples    Json?
+  samples        Json?
 
   status         TemplateStatus @default(DRAFT)
   approvalReason String? // Why it was rejected/flagged
@@ -1884,6 +1896,12 @@ model Wallet {
   // again within `AUTO_RECHARGE_COOLDOWN_HOURS` of the last attempt.
   lastAutoRechargeAt             DateTime?
   lastAutoRechargeError          String?
+
+  // Tier 3: auto-suspend on sustained zero balance. Stamped the first time
+  // an hourly scan observes balanceCredits <= 0 on a PREPAID wallet with no
+  // auto-recharge configured; cleared the moment balance recovers. Once the
+  // grace period elapses, walletAlerts.service.ts flips status to SUSPENDED.
+  zeroBalanceSince DateTime?
 
   transactions             WalletTransaction[]    @relation("WalletTransactions")
   counterpartyTransactions WalletTransaction[]    @relation("CounterpartyWallet")
@@ -2240,7 +2258,7 @@ model WalletCurrencyLedger {
   wallet   Wallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
 
   walletType          WalletType
-  ledgerCurrency      String @default("INR")
+  ledgerCurrency      String     @default("INR")
   amountCredits       Int
   balanceAfterCredits Int
 
@@ -2252,7 +2270,7 @@ model WalletCurrencyLedger {
   displayCurrency String @default("INR")
 
   // 1 ledgerCurrency = displayRateMicros / 1_000_000 displayCurrency.
-  displayRateMicros BigInt @default(1000000)
+  displayRateMicros  BigInt @default(1000000)
   displayAmountMinor Int    @default(0)
 
   // Optional source amount before conversion into the ledger/display currency.
@@ -2348,7 +2366,7 @@ model InvoiceCurrency {
   subtotalMinor   Int
   taxMinor        Int
 
-  displayCurrency   String @default("INR")
+  displayCurrency    String @default("INR")
   exchangeRateMicros BigInt @default(1000000)
   displayAmountMinor Int    @default(0)
 
@@ -2876,6 +2894,53 @@ model ComplianceCheck {
 }
 
 // ============================================================================
+// COMPLIANCE ESCALATION LADDER
+//
+// Consumes PlatformActionItem signals (COMPLIANCE_BLOCK_SPIKE,
+// WABA_QUALITY_DEGRADED, TEMPLATE_REJECTION_RATE, SUSPICIOUS_BULK_SEND) and
+// tracks each tenant's current enforcement stage. SUSPEND is never applied
+// automatically — the scan caps auto-enforcement at BLOCK and raises
+// pendingSuspendConfirmation for a SuperAdmin to confirm, since flipping
+// Tenant.status is the platform's highest-blast-radius action.
+// ============================================================================
+
+enum ComplianceEscalationStage {
+  NONE
+  WARN
+  THROTTLE
+  BLOCK
+  SUSPEND
+}
+
+model ComplianceEscalation {
+  id       String @id @default(cuid())
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  stage       ComplianceEscalationStage @default(NONE)
+  reason      String                    @default("")
+  // PlatformActionCode values (as strings) that most recently drove this stage.
+  signalCodes String[]                  @default([])
+
+  // Set when the ladder computes SUSPEND but auto-enforcement is capped at
+  // BLOCK pending human confirmation (see POST .../confirm-suspend).
+  pendingSuspendConfirmation Boolean @default(false)
+
+  // False once a SuperAdmin manually sets/overrides the stage; the
+  // automatic scan then leaves it alone until cleared back to true.
+  autoManaged Boolean @default(true)
+
+  stageChangedAt       DateTime @default(now())
+  stageChangedByUserId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stage])
+  @@index([pendingSuspendConfirmation])
+}
+
+// ============================================================================
 // SCHEDULED ANALYTICS REPORTS (T-062)
 // ============================================================================
 
@@ -3321,6 +3386,10 @@ enum PlatformActionCode {
   DOMAIN_HEALTH_DEGRADED
   CREDIT_LINE_OVERDUE
   WABA_QUALITY_DEGRADED
+  TEMPLATE_REJECTION_RATE
+  SUSPICIOUS_BULK_SEND
+  COMPLIANCE_ESCALATION_SUSPEND_PENDING
+  PROVIDER_ROUTE_UNHEALTHY
 }
 
 // ============================================================================
@@ -3650,7 +3719,7 @@ enum SecretStatus {
 }
 
 model SecretVaultEntry {
-  id    String @id @default(cuid())
+  id    String      @id @default(cuid())
   scope SecretScope
 
   // Null for PLATFORM scope; the owning tenant for PARTNER / CUSTOMER.
@@ -3663,9 +3732,9 @@ model SecretVaultEntry {
   // Envelope-encrypted secret material ("v1:..." blob). Never returned raw.
   ciphertext String
   // Last 4 chars of the plaintext, captured at write time, for safe display.
-  last4 String?
+  last4      String?
   // Non-secret metadata (key id, region, public id, etc.) as JSON string.
-  metadata String?
+  metadata   String?
 
   status        SecretStatus @default(ACTIVE)
   lastRotatedAt DateTime?
@@ -3825,8 +3894,8 @@ model GmbPost {
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  type    GmbPostType @default(UPDATE)
-  summary String // the post caption / body
+  type     GmbPostType @default(UPDATE)
+  summary  String // the post caption / body
   mediaUrl String?
 
   // LEARN_MORE | CALL | ORDER | BOOK | SIGN_UP | SHOP
@@ -3926,7 +3995,7 @@ model Integration {
   label    String
 
   // Non-secret connection config (shop domain, calendar id, webhook url…).
-  config Json?
+  config               Json?
   // Optional pointer to an encrypted credential in the Secret Vault.
   secretId             String?
   externalAccountLabel String?
@@ -4015,10 +4084,10 @@ model VirtualNumber {
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  phoneNumber String // E.164, e.g. +14155552671
-  label       String?
-  countryCode String?
-  provider    String? // twilio | plivo | exotel | manual …
+  phoneNumber  String // E.164, e.g. +14155552671
+  label        String?
+  countryCode  String?
+  provider     String? // twilio | plivo | exotel | manual …
   // Subset of: voice, sms, whatsapp.
   capabilities String[] @default([])
 
@@ -4223,8 +4292,8 @@ model GmbInsightSnapshot {
   periodStart DateTime
   periodEnd   DateTime
 
-  mapsViews    Int @default(0)
-  searchViews  Int @default(0)
+  mapsViews   Int @default(0)
+  searchViews Int @default(0)
 
   directSearches    Int @default(0)
   discoverySearches Int @default(0)
@@ -4331,10 +4400,10 @@ enum CmsContentStatus {
 }
 
 model CmsContent {
-  id     String @id @default(cuid())
+  id     String         @id @default(cuid())
   type   CmsContentType
   slug   String
-  locale String @default("en")
+  locale String         @default("en")
 
   title   String
   excerpt String?
@@ -4411,17 +4480,17 @@ enum ManagedServiceStatus {
 }
 
 model ManagedServicePackage {
-  id          String                 @id @default(cuid())
-  key         String                 @unique
-  name        String
-  description String?
-  category    String?
-  priceCents  Int?
-  currency    String                 @default("USD")
-  interval    ManagedServiceInterval @default(MONTHLY)
-  deliverables String[]              @default([])
-  isActive    Boolean                @default(true)
-  sortOrder   Int                    @default(0)
+  id           String                 @id @default(cuid())
+  key          String                 @unique
+  name         String
+  description  String?
+  category     String?
+  priceCents   Int?
+  currency     String                 @default("USD")
+  interval     ManagedServiceInterval @default(MONTHLY)
+  deliverables String[]               @default([])
+  isActive     Boolean                @default(true)
+  sortOrder    Int                    @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -4594,12 +4663,12 @@ model GoogleApiLog {
   // Soft reference to a GmbLocation (no hard FK).
   locationId String?
 
-  operation           String
-  status              GoogleApiLogStatus @default(OK)
-  statusCode          Int?
-  message             String?
-  rateLimitRemaining  Int?
-  durationMs          Int?
+  operation          String
+  status             GoogleApiLogStatus @default(OK)
+  statusCode         Int?
+  message            String?
+  rateLimitRemaining Int?
+  durationMs         Int?
 
   createdAt DateTime @default(now())
 
@@ -4896,7 +4965,7 @@ model AiVisibilityQuery {
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   // The question a customer would ask an AI assistant.
-  query String
+  query        String
   // The business name the LLM answer is scanned for (defaults to tenant
   // name; overridable when the brand differs).
   businessName String
@@ -4921,18 +4990,18 @@ model AiVisibilityCheck {
   query   AiVisibilityQuery @relation(fields: [queryId], references: [id], onDelete: Cascade)
 
   // Was the business named in the AI answer?
-  mentioned Boolean
+  mentioned     Boolean
   // 1-based position in the answer's list when named (null when absent or
   // the answer wasn't a ranked list).
-  position Int?
+  position      Int?
   // The competitor names the AI listed, in order (JSON string[]). Lets the
   // report show who's beating the business in AI answers.
-  competitors String?
+  competitors   String?
   // Trimmed snippet of the AI answer for the operator to eyeball.
   answerSnippet String?
 
-  model      String? // which LLM answered
-  checkedAt  DateTime @default(now())
+  model     String? // which LLM answered
+  checkedAt DateTime @default(now())
 
   @@index([queryId, checkedAt])
   @@index([tenantId, checkedAt])
@@ -5039,7 +5108,7 @@ model Label {
 model CustomAttribute {
   id          String   @id @default(cuid())
   tenantId    String
-  appliesTo   String   // CONVERSATION | CONTACT
+  appliesTo   String // CONVERSATION | CONTACT
   key         String
   label       String
   type        String   @default("TEXT")
@@ -5205,18 +5274,18 @@ model Segment {
 // website that opens wa.me to start a chat (a WEBSITE lead-capture channel).
 // widget.js is served publicly by id; CRUD is tenant-scoped.
 model ChatWidget {
-  id              String   @id @default(cuid())
-  tenantId        String
-  name            String
-  phoneNumber     String // E.164 digits the widget chats with
+  id               String   @id @default(cuid())
+  tenantId         String
+  name             String
+  phoneNumber      String // E.164 digits the widget chats with
   prefilledMessage String? // wa.me ?text= prefill
-  welcomeMessage  String? // tooltip / greeting
-  buttonLabel     String   @default("Chat with us")
-  color           String   @default("#25D366")
-  position        String   @default("right") // right | left
-  enabled         Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  welcomeMessage   String? // tooltip / greeting
+  buttonLabel      String   @default("Chat with us")
+  color            String   @default("#25D366")
+  position         String   @default("right") // right | left
+  enabled          Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@index([tenantId])
 }
@@ -5484,13 +5553,13 @@ model Order {
 }
 
 model OrderItem {
-  id        String @id @default(cuid())
+  id        String  @id @default(cuid())
   orderId   String
-  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId String?
   title     String
   unitPrice Int // minor units
-  quantity  Int    @default(1)
+  quantity  Int     @default(1)
 
   @@index([orderId])
 }
@@ -5512,9 +5581,9 @@ model PlatformSetting {
   apiUrl String?
 
   // Meta app-level credentials (WhatsApp Embedded Signup + webhooks).
-  metaAppId              String?
-  metaConfigId           String? // Embedded Signup configuration id
-  metaWebhookVerifyToken String?
+  metaAppId               String?
+  metaConfigId            String? // Embedded Signup configuration id
+  metaWebhookVerifyToken  String?
   // App secret, envelope-encrypted (tokenCrypto). Never returned raw.
   metaAppSecretCiphertext String?
 

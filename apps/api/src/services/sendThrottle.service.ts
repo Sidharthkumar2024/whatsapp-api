@@ -56,6 +56,41 @@ function monthStartIso(): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+/**
+ * Compliance-escalation throttle override (Tier 2). complianceEscalation
+ * .service.ts writes a reduced per-second ceiling here when a tenant's
+ * escalation stage is THROTTLE or BLOCK; canSendNow() takes the min of this
+ * and the platform default. No TTL — the escalation scan is the source of
+ * truth and explicitly clears (null) this on every run for tenants that no
+ * longer need it, so a stale value can't outlive its condition.
+ */
+export async function setTenantThrottleOverride(
+  tenantId: string,
+  perSecondLimit: number | null,
+): Promise<void> {
+  try {
+    const r = await getRedis();
+    const key = `send:{${tenantId}}:override`;
+    if (perSecondLimit === null) {
+      await r.del(key);
+    } else {
+      await r.set(key, String(perSecondLimit));
+    }
+  } catch {
+    // Redis hiccup — fail open, same posture as the rest of this module.
+  }
+}
+
+async function getTenantThrottleOverride(tenantId: string): Promise<number | null> {
+  try {
+    const r = await getRedis();
+    const raw = await r.get(`send:{${tenantId}}:override`);
+    return raw ? Number(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function canSendNow(
   tenantId: string,
   options: ThrottleOptions = {},
@@ -91,16 +126,24 @@ export async function canSendNow(
     }
 
     // 1. Per-tenant per-second smoothing using a sliding window of timestamps.
+    //    A compliance-escalation override (if set) further reduces the
+    //    ceiling — never raises it above the platform default.
     const secKey = `send:{${tenantId}}:sec`;
     const now = Date.now();
     const cutoff = now - ROLLING_WINDOW_MS;
     await r.zRemRangeByScore(secKey, 0, cutoff);
     const recent = await r.zCard(secKey);
 
-    if (recent >= PER_SECOND_LIMIT) {
+    const throttleOverride = await getTenantThrottleOverride(tenantId);
+    const effectivePerSecondLimit =
+      throttleOverride !== null
+        ? Math.min(PER_SECOND_LIMIT, throttleOverride)
+        : PER_SECOND_LIMIT;
+
+    if (recent >= effectivePerSecondLimit) {
       return {
         allowed: false,
-        reason: `Send rate limit reached (${recent}/${PER_SECOND_LIMIT} per second). Try again shortly.`,
+        reason: `Send rate limit reached (${recent}/${effectivePerSecondLimit} per second). Try again shortly.`,
         retryAfterMs: ROLLING_WINDOW_MS,
         monthlyUsed,
         monthlyQuota,

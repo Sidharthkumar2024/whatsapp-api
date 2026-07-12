@@ -25,10 +25,19 @@ const ALLOWED_LOGO_CONTENT_TYPES = new Set(["image/png", "image/jpeg", "image/we
 const ALLOWED_LOGO_FORMATS = new Set(["png", "jpeg", "webp"]);
 
 function cleanText(value: string): string {
-  return value
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
-    .replace(/\r\n?/g, "\n")
-    .trim();
+  const withoutControls = Array.from(value)
+    .filter((character) => {
+      const code = character.charCodeAt(0);
+      return !(
+        code <= 8 ||
+        code === 11 ||
+        code === 12 ||
+        (code >= 14 && code <= 31) ||
+        code === 127
+      );
+    })
+    .join("");
+  return withoutControls.replace(/\r\n?/g, "\n").trim();
 }
 
 export function escapeSvgText(value: string): string {
@@ -194,9 +203,13 @@ async function readLimitedBody(response: Response, maxBytes: number): Promise<Bu
   const chunks: Uint8Array[] = [];
   const reader = response.body.getReader();
   let total = 0;
-  while (true) {
+  let complete = false;
+  while (!complete) {
     const { value, done } = await reader.read();
-    if (done) break;
+    if (done) {
+      complete = true;
+      continue;
+    }
     if (!value) continue;
     total += value.byteLength;
     if (total > maxBytes) {

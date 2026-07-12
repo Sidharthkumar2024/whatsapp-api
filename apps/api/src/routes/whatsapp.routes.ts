@@ -25,7 +25,11 @@ import {
 import { pickNextAgent } from "../services/routing.service";
 import { scoreLead } from "../services/ai.service";
 import { assertCanSend, recordSend } from "../services/sendThrottle.service";
-import { assertCanAffordMessage, debitMessage } from "../services/billing.service";
+import {
+  assertCanAffordMessage,
+  debitMessage,
+  compensateFailedMessage,
+} from "../services/billing.service";
 import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.service";
 import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
@@ -495,6 +499,15 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
                 next === MessageStatus.FAILED ? "Failed by Meta delivery status" : undefined,
             },
           });
+
+          // Credit back the message cost — it was debited on send, but Meta
+          // is now reporting the send never actually delivered. Only fires
+          // on the transition into FAILED (not on a duplicate webhook
+          // redelivery of an already-FAILED status); adjustWalletIdempotent
+          // is the real double-fire guard either way.
+          if (next === MessageStatus.FAILED && existing.status !== MessageStatus.FAILED) {
+            await compensateFailedMessage(tenant.id, status.id);
+          }
 
           if (existing.campaignId) {
             const campaignData: { deliveredCount?: { increment: number }; readCount?: { increment: number } } = {};

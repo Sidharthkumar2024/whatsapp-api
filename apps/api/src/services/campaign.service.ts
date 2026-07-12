@@ -1,5 +1,5 @@
 import { Worker } from "bullmq";
-import { prisma, ConversationChannel } from "@nexaflow/db";
+import { prisma, ConversationChannel, ComplianceEscalationStage } from "@nexaflow/db";
 import {
   CampaignStatus,
   MessageDirection,
@@ -194,6 +194,30 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
   if (campaign.status !== CampaignStatus.SCHEDULED && campaign.status !== CampaignStatus.DRAFT) {
     return;
   }
+
+  // Compliance escalation ladder: BLOCK and SUSPEND stages refuse new
+  // campaign dispatch (SUSPEND also blocks all requests at the auth layer,
+  // but the campaign worker runs independent of a request context, so this
+  // check is the enforcement point for that path too).
+  const escalation = await prisma.complianceEscalation.findUnique({
+    where: { tenantId: campaign.tenantId },
+    select: { stage: true, reason: true },
+  });
+  if (
+    escalation &&
+    (escalation.stage === ComplianceEscalationStage.BLOCK ||
+      escalation.stage === ComplianceEscalationStage.SUSPEND)
+  ) {
+    await prisma.campaign.update({
+      where: { id: campaign.id },
+      data: { status: CampaignStatus.FAILED },
+    });
+    console.warn(
+      `[campaign] tenant ${campaign.tenantId} campaign ${campaign.id} blocked by compliance escalation stage=${escalation.stage} (${escalation.reason})`,
+    );
+    return;
+  }
+
   if (!campaign.tenant.wabaPhoneNumber || !campaign.tenant.wabaAccessToken) {
     await prisma.campaign.update({
       where: { id: campaign.id },

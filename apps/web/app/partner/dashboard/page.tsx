@@ -74,6 +74,10 @@ export default function PartnerDashboardPage() {
   });
 
   const [data, setData] = useState<PartnerDashboard | null>(null);
+  // "fallback" means the dashboard API was unreachable and the numbers below
+  // are a hardcoded placeholder, not this agency's real data — the banner
+  // makes that unmistakable rather than letting fabricated figures pass as live.
+  const [dataSource, setDataSource] = useState<"live" | "fallback">("live");
   const [healthRows, setHealthRows] = useState<CustomerHealthRow[]>([]);
   const [assistantSummary, setAssistantSummary] =
     useState<PartnerAssistantSummary | null>(null);
@@ -94,10 +98,12 @@ export default function PartnerDashboardPage() {
     // Fetch live dashboard data
     api.get<PartnerDashboard>("/api/v1/partner/dashboard")
       .then((res) => {
+        setDataSource("live");
         setData(res);
       })
       .catch(() => {
-        // Fallback to high-fidelity mock data if database/API is offline
+        // API unreachable — show a clearly-labeled placeholder shape instead
+        // of a blank dashboard, but never let it look like real numbers.
         const mockDashboard: PartnerDashboard = {
           partnerName: user.name || "NexaReseller Admin",
           customers: 12,
@@ -116,6 +122,7 @@ export default function PartnerDashboardPage() {
           partnerMarginBps: 0,
           planDistribution: [],
         };
+        setDataSource("fallback");
         setData(mockDashboard);
       });
     api.get<CustomerHealthRow[]>("/api/v1/partner/customer-health?limit=6")
@@ -153,6 +160,14 @@ export default function PartnerDashboardPage() {
 
   return (
     <PartnerShell user={user} signOut={signOut}>
+      {dataSource === "fallback" && (
+        <div className="mb-6 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-300">
+          <span aria-hidden>⚠</span>
+          Couldn&apos;t reach the dashboard API — the figures below are a
+          placeholder, not your agency&apos;s real data. Retry once the
+          connection is back.
+        </div>
+      )}
       {/* Upper header action board */}
       <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
