@@ -4306,6 +4306,15 @@ model GmbRankGridSnapshot {
   // (no extra API call). Null on older snapshots and manual captures.
   competitors String?
 
+  // Competitor battle map (Adgrowly GMB Panel design): JSON
+  // { rivals: [{ name, ranks: (number|null)[], avgRank, foundShare }] }
+  // where `ranks` is index-aligned with `points` — i.e. each rival's own
+  // heat-map across the same lattice, so the UI can overlay "them" vs "you".
+  // Derived from the same per-point Places responses as the rank check (no
+  // extra API call); capped to the top rivals to bound row size. Null on
+  // older snapshots and manual captures.
+  battleMap String?
+
   avgRank    Float? // mean over found points
   top3Share  Float? // 0..1 of points ranked <= 3
   foundShare Float? // 0..1 of points where the business appeared

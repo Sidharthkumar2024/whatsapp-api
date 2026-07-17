@@ -63,6 +63,16 @@ interface GridResult {
   stats: { avgRank: number | null; top3Share: number; foundShare: number };
   /** Ordered local results at the grid's centre point ("Local leaderboard"). */
   leaderboard?: Array<{ rank: number; name: string; isYou: boolean }>;
+  /** Per-rival heat-maps over the same lattice ("Competitor battle map").
+   *  `ranks` is index-aligned with `points`. */
+  battleMap?: {
+    rivals: Array<{
+      name: string;
+      ranks: Array<number | null>;
+      avgRank: number | null;
+      foundShare: number;
+    }>;
+  };
   capturedAt: string;
 }
 
@@ -110,6 +120,9 @@ export default function GmbRankingPage() {
   const [rankInputs, setRankInputs] = useState<Record<string, string>>({});
   const [grids, setGrids] = useState<Record<string, GridResult | null>>({});
   const [gridBusy, setGridBusy] = useState<string | null>(null);
+  /** Competitor battle map: which rival's heat-map is shown per keyword.
+   *  null / absent = show our own ranks (the default view). */
+  const [battleView, setBattleView] = useState<Record<string, string | null>>({});
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Rank-drop alert rules (Adgrowly GMB Panel design — "Create alert rule").
@@ -399,8 +412,68 @@ export default function GmbRankingPage() {
                   )}
                   {grids[k.id] && (() => {
                     const g = grids[k.id]!;
+                    const rivals = g.battleMap?.rivals ?? [];
+                    const viewing = battleView[k.id] ?? null;
+                    const rival = viewing
+                      ? rivals.find((r) => r.name === viewing) ?? null
+                      : null;
+                    // Battle map: swap the heat-map to the selected rival's
+                    // ranks (index-aligned with the same points), or ours.
+                    const cellRanks = rival
+                      ? g.points.map((_, i) => rival.ranks[i] ?? null)
+                      : g.points.map((p) => p.rank);
+                    const foundShare = rival
+                      ? rival.foundShare
+                      : g.stats.foundShare;
+                    const avgRank = rival ? rival.avgRank : g.stats.avgRank;
+                    const top3Share = rival
+                      ? cellRanks.filter((r) => r !== null && r <= 3).length /
+                        (cellRanks.length || 1)
+                      : g.stats.top3Share;
                     return (
                       <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3">
+                        {rivals.length > 0 && (
+                          <div className="mb-3">
+                            <p className="mb-1.5 text-xs font-semibold text-slate-700">
+                              Competitor battle map
+                              <span className="ml-1.5 font-normal text-slate-400">
+                                compare your grid against a rival&apos;s
+                              </span>
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setBattleView((v) => ({ ...v, [k.id]: null }))
+                                }
+                                className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                  !viewing
+                                    ? "bg-emerald-600 text-white"
+                                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                }`}
+                              >
+                                You
+                              </button>
+                              {rivals.map((r) => (
+                                <button
+                                  key={r.name}
+                                  type="button"
+                                  onClick={() =>
+                                    setBattleView((v) => ({ ...v, [k.id]: r.name }))
+                                  }
+                                  title={`Seen at ${Math.round(r.foundShare * 100)}% of points · avg rank ${r.avgRank ?? "—"}`}
+                                  className={`max-w-[10rem] truncate rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                    viewing === r.name
+                                      ? "bg-slate-900 text-white"
+                                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                  }`}
+                                >
+                                  {r.name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         <div
                           className="mx-auto grid max-w-xs gap-1.5"
                           style={{ gridTemplateColumns: `repeat(${g.gridSize}, minmax(0, 1fr))` }}
@@ -409,19 +482,26 @@ export default function GmbRankingPage() {
                             <div
                               key={i}
                               title={`${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`}
-                              className={`flex aspect-square items-center justify-center rounded-lg text-sm font-bold ${gridCellClass(p.rank)}`}
+                              className={`flex aspect-square items-center justify-center rounded-lg text-sm font-bold ${gridCellClass(cellRanks[i])}`}
                             >
-                              {p.rank ?? "—"}
+                              {cellRanks[i] ?? "—"}
                             </div>
                           ))}
                         </div>
+                        {rival && (
+                          <p className="mt-2 text-center text-[11px] font-medium text-slate-500">
+                            Showing <span className="font-semibold text-slate-800">{rival.name}</span>
+                            {" · seen at "}
+                            {Math.round(foundShare * 100)}% of points
+                          </p>
+                        )}
                         <div className="mt-3 flex items-center justify-center gap-6 text-center">
                           <div>
-                            <p className="text-lg font-bold text-emerald-600">{g.stats.avgRank ?? "—"}</p>
+                            <p className="text-lg font-bold text-emerald-600">{avgRank ?? "—"}</p>
                             <p className="text-[11px] text-slate-500">Avg rank</p>
                           </div>
                           <div>
-                            <p className="text-lg font-bold text-slate-900">{Math.round(g.stats.top3Share * 100)}%</p>
+                            <p className="text-lg font-bold text-slate-900">{Math.round(top3Share * 100)}%</p>
                             <p className="text-[11px] text-slate-500">Top-3 share</p>
                           </div>
                           <div>

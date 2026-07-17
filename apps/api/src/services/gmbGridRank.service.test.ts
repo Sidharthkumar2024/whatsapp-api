@@ -2,6 +2,7 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  buildBattleMap,
   buildGrid,
   buildLocalLeaderboard,
   computeGridStats,
@@ -138,5 +139,89 @@ describe("buildLocalLeaderboard", () => {
   it("falls back to a label when a place has no display name", () => {
     const board = buildLocalLeaderboard([{ formattedAddress: "x" }], you);
     expect(board[0].name).toBe("Unnamed business");
+  });
+});
+
+describe("buildBattleMap", () => {
+  const you = { name: "Glow Salon", addressLine: "100 Feet Rd" };
+  const p = (name: string, id?: string) => ({
+    displayName: { text: name },
+    formattedAddress: "somewhere",
+    ...(id ? { id } : {}),
+  });
+  const me = { displayName: { text: "Glow Salon" }, formattedAddress: "100 Feet Rd, Indiranagar" };
+
+  it("builds a per-rival heat-map index-aligned with the grid points", () => {
+    // 3 points. Cutz is 1st,2nd,1st. Style only appears at point 2 (3rd).
+    const { rivals } = buildBattleMap(
+      [
+        [p("Cutz & Bangs"), me],
+        [p("Cutz & Bangs"), me, p("Style Studio")],
+        [p("Cutz & Bangs")],
+      ],
+      you,
+    );
+    const cutz = rivals.find((r) => r.name === "Cutz & Bangs")!;
+    expect(cutz.ranks).toEqual([1, 1, 1]);
+    expect(cutz.foundShare).toBe(1);
+    expect(cutz.avgRank).toBe(1);
+
+    const style = rivals.find((r) => r.name === "Style Studio")!;
+    // null at points where they didn't appear — alignment preserved.
+    expect(style.ranks).toEqual([null, 3, null]);
+    expect(style.foundShare).toBeCloseTo(0.33, 2);
+    expect(style.avgRank).toBe(3);
+  });
+
+  it("excludes our own listing — the primary grid already covers it", () => {
+    const { rivals } = buildBattleMap([[me, p("Cutz & Bangs")]], you);
+    expect(rivals.map((r) => r.name)).toEqual(["Cutz & Bangs"]);
+  });
+
+  it("orders by coverage first, then mean rank", () => {
+    // Everywhere ranks 4th; Sometimes ranks 1st but only at one point.
+    const { rivals } = buildBattleMap(
+      [
+        [p("A"), p("B"), p("C"), p("Everywhere")],
+        [p("Sometimes"), p("X"), p("Y"), p("Everywhere")],
+      ],
+      you,
+      2,
+    );
+    // Coverage (1.0) beats a better mean rank at lower coverage (0.5).
+    expect(rivals[0].name).toBe("Everywhere");
+  });
+
+  it("caps the rival list to the limit", () => {
+    const places = Array.from({ length: 12 }, (_, i) => p(`Rival ${i + 1}`));
+    const { rivals } = buildBattleMap([places], you, 5);
+    expect(rivals).toHaveLength(5);
+  });
+
+  it("keys by Places id so a renamed listing isn't double-counted", () => {
+    // Same id, different display text across points → one rival, both points.
+    const { rivals } = buildBattleMap(
+      [[p("Cutz and Bangs", "place-1")], [p("Cutz & Bangs", "place-1")]],
+      you,
+    );
+    expect(rivals).toHaveLength(1);
+    expect(rivals[0].ranks).toEqual([1, 1]);
+    expect(rivals[0].foundShare).toBe(1);
+  });
+
+  it("ignores a duplicate listing at the same point (first occurrence wins)", () => {
+    const { rivals } = buildBattleMap([[p("Cutz", "x"), p("Cutz", "x")]], you);
+    expect(rivals[0].ranks).toEqual([1]);
+    expect(rivals[0].avgRank).toBe(1);
+  });
+
+  it("tolerates failed points (empty result lists) without breaking alignment", () => {
+    const { rivals } = buildBattleMap([[p("Cutz")], [], [p("Cutz")]], you);
+    expect(rivals[0].ranks).toEqual([1, null, 1]);
+    expect(rivals[0].foundShare).toBeCloseTo(0.67, 2);
+  });
+
+  it("returns no rivals for an empty grid", () => {
+    expect(buildBattleMap([], you).rivals).toEqual([]);
   });
 });

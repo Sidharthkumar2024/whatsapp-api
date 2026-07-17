@@ -186,6 +186,93 @@ export function buildLocalLeaderboard(
   }));
 }
 
+// --- Competitor battle map (Adgrowly GMB Panel design) ----------------------
+
+export interface BattleMapRival {
+  name: string;
+  /** This rival's rank at each grid point, index-aligned with `points`.
+   *  null = they didn't appear at that point. */
+  ranks: Array<number | null>;
+  /** Mean rank over the points where they appeared. Null = never found. */
+  avgRank: number | null;
+  /** 0..1 share of grid points where they appeared. */
+  foundShare: number;
+}
+
+export interface BattleMap {
+  rivals: BattleMapRival[];
+}
+
+const BATTLE_MAP_RIVAL_LIMIT = 5;
+
+/**
+ * Build a per-rival heat-map from the SAME per-point Places responses the rank
+ * check already consumed — so the battle map costs no extra API call and can
+ * never disagree with the grid beside it.
+ *
+ * Rivals are keyed by Places `id` when present (stable across renames /
+ * formatting) and fall back to a normalized name. They're ranked by how often
+ * they appear across the lattice, then by mean rank — i.e. the businesses
+ * actually contesting this keyword in this area, not one-off blow-ins. Our own
+ * listing is excluded (it's already the primary grid).
+ *
+ * Pure: `perPointPlaces` is index-aligned with the grid's points.
+ */
+export function buildBattleMap(
+  perPointPlaces: PlacesResult[][],
+  business: { name: string; addressLine?: string | null },
+  limit = BATTLE_MAP_RIVAL_LIMIT,
+): BattleMap {
+  const pointCount = perPointPlaces.length;
+  if (pointCount === 0 || limit <= 0) return { rivals: [] };
+
+  interface Agg {
+    name: string;
+    ranks: Array<number | null>;
+    found: number;
+    rankSum: number;
+  }
+  const byKey = new Map<string, Agg>();
+
+  perPointPlaces.forEach((places, pointIdx) => {
+    places.forEach((place, i) => {
+      if (matchesBusiness(place, business)) return; // that's us
+      const name = place.displayName?.text?.trim() || "Unnamed business";
+      const key = place.id?.trim() || normalize(name);
+      if (!key) return;
+      let agg = byKey.get(key);
+      if (!agg) {
+        agg = { name, ranks: new Array(pointCount).fill(null), found: 0, rankSum: 0 };
+        byKey.set(key, agg);
+      }
+      // First occurrence at a point wins (Places returns best match first);
+      // guards against a duplicate listing skewing the rank.
+      if (agg.ranks[pointIdx] === null) {
+        agg.ranks[pointIdx] = i + 1;
+        agg.found += 1;
+        agg.rankSum += i + 1;
+      }
+    });
+  });
+
+  const rivals = [...byKey.values()]
+    .map((a) => ({
+      name: a.name,
+      ranks: a.ranks,
+      avgRank: a.found > 0 ? Math.round((a.rankSum / a.found) * 10) / 10 : null,
+      foundShare: Math.round((a.found / pointCount) * 100) / 100,
+    }))
+    .sort(
+      (x, y) =>
+        y.foundShare - x.foundShare ||
+        (x.avgRank ?? Infinity) - (y.avgRank ?? Infinity) ||
+        x.name.localeCompare(y.name),
+    )
+    .slice(0, limit);
+
+  return { rivals };
+}
+
 export interface GridCaptureResult {
   snapshotId: string;
   gridSize: number;
@@ -195,6 +282,9 @@ export interface GridCaptureResult {
   /** Ordered local results at the grid's centre point ("Local leaderboard").
    *  Empty for manual/legacy snapshots. */
   leaderboard: LeaderboardEntry[];
+  /** Per-rival heat-maps over the same lattice ("Competitor battle map").
+   *  Empty for manual/legacy snapshots. */
+  battleMap: BattleMap;
   capturedAt: Date;
 }
 
@@ -250,6 +340,9 @@ export async function captureGridSnapshot(args: {
   const centerIdx = Math.floor(lattice.length / 2);
   let leaderboard: LeaderboardEntry[] = [];
   const points: GridPoint[] = [];
+  // Index-aligned with `points`; feeds the battle map after the sweep. A
+  // failed point contributes an empty list so the alignment always holds.
+  const perPointPlaces: PlacesResult[][] = [];
   for (let i = 0; i < lattice.length; i++) {
     const p = lattice[i];
     try {
@@ -260,6 +353,7 @@ export async function captureGridSnapshot(args: {
         lng: p.lng,
       });
       points.push({ lat: p.lat, lng: p.lng, rank: rankInPlaces(places, business) });
+      perPointPlaces.push(places);
       // The centre point's ordered results double as the local leaderboard —
       // same response, no extra API call.
       if (i === centerIdx) leaderboard = buildLocalLeaderboard(places, business);
@@ -271,8 +365,11 @@ export async function captureGridSnapshot(args: {
         (err as Error).message,
       );
       points.push({ lat: p.lat, lng: p.lng, rank: null });
+      perPointPlaces.push([]);
     }
   }
+  // Same responses, no extra API call — the rivals contesting this lattice.
+  const battleMap = buildBattleMap(perPointPlaces, business);
 
   const stats = computeGridStats(points);
   const snapshot = await prisma.gmbRankGridSnapshot.create({
@@ -283,6 +380,7 @@ export async function captureGridSnapshot(args: {
       radiusKm,
       points: JSON.stringify(points),
       competitors: leaderboard.length > 0 ? JSON.stringify(leaderboard) : null,
+      battleMap: battleMap.rivals.length > 0 ? JSON.stringify(battleMap) : null,
       avgRank: stats.avgRank,
       top3Share: stats.top3Share,
       foundShare: stats.foundShare,
@@ -311,6 +409,7 @@ export async function captureGridSnapshot(args: {
     points,
     stats,
     leaderboard,
+    battleMap,
     capturedAt: snapshot.capturedAt,
   };
 }
@@ -338,6 +437,14 @@ export async function getLatestGridSnapshot(
       leaderboard = [];
     }
   }
+  let battleMap: BattleMap = { rivals: [] };
+  if (row.battleMap) {
+    try {
+      battleMap = JSON.parse(row.battleMap) as BattleMap;
+    } catch {
+      battleMap = { rivals: [] };
+    }
+  }
   return {
     snapshotId: row.id,
     gridSize: row.gridSize,
@@ -349,6 +456,7 @@ export async function getLatestGridSnapshot(
       foundShare: row.foundShare ?? 0,
     },
     leaderboard,
+    battleMap,
     capturedAt: row.capturedAt,
   };
 }
