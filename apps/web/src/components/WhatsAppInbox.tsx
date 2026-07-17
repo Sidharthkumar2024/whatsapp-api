@@ -1,0 +1,528 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AuthUserPublic } from "@nexaflow/shared";
+import { api } from "../lib/api";
+import { useInbox } from "../hooks/useInbox";
+
+// WhatsApp-styled two-pane inbox: conversation list (left) + message thread
+// with chat bubbles (right), in both light and dark themes. Reuses the
+// existing data layer — useInbox for the list, GET /conversations/:id for the
+// thread, POST /conversations/:id/messages to reply — so no backend change.
+
+interface ConvoListItem {
+  id: string;
+  isActive: boolean;
+  lastMessageAt: string | null;
+  labels: string[];
+  channel?: "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT";
+  contact: { id: string; name: string; phoneNumber: string };
+  agent: { id: string; name: string } | null;
+  messages: Array<{
+    id: string;
+    content: string;
+    direction: "INBOUND" | "OUTBOUND";
+    createdAt: string;
+  }>;
+}
+
+interface ThreadMessage {
+  id: string;
+  content: string;
+  direction: "INBOUND" | "OUTBOUND";
+  createdAt: string;
+  status?: string | null;
+}
+
+interface ConvoDetail {
+  id: string;
+  contact: { id: string; name: string; phoneNumber: string };
+  agent: { id: string; name: string } | null;
+  messages: ThreadMessage[];
+}
+
+type Assignment = "all" | "mine" | "unassigned";
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function fmtTime(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function fmtDay(iso: string): string {
+  const d = new Date(iso);
+  const today = new Date();
+  const yst = new Date();
+  yst.setDate(today.getDate() - 1);
+  const same = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+  if (same(d, today)) return "Today";
+  if (same(d, yst)) return "Yesterday";
+  return d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+}
+
+// A deterministic pastel avatar colour per contact (no clock/random needed).
+const AVATAR_COLORS = [
+  "#00a884", "#128c7e", "#25d366", "#34b7f1", "#6b7cff",
+  "#a15ecb", "#e5645e", "#e59866", "#5b9bd5", "#6fbf73",
+];
+function avatarColor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+
+function useTheme(): { dark: boolean; toggle: () => void } {
+  const [dark, setDark] = useState(false);
+  useEffect(() => {
+    const stored = typeof window !== "undefined" ? localStorage.getItem("nx-theme") : null;
+    const isDark = stored ? stored === "dark" : document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", isDark);
+    setDark(isDark);
+  }, []);
+  const toggle = useCallback(() => {
+    setDark((prev) => {
+      const next = !prev;
+      document.documentElement.classList.toggle("dark", next);
+      try {
+        localStorage.setItem("nx-theme", next ? "dark" : "light");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+  return { dark, toggle };
+}
+
+const CHANNEL_ICON: Record<string, string> = {
+  WHATSAPP: "🟢",
+  INSTAGRAM: "📸",
+  FACEBOOK: "💬",
+  WEBCHAT: "🌐",
+};
+
+export function WhatsAppInbox({
+  user,
+  agentPortal,
+}: {
+  user: AuthUserPublic;
+  agentPortal: boolean;
+}) {
+  const { dark, toggle } = useTheme();
+  const [assignment, setAssignment] = useState<Assignment>("all");
+  const [search, setSearch] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const [thread, setThread] = useState<ConvoDetail | null>(null);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const inboxEndpoint = useMemo(() => {
+    const params = new URLSearchParams({ limit: "50" });
+    if (user.role === "AGENT") params.set("assignedToMe", "true");
+    else if (assignment !== "all") params.set("assignment", assignment);
+    return `/api/v1/conversations?${params.toString()}`;
+  }, [user.role, assignment]);
+
+  const { data: convos, refresh, realtimeConnected } = useInbox<ConvoListItem>({
+    endpoint: inboxEndpoint,
+    enabled: true,
+  });
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return convos;
+    return convos.filter(
+      (c) =>
+        c.contact.name.toLowerCase().includes(q) ||
+        c.contact.phoneNumber.toLowerCase().includes(q) ||
+        (c.messages[0]?.content ?? "").toLowerCase().includes(q),
+    );
+  }, [convos, search]);
+
+  const loadThread = useCallback(async (id: string) => {
+    setThreadLoading(true);
+    setErr(null);
+    try {
+      const detail = await api.get<ConvoDetail>(`/api/v1/conversations/${id}`);
+      setThread(detail);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to load conversation.");
+      setThread(null);
+    } finally {
+      setThreadLoading(false);
+    }
+  }, []);
+
+  // Load the thread when a conversation is picked.
+  useEffect(() => {
+    if (selectedId) void loadThread(selectedId);
+    else setThread(null);
+  }, [selectedId, loadThread]);
+
+  // Keep the open thread fresh when the list re-fetches (new inbound message).
+  useEffect(() => {
+    if (selectedId && realtimeConnected) void loadThread(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [convos]);
+
+  // Auto-scroll to the newest message.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [thread?.messages.length, selectedId]);
+
+  const selectedConvo = useMemo(
+    () => convos.find((c) => c.id === selectedId) ?? null,
+    [convos, selectedId],
+  );
+
+  const send = useCallback(async () => {
+    const body = draft.trim();
+    if (!body || !selectedId || sending) return;
+    setSending(true);
+    setErr(null);
+    try {
+      await api.post(`/api/v1/conversations/${selectedId}/messages`, { body });
+      setDraft("");
+      await loadThread(selectedId);
+      void refresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to send.");
+    } finally {
+      setSending(false);
+    }
+  }, [draft, selectedId, sending, loadThread, refresh]);
+
+  const suggest = useCallback(async () => {
+    if (!selectedId || suggesting) return;
+    setSuggesting(true);
+    try {
+      const list = await api.post<Array<{ id: string; text: string }>>(
+        `/api/v1/conversations/${selectedId}/ai-reply-suggest`,
+      );
+      const first = list?.[0]?.text;
+      if (first) setDraft(first);
+    } catch {
+      /* AI is best-effort; ignore failures silently in the composer */
+    } finally {
+      setSuggesting(false);
+    }
+  }, [selectedId, suggesting]);
+
+  // Group thread messages by day for the sticky date chips.
+  const grouped = useMemo(() => {
+    const out: Array<{ day: string; items: ThreadMessage[] }> = [];
+    for (const m of thread?.messages ?? []) {
+      const day = fmtDay(m.createdAt);
+      const last = out[out.length - 1];
+      if (last && last.day === day) last.items.push(m);
+      else out.push({ day, items: [m] });
+    }
+    return out;
+  }, [thread]);
+
+  return (
+    <div className="-m-4 flex h-[calc(100vh-4rem)] overflow-hidden rounded-none border border-[#e9edef] bg-white text-[#111b21] dark:border-[#2a3942] dark:bg-[#111b21] dark:text-[#e9edef] sm:-m-6 md:m-0 md:h-[calc(100vh-8rem)] md:rounded-xl">
+      {/* ---------------- Left pane: conversation list ---------------- */}
+      <aside
+        className={`flex w-full shrink-0 flex-col border-r border-[#e9edef] dark:border-[#2a3942] md:w-[360px] ${
+          selectedId ? "hidden md:flex" : "flex"
+        }`}
+      >
+        {/* List header */}
+        <div className="flex items-center justify-between gap-2 bg-[#f0f2f5] px-4 py-3 dark:bg-[#202c33]">
+          <div className="flex items-center gap-2">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-[#00a884] text-sm font-bold text-white">
+              {initials(user.name ?? "Me")}
+            </span>
+            <span className="text-base font-semibold">Chats</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              title={realtimeConnected ? "Realtime connected" : "Polling every 15s"}
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                realtimeConnected
+                  ? "bg-[#d9fdd3] text-[#0a7a3d] dark:bg-[#005c4b] dark:text-[#d9fdd3]"
+                  : "bg-slate-200 text-slate-600 dark:bg-[#2a3942] dark:text-[#8696a0]"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  realtimeConnected ? "bg-[#00a884]" : "bg-slate-400"
+                }`}
+              />
+              {realtimeConnected ? "Live" : "Polling"}
+            </span>
+            <button
+              onClick={toggle}
+              title={dark ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label="Toggle theme"
+              className="grid h-8 w-8 place-items-center rounded-full text-lg hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              {dark ? "☀️" : "🌙"}
+            </button>
+          </div>
+        </div>
+
+        {/* Search */}
+        <div className="bg-white px-3 py-2 dark:bg-[#111b21]">
+          <div className="flex items-center gap-2 rounded-lg bg-[#f0f2f5] px-3 py-1.5 dark:bg-[#202c33]">
+            <span className="text-[#8696a0]">🔍</span>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search or start a new chat"
+              className="w-full bg-transparent text-sm outline-none placeholder:text-[#8696a0]"
+            />
+          </div>
+        </div>
+
+        {/* Assignment tabs (not for the single-agent portal) */}
+        {!agentPortal && (
+          <div className="flex items-center gap-1 border-b border-[#e9edef] px-3 pb-2 text-xs dark:border-[#2a3942]">
+            {(["all", "mine", "unassigned"] as Assignment[]).map((k) => (
+              <button
+                key={k}
+                onClick={() => setAssignment(k)}
+                className={`rounded-full px-3 py-1 font-medium capitalize ${
+                  assignment === k
+                    ? "bg-[#00a884] text-white"
+                    : "text-[#667781] hover:bg-[#f0f2f5] dark:text-[#8696a0] dark:hover:bg-[#202c33]"
+                }`}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Conversation rows */}
+        <div className="flex-1 overflow-y-auto">
+          {filtered.length === 0 ? (
+            <div className="p-6 text-center text-sm text-[#667781] dark:text-[#8696a0]">
+              No conversations yet. Inbound WhatsApp messages will appear here.
+            </div>
+          ) : (
+            filtered.map((c) => {
+              const last = c.messages[0];
+              const active = c.id === selectedId;
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => setSelectedId(c.id)}
+                  className={`flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors ${
+                    active
+                      ? "bg-[#f0f2f5] dark:bg-[#2a3942]"
+                      : "hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]"
+                  }`}
+                >
+                  <span
+                    className="grid h-12 w-12 shrink-0 place-items-center rounded-full text-base font-semibold text-white"
+                    style={{ backgroundColor: avatarColor(c.contact.id) }}
+                  >
+                    {initials(c.contact.name)}
+                  </span>
+                  <span className="min-w-0 flex-1 border-b border-[#f0f2f5] pb-2.5 dark:border-[#222d34]">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium">{c.contact.name}</span>
+                      <span className="shrink-0 text-[11px] text-[#667781] dark:text-[#8696a0]">
+                        {fmtTime(c.lastMessageAt)}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1 text-sm text-[#667781] dark:text-[#8696a0]">
+                      {c.channel && c.channel !== "WHATSAPP" && (
+                        <span>{CHANNEL_ICON[c.channel] ?? ""}</span>
+                      )}
+                      <span className="truncate">
+                        {last
+                          ? `${last.direction === "OUTBOUND" ? "You: " : ""}${last.content}`
+                          : "No messages yet"}
+                      </span>
+                      {!c.agent && (
+                        <span className="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                          new
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* ---------------- Right pane: message thread ---------------- */}
+      <section
+        className={`flex-1 flex-col ${selectedId ? "flex" : "hidden md:flex"}`}
+      >
+        {!selectedConvo ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#f8f9fa] text-center dark:bg-[#222e35]">
+            <div className="grid h-20 w-20 place-items-center rounded-full bg-[#00a884]/10 text-4xl">
+              💬
+            </div>
+            <p className="max-w-xs text-sm text-[#667781] dark:text-[#8696a0]">
+              Select a conversation to view the chat. Replies send over WhatsApp
+              through your connected number.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Thread header */}
+            <div className="flex items-center gap-3 bg-[#f0f2f5] px-4 py-2.5 dark:bg-[#202c33]">
+              <button
+                onClick={() => setSelectedId(null)}
+                className="text-xl md:hidden"
+                aria-label="Back"
+              >
+                ←
+              </button>
+              <span
+                className="grid h-10 w-10 place-items-center rounded-full text-sm font-semibold text-white"
+                style={{ backgroundColor: avatarColor(selectedConvo.contact.id) }}
+              >
+                {initials(selectedConvo.contact.name)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{selectedConvo.contact.name}</div>
+                <div className="truncate text-xs text-[#667781] dark:text-[#8696a0]">
+                  {selectedConvo.contact.phoneNumber}
+                  {selectedConvo.agent ? ` · ${selectedConvo.agent.name}` : " · Unassigned"}
+                </div>
+              </div>
+              {selectedConvo.labels?.length > 0 && (
+                <div className="hidden items-center gap-1 sm:flex">
+                  {selectedConvo.labels.slice(0, 3).map((l) => (
+                    <span
+                      key={l}
+                      className="rounded-full bg-[#00a884]/10 px-2 py-0.5 text-[11px] text-[#0a7a3d] dark:text-[#7fe0b6]"
+                    >
+                      {l}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Messages on the WhatsApp wallpaper */}
+            <div
+              ref={scrollRef}
+              className="wa-wallpaper flex-1 overflow-y-auto bg-[#efeae2] px-4 py-4 dark:bg-[#0b141a]"
+            >
+              {threadLoading && !thread ? (
+                <div className="py-10 text-center text-sm text-[#667781] dark:text-[#8696a0]">
+                  Loading messages…
+                </div>
+              ) : (
+                grouped.map((group) => (
+                  <div key={group.day}>
+                    <div className="my-3 flex justify-center">
+                      <span className="rounded-md bg-white/80 px-2.5 py-1 text-[11px] font-medium text-[#54656f] shadow-sm dark:bg-[#182229] dark:text-[#8696a0]">
+                        {group.day}
+                      </span>
+                    </div>
+                    {group.items.map((m) => {
+                      const out = m.direction === "OUTBOUND";
+                      return (
+                        <div
+                          key={m.id}
+                          className={`mb-1.5 flex ${out ? "justify-end" : "justify-start"}`}
+                        >
+                          <div
+                            className={`relative max-w-[75%] rounded-lg px-2.5 py-1.5 text-sm shadow-sm ${
+                              out
+                                ? "rounded-tr-none bg-[#d9fdd3] text-[#111b21] dark:bg-[#005c4b] dark:text-[#e9edef]"
+                                : "rounded-tl-none bg-white text-[#111b21] dark:bg-[#202c33] dark:text-[#e9edef]"
+                            }`}
+                          >
+                            <div className="whitespace-pre-wrap break-words">{m.content}</div>
+                            <div
+                              className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${
+                                out
+                                  ? "text-[#667781] dark:text-[#8696a0]"
+                                  : "text-[#667781] dark:text-[#8696a0]"
+                              }`}
+                            >
+                              {fmtTime(m.createdAt)}
+                              {out && (
+                                <span
+                                  title={m.status ?? "sent"}
+                                  className={
+                                    m.status === "READ"
+                                      ? "text-[#53bdeb]"
+                                      : "text-[#667781] dark:text-[#8696a0]"
+                                  }
+                                >
+                                  ✓✓
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {err && (
+              <div className="bg-red-50 px-4 py-1.5 text-center text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300">
+                {err}
+              </div>
+            )}
+
+            {/* Composer */}
+            <div className="flex items-end gap-2 bg-[#f0f2f5] px-3 py-2.5 dark:bg-[#202c33]">
+              <button
+                onClick={suggest}
+                disabled={suggesting}
+                title="Draft a reply with AI"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
+              >
+                {suggesting ? "…" : "✦"}
+              </button>
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+                rows={1}
+                placeholder="Type a message"
+                className="max-h-32 flex-1 resize-none rounded-2xl bg-white px-4 py-2.5 text-sm outline-none placeholder:text-[#8696a0] dark:bg-[#2a3942] dark:text-[#e9edef]"
+              />
+              <button
+                onClick={send}
+                disabled={sending || !draft.trim()}
+                aria-label="Send"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#00a884] text-xl text-white transition hover:bg-[#009074] disabled:opacity-50"
+              >
+                ➤
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

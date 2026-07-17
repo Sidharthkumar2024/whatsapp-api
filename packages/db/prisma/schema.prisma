@@ -268,6 +268,7 @@ model Tenant {
   gmbTrackedKeywords        GmbTrackedKeyword[]
   gmbRankSnapshots          GmbRankSnapshot[]
   gmbRankGridSnapshots      GmbRankGridSnapshot[]
+  gmbRankAlertRules         GmbRankAlertRule[]
   aiVisibilityQueries       AiVisibilityQuery[]
   aiVisibilityChecks        AiVisibilityCheck[]
   npsResponses              NpsResponse[]
@@ -4224,9 +4225,42 @@ model GmbTrackedKeyword {
 
   snapshots     GmbRankSnapshot[]
   gridSnapshots GmbRankGridSnapshot[]
+  alertRules    GmbRankAlertRule[]
 
   @@unique([locationId, keyword])
   @@index([tenantId, isActive])
+}
+
+// Rank-drop alert rules (Adgrowly GMB Panel design — "Create alert rule").
+// A rule fires when a keyword's newest rank crosses from OK (<= threshold)
+// to BAD (> threshold, or not found). Crossing-only semantics: the rule
+// re-arms automatically once the rank recovers, so a keyword stuck at #40
+// alerts once, not on every scheduled check.
+model GmbRankAlertRule {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  keywordId String
+  keyword   GmbTrackedKeyword @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+
+  /// Alert when the rank is worse than this (or the business is not found).
+  thresholdRank Int
+
+  /// Optional email recipient. Null = in-app surfacing only.
+  notifyEmail String?
+
+  isActive Boolean @default(true)
+
+  lastTriggeredAt   DateTime?
+  /// Rank that fired the last trigger. Null = "not found in results".
+  lastTriggeredRank Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([keywordId, isActive])
 }
 
 model GmbRankSnapshot {

@@ -76,6 +76,17 @@ interface KeywordDetail extends Keyword {
   snapshots: Snapshot[];
 }
 
+// Rank-drop alert rule (Adgrowly GMB Panel design — "Create alert rule").
+interface AlertRule {
+  id: string;
+  thresholdRank: number;
+  notifyEmail: string | null;
+  isActive: boolean;
+  lastTriggeredAt: string | null;
+  lastTriggeredRank: number | null;
+  keyword: { id: string; keyword: string; locationId: string };
+}
+
 const BUCKET_STYLES: Record<string, string> = {
   top3: "bg-emerald-50 text-emerald-700 border-emerald-200",
   top10: "bg-amber-50 text-amber-700 border-amber-200",
@@ -99,6 +110,59 @@ export default function GmbRankingPage() {
   const [gridBusy, setGridBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Rank-drop alert rules (Adgrowly GMB Panel design — "Create alert rule").
+  const [alertRules, setAlertRules] = useState<AlertRule[]>([]);
+  const [alertKeywordId, setAlertKeywordId] = useState("");
+  const [alertThreshold, setAlertThreshold] = useState("10");
+  const [alertEmail, setAlertEmail] = useState("");
+  const [alertBusy, setAlertBusy] = useState(false);
+
+  async function refreshAlertRules() {
+    try {
+      setAlertRules(await api.get<AlertRule[]>("/api/v1/gmb/rank-alerts"));
+    } catch {
+      /* non-blocking — the ranking page still works without rules */
+    }
+  }
+
+  async function createAlertRule(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!alertKeywordId || alertBusy) return;
+    setAlertBusy(true);
+    setErr(null);
+    try {
+      await api.post("/api/v1/gmb/rank-alerts", {
+        keywordId: alertKeywordId,
+        thresholdRank: Number(alertThreshold) || 10,
+        notifyEmail: alertEmail.trim() || null,
+      });
+      setAlertEmail("");
+      setNotice("Alert rule created — you'll be notified when the rank drops past the threshold.");
+      await refreshAlertRules();
+    } catch (e2) {
+      setErr(e2 instanceof ApiClientError ? e2.message : "Could not create the alert rule.");
+    } finally {
+      setAlertBusy(false);
+    }
+  }
+
+  async function toggleAlertRule(rule: AlertRule) {
+    try {
+      await api.patch(`/api/v1/gmb/rank-alerts/${rule.id}`, { isActive: !rule.isActive });
+      await refreshAlertRules();
+    } catch (e2) {
+      setErr(e2 instanceof ApiClientError ? e2.message : "Could not update the rule.");
+    }
+  }
+
+  async function removeAlertRule(id: string) {
+    try {
+      await api.delete(`/api/v1/gmb/rank-alerts/${id}`);
+      await refreshAlertRules();
+    } catch (e2) {
+      setErr(e2 instanceof ApiClientError ? e2.message : "Could not delete the rule.");
+    }
+  }
 
   async function refreshKeywords() {
     try {
@@ -111,7 +175,10 @@ export default function GmbRankingPage() {
   }
 
   useEffect(() => {
-    if (user) void refreshKeywords();
+    if (user) {
+      void refreshKeywords();
+      void refreshAlertRules();
+    }
     // Reload when the shared location selection changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, locationId]);
@@ -371,6 +438,104 @@ export default function GmbRankingPage() {
             })}
           </div>
         </div>
+      </div>
+
+      {/* Rank-drop alert rules (Adgrowly GMB Panel — "Create alert rule"). */}
+      <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-950">Rank alert rules</h2>
+            <p className="mt-0.5 text-sm text-slate-500">
+              Get notified when a tracked keyword drops out of your target range. Alerts fire once
+              per drop and re-arm after the rank recovers.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={createAlertRule} className="mt-4 grid gap-3 sm:grid-cols-[1fr,150px,1fr,auto]">
+          <select
+            value={alertKeywordId}
+            onChange={(e) => setAlertKeywordId(e.target.value)}
+            required
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          >
+            <option value="">Choose a tracked keyword…</option>
+            {keywords.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.keyword}
+              </option>
+            ))}
+          </select>
+          <select
+            value={alertThreshold}
+            onChange={(e) => setAlertThreshold(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            title="Alert when the rank falls below this"
+          >
+            <option value="3">Out of top 3</option>
+            <option value="10">Out of top 10</option>
+            <option value="20">Out of top 20</option>
+          </select>
+          <input
+            type="email"
+            value={alertEmail}
+            onChange={(e) => setAlertEmail(e.target.value)}
+            placeholder="Email (optional — in-app only if empty)"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+          <button
+            type="submit"
+            disabled={alertBusy || !alertKeywordId}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            {alertBusy ? "Creating…" : "Create alert rule"}
+          </button>
+        </form>
+
+        {alertRules.length === 0 ? (
+          <p className="mt-4 text-sm text-slate-400">
+            No alert rules yet. Create one to watch a keyword.
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-slate-100">
+            {alertRules.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+                <span className="font-medium text-slate-900">{r.keyword.keyword}</span>
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                  alert past top {r.thresholdRank}
+                </span>
+                {r.notifyEmail && (
+                  <span className="text-xs text-slate-500">→ {r.notifyEmail}</span>
+                )}
+                <span className="ml-auto text-xs text-slate-400">
+                  {r.lastTriggeredAt
+                    ? `Last sent ${new Date(r.lastTriggeredAt).toLocaleString()} (${
+                        r.lastTriggeredRank === null ? "not found" : `#${r.lastTriggeredRank}`
+                      })`
+                    : "Never triggered"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void toggleAlertRule(r)}
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    r.isActive
+                      ? "bg-emerald-100 text-emerald-700"
+                      : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {r.isActive ? "Active" : "Paused"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void removeAlertRule(r.id)}
+                  className="text-xs text-red-600 hover:underline"
+                >
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </DashboardShell>
   );

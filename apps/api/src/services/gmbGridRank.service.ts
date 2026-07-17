@@ -17,6 +17,7 @@
 
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { evaluateRankAlerts } from "./gmbRankAlert.service";
 
 const PLACES_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
 const MAX_RESULTS_PER_POINT = 20;
@@ -256,6 +257,8 @@ export async function captureGridSnapshot(args: {
       source: "GRID",
     },
   });
+  // Rank-drop alert rules ride on grid captures too — fire-and-forget.
+  void evaluateRankAlerts(args.tenantId, keyword.id, centerRank);
 
   return {
     snapshotId: snapshot.id,

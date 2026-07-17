@@ -797,14 +797,14 @@ export function NavItem({
         "group flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition",
         collapsed && "justify-center px-0",
         active
-          ? "bg-primary-50 text-primary-700"
-          : "text-slate-600 hover:bg-slate-100 hover:text-slate-950",
+          ? "bg-[#e9f2ec] text-[#16753c]"
+          : "text-[#56544a] hover:bg-[#efeadd] hover:text-[#1f1d17]",
       )}
     >
       <Icon
         className={cn(
           "h-4 w-4 flex-none",
-          active ? "text-primary-600" : "text-slate-400 group-hover:text-slate-700",
+          active ? "text-[#16753c]" : "text-[#aaa593] group-hover:text-[#56544a]",
         )}
       />
       {!collapsed && <span className="truncate">{label}</span>}
@@ -831,27 +831,27 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "hidden border-r border-slate-100 bg-white md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col",
+        "hidden border-r border-[#e7e2d4] bg-[#fbfaf5] md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col",
         collapsed ? "md:w-20" : "md:w-72",
       )}
     >
       <div
         className={cn(
-          "flex h-16 items-center border-b border-slate-100 px-4",
+          "flex h-16 items-center border-b border-[#e7e2d4] px-4",
           collapsed ? "justify-center" : "justify-between gap-3",
         )}
       >
         <Link href="/dashboard" className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 text-base font-black text-white shadow-sm">
-            N
+          <span className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-[#16753c] text-base font-black text-white shadow-sm">
+            A
           </span>
           {!collapsed && (
             <span className="flex min-w-0 flex-col leading-tight">
-              <span className="truncate text-sm font-black text-slate-950">
-                NexaFlow AI
+              <span className="truncate text-[15px] font-bold text-[#1f1d17]">
+                Adgrowly
               </span>
-              <span className="truncate text-[10px] font-medium text-slate-400">
-                WhatsApp &amp; Local growth
+              <span className="ag-mono truncate text-[9px] font-semibold">
+                {user.role === "SUPER_ADMIN" ? "Admin panel" : "Business panel"}
               </span>
             </span>
           )}
@@ -861,7 +861,7 @@ export function Sidebar({
             type="button"
             onClick={onToggleCollapsed}
             aria-label="Collapse sidebar"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#908c7c] hover:bg-[#efeadd] hover:text-[#1f1d17]"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -884,10 +884,10 @@ export function Sidebar({
           <div key={section.label ?? sectionIndex}>
             {section.label && !collapsed && (
               <div className="flex items-center justify-between px-3 pb-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="ag-mono text-[9.5px] font-semibold">
                   {translatedNavLabel(t, section.label)}
                 </span>
-                <span className="text-[10px] font-semibold text-slate-300">
+                <span className="text-[10px] font-semibold text-[#c9c3b2]">
                   {section.items.length}
                 </span>
               </div>
@@ -906,28 +906,29 @@ export function Sidebar({
         ))}
       </nav>
 
-      {/* Upgrade card (Adgrowly design) — hidden when collapsed. */}
-      {!collapsed && (
+      {/* Upgrade card (Adgrowly design) — a customer upsell. Hidden when
+          collapsed and never shown to platform admins. */}
+      {!collapsed && user.role !== "SUPER_ADMIN" && (
         <div className="px-3 pb-2">
           <Link
             href="/dashboard/billing"
-            className="block overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 p-4 text-white shadow-medium transition hover:from-slate-800 hover:to-slate-700"
+            className="block overflow-hidden rounded-2xl bg-gradient-to-br from-[#16753c] to-[#123823] p-4 text-white shadow-medium transition hover:from-[#155e32] hover:to-[#0f2e1d]"
           >
-            <div className="flex items-center gap-2 text-xs font-semibold text-primary-300">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#a9d6b8]">
               <Sparkles className="h-3.5 w-3.5" />
               Upgrade
             </div>
             <p className="mt-1.5 text-sm font-bold leading-snug">
               Unlock AI Receptionist &amp; grid tracking
             </p>
-            <span className="mt-3 inline-flex rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-slate-900">
+            <span className="mt-3 inline-flex rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-[#16753c]">
               See plans
             </span>
           </Link>
         </div>
       )}
 
-      <div className="border-t border-slate-100 p-3">
+      <div className="border-t border-[#e7e2d4] p-3">
         <SidebarUserCard collapsed={collapsed} user={user} signOut={signOut} />
       </div>
     </aside>
@@ -1135,28 +1136,28 @@ export function Topbar({
 }) {
   const { t } = useI18n();
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-100 bg-white/85 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-[#e7e2d4] bg-[#fbfaf5]/85 backdrop-blur">
       <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
         <button
           type="button"
           onClick={onOpenMenu}
           aria-label="Open menu"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-100 md:hidden"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#e7e2d4] bg-white text-[#3c3a30] shadow-sm hover:bg-[#efeadd] md:hidden"
         >
           <Menu className="h-5 w-5" />
         </button>
 
         <div className="min-w-0 flex-1">
-          <div className="truncate text-base font-bold text-slate-950 sm:text-lg">
+          <div className="ag-serif truncate text-lg text-[#1f1d17] sm:text-xl">
             {title}
           </div>
-          <div className="hidden text-xs capitalize text-slate-400 sm:block">
+          <div className="hidden text-xs capitalize text-[#908c7c] sm:block">
             {user.role.replaceAll("_", " ").toLowerCase()}
           </div>
         </div>
 
-        <div className="hidden min-w-[15rem] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-400 lg:flex">
-          <Search className="h-4 w-4 text-slate-400" />
+        <div className="hidden min-w-[15rem] items-center gap-2 rounded-xl border border-[#e7e2d4] bg-white px-3 py-2 text-sm text-[#908c7c] lg:flex">
+          <Search className="h-4 w-4 text-[#aaa593]" />
           <span>{t("common.searchPlaceholder")}</span>
         </div>
 
@@ -1182,7 +1183,7 @@ export function Topbar({
         <button
           type="button"
           aria-label="Notifications"
-          className="hidden h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 md:inline-flex"
+          className="hidden h-10 w-10 items-center justify-center rounded-xl border border-[#e7e2d4] bg-white text-[#56544a] hover:bg-[#efeadd] md:inline-flex"
         >
           <Bell className="h-4 w-4" />
         </button>
@@ -1329,6 +1330,12 @@ export function AppShell({
   const flatItems = sections.flatMap((section) => section.items);
   const title = t(navKey(pageTitleFromPath(pathname, sections)));
   const activeHref = activeHrefFromPath(pathname, sections);
+  // The GMB routes render as the purple "GMB Suite" sub-workspace (its own
+  // Adgrowly mockup) — a distinct theme scoped to the content region.
+  const isGmbSuite =
+    pathname.startsWith("/gmb") ||
+    pathname.startsWith("/store-locator") ||
+    pathname.startsWith("/managed-services");
   const bottomItems = BOTTOM_NAV_ITEMS.map((href) =>
     flatItems.find((item) => item.href === href),
   ).filter(Boolean) as AppNavItem[];
@@ -1463,7 +1470,7 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-slate-50" data-active-href={activeHref ?? ""}>
+    <div className="min-h-screen bg-[#f4f1e9]" data-active-href={activeHref ?? ""}>
       <ImpersonationBanner />
       <Sidebar
         sections={sections}
@@ -1500,7 +1507,14 @@ export function AppShell({
           languageLocked={languageLocked}
           walletCredits={walletCredits}
         />
-        <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 sm:px-6 lg:px-8 md:pb-8">
+        <main
+          className={cn(
+            "ag-content px-4 pb-28 pt-5 sm:px-6 lg:px-8 md:pb-8",
+            isGmbSuite
+              ? "gmb-suite min-h-[calc(100vh-4rem)] w-full"
+              : "mx-auto max-w-7xl",
+          )}
+        >
           {children}
         </main>
       </div>

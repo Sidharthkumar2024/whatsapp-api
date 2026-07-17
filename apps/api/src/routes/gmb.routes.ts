@@ -119,6 +119,12 @@ import {
   getLatestGridSnapshot,
 } from "../services/gmbGridRank.service";
 import {
+  createRankAlertRule,
+  deleteRankAlertRule,
+  listRankAlertRules,
+  updateRankAlertRule,
+} from "../services/gmbRankAlert.service";
+import {
   buildGoogleBusinessProfileOAuthUrl,
   disconnectGoogleBusinessProfile,
   exchangeGoogleOAuthCode,
@@ -1107,6 +1113,94 @@ router.post(
     }
   },
 );
+
+// --- Rank-drop alert rules (Adgrowly GMB Panel design — "Create alert rule") --
+// A rule fires when its keyword's newest rank crosses from OK (<= threshold)
+// to BAD (worse, or not found). Evaluation happens on the snapshot write
+// paths; these routes are pure tenant-scoped CRUD.
+
+const rankAlertCreateSchema = z.object({
+  keywordId: z.string().cuid(),
+  thresholdRank: z.number().int().min(1).max(100),
+  notifyEmail: z.string().trim().email().max(254).nullable().optional(),
+});
+
+const rankAlertUpdateSchema = z.object({
+  thresholdRank: z.number().int().min(1).max(100).optional(),
+  notifyEmail: z.string().trim().email().max(254).nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+
+router.get("/rank-alerts", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await listRankAlertRules(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/rank-alerts", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = rankAlertCreateSchema.parse(req.body);
+    const rule = await createRankAlertRule(req.tenantId!, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "CREATE",
+      resource: "GmbRankAlertRule",
+      resourceId: rule.id,
+      newValues: {
+        keywordId: rule.keywordId,
+        thresholdRank: rule.thresholdRank,
+        hasEmail: Boolean(rule.notifyEmail),
+      },
+      ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: rule });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/rank-alerts/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = rankAlertUpdateSchema.parse(req.body);
+    const rule = await updateRankAlertRule(req.tenantId!, req.params.id, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "GmbRankAlertRule",
+      resourceId: rule.id,
+      newValues: {
+        thresholdRank: rule.thresholdRank,
+        isActive: rule.isActive,
+        hasEmail: Boolean(rule.notifyEmail),
+      },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: rule });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/rank-alerts/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    await deleteRankAlertRule(req.tenantId!, req.params.id);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "DELETE",
+      resource: "GmbRankAlertRule",
+      resourceId: req.params.id,
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // --- Insights / performance snapshots (AdGrowly GMB-first) -----------------
 

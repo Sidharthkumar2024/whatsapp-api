@@ -108,7 +108,7 @@ _(none)_
 The FINAL PDF locks in four surfaces we hadn't tracked as explicit slices. None are blocking the current scale plan; they queue behind T-004 / T-005.
 
 - T-141 **Developer / API Portal** — SDK/docs and richer sandbox polish remain; usage chart + OpenAPI JSON are shipped (T-141A/B/C).
-- T-143 **Android mobile app** — Phase 7 of the FINAL PDF. Inbox, notifications (FCM), replies, lead pipeline, quick campaigns, booking calendar, AI reply button. Read-only on the API side; no new backend surface beyond push token registration.
+- T-143 **Mobile app** — largely shipped pre-existing: `apps/mobile/` is a full Expo/React Native app (login, inbox, conversations, leads pipeline, settings, tab nav). Remaining is polish + FCM push-token wiring, not greenfield.
 
 ### Compliance + safety
 - T-010 Tenant suspension at request layer — ✅ already enforced in `requireAuth` auth-context cache
@@ -142,9 +142,9 @@ The FINAL PDF locks in four surfaces we hadn't tracked as explicit slices. None 
 
 ### AI (blueprint §6)
 - T-050b Remaining AI workflow nodes — ✅ shipped (RECOMMEND, CHURN_PREDICT, ROUTE_BEST_AGENT)
-- T-053 SuperAdmin AI — Platform Monitor, Compliance Auditor, Support Copilot, Revenue Intelligence
-- T-054 Partner AI — Partner Assistant, Demo Builder, Sales Proposal Generator
-- T-055 Template AI generator + approval predictor
+- T-053 SuperAdmin AI — largely shipped pre-existing: Platform Monitor (`platformMonitor.service.ts` + summary LLM), Revenue Intelligence (`revenueAutopilot.service.ts`), Support Copilot (`aiSupportResolver.service.ts` / `supportTicket.service.ts` / `callAssistant.service.ts`), Compliance Auditor (compliance escalation + `compliance.service.ts`). Any remaining is polish, not greenfield.
+- T-054 Partner AI — largely shipped pre-existing: Sales Proposal Generator (`proposal.service.ts`), Demo Builder (`demo.service.ts` engine). Partner Assistant chat surface is the thinnest piece.
+- ~~T-055 Template AI generator + approval predictor~~ ✅ already shipped pre-existing (`ai.service.ts` `generateWhatsAppTemplate` + `predictTemplateApproval`) — was listed here stale
 
 ### Enterprise / scale (blueprint §14 Phase 6)
 
@@ -179,6 +179,14 @@ Detailed plan in [`docs/PHASE_D_STORAGE_PLAN.md`](docs/PHASE_D_STORAGE_PLAN.md).
 **Non-scale enterprise**
 - T-062 Scheduled report exports — on-demand CSV + PDF shipped 2026-06-02 (`/dashboard/analytics` + `/api/v1/analytics/export.csv|pdf`); scheduled email delivery shipped 2026-06-03 (`/api/v1/analytics/report-schedule` + BullMQ worker)
 
+### Google Business Profile — Phase 2 (see docs/GOOGLE_GBP_INTEGRATION.md)
+- T-150 Notifications API + Pub/Sub consumer — event-driven review/location sync (topic → secure consumer → queue sync job); polling stays as fallback. Needs a real GCP Pub/Sub topic + service account.
+- T-151 Verifications API — status display + strictly customer-initiated verification requests (never background; policy).
+- T-152 Place Actions API — sync booking/appointment/order links from the existing landing-page booking to the GBP profile.
+- T-153 Q&A API — questions inbox + AI-drafted answers, approval-first like reviews.
+- T-154 Mode B: partner-owned Google Cloud project credentials (agency model) alongside the platform project (Mode A).
+- T-155 Lodging + Business Calls APIs (niche verticals; only on customer demand).
+
 ### Tests
 - ~~T-070 E2E test for auth flow~~ ✅ shipped 2026-07-12 (see Done)
 - ~~T-071 E2E test for send-throttle + wallet debit~~ ✅ shipped 2026-07-12 (see Done) — `sendThrottle.service.ts` already had full coverage; the real gap was the wallet-debit ledger side
@@ -191,6 +199,8 @@ Detailed plan in [`docs/PHASE_D_STORAGE_PLAN.md`](docs/PHASE_D_STORAGE_PLAN.md).
 Collapsed at the end of each calendar month.
 
 ### July 2026
+- ✅ **GMB rank-drop alert rules** (Adgrowly GMB Panel design — "Create alert rule") — new `GmbRankAlertRule` model + `gmbRankAlert.service.ts`: pure `shouldTriggerRankAlert()` with crossing-only semantics (fires on OK→BAD, stays quiet while bad, re-arms on recovery), tenant-scoped CRUD, and `evaluateRankAlerts()` hooked fire-and-forget into both snapshot write paths (`gmbRanking.recordSnapshot` + the grid capture's centre-point snapshot) so alerting can never break a rank check. Optional best-effort email via the shared `sendEmail` (failure still records the trigger). Routes under `/api/v1/gmb/rank-alerts` (GMB_MANAGE, audited); "Rank alert rules" card on `/gmb-ranking` (create form + rule list with Active toggle, last-sent, delete). 17 tests; live-verified end-to-end: #4→#23 fired, #23→#30 did NOT re-fire, recover-to-#2-then-#15 re-fired.
+- ✅ **Adgrowly design system applied** — Business Panel (warm cream + forest green + Newsreader serif, via the `--nx-*` token remap + AppShell reskin) and the purple/cool-gray "GMB Suite" sub-theme scoped to all `/gmb*` routes (`.gmb-suite` on the shell's main + emerald→purple CSS overrides). WhatsApp-style two-pane Inbox with light/dark toggle (`WhatsAppInbox.tsx`).
 - ✅ **Provider smart-selection "Slice 2" — health-based failover** — the consumer the Slice-1 telemetry comment always promised. New `providerCircuit.service.ts` reads the `ProviderHealthSample` rows already recorded per send and computes a per-(tenant, provider) circuit verdict (pure `classifyCircuit()` + cached, fail-safe `isCircuitOpen()`). The whatsapp factory (`getWhatsAppProvider`) now routes to a route's configured `fallbackProviderKey` when the primary's circuit is open. Opt-in per route (nullable `ProviderRoute.fallbackProviderKey`/`fallbackConfig` → zero change for existing tenants), master kill-switch `PROVIDER_FAILOVER_ENABLED`, and fail-safe (any telemetry error keeps the primary — a monitoring problem can never *cause* a failover). SuperAdmin CRUD (`provider-routes.routes.ts` + `providerRoute.service.ts`) accepts/encrypts/redacts the fallback config exactly like the primary and rejects a fallback equal to the primary before writing. 30 new tests (11 pure circuit, 8 factory-failover, 3 route-service, + updated mocks); live round-trip verified secrets redact and the self-ref guard returns 400. Env: `PROVIDER_CIRCUIT_{WINDOW_MINUTES,MIN_SAMPLES,FAILURE_THRESHOLD,CACHE_TTL_MS}`.
 - ✅ **T-070 Auth flow E2E test** — `auth.routes.e2e.test.ts`: real Express app + real HTTP (native `fetch`, no supertest) + real JWT/bcrypt, mounting the actual router and error-handler middleware over an in-memory fake Prisma store. Walks signup → verify-email → login → refresh (rotation + old-token revocation) → logout, plus T-091 lockout, validation, and duplicate-signup edge cases. 5 tests.
 - ✅ **T-071 Wallet-debit path test** — `billing.walletDebit.test.ts`: `assertCanAffordMessage`/`debitMessage` — PREPAID/POSTPAID limits, suspended-wallet refusal, idempotent MESSAGE_DEBIT ledger keying, never-throw-after-send contract. 13 tests. (`sendThrottle.service.ts` already had full coverage — this closed the actual gap on the debit side.)

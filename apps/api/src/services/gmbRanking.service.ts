@@ -1,5 +1,6 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { evaluateRankAlerts } from "./gmbRankAlert.service";
 
 // =====================================================================
 // AdGrowly GMB — Local ranking tracker (planning PDF). Operators track
@@ -265,6 +266,9 @@ export async function recordSnapshot(tenantId: string, keywordId: string, input:
       ...(input.checkedAt ? { checkedAt: new Date(input.checkedAt) } : {}),
     },
   });
+  // Rank-drop alert rules: fire-and-forget — alerting must never break a
+  // rank check (the evaluator swallows its own errors).
+  void evaluateRankAlerts(tenantId, keywordId, row.rank);
   return toSafeSnapshot(row);
 }
 

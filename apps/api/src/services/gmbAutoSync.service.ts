@@ -42,11 +42,69 @@ const SYNC_JOB_NAME = "sweep";
 const LEGACY_PIGGYBACK_JOB_NAME = "gmb-auto-sync";
 const MAX_LOCATIONS_PER_SWEEP = 200;
 
+// --- Quota pacing (GBP APIs default to ~300 QPM; bursts get 429) -----------
+// Locations are synced with a fixed gap + jitter so a 200-location sweep
+// spreads over minutes instead of hammering the API, and a quota error
+// backs the sweep off exponentially instead of burning the remaining fleet
+// against an exhausted quota.
+const LOCATION_SPACING_MS = Number(
+  process.env.GMB_AUTO_SYNC_LOCATION_SPACING_MS ?? "2000",
+);
+const QUOTA_BACKOFF_BASE_MS = Number(
+  process.env.GMB_AUTO_SYNC_QUOTA_BACKOFF_BASE_MS ?? "30000",
+);
+const QUOTA_BACKOFF_CAP_MS = Number(
+  process.env.GMB_AUTO_SYNC_QUOTA_BACKOFF_CAP_MS ?? `${5 * 60 * 1000}`,
+);
+const MAX_QUOTA_HITS_PER_SWEEP = Number(
+  process.env.GMB_AUTO_SYNC_MAX_QUOTA_HITS ?? "5",
+);
+
+/** Google quota exhaustion, in any of the shapes our HTTP layer surfaces. */
+export function isQuotaError(err: unknown): boolean {
+  if (!err) return false;
+  const msg =
+    err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  return (
+    /\b429\b/.test(msg) ||
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    /rate.?limit/i.test(msg) ||
+    /quota/i.test(msg)
+  );
+}
+
+/**
+ * Exponential backoff with jitter for consecutive quota hits. Pure — the
+ * jitter source is injected so tests are deterministic.
+ * hit 1 → ~base, hit 2 → ~2×base, … capped at capMs.
+ */
+export function computeQuotaBackoffMs(
+  consecutiveHits: number,
+  opts: { baseMs?: number; capMs?: number; jitter?: () => number } = {},
+): number {
+  const base = opts.baseMs ?? QUOTA_BACKOFF_BASE_MS;
+  const cap = opts.capMs ?? QUOTA_BACKOFF_CAP_MS;
+  const jitter = opts.jitter ?? Math.random;
+  const hits = Math.max(1, consecutiveHits);
+  const exp = Math.min(base * 2 ** (hits - 1), cap);
+  // ±20% jitter so replicas don't retry in lock-step.
+  return Math.round(exp * (0.8 + jitter() * 0.4));
+}
+
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export interface GmbAutoSyncSummary {
   locations: number;
   reviewsSynced: number;
   insightsSynced: number;
   failed: number;
+  /** Quota (429/RESOURCE_EXHAUSTED) errors observed during the sweep. */
+  quotaHits: number;
+  /** True when the sweep stopped early because quota kept failing. */
+  aborted: boolean;
 }
 
 /** One pass over every Google-connected location. Exported for tests and
@@ -68,15 +126,23 @@ export async function sweepGmbAutoSync(): Promise<GmbAutoSyncSummary> {
     reviewsSynced: 0,
     insightsSynced: 0,
     failed: 0,
+    quotaHits: 0,
+    aborted: false,
   };
 
-  for (const loc of locations) {
+  let consecutiveQuotaHits = 0;
+
+  for (let i = 0; i < locations.length; i++) {
+    const loc = locations[i];
     let ok = false;
+    let quotaHitThisLocation = false;
+
     try {
       await syncGoogleReviewsForLocation(loc.tenantId, loc.id);
       summary.reviewsSynced += 1;
       ok = true;
     } catch (err) {
+      if (isQuotaError(err)) quotaHitThisLocation = true;
       console.warn(
         `[gmb-auto-sync] review sync failed for location ${loc.id}:`,
         (err as Error).message,
@@ -87,6 +153,7 @@ export async function sweepGmbAutoSync(): Promise<GmbAutoSyncSummary> {
       summary.insightsSynced += 1;
       ok = true;
     } catch (err) {
+      if (isQuotaError(err)) quotaHitThisLocation = true;
       console.warn(
         `[gmb-auto-sync] insights sync failed for location ${loc.id}:`,
         (err as Error).message,
@@ -101,6 +168,28 @@ export async function sweepGmbAutoSync(): Promise<GmbAutoSyncSummary> {
         .catch(() => undefined);
     } else {
       summary.failed += 1;
+    }
+
+    // Quota pacing: back off exponentially on 429s; abort the sweep once the
+    // quota keeps failing — the remaining locations are stalest-first next
+    // sweep, so nothing is lost by stopping early.
+    if (quotaHitThisLocation) {
+      summary.quotaHits += 1;
+      consecutiveQuotaHits += 1;
+      if (consecutiveQuotaHits >= MAX_QUOTA_HITS_PER_SWEEP) {
+        summary.aborted = true;
+        console.warn(
+          `[gmb-auto-sync] aborting sweep after ${consecutiveQuotaHits} consecutive quota errors (${locations.length - i - 1} locations deferred to the next sweep).`,
+        );
+        break;
+      }
+      const backoff = computeQuotaBackoffMs(consecutiveQuotaHits);
+      console.warn(`[gmb-auto-sync] quota hit — backing off ${backoff}ms.`);
+      await sleep(backoff);
+    } else {
+      consecutiveQuotaHits = 0;
+      // Even spacing between locations so a full sweep never bursts the API.
+      if (i < locations.length - 1) await sleep(LOCATION_SPACING_MS);
     }
   }
 
