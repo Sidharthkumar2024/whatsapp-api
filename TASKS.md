@@ -18,6 +18,37 @@ _(none)_
 
 ---
 
+## What's left — consolidated feature plan (2026-07-17)
+
+The single honest list of remaining work, after the full audit + build-out of
+July 2026. Everything not listed here is shipped.
+
+### A. Blocked on a decision or external credentials (owner: you)
+- **T-022 Postpaid cycle invoicing (money path)** — read-only usage statement is live; the invoice-generation/payment-reset path needs 3 decisions: cycle anchor (calendar vs per-tenant rolling), whether invoice issuance or payment resets the balance, and non-payment handling (auto-suspend vs overdue-monitor only).
+- **T-040 Real SSL provisioning** — needs a Cloudflare-for-SaaS account + API token; building another stub is prohibited by the review checklist.
+- **T-150 GBP Pub/Sub notifications** — needs a GCP Pub/Sub topic + service account, and Google's Basic API Access approval (see docs/GOOGLE_GBP_INTEGRATION.md). Until then, 6h polling covers it.
+- **Live-data config** — `GOOGLE_PLACES_API_KEY` (grid tracking + leaderboard), real `ANTHROPIC_API_KEY`, SMTP, payment-provider keys: config gaps, not code gaps.
+
+### B. Buildable next (no blockers, in rough value order)
+1. **Competitor battle map** (GMB mockup) — per-point competitor capture on the grid scan (superset of the shipped leaderboard), overlay UI per competitor.
+2. **Port inbox power tools into the WhatsApp layout** — sentiment, summarize, extract-lead, route-to-best-agent, notes, follow-up composer exist in the old card inbox (git history) but aren't in `WhatsAppInbox` yet.
+3. **Remaining Adgrowly mockups** — Dashboard, WhatsApp Panel, Home, Feature Map (`.dc.html` files in the Claude Design project; Business Panel + GMB Panel are done).
+4. **T-153 GBP Q&A API** — questions inbox + AI-drafted answers, approval-first (mirrors the reviews pipeline).
+5. **T-152 GBP Place Actions API** — sync booking/appointment links from the existing landing-page booking to the profile.
+6. **T-151 GBP Verifications API** — status display + strictly customer-initiated requests.
+7. **In-send provider retry** — catch a live send failure and immediately re-attempt on the route's fallback provider (composes with the shipped health-based failover; touches all 12 send wrappers → its own PR).
+8. **T-042 White-label sandboxed iframe preview** — real customer-portal iframe with partner branding (inline mockup preview is shipped).
+9. **T-154 GBP Mode B** — partner-owned Google Cloud project credentials (agency model).
+10. **T-030b / T-033** — partner role split enum; richer partner team management (both optional polish).
+
+### C. Deferred by design (do not start without a trigger)
+- **T-110/T-111/T-112/T-114** — partitioning, cold archival, OpenSearch, wallet sharding: gated on the `prisma migrate` mode-swap and real 1M-scale load.
+- **T-120 OpenTelemetry** — team-deferred; Sentry + Prometheus suffice.
+- **T-155 Lodging / Business Calls APIs** — niche verticals, on customer demand.
+- **Installable-agent marketplace** — greenfield; flow-template + product marketplaces are live.
+
+---
+
 ## Next up
 
 ### T-080 — Automation-first Compliance Firewall ✅ shipped (2026-05-30)
@@ -199,6 +230,7 @@ Detailed plan in [`docs/PHASE_D_STORAGE_PLAN.md`](docs/PHASE_D_STORAGE_PLAN.md).
 Collapsed at the end of each calendar month.
 
 ### July 2026
+- ✅ **GMB local leaderboard** (Adgrowly GMB Panel design) — the grid scan's centre-point Places response now doubles as an ordered "Local leaderboard" (top 10 businesses, tenant's own flagged `isYou`) at **zero extra API cost**: same request, same field mask (Essentials tier — deliberately no rating field, which would bump the billing SKU per point). Stored as `GmbRankGridSnapshot.competitors` (additive JSON column, null on legacy/manual captures), returned from capture + latest-snapshot reads, rendered under the grid heat-map on `/gmb-ranking` with the "You" row highlighted. Pure `buildLocalLeaderboard()` + 4 tests. Remaining sibling feature: competitor battle map (per-competitor grid overlay) — needs per-point competitor capture, deferred.
 - ✅ **GMB rank-drop alert rules** (Adgrowly GMB Panel design — "Create alert rule") — new `GmbRankAlertRule` model + `gmbRankAlert.service.ts`: pure `shouldTriggerRankAlert()` with crossing-only semantics (fires on OK→BAD, stays quiet while bad, re-arms on recovery), tenant-scoped CRUD, and `evaluateRankAlerts()` hooked fire-and-forget into both snapshot write paths (`gmbRanking.recordSnapshot` + the grid capture's centre-point snapshot) so alerting can never break a rank check. Optional best-effort email via the shared `sendEmail` (failure still records the trigger). Routes under `/api/v1/gmb/rank-alerts` (GMB_MANAGE, audited); "Rank alert rules" card on `/gmb-ranking` (create form + rule list with Active toggle, last-sent, delete). 17 tests; live-verified end-to-end: #4→#23 fired, #23→#30 did NOT re-fire, recover-to-#2-then-#15 re-fired.
 - ✅ **Adgrowly design system applied** — Business Panel (warm cream + forest green + Newsreader serif, via the `--nx-*` token remap + AppShell reskin) and the purple/cool-gray "GMB Suite" sub-theme scoped to all `/gmb*` routes (`.gmb-suite` on the shell's main + emerald→purple CSS overrides). WhatsApp-style two-pane Inbox with light/dark toggle (`WhatsAppInbox.tsx`).
 - ✅ **Provider smart-selection "Slice 2" — health-based failover** — the consumer the Slice-1 telemetry comment always promised. New `providerCircuit.service.ts` reads the `ProviderHealthSample` rows already recorded per send and computes a per-(tenant, provider) circuit verdict (pure `classifyCircuit()` + cached, fail-safe `isCircuitOpen()`). The whatsapp factory (`getWhatsAppProvider`) now routes to a route's configured `fallbackProviderKey` when the primary's circuit is open. Opt-in per route (nullable `ProviderRoute.fallbackProviderKey`/`fallbackConfig` → zero change for existing tenants), master kill-switch `PROVIDER_FAILOVER_ENABLED`, and fail-safe (any telemetry error keeps the primary — a monitoring problem can never *cause* a failover). SuperAdmin CRUD (`provider-routes.routes.ts` + `providerRoute.service.ts`) accepts/encrypts/redacts the fallback config exactly like the primary and rejects a fallback equal to the primary before writing. 30 new tests (11 pure circuit, 8 factory-failover, 3 route-service, + updated mocks); live round-trip verified secrets redact and the self-ref guard returns 400. Env: `PROVIDER_CIRCUIT_{WINDOW_MINUTES,MIN_SAMPLES,FAILURE_THRESHOLD,CACHE_TTL_MS}`.

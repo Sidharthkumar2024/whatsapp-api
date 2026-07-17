@@ -16,6 +16,15 @@ import type { Server } from "node:http";
 
 process.env.JWT_SECRET = "test-jwt-secret-at-least-32-characters-long";
 
+// This file is legitimately slow: every signup/login runs REAL bcrypt at the
+// app's production cost factor (12) over a real HTTP round-trip — that
+// realism is the point of the test. A full pass sits around 3.5s locally,
+// which leaves no headroom under vitest's 5s default: any competing CPU load
+// (a parallel build, a busy CI runner) tips it into a spurious timeout.
+// Raise the budget for this file only, so slowness never masquerades as a
+// regression. A real hang still fails, just later.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 // ---------------------------------------------------------------------------
 // In-memory fake Prisma store
 // ---------------------------------------------------------------------------

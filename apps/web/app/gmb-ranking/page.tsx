@@ -61,6 +61,8 @@ interface GridResult {
   radiusKm: number;
   points: GridPoint[];
   stats: { avgRank: number | null; top3Share: number; foundShare: number };
+  /** Ordered local results at the grid's centre point ("Local leaderboard"). */
+  leaderboard?: Array<{ rank: number; name: string; isYou: boolean }>;
   capturedAt: string;
 }
 
@@ -430,6 +432,44 @@ export default function GmbRankingPage() {
                         <p className="mt-2 text-center text-[11px] text-slate-400">
                           {g.radiusKm} km radius · scanned {new Date(g.capturedAt).toLocaleString()}
                         </p>
+                        {(g.leaderboard?.length ?? 0) > 0 && (
+                          <div className="mt-4 border-t border-slate-100 pt-3">
+                            <p className="text-xs font-semibold text-slate-700">
+                              Local leaderboard
+                              <span className="ml-1.5 font-normal text-slate-400">
+                                at the map centre for this keyword
+                              </span>
+                            </p>
+                            <ol className="mt-2 space-y-1">
+                              {g.leaderboard!.map((entry) => (
+                                <li
+                                  key={entry.rank}
+                                  className={`flex items-center gap-2 rounded-md px-2 py-1 text-sm ${
+                                    entry.isYou
+                                      ? "bg-emerald-50 font-semibold text-emerald-700"
+                                      : "text-slate-600"
+                                  }`}
+                                >
+                                  <span
+                                    className={`grid h-5 w-5 flex-none place-items-center rounded-full text-[11px] font-bold ${
+                                      entry.isYou
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-slate-100 text-slate-500"
+                                    }`}
+                                  >
+                                    {entry.rank}
+                                  </span>
+                                  <span className="truncate">{entry.name}</span>
+                                  {entry.isYou && (
+                                    <span className="ml-auto flex-none rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                                      You
+                                    </span>
+                                  )}
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
                       </div>
                     );
                   })()}

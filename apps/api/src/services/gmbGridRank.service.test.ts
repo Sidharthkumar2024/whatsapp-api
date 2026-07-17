@@ -3,6 +3,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildGrid,
+  buildLocalLeaderboard,
   computeGridStats,
   matchesBusiness,
 } from "./gmbGridRank.service";
@@ -98,5 +99,44 @@ describe("matchesBusiness", () => {
         { name: "Glow Salon & Spa", addressLine: null },
       ),
     ).toBe(true);
+  });
+});
+
+describe("buildLocalLeaderboard", () => {
+  const you = { name: "Glow Salon", addressLine: "100 Feet Rd" };
+  const place = (name: string, addr = "somewhere") => ({
+    displayName: { text: name },
+    formattedAddress: addr,
+  });
+
+  it("ranks the ordered results and flags the tenant's own business", () => {
+    const board = buildLocalLeaderboard(
+      [place("Cutz & Bangs"), place("Glow Salon", "100 Feet Rd, Indiranagar"), place("Style Studio")],
+      you,
+    );
+    expect(board).toEqual([
+      { rank: 1, name: "Cutz & Bangs", isYou: false },
+      { rank: 2, name: "Glow Salon", isYou: true },
+      { rank: 3, name: "Style Studio", isYou: false },
+    ]);
+  });
+
+  it("truncates to the limit", () => {
+    const board = buildLocalLeaderboard(
+      Array.from({ length: 15 }, (_, i) => place(`Biz ${i + 1}`)),
+      you,
+      10,
+    );
+    expect(board).toHaveLength(10);
+    expect(board[9]).toEqual({ rank: 10, name: "Biz 10", isYou: false });
+  });
+
+  it("handles an empty result set", () => {
+    expect(buildLocalLeaderboard([], you)).toEqual([]);
+  });
+
+  it("falls back to a label when a place has no display name", () => {
+    const board = buildLocalLeaderboard([{ formattedAddress: "x" }], you);
+    expect(board[0].name).toBe("Unnamed business");
   });
 });

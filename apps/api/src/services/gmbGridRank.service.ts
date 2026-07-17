@@ -116,18 +116,19 @@ export function matchesBusiness(
   return true;
 }
 
-async function rankAtPoint(args: {
+async function searchPlacesAtPoint(args: {
   apiKey: string;
   keyword: string;
   lat: number;
   lng: number;
-  business: { name: string; addressLine?: string | null };
-}): Promise<number | null> {
+}): Promise<PlacesResult[]> {
   const res = await fetch(PLACES_SEARCH_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-Goog-Api-Key": args.apiKey,
+      // Essentials-tier fields only — adding rating/etc. would bump the
+      // billing SKU of every grid point.
       "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress",
     },
     body: JSON.stringify({
@@ -146,10 +147,43 @@ async function rankAtPoint(args: {
     throw new Error(`Places search failed (${res.status}): ${text.slice(0, 300)}`);
   }
   const body = (await res.json()) as { places?: PlacesResult[] };
-  const idx = (body.places ?? []).findIndex((p) =>
-    matchesBusiness(p, args.business),
-  );
+  return body.places ?? [];
+}
+
+function rankInPlaces(
+  places: PlacesResult[],
+  business: { name: string; addressLine?: string | null },
+): number | null {
+  const idx = places.findIndex((p) => matchesBusiness(p, business));
   return idx === -1 ? null : idx + 1;
+}
+
+// --- Local leaderboard (Adgrowly GMB Panel design) --------------------------
+
+export interface LeaderboardEntry {
+  rank: number;
+  name: string;
+  /** True for the tenant's own business (matched like the rank check). */
+  isYou: boolean;
+}
+
+const LEADERBOARD_LIMIT = 10;
+
+/**
+ * The ordered local results at one point, as a leaderboard. Pure — reuses the
+ * same Places response as the rank check, so the leaderboard costs no extra
+ * API call and can never disagree with the rank shown next to it.
+ */
+export function buildLocalLeaderboard(
+  places: PlacesResult[],
+  business: { name: string; addressLine?: string | null },
+  limit = LEADERBOARD_LIMIT,
+): LeaderboardEntry[] {
+  return places.slice(0, Math.max(0, limit)).map((p, i) => ({
+    rank: i + 1,
+    name: p.displayName?.text?.trim() || "Unnamed business",
+    isYou: matchesBusiness(p, business),
+  }));
 }
 
 export interface GridCaptureResult {
@@ -158,6 +192,9 @@ export interface GridCaptureResult {
   radiusKm: number;
   points: GridPoint[];
   stats: GridStats;
+  /** Ordered local results at the grid's centre point ("Local leaderboard").
+   *  Empty for manual/legacy snapshots. */
+  leaderboard: LeaderboardEntry[];
   capturedAt: Date;
 }
 
@@ -209,17 +246,23 @@ export async function captureGridSnapshot(args: {
   }
 
   const lattice = buildGrid(location.latitude, location.longitude, gridSize, radiusKm);
+  const business = { name: location.name, addressLine: location.addressLine };
+  const centerIdx = Math.floor(lattice.length / 2);
+  let leaderboard: LeaderboardEntry[] = [];
   const points: GridPoint[] = [];
-  for (const p of lattice) {
+  for (let i = 0; i < lattice.length; i++) {
+    const p = lattice[i];
     try {
-      const rank = await rankAtPoint({
+      const places = await searchPlacesAtPoint({
         apiKey,
         keyword: keyword.keyword,
         lat: p.lat,
         lng: p.lng,
-        business: { name: location.name, addressLine: location.addressLine },
       });
-      points.push({ lat: p.lat, lng: p.lng, rank });
+      points.push({ lat: p.lat, lng: p.lng, rank: rankInPlaces(places, business) });
+      // The centre point's ordered results double as the local leaderboard —
+      // same response, no extra API call.
+      if (i === centerIdx) leaderboard = buildLocalLeaderboard(places, business);
     } catch (err) {
       // A single failed point degrades to "not found" rather than voiding
       // the whole capture; the error is visible in server logs.
@@ -239,6 +282,7 @@ export async function captureGridSnapshot(args: {
       gridSize,
       radiusKm,
       points: JSON.stringify(points),
+      competitors: leaderboard.length > 0 ? JSON.stringify(leaderboard) : null,
       avgRank: stats.avgRank,
       top3Share: stats.top3Share,
       foundShare: stats.foundShare,
@@ -266,6 +310,7 @@ export async function captureGridSnapshot(args: {
     radiusKm,
     points,
     stats,
+    leaderboard,
     capturedAt: snapshot.capturedAt,
   };
 }
@@ -285,6 +330,14 @@ export async function getLatestGridSnapshot(
   } catch {
     points = [];
   }
+  let leaderboard: LeaderboardEntry[] = [];
+  if (row.competitors) {
+    try {
+      leaderboard = JSON.parse(row.competitors) as LeaderboardEntry[];
+    } catch {
+      leaderboard = [];
+    }
+  }
   return {
     snapshotId: row.id,
     gridSize: row.gridSize,
@@ -295,6 +348,7 @@ export async function getLatestGridSnapshot(
       top3Share: row.top3Share ?? 0,
       foundShare: row.foundShare ?? 0,
     },
+    leaderboard,
     capturedAt: row.capturedAt,
   };
 }

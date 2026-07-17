@@ -4300,6 +4300,12 @@ model GmbRankGridSnapshot {
   // JSON: [{ lat, lng, rank: number|null }] in row-major order.
   points String
 
+  // Local leaderboard (Adgrowly GMB Panel design): JSON
+  // [{ rank, name, isYou }] — the ordered local results at the grid's
+  // CENTRE point, captured from the same Places response as the rank check
+  // (no extra API call). Null on older snapshots and manual captures.
+  competitors String?
+
   avgRank    Float? // mean over found points
   top3Share  Float? // 0..1 of points ranked <= 3
   foundShare Float? // 0..1 of points where the business appeared
