@@ -43,6 +43,45 @@ interface ConvoDetail {
 
 type Assignment = "all" | "mine" | "unassigned";
 
+// --- Power tools ported from the previous card-grid inbox --------------------
+// Same endpoints and payload shapes; surfaced here as a contact-details side
+// panel (WhatsApp's own contact-info pattern, and the "AI summary + Convert to
+// lead" card from the Adgrowly Business Panel mockup).
+
+interface Sentiment {
+  label: "positive" | "neutral" | "negative";
+  score: number;
+  summary: string;
+}
+
+interface Summary {
+  summary: string;
+  bullets: string[];
+}
+
+interface Note {
+  id: string;
+  body: string;
+  authorName: string;
+  createdAt: string;
+}
+
+type LeadFields = Record<string, string | number | boolean | null>;
+
+interface AgentRouteSuggestion {
+  agentId: string;
+  agentName: string;
+  openConversationCount: number;
+  reasoning: string;
+  source: "ai" | "fallback";
+}
+
+const SENTIMENT_STYLE: Record<Sentiment["label"], string> = {
+  positive: "bg-[#d9fdd3] text-[#0a7a3d] dark:bg-[#005c4b] dark:text-[#d9fdd3]",
+  neutral: "bg-slate-100 text-slate-600 dark:bg-[#2a3942] dark:text-[#8696a0]",
+  negative: "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300",
+};
+
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
@@ -132,6 +171,17 @@ export function WhatsAppInbox({
   const [err, setErr] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
+  // Contact-details panel (the ported power tools). Keyed per-conversation so
+  // switching threads never shows another contact's AI output.
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [sentiment, setSentiment] = useState<Sentiment | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [lead, setLead] = useState<LeadFields | null>(null);
+  const [route, setRoute] = useState<AgentRouteSuggestion | null>(null);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [toolBusy, setToolBusy] = useState<string | null>(null);
+
   const inboxEndpoint = useMemo(() => {
     const params = new URLSearchParams({ limit: "50" });
     if (user.role === "AGENT") params.set("assignedToMe", "true");
@@ -169,11 +219,75 @@ export function WhatsAppInbox({
     }
   }, []);
 
-  // Load the thread when a conversation is picked.
+  const loadNotes = useCallback(async (id: string) => {
+    try {
+      setNotes(await api.get<Note[]>(`/api/v1/conversations/${id}/notes`));
+    } catch {
+      setNotes([]);
+    }
+  }, []);
+
+  /** Run one AI tool against the open conversation. Each returns its own
+   *  shape, so the caller applies the result. Errors surface in the panel
+   *  rather than throwing — AI is assistive, never blocking. */
+  const runTool = useCallback(
+    async <T,>(key: string, path: string, apply: (data: T) => void) => {
+      if (!selectedId || toolBusy) return;
+      setToolBusy(key);
+      setErr(null);
+      try {
+        apply(await api.post<T>(`/api/v1/conversations/${selectedId}/${path}`));
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : `${key} failed`);
+      } finally {
+        setToolBusy(null);
+      }
+    },
+    [selectedId, toolBusy],
+  );
+
+  const addNote = useCallback(async () => {
+    const body = noteDraft.trim();
+    if (!body || !selectedId) return;
+    try {
+      await api.post(`/api/v1/conversations/${selectedId}/notes`, { body });
+      setNoteDraft("");
+      await loadNotes(selectedId);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Add note failed");
+    }
+  }, [noteDraft, selectedId, loadNotes]);
+
+  const deleteNote = useCallback(
+    async (noteId: string) => {
+      if (!selectedId) return;
+      try {
+        await api.delete(`/api/v1/conversations/${selectedId}/notes/${noteId}`);
+        await loadNotes(selectedId);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : "Delete note failed");
+      }
+    },
+    [selectedId, loadNotes],
+  );
+
+  // Load the thread when a conversation is picked. Switching conversations
+  // clears every per-contact tool result — stale AI output attributed to the
+  // wrong customer would be worse than showing nothing.
   useEffect(() => {
-    if (selectedId) void loadThread(selectedId);
-    else setThread(null);
-  }, [selectedId, loadThread]);
+    setSentiment(null);
+    setSummary(null);
+    setLead(null);
+    setRoute(null);
+    setNotes([]);
+    setNoteDraft("");
+    if (selectedId) {
+      void loadThread(selectedId);
+      void loadNotes(selectedId);
+    } else {
+      setThread(null);
+    }
+  }, [selectedId, loadThread, loadNotes]);
 
   // Keep the open thread fresh when the list re-fetches (new inbound message).
   useEffect(() => {
@@ -418,6 +532,26 @@ export function WhatsAppInbox({
                   ))}
                 </div>
               )}
+              {sentiment && (
+                <span
+                  title={sentiment.summary}
+                  className={`hidden rounded-full px-2 py-0.5 text-[11px] font-medium capitalize sm:inline ${SENTIMENT_STYLE[sentiment.label]}`}
+                >
+                  {sentiment.label}
+                </span>
+              )}
+              <button
+                onClick={() => setPanelOpen((v) => !v)}
+                aria-label="Contact details"
+                title="Contact details + AI tools"
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-lg transition ${
+                  panelOpen
+                    ? "bg-[#00a884] text-white"
+                    : "text-[#54656f] hover:bg-black/5 dark:text-[#8696a0] dark:hover:bg-white/10"
+                }`}
+              >
+                ⓘ
+              </button>
             </div>
 
             {/* Messages on the WhatsApp wallpaper */}
@@ -523,6 +657,187 @@ export function WhatsAppInbox({
           </>
         )}
       </section>
+
+      {/* ---------------- Right pane: contact details + AI tools -------------
+          The power tools from the previous card-grid inbox, surfaced the way
+          WhatsApp surfaces contact info and the Adgrowly Business Panel mockup
+          surfaces its "AI summary / Convert to lead" card. */}
+      {selectedConvo && panelOpen && (
+        <aside className="hidden w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e9edef] bg-white dark:border-[#2a3942] dark:bg-[#111b21] lg:flex">
+          <div className="flex items-center justify-between bg-[#f0f2f5] px-4 py-2.5 dark:bg-[#202c33]">
+            <span className="text-sm font-semibold">Contact details</span>
+            <button
+              onClick={() => setPanelOpen(false)}
+              aria-label="Close details"
+              className="text-lg text-[#54656f] hover:opacity-70 dark:text-[#8696a0]"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="flex flex-col items-center gap-1 border-b border-[#e9edef] p-5 dark:border-[#2a3942]">
+            <span
+              className="grid h-20 w-20 place-items-center rounded-full text-2xl font-semibold text-white"
+              style={{ backgroundColor: avatarColor(selectedConvo.contact.id) }}
+            >
+              {initials(selectedConvo.contact.name)}
+            </span>
+            <p className="mt-2 text-base font-medium">{selectedConvo.contact.name}</p>
+            <p className="text-sm text-[#667781] dark:text-[#8696a0]">
+              {selectedConvo.contact.phoneNumber}
+            </p>
+            <p className="text-xs text-[#667781] dark:text-[#8696a0]">
+              {selectedConvo.agent ? `Assigned to ${selectedConvo.agent.name}` : "Unassigned"}
+            </p>
+          </div>
+
+          {/* AI tools */}
+          <div className="border-b border-[#e9edef] p-4 dark:border-[#2a3942]">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8696a0]">
+              AI tools
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  ["sentiment", "Sentiment", "ai-sentiment", (d: unknown) => setSentiment(d as Sentiment)],
+                  ["summary", "Summarize", "ai-summary", (d: unknown) => setSummary(d as Summary)],
+                  ["lead", "Extract lead", "ai-extract-lead", (d: unknown) => setLead(d as LeadFields)],
+                  ["route", "Route agent", "ai-route-agent", (d: unknown) => setRoute(d as AgentRouteSuggestion)],
+                ] as const
+              ).map(([key, label, path, apply]) => (
+                <button
+                  key={key}
+                  onClick={() => void runTool(key, path, apply)}
+                  disabled={toolBusy !== null}
+                  className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                >
+                  {toolBusy === key ? "…" : `✦ ${label}`}
+                </button>
+              ))}
+            </div>
+
+            {sentiment && (
+              <div className="mt-3 rounded-lg bg-[#f0f2f5] p-2.5 dark:bg-[#202c33]">
+                <span
+                  className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${SENTIMENT_STYLE[sentiment.label]}`}
+                >
+                  {sentiment.label} · {Math.round(sentiment.score * 100)}%
+                </span>
+                <p className="mt-1.5 text-xs text-[#667781] dark:text-[#8696a0]">
+                  {sentiment.summary}
+                </p>
+              </div>
+            )}
+
+            {summary && (
+              <div className="mt-3 rounded-lg bg-[#00a884]/10 p-2.5">
+                <p className="text-xs font-semibold text-[#0a7a3d] dark:text-[#7fe0b6]">
+                  AI summary
+                </p>
+                <p className="mt-1 text-xs text-[#111b21] dark:text-[#e9edef]">
+                  {summary.summary}
+                </p>
+                {summary.bullets?.length > 0 && (
+                  <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs text-[#667781] dark:text-[#8696a0]">
+                    {summary.bullets.map((b, i) => (
+                      <li key={i}>{b}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {lead && (
+              <div className="mt-3 rounded-lg border border-[#e9edef] p-2.5 dark:border-[#2a3942]">
+                <p className="text-xs font-semibold">Extracted lead</p>
+                <dl className="mt-1 space-y-0.5">
+                  {Object.entries(lead)
+                    .filter(([, v]) => v !== null && v !== "")
+                    .map(([k, v]) => (
+                      <div key={k} className="flex gap-2 text-xs">
+                        <dt className="capitalize text-[#667781] dark:text-[#8696a0]">{k}</dt>
+                        <dd className="ml-auto truncate font-medium">{String(v)}</dd>
+                      </div>
+                    ))}
+                </dl>
+              </div>
+            )}
+
+            {route && (
+              <div className="mt-3 rounded-lg border border-[#e9edef] p-2.5 dark:border-[#2a3942]">
+                <p className="text-xs font-semibold">
+                  Route to {route.agentName}
+                  <span className="ml-1 font-normal text-[#8696a0]">
+                    ({route.openConversationCount} open)
+                  </span>
+                </p>
+                <p className="mt-1 text-xs text-[#667781] dark:text-[#8696a0]">
+                  {route.reasoning}
+                </p>
+                {route.source === "fallback" && (
+                  <p className="mt-1 text-[10px] italic text-[#8696a0]">
+                    Picked by load balance — AI was unavailable.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Notes */}
+          <div className="p-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8696a0]">
+              Internal notes
+            </p>
+            <div className="flex gap-1.5">
+              <input
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void addNote();
+                  }
+                }}
+                placeholder="Add a note…"
+                className="flex-1 rounded-lg border border-[#e9edef] px-2.5 py-1.5 text-xs outline-none placeholder:text-[#8696a0] dark:border-[#2a3942] dark:bg-[#2a3942] dark:text-[#e9edef]"
+              />
+              <button
+                onClick={() => void addNote()}
+                disabled={!noteDraft.trim()}
+                className="rounded-lg bg-[#00a884] px-2.5 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Add
+              </button>
+            </div>
+            {notes.length === 0 ? (
+              <p className="mt-3 text-xs text-[#8696a0]">
+                No notes yet. Notes are internal — the customer never sees them.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2">
+                {notes.map((n) => (
+                  <li
+                    key={n.id}
+                    className="rounded-lg bg-[#f0f2f5] p-2 text-xs dark:bg-[#202c33]"
+                  >
+                    <p className="text-[#111b21] dark:text-[#e9edef]">{n.body}</p>
+                    <div className="mt-1 flex items-center gap-2 text-[10px] text-[#8696a0]">
+                      <span>{n.authorName}</span>
+                      <span>{fmtTime(n.createdAt)}</span>
+                      <button
+                        onClick={() => void deleteNote(n.id)}
+                        className="ml-auto text-red-500 hover:underline"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </aside>
+      )}
     </div>
   );
 }
