@@ -38,8 +38,12 @@ jobs:
       - name: Generate Prisma client
         run: npm run generate --workspace=@nexaflow/db
       # Schema sanity — parses + validates the Prisma schema (no DB needed).
-      # Catches an invalid schema before it reaches deploy.
+      # Catches an invalid schema before it reaches deploy. `prisma validate`
+      # still requires the datasource's env var to be *defined* (not reachable),
+      # so a placeholder is supplied — this job never touches a database.
       - name: Validate Prisma schema
+        env:
+          DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
         run: npx prisma validate --schema packages/db/prisma/schema.prisma
       - name: Type-check API
         run: npx tsc --noEmit -p apps/api
@@ -99,7 +103,16 @@ jobs:
         run: npm run generate --workspace=@nexaflow/db
       - name: Push schema to test database
         run: npx prisma db push --schema packages/db/prisma/schema.prisma --skip-generate
-      - name: Run API unit tests (with coverage)
+      # The gate is "do the tests pass" — run them without coverage
+      # instrumentation, which crashes the v8 profiler natively on this runner
+      # (SIGABRT: "panic in a function that cannot unwind"). The tests
+      # themselves are unaffected.
+      - name: Run API unit tests
+        run: npm run test --workspace=@nexaflow/api
+      # Coverage is a threshold-less informational summary; never let the
+      # crash-prone instrumentation red the pipeline.
+      - name: Coverage summary (informational)
+        continue-on-error: true
         run: npm run test:coverage --workspace=@nexaflow/api
 
   audit:

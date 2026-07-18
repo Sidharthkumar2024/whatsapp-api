@@ -22,6 +22,12 @@ COPY packages/shared/package.json ./packages/shared/
 COPY packages/db/package.json ./packages/db/
 COPY packages/ui/package.json ./packages/ui/
 
+# packages/db has a `postinstall: prisma generate` that runs during `npm ci`,
+# so the schema must exist before install — otherwise npm ci fails with
+# "Could not load --schema from ... prisma/schema.prisma: not found". The
+# schema changes rarely, so this stays cache-friendly.
+COPY packages/db/prisma ./packages/db/prisma
+
 # Harden npm install against flaky networks (registry hiccups, slow CI).
 RUN npm config set fetch-retries 5 \
   && npm config set fetch-retry-mintimeout 20000 \
