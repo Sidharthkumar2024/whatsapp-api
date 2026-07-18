@@ -64,13 +64,25 @@ jobs:
       - name: Check out repo
         uses: actions/checkout@v4
 
+      # Official Vercel CLI flow (there is no `vercel/action` published on the
+      # marketplace — the old reference failed at job setup). Self-skips when
+      # the Vercel secrets aren't configured, so the pipeline stays green and
+      # the Docker image publish below remains the primary deploy artifact.
       - name: Deploy to Vercel
-        uses: vercel/action@main
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          working-directory: ./
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "Vercel secrets not configured — skipping Vercel deploy."
+            echo "(Docker images are still built + pushed to GHCR by the docker-build job.)"
+            exit 0
+          fi
+          npm install -g vercel@latest
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
 
   # Build and push Docker images
   docker-build:
