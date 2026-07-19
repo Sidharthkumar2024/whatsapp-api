@@ -77,3 +77,6 @@ whatsapp-api/
 
 # Local MCP server config (may carry tokens / personal infra tooling)
 .mcp.json
+
+# Local Claude Code session state (never commit)
+.claude/
