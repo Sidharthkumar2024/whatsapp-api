@@ -22,6 +22,7 @@ import { haptikProvider } from "./providers/haptik";
 import { decryptTokenIfNeeded } from "../../lib/tokenCrypto";
 import { recordSample } from "../providerRouter.service";
 import { isCircuitOpen } from "../providerCircuit.service";
+import { isRetryableSendError } from "./retry";
 
 // Factory + back-compat thin wrappers (T-005 steps 1 + 2).
 //
@@ -125,11 +126,28 @@ function failoverEnabled(): boolean {
  * implemented in this build) also fall back to Meta with a warning;
  * the operator sees the misconfiguration without losing traffic.
  */
-export async function getWhatsAppProvider(
+export interface ResolvedRoute {
+  /** The provider this send should be attempted on. */
+  provider: WhatsAppProvider;
+  /**
+   * Provider to immediately re-attempt on if `provider` fails with an error
+   * that proves the message was never accepted (see retry.ts). Null when no
+   * fallback is configured, or when `provider` IS already the fallback —
+   * a send must never be retried back onto a primary whose circuit is open.
+   */
+  retryTarget: WhatsAppProvider | null;
+}
+
+/**
+ * Resolve the primary provider for a send plus, when configured, the target
+ * for an in-send retry. One ProviderRoute lookup serves both, so adding retry
+ * costs no extra query on the hot path.
+ */
+export async function resolveWhatsAppRoute(
   selector?: ProviderSelector,
-): Promise<WhatsAppProvider> {
+): Promise<ResolvedRoute> {
   const tenantId = selector?.tenantId;
-  if (!tenantId) return metaProvider;
+  if (!tenantId) return { provider: metaProvider, retryTarget: null };
 
   try {
     const row =
@@ -146,21 +164,25 @@ export async function getWhatsAppProvider(
         where: { tenantId, phoneNumberId: null, isActive: true },
       }));
 
-    if (!row) return metaProvider;
+    if (!row) return { provider: metaProvider, retryTarget: null };
 
-    // Health-based failover: only when a fallback is configured, the fallback
-    // adapter is actually registered, and the primary's circuit has tripped.
-    if (
-      failoverEnabled() &&
-      row.fallbackProviderKey &&
-      ADAPTERS[row.fallbackProviderKey] &&
-      (await isCircuitOpen(tenantId, row.providerKey))
-    ) {
-      const fallback = ADAPTERS[row.fallbackProviderKey]!;
+    // A usable fallback: configured, registered, and failover not killed.
+    const fallbackAdapter =
+      failoverEnabled() && row.fallbackProviderKey
+        ? (ADAPTERS[row.fallbackProviderKey] ?? null)
+        : null;
+    const fallback = fallbackAdapter
+      ? bindContext(fallbackAdapter, parseRouteConfig(row.fallbackConfig))
+      : null;
+
+    // Health-based failover: the primary's circuit has tripped, so the
+    // fallback becomes the primary for this send. No retryTarget — the
+    // circuit is open precisely because the primary is failing.
+    if (fallback && (await isCircuitOpen(tenantId, row.providerKey))) {
       console.warn(
         `[whatsapp:factory] primary ${row.providerKey} circuit open for tenant ${tenantId}; failing over to ${row.fallbackProviderKey}.`,
       );
-      return bindContext(fallback, parseRouteConfig(row.fallbackConfig));
+      return { provider: fallback, retryTarget: null };
     }
 
     const adapter = ADAPTERS[row.providerKey];
@@ -168,17 +190,27 @@ export async function getWhatsAppProvider(
       console.warn(
         `[whatsapp:factory] provider ${row.providerKey} routed for tenant ${tenantId} but no adapter is registered; falling back to Meta.`,
       );
-      return metaProvider;
+      return { provider: metaProvider, retryTarget: null };
     }
-    return bindContext(adapter, parseRouteConfig(row.config));
+    return {
+      provider: bindContext(adapter, parseRouteConfig(row.config)),
+      retryTarget: fallback,
+    };
   } catch (err) {
     // DB hiccup — fall back rather than fail the send.
     console.warn(
       "[whatsapp:factory] ProviderRoute lookup failed; falling back to Meta:",
       (err as Error).message,
     );
-    return metaProvider;
+    return { provider: metaProvider, retryTarget: null };
   }
+}
+
+/** Back-compat accessor: the provider a send would be attempted on. */
+export async function getWhatsAppProvider(
+  selector?: ProviderSelector,
+): Promise<WhatsAppProvider> {
+  return (await resolveWhatsAppRoute(selector)).provider;
 }
 
 /** Synchronous accessor for tests / internal paths that already know they
@@ -292,21 +324,69 @@ async function sampledSend<R extends SendResult>(args: {
   }
 }
 
+/**
+ * Resolve the route, send, and — if the primary fails in a way that proves
+ * the message was never accepted — immediately re-attempt on the configured
+ * fallback provider. Every wrapper below funnels through here, so routing,
+ * health telemetry and retry behave identically for all 11 message kinds.
+ *
+ * The retry is opt-in per route (it needs `fallbackProviderKey`) and narrow by
+ * design: `isRetryableSendError` only admits failures where the provider
+ * demonstrably never processed the send, because a duplicate WhatsApp message
+ * is worse than a failed one. Anything else rethrows the ORIGINAL error — the
+ * caller must see the real cause, not a fallback's incidental failure.
+ *
+ * Both attempts record their own ProviderHealthSample, so a primary that is
+ * degrading still trips its circuit and stops being chosen at all.
+ */
+async function routedSend<R extends SendResult>(args: {
+  tenantId?: string;
+  phoneNumberId?: string;
+  kind: WhatsAppSendKind;
+  send: (provider: WhatsAppProvider) => Promise<R>;
+}): Promise<R> {
+  const { provider, retryTarget } = await resolveWhatsAppRoute({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+  });
+
+  const attempt = (p: WhatsAppProvider) =>
+    sampledSend({
+      tenantId: args.tenantId,
+      phoneNumberId: args.phoneNumberId,
+      providerKey: providerKeyToEnum(p.key),
+      kind: args.kind,
+      send: () => args.send(p),
+    });
+
+  try {
+    return await attempt(provider);
+  } catch (err) {
+    if (!retryTarget || !isRetryableSendError(err)) throw err;
+    console.warn(
+      `[whatsapp:factory] ${provider.key} send failed unsent for tenant ${args.tenantId}; retrying on ${retryTarget.key}.`,
+    );
+    try {
+      return await attempt(retryTarget);
+    } catch {
+      // The fallback failed too. Surface the PRIMARY's error: it is the one
+      // that describes the tenant's configured path, and swapping in the
+      // fallback's error would mislead whoever debugs this.
+      throw err;
+    }
+  }
+}
+
 /** Back-compat: forwards through the factory. Callers can now pass
  *  `tenantId` (and optionally `phoneNumberId`) to opt into routing. */
 export async function sendWhatsAppText(
   args: SendTextArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     kind: WhatsAppSendKind.TEXT,
-    send: () =>
+    send: (provider) =>
       provider.sendText({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
@@ -321,16 +401,11 @@ export async function sendWhatsAppText(
 export async function sendWhatsAppTemplate(
   args: SendTemplateArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     kind: WhatsAppSendKind.TEMPLATE,
-    send: () =>
+    send: (provider) =>
       provider.sendTemplate({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
@@ -347,18 +422,13 @@ export async function sendWhatsAppTemplate(
 export async function sendWhatsAppMedia(
   args: SendMediaArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     // WhatsAppSendKind has no MEDIA variant; media is a content message, so
     // its provider-health sample is bucketed under TEXT (avoids a migration).
     kind: WhatsAppSendKind.TEXT,
-    send: () =>
+    send: (provider) =>
       provider.sendMedia({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
@@ -376,18 +446,13 @@ export async function sendWhatsAppMedia(
 export async function sendWhatsAppButtons(
   args: SendButtonsArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     // No INTERACTIVE variant in WhatsAppSendKind; bucket under TEXT (a
     // content message) to avoid a migration — see sendWhatsAppMedia.
     kind: WhatsAppSendKind.TEXT,
-    send: () =>
+    send: (provider) =>
       provider.sendButtons({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
@@ -405,16 +470,11 @@ export async function sendWhatsAppButtons(
 export async function sendWhatsAppList(
   args: SendListArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     kind: WhatsAppSendKind.TEXT,
-    send: () =>
+    send: (provider) =>
       provider.sendList({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
@@ -434,16 +494,11 @@ export async function sendWhatsAppList(
 export async function sendWhatsAppCtaUrl(
   args: SendCtaUrlArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     kind: WhatsAppSendKind.TEXT,
-    send: () =>
+    send: (provider) =>
       provider.sendCtaUrl({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
@@ -462,16 +517,11 @@ export async function sendWhatsAppCtaUrl(
 export async function sendWhatsAppCatalog(
   args: SendCatalogArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     kind: WhatsAppSendKind.TEXT,
-    send: () =>
+    send: (provider) =>
       provider.sendCatalog({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
@@ -488,16 +538,11 @@ export async function sendWhatsAppCatalog(
 export async function sendWhatsAppMpm(
   args: SendMpmArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     kind: WhatsAppSendKind.TEXT,
-    send: () =>
+    send: (provider) =>
       provider.sendMpm({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
@@ -516,16 +561,11 @@ export async function sendWhatsAppMpm(
 export async function sendWhatsAppOrderDetails(
   args: SendOrderDetailsArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     kind: WhatsAppSendKind.TEXT,
-    send: () =>
+    send: (provider) =>
       provider.sendOrderDetails({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
@@ -546,18 +586,13 @@ export async function sendWhatsAppOrderDetails(
 export async function sendWhatsAppFlow(
   args: SendFlowArgs & ProviderSelector,
 ): Promise<string> {
-  const provider = await getWhatsAppProvider({
+  const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
-  });
-  const result = await sampledSend({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-    providerKey: providerKeyToEnum(provider.key),
     // No INTERACTIVE variant in WhatsAppSendKind; bucket under TEXT (a
     // content message) to avoid a migration — see sendWhatsAppButtons.
     kind: WhatsAppSendKind.TEXT,
-    send: () =>
+    send: (provider) =>
       provider.sendFlow({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
