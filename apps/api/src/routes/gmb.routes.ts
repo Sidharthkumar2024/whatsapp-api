@@ -11,6 +11,9 @@ import {
   GmbDescriptionTarget,
   GmbDescriptionStatus,
   GmbImageStatus,
+  GmbQuestionStatus,
+  GmbPlaceActionType,
+  GmbVerificationMethod,
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import {
@@ -124,6 +127,29 @@ import {
   listRankAlertRules,
   updateRankAlertRule,
 } from "../services/gmbRankAlert.service";
+import {
+  answerQuestion,
+  deleteQuestion,
+  generateAnswerDraft,
+  getQuestion,
+  ingestQuestion,
+  listQuestions,
+  summarizeQuestions,
+  updateQuestionStatus,
+} from "../services/gmbQuestion.service";
+import {
+  deletePlaceAction,
+  listPlaceActions,
+  setPlaceActionActive,
+  suggestPlaceActions,
+  upsertPlaceAction,
+} from "../services/gmbPlaceAction.service";
+import {
+  cancelVerification,
+  completeVerification,
+  getVerificationStatus,
+  requestVerification,
+} from "../services/gmbVerification.service";
 import {
   buildGoogleBusinessProfileOAuthUrl,
   disconnectGoogleBusinessProfile,
@@ -1197,6 +1223,288 @@ router.delete("/rank-alerts/:id", async (req: RequestWithAuth, res: Response, ne
       ...extractRequestMeta(req),
     });
     res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- GBP Q&A (Adgrowly GMB Panel — "Q&A API") ------------------------------
+// Mirrors the reviews pipeline: sync/log a question → AI draft → approve →
+// answer. Answers are approval-first (never auto-posted), matching Google's
+// automated-change policy and the review-reply default.
+
+const questionListSchema = z.object({
+  locationId: z.string().cuid().optional(),
+  status: z.nativeEnum(GmbQuestionStatus).optional(),
+});
+const ingestQuestionSchema = z.object({
+  locationId: z.string().cuid(),
+  questionText: z.string().trim().min(1).max(2000),
+  authorName: z.string().trim().max(160).optional(),
+  askedAt: z.string().datetime().optional(),
+  externalQuestionId: z.string().trim().max(200).optional(),
+});
+const answerSchema = z.object({ text: z.string().trim().min(1).max(1000) });
+const questionStatusSchema = z.object({ status: z.nativeEnum(GmbQuestionStatus) });
+
+router.get("/questions", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const filter = questionListSchema.parse(req.query);
+    res.json({ success: true, data: await listQuestions(req.tenantId!, filter) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/questions/summary", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { locationId } = questionListSchema.parse(req.query);
+    res.json({ success: true, data: await summarizeQuestions(req.tenantId!, locationId) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/questions", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = ingestQuestionSchema.parse(req.body);
+    const question = await ingestQuestion(req.tenantId!, { ...body, createdByUserId: req.userId });
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "CREATE",
+      resource: "GmbQuestion",
+      resourceId: question.id,
+      newValues: { locationId: question.locationId },
+      ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: question });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Build an AI-assisted answer draft (not saved/posted).
+router.post("/questions/:id/draft-answer", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await generateAnswerDraft(req.tenantId!, req.params.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/questions/:id/answer", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { text } = answerSchema.parse(req.body);
+    const question = await answerQuestion(req.tenantId!, req.params.id, text);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "ANSWER",
+      resource: "GmbQuestion",
+      resourceId: question.id,
+      newValues: { publishedToGoogle: question.publishedToGoogle },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: question });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/questions/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await getQuestion(req.tenantId!, req.params.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/questions/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { status } = questionStatusSchema.parse(req.body);
+    const question = await updateQuestionStatus(req.tenantId!, req.params.id, status);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "GmbQuestion",
+      resourceId: question.id,
+      newValues: { status },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: question });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/questions/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    await deleteQuestion(req.tenantId!, req.params.id);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "DELETE",
+      resource: "GmbQuestion",
+      resourceId: req.params.id,
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- GBP Place Actions (Adgrowly GMB Panel — "Place Actions API") ----------
+// Booking/appointment/order links on the profile, pre-fillable from the
+// tenant's own /book/<tenantId> page. Google write gated on a live connection.
+
+const placeActionListSchema = z.object({ locationId: z.string().cuid().optional() });
+const placeActionUpsertSchema = z.object({
+  locationId: z.string().cuid(),
+  actionType: z.nativeEnum(GmbPlaceActionType),
+  url: z.string().trim().url().max(600),
+});
+const placeActionToggleSchema = z.object({ isActive: z.boolean() });
+
+router.get("/place-actions", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { locationId } = placeActionListSchema.parse(req.query);
+    res.json({ success: true, data: await listPlaceActions(req.tenantId!, locationId) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Suggested links (not saved) pre-filled from the tenant's booking page.
+router.get("/place-actions/suggest", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const locationId = z.string().cuid().parse(req.query.locationId);
+    res.json({ success: true, data: await suggestPlaceActions(req.tenantId!, locationId) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/place-actions", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = placeActionUpsertSchema.parse(req.body);
+    const action = await upsertPlaceAction(req.tenantId!, { ...body, createdByUserId: req.userId });
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "GmbPlaceAction",
+      resourceId: action.id,
+      newValues: { actionType: action.actionType, locationId: action.locationId },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: action });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/place-actions/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { isActive } = placeActionToggleSchema.parse(req.body);
+    const action = await setPlaceActionActive(req.tenantId!, req.params.id, isActive);
+    res.json({ success: true, data: action });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/place-actions/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    await deletePlaceAction(req.tenantId!, req.params.id);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "DELETE",
+      resource: "GmbPlaceAction",
+      resourceId: req.params.id,
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- GBP Verifications (Adgrowly GMB Panel — "Verifications API") -----------
+// CRITICAL: verification is only ever started by the owner's explicit request
+// (req.userId is the customer-initiated enforcement point) — never background.
+
+const verificationStatusSchema = z.object({ locationId: z.string().cuid() });
+const verificationRequestSchema = z.object({
+  locationId: z.string().cuid(),
+  method: z.nativeEnum(GmbVerificationMethod),
+});
+const verificationCompleteSchema = z.object({ code: z.string().trim().min(1).max(32) });
+
+router.get("/verifications/status", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { locationId } = verificationStatusSchema.parse(req.query);
+    res.json({ success: true, data: await getVerificationStatus(req.tenantId!, locationId) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/verifications", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = verificationRequestSchema.parse(req.body);
+    // req.userId is REQUIRED downstream — the customer-initiated guarantee.
+    const request = await requestVerification({
+      tenantId: req.tenantId!,
+      locationId: body.locationId,
+      method: body.method,
+      requestedByUserId: req.userId!,
+    });
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "CREATE",
+      resource: "GmbVerificationRequest",
+      resourceId: request.id,
+      newValues: { locationId: body.locationId, method: body.method },
+      ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: request });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/verifications/:id/complete", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { code } = verificationCompleteSchema.parse(req.body);
+    const request = await completeVerification({
+      tenantId: req.tenantId!,
+      requestId: req.params.id,
+      code,
+    });
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "GmbVerificationRequest",
+      resourceId: request.id,
+      newValues: { state: request.state },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: request });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/verifications/:id/cancel", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const request = await cancelVerification(req.tenantId!, req.params.id);
+    res.json({ success: true, data: request });
   } catch (err) {
     next(err);
   }

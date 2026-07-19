@@ -265,6 +265,9 @@ model Tenant {
   gmbPosts                  GmbPost[]
   gmbLocations              GmbLocation[]
   gmbReviews                GmbReview[]
+  gmbQuestions              GmbQuestion[]
+  gmbPlaceActions           GmbPlaceAction[]
+  gmbVerifications          GmbVerificationRequest[]
   gmbTrackedKeywords        GmbTrackedKeyword[]
   gmbRankSnapshots          GmbRankSnapshot[]
   gmbRankGridSnapshots      GmbRankGridSnapshot[]
@@ -4157,6 +4160,9 @@ model GmbLocation {
   updatedAt DateTime @updatedAt
 
   reviews          GmbReview[]
+  questions        GmbQuestion[]
+  placeActions     GmbPlaceAction[]
+  verifications    GmbVerificationRequest[]
   trackedKeywords  GmbTrackedKeyword[]
   insightSnapshots GmbInsightSnapshot[]
   citations        GmbCitation[]
@@ -4174,6 +4180,129 @@ enum GmbReviewStatus {
   NEW
   REPLIED
   FLAGGED
+}
+
+// GBP Q&A (Adgrowly GMB Panel — "Q&A API"). Mirrors the reviews pipeline:
+// a public question on the Business Profile → AI draft → owner approval →
+// answer posted back to Google. Answers are approval-first (never
+// auto-posted) like review replies.
+enum GmbQuestionStatus {
+  NEW
+  ANSWERED
+  IGNORED
+}
+
+// GBP Verifications (Adgrowly GMB Panel — "Verifications API"). Records a
+// verification request for a location. CRITICAL policy: verification is
+// ONLY ever started by the location owner's explicit request — never a
+// background job — so every row carries `requestedByUserId` (the human who
+// initiated it). Mirrors Google's own rule that verification options are
+// initiated only by the owner's direct request.
+enum GmbVerificationMethod {
+  PHONE_CALL
+  SMS
+  EMAIL
+  POSTCARD
+}
+
+enum GmbVerificationRequestState {
+  PENDING // requested; awaiting the code
+  VERIFIED // code accepted
+  FAILED // code rejected / expired
+  CANCELED
+}
+
+model GmbVerificationRequest {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  locationId String
+  location   GmbLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  method GmbVerificationMethod
+  state  GmbVerificationRequestState @default(PENDING)
+
+  /// The human who initiated this — never null. Enforces "customer-initiated
+  /// only": there is no code path that creates a request without a user.
+  requestedByUserId String
+
+  requestedAt DateTime  @default(now())
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([locationId, state])
+}
+
+// GBP Place Actions (Adgrowly GMB Panel — "Place Actions API"). Action links
+// on a Business Profile: Book / Appointment / Reserve / Order / Dining. Each
+// is a {type, url} the customer taps in Google. Pre-fillable from the tenant's
+// own public booking page (`/book/<tenantId>`).
+enum GmbPlaceActionType {
+  BOOK
+  APPOINTMENT
+  RESERVE
+  ORDER_ONLINE
+  DINING_RESERVATION
+}
+
+model GmbPlaceAction {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  locationId String
+  location   GmbLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  actionType GmbPlaceActionType
+  url        String
+
+  isActive          Boolean @default(true)
+  /// Whether this link has been pushed to the Google profile (Place Actions
+  /// API write — gated on a live connection). Local-only until then.
+  publishedToGoogle Boolean @default(false)
+
+  createdByUserId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // One action of each type per location (Google allows a single link per
+  // action type).
+  @@unique([locationId, actionType])
+  @@index([tenantId])
+}
+
+model GmbQuestion {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  locationId String
+  location   GmbLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  /// Google's question resource id (dedupe key for sync). Null for
+  /// manually-logged questions.
+  externalQuestionId String?
+  authorName         String?
+  questionText       String
+  askedAt            DateTime?
+
+  status     GmbQuestionStatus @default(NEW)
+  answerText String?
+  answeredAt DateTime?
+
+  createdByUserId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([locationId, externalQuestionId])
+  @@index([tenantId, status])
+  @@index([locationId])
 }
 
 model GmbReview {

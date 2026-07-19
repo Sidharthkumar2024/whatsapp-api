@@ -6,6 +6,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { GmbQaPanel } from "../../src/components/GmbQaPanel";
 import { useAuth } from "../../src/hooks/useAuth";
 import { useGmbLocation } from "../../src/hooks/useGmbLocation";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -489,6 +490,8 @@ export default function GmbReputationPage() {
             </div>
           ))}
         </div>
+
+        <GmbQaPanel locationId={selectedLocationId || undefined} />
       </div>
     </DashboardShell>
   );

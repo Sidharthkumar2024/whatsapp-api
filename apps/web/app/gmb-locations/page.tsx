@@ -6,6 +6,8 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { GmbPlaceActionsPanel } from "../../src/components/GmbPlaceActionsPanel";
+import { GmbVerificationPanel } from "../../src/components/GmbVerificationPanel";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 
@@ -381,6 +383,17 @@ export default function GmbLocationsPage() {
             </div>
           ))}
         </div>
+
+        {items.length > 0 && (
+          <>
+            <GmbVerificationPanel
+              locations={items.map((l) => ({ id: l.id, name: l.name }))}
+            />
+            <GmbPlaceActionsPanel
+              locations={items.map((l) => ({ id: l.id, name: l.name }))}
+            />
+          </>
+        )}
       </div>
     </DashboardShell>
   );
