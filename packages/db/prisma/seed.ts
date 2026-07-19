@@ -223,6 +223,22 @@ const PRODUCT_CATALOG: Array<{
     sortOrder: 82,
   },
   {
+    // The GMB / Local SEO suite. It is the one major capability that shipped
+    // without a catalog entry, so it was implicitly on for everyone and could
+    // not be sold, limited, or resold. Registering it makes it a first-class
+    // SKU: SuperAdmin can price and gate it, partners can resell it via
+    // PartnerProductAccess, and a customer can be sold Local SEO on its own.
+    key: "local_seo",
+    name: "Local SEO (GMB)",
+    category: ProductCategory.MARKETING,
+    description:
+      "Google Business Profile suite: locations, reviews and Q&A, posts and content, rank tracking, citations, insights and reports.",
+    routeHref: "/gmb-dashboard",
+    featureKey: "localSeo",
+    icon: "map-pin",
+    sortOrder: 83,
+  },
+  {
     key: "commerce",
     name: "WhatsApp Commerce",
     category: ProductCategory.CORE,

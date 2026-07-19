@@ -343,18 +343,23 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
   {
     label: "Local SEO (GMB)",
     items: [
-      { href: "/gmb-dashboard", label: "Home", icon: LayoutGrid, roles: BUSINESS_ROLES },
-      { href: "/gmb-reputation", label: "Reputation", icon: Star, roles: BUSINESS_ROLES },
-      { href: "/gmb-ranking", label: "Rankings", icon: Globe, roles: BUSINESS_ROLES },
+      // Every item that calls /api/v1/gmb carries product: "local_seo" so the
+      // nav matches what the API will actually answer. AI Visibility, Store
+      // locator and Managed are deliberately NOT tagged — they hit different
+      // APIs and keep working when Local SEO isn't sold. (An empty section is
+      // dropped by filterSections, so turning the product off hides the group.)
+      { href: "/gmb-dashboard", label: "Home", icon: LayoutGrid, roles: BUSINESS_ROLES, product: "local_seo" },
+      { href: "/gmb-reputation", label: "Reputation", icon: Star, roles: BUSINESS_ROLES, product: "local_seo" },
+      { href: "/gmb-ranking", label: "Rankings", icon: Globe, roles: BUSINESS_ROLES, product: "local_seo" },
       { href: "/ai-visibility", label: "AI Visibility", icon: Sparkles, roles: BUSINESS_ROLES, feature: "aiStudio" },
       // Content hub = GBP posts + the AI authoring tools (Descriptions/Images/Advisor) linked from that page.
-      { href: "/gmb", label: "Content", icon: Calendar, roles: BUSINESS_ROLES, activeRoutes: ["/gmb", "/gmb-descriptions", "/gmb-images", "/gmb-advisor"] },
-      { href: "/gmb-insights", label: "Insights", icon: BarChart3, roles: BUSINESS_ROLES },
-      { href: "/gmb-reports", label: "Reports", icon: FileText, roles: BUSINESS_ROLES },
-      { href: "/gmb-citations", label: "Citations", icon: MapPin, roles: BUSINESS_ROLES },
+      { href: "/gmb", label: "Content", icon: Calendar, roles: BUSINESS_ROLES, product: "local_seo", activeRoutes: ["/gmb", "/gmb-descriptions", "/gmb-images", "/gmb-advisor"] },
+      { href: "/gmb-insights", label: "Insights", icon: BarChart3, roles: BUSINESS_ROLES, product: "local_seo" },
+      { href: "/gmb-reports", label: "Reports", icon: FileText, roles: BUSINESS_ROLES, product: "local_seo" },
+      { href: "/gmb-citations", label: "Citations", icon: MapPin, roles: BUSINESS_ROLES, product: "local_seo" },
       { href: "/store-locator", label: "Store locator", icon: MapPin, roles: BUSINESS_ROLES },
       { href: "/managed-services", label: "Managed", icon: Zap, roles: BUSINESS_ROLES },
-      { href: "/gmb-locations", label: "Profile", icon: Building2, roles: BUSINESS_ROLES },
+      { href: "/gmb-locations", label: "Profile", icon: Building2, roles: BUSINESS_ROLES, product: "local_seo" },
     ],
   },
   {

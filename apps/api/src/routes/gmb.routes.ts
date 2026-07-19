@@ -174,14 +174,26 @@ import { listGmbAiCosts } from "../services/billing.service";
 import { getReportSchedule, setReportSchedule } from "../services/gmbReportScheduler.service";
 import { sendWhatsAppText } from "../services/whatsapp.service";
 import { assertCanSend, recordSend } from "../services/sendThrottle.service";
+import { requireProduct } from "../services/productAccess.service";
 import { assertCanAffordMessage, debitMessage } from "../services/billing.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 
 // GMB AI Manager routes (Complete Planning PDF §2.19). Tenant-scoped post
 // drafting + scheduling, gated by GMB_MANAGE. Mutations audited.
+//
+// Also gated on the `local_seo` product entitlement, so Local SEO can be sold
+// as its own SKU: SuperAdmin can disable it globally or per customer, and a
+// partner's customer only gets it when the partner has been granted it.
+// RBAC answers "may this user?"; the product answers "was this sold?" — both
+// must pass.
 
 const router = Router();
-router.use(requireAuth, requireTenantScope, requirePermission(Permissions.GMB_MANAGE));
+router.use(
+  requireAuth,
+  requireTenantScope,
+  requirePermission(Permissions.GMB_MANAGE),
+  requireProduct("local_seo"),
+);
 
 // Schema self-check: probes every GMB table so un-applied migrations (DB behind
 // the shipped Prisma client) surface as a clear per-table report instead of

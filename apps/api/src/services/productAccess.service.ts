@@ -1,5 +1,7 @@
 import { prisma, ProductAccessSource, TenantStatus, TenantType } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import type { NextFunction, Response } from "express";
+import type { RequestWithAuth } from "../middleware/auth";
 
 export interface ResolvedProductAccess {
   id: string;
@@ -325,4 +327,43 @@ export async function assertPartnerCanGrantProduct(
     );
   }
   return { product, partnerAccess: access };
+}
+
+/**
+ * Express guard: the tenant must be entitled to `productKey`.
+ *
+ * The Product catalog + PartnerProductAccess/CustomerProductAccess models
+ * shipped without any route ever enforcing them, so a product could be
+ * "disabled" for a customer and its API still answered. This is the
+ * enforcement point, and it honours the full chain resolved by
+ * `resolveProductAccessForTenantContext`: global kill-switch -> partner
+ * entitlement (child customers must be granted it) -> customer override ->
+ * legacy feature flag.
+ *
+ * Mirrors `requireFeature`'s shape so the two compose on the same router.
+ * A missing product resolves to 404 (catalog not seeded) rather than 403,
+ * which distinguishes "not deployed" from "not sold to you".
+ */
+export function requireProduct(productKey: string) {
+  return async (
+    req: RequestWithAuth,
+    _res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    if (!req.tenantId) {
+      return next(
+        new ApiError(
+          ErrorCodes.MULTI_TENANT_VIOLATION,
+          400,
+          "Tenant scope required.",
+        ),
+      );
+    }
+    try {
+      await assertProductEnabled(req.tenantId, productKey);
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
 }
