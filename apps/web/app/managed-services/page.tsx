@@ -167,7 +167,7 @@ export default function ManagedServicesPage() {
           <h2 className="mb-2 text-base font-semibold text-slate-950">Service packages</h2>
           <form onSubmit={createPackage} className="mb-3 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
             <div className="grid grid-cols-2 gap-3">
-              <input value={key} onChange={(e) => setKey(e.target.value)} required placeholder="key (gmb-management)" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              <input value={key} onChange={(e) => setKey(e.target.value)} required placeholder="key (whatsapp-management)" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
               <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Name" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
               <input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Price" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
               <select value={interval} onChange={(e) => setInterval(e.target.value)} className="rounded-md border border-slate-300 px-2 py-2 text-sm">

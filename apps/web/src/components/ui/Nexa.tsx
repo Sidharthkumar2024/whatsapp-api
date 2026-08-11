@@ -55,7 +55,7 @@ export function NxPageHeader({
   actions,
   className,
 }: {
-  /** Small breadcrumb-style label above the title (e.g. "GMB Suite · Reputation"). */
+  /** Small breadcrumb-style label above the title (e.g. "Inbox · Contacts"). */
   kicker?: string;
   title: string;
   subtitle?: string;

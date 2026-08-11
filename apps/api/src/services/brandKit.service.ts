@@ -2,8 +2,8 @@ import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 // =====================================================================
-// Brand kit — the logo / phone / website / colors used to compose branded GMB
-// post designs. One kit per tenant. Pure helpers (palette presets, hex
+// Brand kit — the logo / phone / website / colors used to compose branded
+// content designs. One kit per tenant. Pure helpers (palette presets, hex
 // validation, design-spec builder) are shared by the live preview contract and
 // the server-side rasterizer that hosts the post's final mediaUrl.
 // =====================================================================

@@ -25,10 +25,6 @@ export const QueueNames = {
   PLATFORM_MONITOR: "platform-monitor",
   DOMAIN_HEALTH: "domain-health",
   ANALYTICS_REPORTS: "analytics-reports",
-  GMB_POST_PUBLISHER: "gmb-post-publisher",
-  GMB_REPORT_SCHEDULE: "gmb-report-schedule",
-  GMB_AUTOPILOT: "gmb-autopilot",
-  GMB_AUTO_SYNC: "gmb-auto-sync",
   TEMPLATE_STATUS_SYNC: "template-status-sync",
   SOCIAL_PUBLISH: "social-publish",
   SEARCH_INDEX: "search-index",
@@ -68,10 +64,6 @@ interface WebhookDeliveryData {
 export type WebhookJobData = WebhookDeliveryData;
 
 export type WabaTokenExpiryJobData = { kind: "scan" };
-export type GmbPostPublisherJobData = { kind: "sweep" };
-export type GmbReportScheduleJobData = { kind: "sweep" };
-export type GmbAutopilotJobData = { kind: "sweep" };
-export type GmbAutoSyncJobData = { kind: "sweep" };
 export type TemplateStatusSyncJobData = { kind: "sweep" };
 export type KnowledgeBaseEmbeddingJobData =
   | { tenantId: string; entryId: string }
@@ -146,21 +138,6 @@ export function getWabaTokenExpiryQueue(): Queue<WabaTokenExpiryJobData> {
   return makeQueue<WabaTokenExpiryJobData>(QueueNames.WABA_TOKEN_EXPIRY);
 }
 
-export function getGmbPostPublisherQueue(): Queue<GmbPostPublisherJobData> {
-  return makeQueue<GmbPostPublisherJobData>(QueueNames.GMB_POST_PUBLISHER);
-}
-
-export function getGmbAutopilotQueue(): Queue<GmbAutopilotJobData> {
-  return makeQueue<GmbAutopilotJobData>(QueueNames.GMB_AUTOPILOT);
-}
-
-export function getGmbAutoSyncQueue(): Queue<GmbAutoSyncJobData> {
-  return makeQueue<GmbAutoSyncJobData>(QueueNames.GMB_AUTO_SYNC);
-}
-
-export function getGmbReportScheduleQueue(): Queue<GmbReportScheduleJobData> {
-  return makeQueue<GmbReportScheduleJobData>(QueueNames.GMB_REPORT_SCHEDULE);
-}
 
 export function getTemplateStatusSyncQueue(): Queue<TemplateStatusSyncJobData> {
   return makeQueue<TemplateStatusSyncJobData>(QueueNames.TEMPLATE_STATUS_SYNC);

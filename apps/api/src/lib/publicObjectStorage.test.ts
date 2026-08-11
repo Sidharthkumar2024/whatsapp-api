@@ -50,7 +50,7 @@ describe("putPublicObject", () => {
       }),
     };
     const body = Buffer.from("png-bytes");
-    const key = "gmb-posts/tenant-1/post-1/abc.png";
+    const key = "media/tenant-1/post-1/abc.png";
 
     await expect(
       putPublicObject({ key, body, contentType: "image/png" }, { config: CONFIG, client }),
@@ -69,6 +69,6 @@ describe("putPublicObject", () => {
   });
 
   it("rejects traversal-like object keys", () => {
-    expect(() => publicObjectUrl(CONFIG, "gmb-posts/../secret.png")).toThrow(/Invalid/);
+    expect(() => publicObjectUrl(CONFIG, "media/../secret.png")).toThrow(/Invalid/);
   });
 });

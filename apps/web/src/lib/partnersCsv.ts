@@ -6,7 +6,6 @@ export interface PartnerCsvRow {
   type: string;
   walletBalance: number;
   totalOrgs: number;
-  gmbOrgs: number;
 }
 
 // RFC-4180-ish: quote a cell if it contains a comma, quote or newline; double
@@ -16,13 +15,13 @@ function cell(value: string | number): string {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export const PARTNER_CSV_HEADERS = ["Partner Name", "Type", "Wallet Balance", "Total Orgs", "GMB Orgs"];
+export const PARTNER_CSV_HEADERS = ["Partner Name", "Type", "Wallet Balance", "Total Orgs"];
 
 /** Build a CSV string (header + one row per partner). */
 export function partnersToCsv(rows: PartnerCsvRow[]): string {
   const lines = [PARTNER_CSV_HEADERS.join(",")];
   for (const r of rows) {
-    lines.push([cell(r.name), cell(r.type), cell(r.walletBalance), cell(r.totalOrgs), cell(r.gmbOrgs)].join(","));
+    lines.push([cell(r.name), cell(r.type), cell(r.walletBalance), cell(r.totalOrgs)].join(","));
   }
   return lines.join("\n");
 }

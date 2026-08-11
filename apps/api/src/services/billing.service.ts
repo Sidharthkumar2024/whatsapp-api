@@ -9,7 +9,7 @@ import {
   WalletType,
 } from "@nexaflow/shared";
 import { adjustWalletIdempotent, ensureWallet } from "./wallet.service";
-import { resolveCost, KNOWN_CREDIT_ACTIONS } from "./creditRule.service";
+import { resolveCost } from "./creditRule.service";
 
 /**
  * Per-message + per-AI-call billing hooks.
@@ -78,15 +78,7 @@ export function getAiCostCredits(feature?: string): number {
 // Maps internal AI feature keys → SuperAdmin Credit Engine catalog actions, so
 // the per-action costs configured at /credit-rules actually apply to charging.
 // Unmapped features fall through to the env/default cost (getAiCostCredits).
-export const AI_FEATURE_ACTION: Record<string, string> = {
-  gmb_review_reply: "ai.review_reply",
-  gmb_post_caption: "ai.post",
-  gmb_keyword_finder: "ai.keyword_ideas",
-  gmb_description_optimizer: "ai.description",
-  gmb_ranking_advisor: "ai.ranking_advice",
-  gmb_report: "ai.report",
-  gmb_image_generation: "ai.image",
-};
+export const AI_FEATURE_ACTION: Record<string, string> = {};
 
 // Short-lived cache of active credit rules so per-call cost lookups don't hit
 // the DB every time. The afford-check and the debit happen seconds apart in one
@@ -124,26 +116,6 @@ export async function resolveAiCostCredits(feature?: string): Promise<number> {
     }
   }
   return getAiCostCredits(feature);
-}
-
-/**
- * The current per-action credit cost of each GMB AI feature, for customer-
- * facing "this costs N credits" hints. Labels come from the Credit Engine
- * catalog so admin renames flow through. When billing is disabled, costs are
- * effectively 0 (nothing is charged).
- */
-export async function listGmbAiCosts(): Promise<{ feature: string; label: string; credits: number }[]> {
-  const labelByAction = new Map(KNOWN_CREDIT_ACTIONS.map((a) => [a.action, a.label]));
-  const charging = billingEnabled();
-  const out: { feature: string; label: string; credits: number }[] = [];
-  for (const [feature, action] of Object.entries(AI_FEATURE_ACTION)) {
-    out.push({
-      feature,
-      label: labelByAction.get(action) ?? action,
-      credits: charging ? await resolveAiCostCredits(feature) : 0,
-    });
-  }
-  return out;
 }
 
 /**

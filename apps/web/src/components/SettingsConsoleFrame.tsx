@@ -31,7 +31,6 @@ export const ADMIN_SETTINGS_NAV: SettingsNavItem[] = [
   { key: "ai", label: "AI Settings", href: "/ai-routing" },
   { key: "auth", label: "Authentication Rules", href: "/security" },
   { key: "files", label: "File Manager", href: "/cms" },
-  { key: "google", label: "Google Analytics", href: "/google-monitor" },
   { key: "marketplace", label: "Marketplace", href: "/products" },
   { key: "static", label: "Static pages", href: "/cms" },
   { key: "affiliate", label: "Affiliate", href: "/partner-overview" },

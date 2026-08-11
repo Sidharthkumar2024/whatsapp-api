@@ -72,7 +72,7 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
         "Campaign scheduling and template manager",
         "No-code chatbot builder and basic workflows",
         "10 landing pages with custom domain",
-        "200 AI replies, 30 content generations, 20 GMB posts, 20 images / month",
+        "200 AI replies, 30 content generations, 20 images / month",
         "Shopify/WooCommerce basic and Google Sheets integration",
       ];
     case "ENTERPRISE":
@@ -84,7 +84,7 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
         "25 landing pages with custom domain",
         "AI agents and AI website edit option",
         "1,000 AI replies, 100 content generations, 50 images / month",
-        "GMB Growth, AI review replies, Meta Ads and Google Ads assistants",
+        "AI review replies, Meta Ads and Google Ads assistants",
         "API/webhook connector, Developer Hub basic, and priority support",
       ];
     case "CUSTOM":

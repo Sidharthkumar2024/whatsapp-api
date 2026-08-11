@@ -20,15 +20,6 @@ import {
   previewTemplate,
   updateTemplate,
 } from "../services/aiPromptTemplate.service";
-import {
-  GMB_PROMPT_KEYS,
-  type GmbPromptKey,
-  listPromptSeeds,
-  listSampleVars,
-  promptCoverage,
-  resolveFeaturePrompt,
-  sampleVarsFor,
-} from "../services/gmbAiPrompts.service";
 
 const router = Router();
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
@@ -95,47 +86,6 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
       ...extractRequestMeta(req),
     });
     res.status(201).json({ success: true, data: template });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// Suggested starter prompt templates the admin can adopt per AI feature.
-router.get("/seeds", async (_req: RequestWithAuth, res: Response) => {
-  res.json({ success: true, data: listPromptSeeds() });
-});
-
-// Prompt coverage per GMB AI feature: admin-curated template vs built-in seed.
-router.get("/coverage", async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
-  try {
-    const active = await listTemplates({ activeOnly: true });
-    res.json({ success: true, data: promptCoverage(active.map((t) => t.key)) });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// Realistic sample variables per GMB feature, for one-click template preview.
-router.get("/sample-vars", async (_req: RequestWithAuth, res: Response) => {
-  res.json({ success: true, data: listSampleVars() });
-});
-
-const gmbKeyValues = Object.values(GMB_PROMPT_KEYS) as [string, ...string[]];
-const resolveSchema = z.object({
-  key: z.enum(gmbKeyValues),
-  variables: z.record(z.union([z.string(), z.number()])).optional(),
-});
-
-// Resolve the *live* prompt a GMB AI feature would use right now: the active
-// admin template if one is configured, else the built-in seed — rendered with
-// the supplied variables (or the feature's sample vars). Lets Super Admin verify
-// exactly what each feature will send, the same path the runtime takes.
-router.post("/resolve", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
-  try {
-    const { key, variables } = resolveSchema.parse(req.body ?? {});
-    const featureKey = key as GmbPromptKey;
-    const vars = variables ?? sampleVarsFor(featureKey);
-    res.json({ success: true, data: await resolveFeaturePrompt(featureKey, vars) });
   } catch (err) {
     next(err);
   }

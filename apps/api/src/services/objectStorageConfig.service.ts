@@ -8,7 +8,7 @@ import {
 
 // =====================================================================
 // SuperAdmin "Object Storage — S3/R2 Configuration". A single platform-level
-// row holds the public-asset bucket used to host branded GMB post images. The
+// row holds the public-asset bucket used to host public media/images. The
 // secret access key is envelope-encrypted at rest and never returned raw. A
 // sync in-memory cache lets the storage lib prefer these values (when enabled +
 // complete) over environment variables — registered as the lib's resolver so

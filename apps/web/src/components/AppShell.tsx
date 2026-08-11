@@ -338,28 +338,8 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: BUSINESS_ROLES,
         activeRoutes: ["/ai-usage"],
       },
-    ],
-  },
-  {
-    label: "Local SEO (GMB)",
-    items: [
-      // Every item that calls /api/v1/gmb carries product: "local_seo" so the
-      // nav matches what the API will actually answer. AI Visibility, Store
-      // locator and Managed are deliberately NOT tagged — they hit different
-      // APIs and keep working when Local SEO isn't sold. (An empty section is
-      // dropped by filterSections, so turning the product off hides the group.)
-      { href: "/gmb-dashboard", label: "Home", icon: LayoutGrid, roles: BUSINESS_ROLES, product: "local_seo" },
-      { href: "/gmb-reputation", label: "Reputation", icon: Star, roles: BUSINESS_ROLES, product: "local_seo" },
-      { href: "/gmb-ranking", label: "Rankings", icon: Globe, roles: BUSINESS_ROLES, product: "local_seo" },
       { href: "/ai-visibility", label: "AI Visibility", icon: Sparkles, roles: BUSINESS_ROLES, feature: "aiStudio" },
-      // Content hub = GBP posts + the AI authoring tools (Descriptions/Images/Advisor) linked from that page.
-      { href: "/gmb", label: "Content", icon: Calendar, roles: BUSINESS_ROLES, product: "local_seo", activeRoutes: ["/gmb", "/gmb-descriptions", "/gmb-images", "/gmb-advisor"] },
-      { href: "/gmb-insights", label: "Insights", icon: BarChart3, roles: BUSINESS_ROLES, product: "local_seo" },
-      { href: "/gmb-reports", label: "Reports", icon: FileText, roles: BUSINESS_ROLES, product: "local_seo" },
-      { href: "/gmb-citations", label: "Citations", icon: MapPin, roles: BUSINESS_ROLES, product: "local_seo" },
-      { href: "/store-locator", label: "Store locator", icon: MapPin, roles: BUSINESS_ROLES },
       { href: "/managed-services", label: "Managed", icon: Zap, roles: BUSINESS_ROLES },
-      { href: "/gmb-locations", label: "Profile", icon: Building2, roles: BUSINESS_ROLES, product: "local_seo" },
     ],
   },
   {
@@ -635,7 +615,6 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       { href: "/ai-template-categories", label: "AI Categories", icon: ClipboardList, roles: ["SUPER_ADMIN"] },
       { href: "/ai-routing", label: "AI Routing", icon: Workflow, roles: ["SUPER_ADMIN"] },
       { href: "/credit-rules", label: "Credit Engine", icon: Coins, roles: ["SUPER_ADMIN"] },
-      { href: "/google-monitor", label: "Google API Monitor", icon: Plug, roles: ["SUPER_ADMIN"] },
       { href: "/secret-vault", label: "API Keys", icon: Settings, roles: ["SUPER_ADMIN"] },
       { href: "/google-config", label: "Google API Config", icon: Globe, roles: ["SUPER_ADMIN"] },
       { href: "/storage-config", label: "Object Storage (S3/R2)", icon: Settings, roles: ["SUPER_ADMIN"] },
@@ -1335,12 +1314,6 @@ export function AppShell({
   const flatItems = sections.flatMap((section) => section.items);
   const title = t(navKey(pageTitleFromPath(pathname, sections)));
   const activeHref = activeHrefFromPath(pathname, sections);
-  // The GMB routes render as the purple "GMB Suite" sub-workspace (its own
-  // Adgrowly mockup) — a distinct theme scoped to the content region.
-  const isGmbSuite =
-    pathname.startsWith("/gmb") ||
-    pathname.startsWith("/store-locator") ||
-    pathname.startsWith("/managed-services");
   const bottomItems = BOTTOM_NAV_ITEMS.map((href) =>
     flatItems.find((item) => item.href === href),
   ).filter(Boolean) as AppNavItem[];
@@ -1515,9 +1488,7 @@ export function AppShell({
         <main
           className={cn(
             "ag-content px-4 pb-28 pt-5 sm:px-6 lg:px-8 md:pb-8",
-            isGmbSuite
-              ? "gmb-suite min-h-[calc(100vh-4rem)] w-full"
-              : "mx-auto max-w-7xl",
+            "mx-auto max-w-7xl",
           )}
         >
           {children}

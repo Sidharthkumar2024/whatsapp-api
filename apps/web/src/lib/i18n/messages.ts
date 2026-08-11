@@ -161,7 +161,6 @@ const en: Dict = {
   "nav.credit_engine": "Credit Engine",
   "nav.google_api_monitor": "Google API Monitor",
   "nav.managed_services": "Managed Services",
-  "nav.local_seo_gmb": "Local SEO (GMB)",
   "nav.home": "Home",
   "nav.reputation": "Reputation",
   "nav.rankings": "Rankings",

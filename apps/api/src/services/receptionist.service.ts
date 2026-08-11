@@ -25,7 +25,7 @@ export interface ReceptionistConfig {
   reviewRequest: boolean;
   /** Hours after a visit before the review request goes out. */
   reviewDelayHours: number;
-  /** The GMB review link inserted into the review-request message. */
+  /** The Google review link inserted into the review-request message. */
   reviewLink: string | null;
   /** Optional greeting the agent opens with. */
   greeting: string | null;

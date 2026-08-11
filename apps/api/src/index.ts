@@ -65,7 +65,6 @@ import proposalRoutes from "./routes/proposal.routes";
 import publicProposalRoutes from "./routes/public-proposals.routes";
 import publicLandingRoutes from "./routes/public-landing.routes";
 import publicCmsRoutes from "./routes/public-cms.routes";
-import publicStoreLocatorRoutes from "./routes/public-store-locator.routes";
 import publicWebchatRoutes from "./routes/public-webchat.routes";
 import retentionRoutes from "./routes/retention.routes";
 import auditLogsRoutes from "./routes/audit-logs.routes";
@@ -118,7 +117,6 @@ import adminCurrenciesRoutes from "./routes/admin-currencies.routes";
 import adminCmsRoutes from "./routes/admin-cms.routes";
 import adminManagedServicesRoutes from "./routes/admin-managed-services.routes";
 import adminCreditRulesRoutes from "./routes/admin-credit-rules.routes";
-import adminGoogleMonitorRoutes from "./routes/admin-google-monitor.routes";
 import adminAiPromptsRoutes from "./routes/admin-ai-prompts.routes";
 import adminLanguagesRoutes from "./routes/admin-languages.routes";
 import adminPartnerOverviewRoutes from "./routes/admin-partner-overview.routes";
@@ -144,7 +142,6 @@ import secretVaultRoutes from "./routes/secret-vault.routes";
 import aiProvidersRoutes from "./routes/ai-providers.routes";
 import twoFactorRoutes from "./routes/two-factor.routes";
 import landingPagesRoutes from "./routes/landing-pages.routes";
-import gmbRoutes from "./routes/gmb.routes";
 import integrationsRoutes from "./routes/integrations.routes";
 import callingRoutes from "./routes/calling.routes";
 import cdpRoutes from "./routes/cdp.routes";
@@ -174,22 +171,6 @@ import {
   startWabaTokenExpiryWorker,
   stopWabaTokenExpiryWorker,
 } from "./services/wabaTokenExpiry.service";
-import {
-  startGmbPostPublisherWorker,
-  stopGmbPostPublisherWorker,
-} from "./services/gmbPostPublisher.service";
-import {
-  startGmbReportScheduleWorker,
-  stopGmbReportScheduleWorker,
-} from "./services/gmbReportScheduler.service";
-import {
-  startGmbAutoSyncWorker,
-  stopGmbAutoSyncWorker,
-} from "./services/gmbAutoSync.service";
-import {
-  startGmbAutopilotWorker,
-  stopGmbAutopilotWorker,
-} from "./services/gmbAutopilotScheduler.service";
 import {
   startSearchIndexWorker,
   stopSearchIndexWorker,
@@ -484,7 +465,6 @@ app.use("/api/v1/admin/currencies", adminCurrenciesRoutes);
 app.use("/api/v1/admin/cms", adminCmsRoutes);
 app.use("/api/v1/admin/managed-services", adminManagedServicesRoutes);
 app.use("/api/v1/admin/credit-rules", adminCreditRulesRoutes);
-app.use("/api/v1/admin/google-monitor", adminGoogleMonitorRoutes);
 app.use("/api/v1/admin/currency-rates", adminCurrencyRatesRoutes);
 app.use("/api/v1/admin/ai-prompts", adminAiPromptsRoutes);
 app.use("/api/v1/admin/partner-overview", adminPartnerOverviewRoutes);
@@ -495,8 +475,8 @@ app.use("/api/v1/admin/google-login-config", adminGoogleLoginRoutes);
 app.use("/api/v1/admin/smtp-config", adminSmtpRoutes);
 app.use("/api/v1/admin/ai-template-categories", adminAiTemplateCategoriesRoutes);
 app.use("/api/v1/admin/ai-routing", adminAiRoutingRoutes);
-// Best-effort: warm the Google OAuth config cache so gmbGoogle prefers stored
-// creds over env. Never blocks startup (falls back to env on failure).
+// Best-effort: warm the Google OAuth config cache so Google integrations prefer
+// stored creds over env. Never blocks startup (falls back to env on failure).
 void primeGoogleOAuthCache();
 // Register the storage resolver first (so uploads prefer DB config even before
 // the async prime finishes), then warm the cache from the DB.
@@ -514,7 +494,6 @@ app.use("/api/v1/secret-vault", secretVaultRoutes);
 app.use("/api/v1/ai-providers", aiProvidersRoutes);
 app.use("/api/v1/2fa", twoFactorRoutes);
 app.use("/api/v1/landing-pages", landingPagesRoutes);
-app.use("/api/v1/gmb", gmbRoutes);
 app.use("/api/v1/integrations", integrationsRoutes);
 app.use("/api/v1/calling", callingRoutes);
 app.use("/api/v1/cdp", cdpRoutes);
@@ -523,18 +502,6 @@ app.use("/api/v1/partner/demo", demoRoutes);
 app.use("/api/v1/partner/proposals", proposalRoutes);
 app.use("/api/v1/public/landing", publicLandingRoutes);
 app.use("/api/v1/public/cms", publicCmsRoutes);
-// Public store locator (T-037) — unauthenticated directory of a tenant's
-// live locations; rate-limited per IP so it can't be scraped in bulk.
-const storeLocatorLimiter = redisRateLimit({
-  name: "public-store-locator",
-  windowMs: 60 * 1000,
-  max: 120,
-});
-app.use(
-  "/api/v1/public/store-locator",
-  storeLocatorLimiter,
-  publicStoreLocatorRoutes,
-);
 // Public web-chat channel (T-042) — unauthenticated widget in/poll; rate
 // limited per IP so a widget can't flood the inbox.
 const webchatLimiter = redisRateLimit({
@@ -630,10 +597,6 @@ async function startWorkers(): Promise<void> {
   startContactRetentionWorker();
   await startDomainHealthWorker();
   await startAnalyticsReportWorker();
-  await startGmbPostPublisherWorker();
-  await startGmbReportScheduleWorker();
-  await startGmbAutoSyncWorker();
-  await startGmbAutopilotWorker();
   await startSearchIndexWorker();
   await startDemoExpiryWorker();
   await startAiVisibilityWorker();
@@ -663,10 +626,6 @@ function stopWorkers(): void {
   stopContactRetentionWorker();
   stopDomainHealthWorker();
   stopAnalyticsReportWorker();
-  stopGmbPostPublisherWorker();
-  stopGmbReportScheduleWorker();
-  stopGmbAutoSyncWorker();
-  stopGmbAutopilotWorker();
   stopSearchIndexWorker();
   stopDemoExpiryWorker();
   stopAiVisibilityWorker();

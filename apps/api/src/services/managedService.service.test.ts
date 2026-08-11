@@ -43,20 +43,20 @@ describe("toSafePackage", () => {
   it("exposes catalog fields including deliverables and price", () => {
     const pkg = toSafePackage({
       id: "p1",
-      key: "gmb-management",
-      name: "Monthly GMB Management",
+      key: "whatsapp-management",
+      name: "Monthly WhatsApp Management",
       description: "Done-for-you",
-      category: "GMB",
+      category: "WHATSAPP",
       priceCents: 9900,
       currency: "USD",
       interval: ManagedServiceInterval.MONTHLY,
-      deliverables: ["4 posts", "review replies"],
+      deliverables: ["4 broadcasts", "auto-replies"],
       isActive: true,
       sortOrder: 1,
       createdAt: new Date("2026-06-01"),
       updatedAt: new Date("2026-06-01"),
     });
-    expect(pkg.key).toBe("gmb-management");
+    expect(pkg.key).toBe("whatsapp-management");
     expect(pkg.priceCents).toBe(9900);
     expect(pkg.deliverables).toEqual(["4 posts", "review replies"]);
   });

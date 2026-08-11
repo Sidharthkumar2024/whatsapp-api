@@ -113,7 +113,7 @@ export default function PlatformSettingsPage() {
         <section className="rounded-lg border border-slate-200 bg-white p-5">
           <h2 className="text-sm font-semibold text-slate-900">Domain</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Used in email links, the web-chat/store-locator embeds, and webhook
+            Used in email links, the web-chat embed, and webhook
             URLs. Currently serving:{" "}
             <span className="font-mono">{data?.effective.webUrl}</span>.
           </p>

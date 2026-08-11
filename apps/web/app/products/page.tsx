@@ -333,7 +333,7 @@ export default function ProductsAdminPage() {
                       key: event.target.value,
                     }))
                   }
-                  placeholder="gmb_manager"
+                  placeholder="whatsapp_manager"
                   className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
@@ -347,7 +347,7 @@ export default function ProductsAdminPage() {
                       name: event.target.value,
                     }))
                   }
-                  placeholder="GMB AI Manager"
+                  placeholder="WhatsApp AI Manager"
                   className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
@@ -380,7 +380,7 @@ export default function ProductsAdminPage() {
                       routeHref: event.target.value,
                     }))
                   }
-                  placeholder="/gmb"
+                  placeholder="/inbox"
                   className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>

@@ -8,18 +8,18 @@ describe("partnersToCsv", () => {
 
   it("emits one line per partner with numbers passed through", () => {
     const csv = partnersToCsv([
-      { name: "Acme", type: "Reseller (A)", walletBalance: 4200, totalOrgs: 3, gmbOrgs: 2 },
+      { name: "Acme", type: "Reseller (A)", walletBalance: 4200, totalOrgs: 3 },
     ]);
     expect(csv.split("\n")).toEqual([
-      "Partner Name,Type,Wallet Balance,Total Orgs,GMB Orgs",
-      "Acme,Reseller (A),4200,3,2",
+      "Partner Name,Type,Wallet Balance,Total Orgs",
+      "Acme,Reseller (A),4200,3",
     ]);
   });
 
   it("quotes cells containing commas and escapes embedded quotes", () => {
     const csv = partnersToCsv([
-      { name: 'Smith, Jones & Co "Agency"', type: "Hybrid (C)", walletBalance: 0, totalOrgs: 0, gmbOrgs: 0 },
+      { name: 'Smith, Jones & Co "Agency"', type: "Hybrid (C)", walletBalance: 0, totalOrgs: 0 },
     ]);
-    expect(csv.split("\n")[1]).toBe('"Smith, Jones & Co ""Agency""",Hybrid (C),0,0,0');
+    expect(csv.split("\n")[1]).toBe('"Smith, Jones & Co ""Agency""",Hybrid (C),0,0');
   });
 });

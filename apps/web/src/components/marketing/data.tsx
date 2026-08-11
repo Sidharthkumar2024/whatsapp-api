@@ -219,7 +219,7 @@ export const fallbackPlans = [
       "5 WhatsApp numbers",
       "50,000 contacts",
       "AI agents and workflow builder",
-      "GMB Growth and AI review replies",
+      "AI review replies and content generation",
       "Meta Ads and Google Ads assistants",
       "API/webhook connector and priority support",
     ],

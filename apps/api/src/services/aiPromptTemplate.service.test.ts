@@ -46,10 +46,10 @@ describe("toSafeTemplate", () => {
   it("exposes template fields but omits updatedByUserId", () => {
     const safe = toSafeTemplate({
       id: "p1",
-      key: "gmb.review_reply",
-      name: "GMB review reply",
+      key: "whatsapp.reply_suggestion",
+      name: "WhatsApp reply suggestion",
       description: null,
-      category: "GMB",
+      category: "WHATSAPP",
       template: "Hi {{author}}",
       variables: ["author"],
       model: "gpt-4o-mini",
@@ -59,7 +59,7 @@ describe("toSafeTemplate", () => {
       createdAt: new Date("2026-06-01"),
       updatedAt: new Date("2026-06-02"),
     });
-    expect(safe.key).toBe("gmb.review_reply");
+    expect(safe.key).toBe("whatsapp.reply_suggestion");
     expect(safe.version).toBe(3);
     expect(safe.variables).toEqual(["author"]);
     expect((safe as Record<string, unknown>).updatedByUserId).toBeUndefined();

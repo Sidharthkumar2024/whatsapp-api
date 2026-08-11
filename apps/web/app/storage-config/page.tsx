@@ -1,7 +1,7 @@
 "use client";
 
 // SuperAdmin — Object Storage (S3/R2) Configuration. Stores the platform's
-// public-asset bucket used to host branded GMB post images. The secret access
+// public-asset bucket used to host public media/images. The secret access
 // key is write-only: GET returns last4 only; leave the field blank to keep the
 // existing secret. Backed by GET/PUT /api/v1/admin/storage-config.
 

@@ -2,7 +2,7 @@
 // SuperAdmin "Object Storage — S3/R2 Configuration". GET returns the safe
 // config (no raw secret); PUT upserts it. The secret access key is encrypted by
 // the service; only enable/hasSecret/usable flags are audited. SUPER_ADMIN only.
-// Powers branded GMB post image hosting without touching env vars.
+// Powers public media/image hosting without touching env vars.
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";

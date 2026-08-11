@@ -7,7 +7,7 @@ import { storeRefreshToken } from "../lib/redis";
 
 // =====================================================================
 // "Sign in with Google" (SSO login) — SuperAdmin-managed and independent
-// of the GMB GoogleOAuthConfig. The platform's Google OAuth client
+// of any other Google OAuth config. The platform's Google OAuth client
 // id/secret are stored here (secret envelope-encrypted); login uses fixed
 // scopes (openid email profile). State is HMAC-signed for CSRF; logins are
 // link-only (the email must already match an existing user).

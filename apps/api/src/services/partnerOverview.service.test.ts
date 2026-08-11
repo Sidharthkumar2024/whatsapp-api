@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { summarizePartner, summarizePartners } from "./partnerOverview.service";
 
 describe("summarizePartner", () => {
-  it("uses the PARTNER_CREDIT wallet balance and counts orgs + GMB-active orgs", () => {
+  it("uses the PARTNER_CREDIT wallet balance and counts orgs", () => {
     const row = summarizePartner({
       id: "p1",
       name: "Acme Agency",
@@ -11,7 +11,7 @@ describe("summarizePartner", () => {
         { type: "AI_CREDIT", balanceCredits: 999 },
         { type: "PARTNER_CREDIT", balanceCredits: 4200 },
       ],
-      children: [{ gmbLocations: 3 }, { gmbLocations: 0 }, { gmbLocations: 1 }],
+      children: [{}, {}, {}],
     });
     expect(row).toEqual({
       id: "p1",
@@ -19,7 +19,6 @@ describe("summarizePartner", () => {
       type: "RESELLER",
       walletBalance: 4200, // PARTNER_CREDIT, not the AI_CREDIT 999
       totalOrgs: 3,
-      gmbOrgs: 2, // two children have >0 locations
     });
   });
 
@@ -33,7 +32,6 @@ describe("summarizePartner", () => {
     });
     expect(row.walletBalance).toBe(0);
     expect(row.totalOrgs).toBe(0);
-    expect(row.gmbOrgs).toBe(0);
   });
 });
 

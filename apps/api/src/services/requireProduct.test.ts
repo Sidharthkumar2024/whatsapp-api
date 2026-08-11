@@ -36,11 +36,11 @@ vi.mock("@nexaflow/db", () => ({
 
 import { requireProduct } from "./productAccess.service";
 
-const LOCAL_SEO = {
-  id: "p_local_seo",
-  key: "local_seo",
-  name: "Local SEO (GMB)",
-  featureKey: "localSeo",
+const COMMERCE = {
+  id: "p_commerce",
+  key: "commerce",
+  name: "WhatsApp Commerce",
+  featureKey: "commerce",
   isGlobalEnabled: true,
   sortOrder: 83,
   addOns: [],
@@ -49,13 +49,13 @@ const LOCAL_SEO = {
 /** Run the guard and return the value passed to next() (undefined = allowed). */
 async function guard(tenantId?: string) {
   const next = vi.fn();
-  await requireProduct("local_seo")({ tenantId } as never, {} as never, next);
+  await requireProduct("commerce")({ tenantId } as never, {} as never, next);
   return next.mock.calls[0]?.[0];
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.productFindMany.mockResolvedValue([LOCAL_SEO]);
+  mocks.productFindMany.mockResolvedValue([COMMERCE]);
   mocks.customerAccessFindMany.mockResolvedValue([]);
   mocks.partnerAccessFindMany.mockResolvedValue([]);
 });
@@ -94,21 +94,21 @@ describe("requireProduct — direct customers", () => {
   it("blocks with 403 when a customer override disables it", async () => {
     directTenant();
     mocks.customerAccessFindMany.mockResolvedValue([
-      { productId: "p_local_seo", enabled: false, source: "SUPER_ADMIN", limits: null },
+      { productId: "p_commerce", enabled: false, source: "SUPER_ADMIN", limits: null },
     ]);
     const err = await guard("t1");
     expect(err.statusCode).toBe(403);
-    expect(err.message).toMatch(/Local SEO/);
+    expect(err.message).toMatch(/Commerce/);
   });
 
   it("blocks when the product is killed globally", async () => {
     directTenant();
-    mocks.productFindMany.mockResolvedValue([{ ...LOCAL_SEO, isGlobalEnabled: false }]);
+    mocks.productFindMany.mockResolvedValue([{ ...COMMERCE, isGlobalEnabled: false }]);
     expect((await guard("t1")).statusCode).toBe(403);
   });
 
   it("blocks when the legacy feature flag is explicitly false", async () => {
-    directTenant({ localSeo: false });
+    directTenant({ commerce: false });
     expect((await guard("t1")).statusCode).toBe(403);
   });
 
@@ -130,7 +130,7 @@ describe("requireProduct — partner customers (the inheritance rule)", () => {
   it("allows once the partner is granted it", async () => {
     partnerCustomer();
     mocks.partnerAccessFindMany.mockResolvedValue([
-      { productId: "p_local_seo", enabled: true, source: "SUPER_ADMIN", limits: null },
+      { productId: "p_commerce", enabled: true, source: "SUPER_ADMIN", limits: null },
     ]);
     expect(await guard("t1")).toBeUndefined();
   });
@@ -138,10 +138,10 @@ describe("requireProduct — partner customers (the inheritance rule)", () => {
   it("a customer override still wins over a granted partner", async () => {
     partnerCustomer();
     mocks.partnerAccessFindMany.mockResolvedValue([
-      { productId: "p_local_seo", enabled: true, source: "SUPER_ADMIN", limits: null },
+      { productId: "p_commerce", enabled: true, source: "SUPER_ADMIN", limits: null },
     ]);
     mocks.customerAccessFindMany.mockResolvedValue([
-      { productId: "p_local_seo", enabled: false, source: "PARTNER", limits: null },
+      { productId: "p_commerce", enabled: false, source: "PARTNER", limits: null },
     ]);
     expect((await guard("t1")).statusCode).toBe(403);
   });
@@ -163,7 +163,7 @@ describe("requireProduct — guard contract", () => {
   it("calls next exactly once on the allow path", async () => {
     directTenant();
     const next = vi.fn();
-    await requireProduct("local_seo")({ tenantId: "t1" } as never, {} as never, next);
+    await requireProduct("commerce")({ tenantId: "t1" } as never, {} as never, next);
     expect(next).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,12 +2,12 @@ import { prisma } from "@nexaflow/db";
 import { encryptToken, decryptToken } from "../lib/tokenCrypto";
 
 // =====================================================================
-// SuperAdmin "Google Business Profile — API Configuration". Stores the
-// platform's Google OAuth app credentials (client id/secret, redirect URI,
-// scope, enable toggle) as a single row. The client secret is envelope-
-// encrypted at rest and never returned raw. A sync in-memory cache lets
-// gmbGoogle.readClientConfig() prefer these creds (when enabled) without going
-// async, falling back to environment variables when unset/disabled.
+// SuperAdmin "Google — API Configuration". Stores the platform's Google OAuth
+// app credentials (client id/secret, redirect URI, scope, enable toggle) as a
+// single row. The client secret is envelope-encrypted at rest and never
+// returned raw. A sync in-memory cache lets callers prefer these creds (when
+// enabled) without going async, falling back to environment variables when
+// unset/disabled.
 // =====================================================================
 
 const CONFIG_ID = "default";
@@ -95,7 +95,7 @@ export async function saveGoogleOAuthConfig(
 }
 
 // ---------------------------------------------------------------------
-// Sync cache consumed by gmbGoogle.readClientConfig() (env fallback on null).
+// Sync cache consumed by Google OAuth callers (env fallback on null).
 // ---------------------------------------------------------------------
 let cache: { clientId: string; clientSecret: string } | null = null;
 

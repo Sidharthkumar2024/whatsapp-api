@@ -18,6 +18,35 @@ _(none)_
 
 ---
 
+## Platform scope change — GMB removed, now WhatsApp-only (2026-08-11)
+
+The Local SEO (GMB / Google Business Profile) product was fully removed to make
+this a **pure WhatsApp platform**. Scope of the change:
+
+- **Backend**: deleted all `gmb*` services/routes (~62 files) + 4 GMB workers;
+  removed the GMB-only Google API Monitor and the GMB-derived public Store
+  Locator; dropped `GMB_MANAGE` permission and the `local_seo` product SKU;
+  decoupled `index.ts`, `admin-ai-prompts`, and `partnerOverview` (dropped the
+  `gmbOrgs` metric).
+- **Web**: deleted 13 `gmb-*` page dirs, 6 `Gmb*` components + `useGmbLocation`,
+  the Google API Monitor and Store Locator pages, and all GMB nav/marketing/i18n
+  entries. (`gmb-admin/` + `GmbAdminConsole` were **kept** — they are a
+  mislabelled generic tenant/billing admin, not GMB.)
+- **Database**: removed 19 `Gmb*` models + 14 enums + `GoogleApiLog` from the
+  Prisma schema. Migration `20260811000000_remove_gmb`. Applied to a **working
+  copy** `nexaflow_wa`; the original `nexaflow_dev` is untouched.
+- **Stale GMB backlog items below are obsolete** (T-150 GBP Pub/Sub, T-154 GBP
+  Mode B, remaining Adgrowly/GMB mockups, `GOOGLE_PLACES_API_KEY`).
+- UI is intentionally left as-is otherwise; a new UI will replace it later.
+
+Remaining real gaps (all portals) — see the feature-map plan:
+1. **Live payment charging** (Razorpay/Stripe are stub-mode) — User/Partner/Admin.
+2. **Business Support workspace** — “Coming Soon” placeholder, not wired.
+3. **Unified `partner-portal`** — only the Dashboard tab wired (mostly a re-skin
+   of existing, already-working partner pages).
+
+---
+
 ## What's left — consolidated feature plan (2026-07-17)
 
 The single honest list of remaining work, after the full audit + build-out of

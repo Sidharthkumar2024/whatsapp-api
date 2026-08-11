@@ -31,26 +31,6 @@ const aiCreditPacks = [
 
 const addOnGroups = [
   {
-    title: "GMB Growth Add-ons",
-    items: [
-      {
-        name: "Lite",
-        price: "₹999/mo",
-        features: ["8 GMB posts", "AI captions", "4 AI images", "Review reply suggestions"],
-      },
-      {
-        name: "Growth",
-        price: "₹1,999/mo",
-        features: ["20 posts", "AI review replies", "Auto scheduling", "Monthly report"],
-      },
-      {
-        name: "Pro",
-        price: "₹3,999/mo",
-        features: ["30 posts", "Multi-location", "Advanced report", "Competitor ideas"],
-      },
-    ],
-  },
-  {
     title: "Website and Landing Add-ons",
     items: [
       {
@@ -113,11 +93,11 @@ export default function PricingPage() {
       <section className="border-b border-slate-200 bg-white px-4 py-16 text-center sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <h1 className="text-4xl font-semibold tracking-tight text-slate-950 md:text-6xl">
-            Pricing for WhatsApp, AI, GMB, Ads, and no-code growth
+            Pricing for WhatsApp, AI, Ads, and no-code growth
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600">
             Start free, launch with a simple business plan, then add AI credits,
-            landing pages, GMB growth, ads automation, and partner controls as
+            landing pages, ads automation, and partner controls as
             your customer base scales.
           </p>
         </div>
@@ -147,7 +127,7 @@ export default function PricingPage() {
           <SectionHeader
             align="center"
             title="Add-ons and usage pricing"
-            description="The proposal keeps subscription plans simple, then monetizes AI credits, GMB content, website/landing pages, ads assistants, and partner white-label operations separately."
+            description="The proposal keeps subscription plans simple, then monetizes AI credits, website/landing pages, ads assistants, and partner white-label operations separately."
           />
           <div className="mt-10 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {aiCreditPacks.map((pack) => (

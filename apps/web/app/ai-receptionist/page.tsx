@@ -47,7 +47,7 @@ const CAPABILITIES = [
     key: "reviewRequest" as const,
     icon: Star,
     title: "Ask for a Google review",
-    desc: "After the visit, request a review with your GMB link.",
+    desc: "After the visit, request a review with your Google review link.",
   },
 ];
 

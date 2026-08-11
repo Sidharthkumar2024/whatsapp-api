@@ -16,7 +16,6 @@ interface PartnerRow {
   type: string;
   walletBalance: number;
   totalOrgs: number;
-  gmbOrgs: number;
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -57,7 +56,6 @@ export default function PartnerOverviewPage() {
     () => ({
       partners: rows.length,
       orgs: rows.reduce((s, r) => s + r.totalOrgs, 0),
-      gmbOrgs: rows.reduce((s, r) => s + r.gmbOrgs, 0),
       balance: rows.reduce((s, r) => s + r.walletBalance, 0),
     }),
     [rows],
@@ -100,7 +98,6 @@ export default function PartnerOverviewPage() {
         type: TYPE_LABELS[r.type] ?? r.type,
         walletBalance: r.walletBalance,
         totalOrgs: r.totalOrgs,
-        gmbOrgs: r.gmbOrgs,
       })),
     );
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -144,7 +141,6 @@ export default function PartnerOverviewPage() {
         {[
           { label: "Partners", value: totals.partners },
           { label: "Total orgs", value: totals.orgs },
-          { label: "GMB orgs", value: totals.gmbOrgs },
           { label: "Wallet credits", value: totals.balance.toLocaleString() },
         ].map((s) => (
           <div key={s.label} className="rounded-md border border-slate-200 bg-white p-3 shadow-sm">
@@ -173,7 +169,6 @@ export default function PartnerOverviewPage() {
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3 text-right">Wallet balance</th>
                 <th className="px-4 py-3 text-right">Total orgs</th>
-                <th className="px-4 py-3 text-right">GMB orgs</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -184,7 +179,6 @@ export default function PartnerOverviewPage() {
                   <td className="px-4 py-3 text-slate-600">{TYPE_LABELS[r.type] ?? r.type}</td>
                   <td className="px-4 py-3 text-right font-semibold text-slate-900">{r.walletBalance.toLocaleString()}</td>
                   <td className="px-4 py-3 text-right text-slate-700">{r.totalOrgs}</td>
-                  <td className="px-4 py-3 text-right text-slate-700">{r.gmbOrgs}</td>
                   <td className="px-4 py-3 text-right">
                     <button
                       onClick={() => { setCreditTarget(r); setAmount(""); setReason(""); setErr(null); }}

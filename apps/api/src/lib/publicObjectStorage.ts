@@ -49,7 +49,7 @@ export function readPublicObjectStorageConfig(
   const publicBaseUrlRaw = requiredValue(env.S3_PUBLIC_BASE_URL);
   if (!bucket || !publicBaseUrlRaw) {
     throw new Error(
-      "Public object storage is not configured. Set S3_BUCKET_NAME and S3_PUBLIC_BASE_URL for GMB branded images.",
+      "Public object storage is not configured. Set S3_BUCKET_NAME and S3_PUBLIC_BASE_URL for public media hosting.",
     );
   }
 

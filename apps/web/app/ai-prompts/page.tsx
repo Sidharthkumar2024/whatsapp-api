@@ -1,8 +1,7 @@
 "use client";
 
-// AdGrowly — AI Prompt Management (planning PDF §4). SUPER_ADMIN-curated prompt
-// templates consumed across AI features. Backed by module 6:
-// /api/v1/admin/ai-prompts (+ /:id/preview). No hardcoded prompts.
+// AI Prompt Management. SUPER_ADMIN-curated prompt templates consumed across
+// AI features. Backed by /api/v1/admin/ai-prompts (+ /:id/preview).
 
 import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -39,25 +38,12 @@ export default function AiPromptsPage() {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [previewVars, setPreviewVars] = useState("{}");
   const [previewResult, setPreviewResult] = useState<{ text: string; missing: string[] } | null>(null);
-  const [seeds, setSeeds] = useState<{ key: string; template: string }[]>([]);
-  const [coverage, setCoverage] = useState<{ key: string; hasActiveTemplate: boolean; source: string }[]>([]);
-  const [sampleVars, setSampleVars] = useState<Record<string, Record<string, unknown>>>({});
-  const [resolved, setResolved] = useState<{ key: string; text: string; source: string; missing: string[] } | null>(null);
   const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
 
   async function refresh() {
     try {
       setErr(null);
-      const [list, seedList, coverageList, sampleList] = await Promise.all([
-        api.get<Template[]>("/api/v1/admin/ai-prompts"),
-        api.get<{ key: string; template: string }[]>("/api/v1/admin/ai-prompts/seeds"),
-        api.get<{ key: string; hasActiveTemplate: boolean; source: string }[]>("/api/v1/admin/ai-prompts/coverage"),
-        api.get<{ key: string; variables: Record<string, unknown> }[]>("/api/v1/admin/ai-prompts/sample-vars"),
-      ]);
-      setItems(list);
-      setSeeds(seedList);
-      setCoverage(coverageList);
-      setSampleVars(Object.fromEntries(sampleList.map((s) => [s.key, s.variables])));
+      setItems(await api.get<Template[]>("/api/v1/admin/ai-prompts"));
       // Managed AI Template Categories power the category picker (best-effort).
       try {
         const cats = await api.get<{ name: string; enabled: boolean }[]>("/api/v1/admin/ai-template-categories");
@@ -73,23 +59,6 @@ export default function AiPromptsPage() {
   useEffect(() => {
     if (user) void refresh();
   }, [user]);
-
-  async function resolveLive(key: string) {
-    setErr(null);
-    try {
-      const r = await api.post<{ text: string; source: string; missing: string[] }>("/api/v1/admin/ai-prompts/resolve", { key });
-      setResolved({ key, ...r });
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to resolve prompt.");
-    }
-  }
-
-  function adoptSeed(seed: { key: string; template: string }) {
-    setKey(seed.key);
-    setTemplate(seed.template);
-    if (!name.trim()) setName(seed.key.replace(/^gmb\./, "").replace(/[_.]/g, " "));
-    setNotice(`Loaded starter template for ${seed.key} — edit and create.`);
-  }
 
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -178,73 +147,12 @@ export default function AiPromptsPage() {
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
-      {coverage.length > 0 && (
-        <div className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-950">Prompt coverage</h2>
-            <span className="text-xs text-slate-400">
-              {coverage.filter((c) => c.hasActiveTemplate).length}/{coverage.length} features on a curated template
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">Click a feature to preview the live prompt it would send (active template or built-in seed) with sample data.</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {coverage.map((c) => (
-              <button
-                key={c.key}
-                type="button"
-                onClick={() => void resolveLive(c.key)}
-                title={c.hasActiveTemplate ? "Uses an active admin template — click to preview" : "Falls back to the built-in seed — click to preview"}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium hover:ring-2 hover:ring-offset-1 ${
-                  c.hasActiveTemplate
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:ring-emerald-200"
-                    : "border-slate-200 bg-slate-50 text-slate-500 hover:ring-slate-200"
-                } ${resolved?.key === c.key ? "ring-2 ring-offset-1" : ""}`}
-              >
-                {c.key.replace(/^gmb\./, "")}
-                <span className="opacity-70">· {c.hasActiveTemplate ? "template" : "seed"}</span>
-              </button>
-            ))}
-          </div>
-          {resolved && (
-            <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3">
-              <p className="text-xs font-medium text-slate-600">
-                Live prompt for <code className="rounded bg-white px-1">{resolved.key}</code> ·{" "}
-                <span className={resolved.source === "template" ? "text-emerald-700" : "text-slate-500"}>
-                  {resolved.source === "template" ? "active admin template" : "built-in seed"}
-                </span>
-              </p>
-              <p className="mt-2 whitespace-pre-wrap rounded-md bg-white px-3 py-2 text-sm text-slate-700 shadow-sm">{resolved.text}</p>
-              {resolved.missing.length > 0 && (
-                <p className="mt-1 text-xs text-amber-700">unfilled placeholders: {resolved.missing.join(", ")}</p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
       <div className="grid gap-6 lg:grid-cols-[340px,1fr]">
         <form onSubmit={create} className="h-fit rounded-md border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">New template</h2>
-          {seeds.length > 0 && (
-            <div className="mt-2">
-              <p className="text-xs font-medium text-slate-500">Adopt a starter template:</p>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {seeds.map((s) => (
-                  <button
-                    key={s.key}
-                    type="button"
-                    onClick={() => adoptSeed(s)}
-                    className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                  >
-                    {s.key.replace(/^gmb\./, "")}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Key
-            <input value={key} onChange={(e) => setKey(e.target.value)} required placeholder="gmb.review_reply" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={key} onChange={(e) => setKey(e.target.value)} required placeholder="whatsapp.reply_suggestion" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Name
@@ -324,15 +232,6 @@ export default function AiPromptsPage() {
                   </label>
                   <div className="mt-2 flex gap-2">
                     <button onClick={() => void runPreview(t.id)} className="rounded-md bg-slate-800 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-900">Render</button>
-                    {sampleVars[t.key.trim().toLowerCase()] && (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewVars(JSON.stringify(sampleVars[t.key.trim().toLowerCase()], null, 2))}
-                        className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        Fill sample
-                      </button>
-                    )}
                   </div>
                   {previewResult && (
                     <div className="mt-2">

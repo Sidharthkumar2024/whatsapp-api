@@ -117,23 +117,23 @@ describe("activeHrefFromPath", () => {
     expect(activeHrefFromPath("/inbox", multi)).toBe("/inbox");
   });
 
-  // Pins the GMB sidebar: the "Content" item (href /gmb) must NOT steal the
-  // highlight from sibling /gmb-* pages, and the AI-tool pages folded under
-  // Content (via activeRoutes) must light Content up.
-  it("keeps the GMB Content (/gmb) item from over-matching /gmb-* siblings", () => {
-    const gmb = [
+  // A short parent href (e.g. /hub) must NOT steal the highlight from sibling
+  // /hub-* pages, while pages deliberately folded under it (via activeRoutes)
+  // must light the parent up.
+  it("keeps a short parent item from over-matching its /*-suffixed siblings", () => {
+    const nav = [
       {
         items: [
-          { href: "/gmb-dashboard" }, // Home
-          { href: "/gmb-reputation" }, // Reputation
-          { href: "/gmb", activeRoutes: ["/gmb", "/gmb-descriptions", "/gmb-images", "/gmb-advisor"] }, // Content
+          { href: "/hub-dashboard" },
+          { href: "/hub-reputation" },
+          { href: "/hub", activeRoutes: ["/hub", "/hub-descriptions", "/hub-images", "/hub-advisor"] },
         ],
       },
     ];
-    expect(activeHrefFromPath("/gmb-dashboard", gmb)).toBe("/gmb-dashboard");
-    expect(activeHrefFromPath("/gmb-reputation", gmb)).toBe("/gmb-reputation");
-    expect(activeHrefFromPath("/gmb", gmb)).toBe("/gmb");
-    expect(activeHrefFromPath("/gmb-descriptions", gmb)).toBe("/gmb"); // folded tool → Content
-    expect(activeHrefFromPath("/gmb-images", gmb)).toBe("/gmb");
+    expect(activeHrefFromPath("/hub-dashboard", nav)).toBe("/hub-dashboard");
+    expect(activeHrefFromPath("/hub-reputation", nav)).toBe("/hub-reputation");
+    expect(activeHrefFromPath("/hub", nav)).toBe("/hub");
+    expect(activeHrefFromPath("/hub-descriptions", nav)).toBe("/hub"); // folded → parent
+    expect(activeHrefFromPath("/hub-images", nav)).toBe("/hub");
   });
 });
