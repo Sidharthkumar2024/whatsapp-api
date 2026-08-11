@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
 import { api } from "../lib/api";
 import { useInbox } from "../hooks/useInbox";
+import { FollowUpComposer } from "./FollowUpComposer";
 
 // WhatsApp-styled two-pane inbox: conversation list (left) + message thread
 // with chat bubbles (right), in both light and dark themes. Reuses the
@@ -180,6 +181,7 @@ export function WhatsAppInbox({
   const [route, setRoute] = useState<AgentRouteSuggestion | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
   const [noteDraft, setNoteDraft] = useState("");
+  const [showFollowUp, setShowFollowUp] = useState(false);
   const [toolBusy, setToolBusy] = useState<string | null>(null);
 
   const inboxEndpoint = useMemo(() => {
@@ -691,6 +693,19 @@ export function WhatsAppInbox({
             </p>
           </div>
 
+          {/* Actions */}
+          <div className="border-b border-[#e9edef] p-4 dark:border-[#2a3942]">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8696a0]">
+              Actions
+            </p>
+            <button
+              onClick={() => setShowFollowUp(true)}
+              className="w-full rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+            >
+              ⏰ Schedule follow-up
+            </button>
+          </div>
+
           {/* AI tools */}
           <div className="border-b border-[#e9edef] p-4 dark:border-[#2a3942]">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8696a0]">
@@ -837,6 +852,18 @@ export function WhatsAppInbox({
             )}
           </div>
         </aside>
+      )}
+
+      {showFollowUp && selectedConvo && (
+        <FollowUpComposer
+          userRole={user.role}
+          userName={user.name}
+          contactId={selectedConvo.contact.id}
+          conversationId={selectedConvo.id}
+          contextLabel={selectedConvo.contact.name}
+          onClose={() => setShowFollowUp(false)}
+          onCreated={() => setShowFollowUp(false)}
+        />
       )}
     </div>
   );
