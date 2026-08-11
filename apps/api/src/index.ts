@@ -34,6 +34,7 @@ import adminRoutes from "./routes/admin.routes";
 import impersonationRoutes from "./routes/impersonation.routes";
 import whatsappRoutes, { webhookRouter } from "./routes/whatsapp.routes";
 import cannedRepliesRoutes from "./routes/canned-replies.routes";
+import supportTicketsRoutes from "./routes/support-tickets.routes";
 import servicesRoutes from "./routes/services.routes";
 import appointmentsRoutes, {
   publicBookingRouter,
@@ -445,6 +446,7 @@ app.use("/api/v1/admin/products", adminProductsRoutes);
 app.use("/api/v1/admin/platform-settings", adminPlatformSettingsRoutes);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/canned-replies", cannedRepliesRoutes);
+app.use("/api/v1/support-tickets", supportTicketsRoutes);
 app.use("/api/v1/services", servicesRoutes);
 app.use("/api/v1/appointments", appointmentsRoutes);
 app.use("/api/v1/flows", flowsRoutes);
