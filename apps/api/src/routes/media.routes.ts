@@ -46,7 +46,9 @@ router.post(
   "/upload",
   requireAuth,
   requireTenantScope,
-  requirePermission(Permissions.TEAM_MANAGE),
+  // Gated by CONVERSATION_REPLY so inbox agents (AGENT / TEAM_LEAD) can attach
+  // media to a chat — the same capability that lets them reply at all.
+  requirePermission(Permissions.CONVERSATION_REPLY),
   express.raw({ type: () => true, limit: "20mb" }),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {

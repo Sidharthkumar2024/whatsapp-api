@@ -106,7 +106,7 @@ async function request<T>(path: string, opts: FetchOpts = {}): Promise<T> {
   const text = await res.text();
   const parsed = text ? (JSON.parse(text) as ApiResponse<T>) : null;
 
-  if (!res.ok || !parsed?.success) {
+  if (!res.ok || !parsed?.success || !parsed.data) {
     const code = parsed?.error?.code ?? "UNKNOWN";
     const message = parsed?.error?.message ?? `Request failed (${res.status})`;
     throw new ApiClientError(code, res.status, message);
@@ -126,6 +126,45 @@ export const api = {
   delete: <T>(path: string, opts: FetchOpts = {}) =>
     request<T>(path, { ...opts, method: "DELETE" }),
 };
+
+/**
+ * Upload a file to send in a conversation, returning an absolute, publicly
+ * servable URL. The /media/file route is public (unguessable id) so Meta can
+ * fetch it; the reply endpoint requires an absolute URL. Raw-bytes POST — the
+ * JSON api.post path can't carry binary.
+ */
+export async function uploadInboxMedia(
+  file: File,
+  kind: "image" | "video" | "document",
+): Promise<{ url: string; mimeType: string }> {
+  const token = tokenStore.getAccess();
+  const qs = `?kind=${kind}&fileName=${encodeURIComponent(file.name || "file")}`;
+  const res = await fetch(`${API_BASE}/api/v1/media/upload${qs}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": file.type || "application/octet-stream",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: file,
+  });
+  const text = await res.text();
+  const parsed = text
+    ? (JSON.parse(text) as ApiResponse<{ url: string; mimeType: string }>)
+    : null;
+  if (!res.ok || !parsed?.success || !parsed.data) {
+    throw new ApiClientError(
+      parsed?.error?.code ?? "UNKNOWN",
+      res.status,
+      parsed?.error?.message ?? `Upload failed (${res.status})`,
+    );
+  }
+  // storeMedia returns a relative /api/v1/media/file/... path; absolutize it.
+  const rel = parsed.data.url;
+  return {
+    url: rel.startsWith("http") ? rel : `${API_BASE}${rel}`,
+    mimeType: parsed.data.mimeType,
+  };
+}
 
 // ----------------------------------------------------------------------------
 // Auth helpers

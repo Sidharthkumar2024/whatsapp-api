@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
-import { api } from "../lib/api";
+import { api, uploadInboxMedia } from "../lib/api";
 import { useInbox } from "../hooks/useInbox";
 import { FollowUpComposer } from "./FollowUpComposer";
 
@@ -33,6 +33,8 @@ interface ThreadMessage {
   direction: "INBOUND" | "OUTBOUND";
   createdAt: string;
   status?: string | null;
+  mediaUrl?: string | null;
+  mediaType?: string | null;
 }
 
 interface ConvoDetail {
@@ -174,6 +176,9 @@ export function WhatsAppInbox({
   const [threadLoading, setThreadLoading] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [attachErr, setAttachErr] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [suggesting, setSuggesting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -368,6 +373,38 @@ export function WhatsAppInbox({
       setSending(false);
     }
   }, [draft, selectedId, sending, loadThread, refresh]);
+
+  // Attach + send a media message (image / video / document). Uploads to the
+  // public media store, then sends via /reply (which accepts mediaUrl). The
+  // current draft, if any, rides along as the caption.
+  const handleAttach = useCallback(
+    async (file: File) => {
+      if (!selectedId || uploading) return;
+      const kind: "image" | "video" | "document" = file.type.startsWith("image/")
+        ? "image"
+        : file.type.startsWith("video/")
+          ? "video"
+          : "document";
+      setUploading(true);
+      setAttachErr(null);
+      try {
+        const { url } = await uploadInboxMedia(file, kind);
+        await api.post(`/api/v1/conversations/${selectedId}/reply`, {
+          body: draft.trim(),
+          mediaUrl: url,
+          mediaType: kind,
+        });
+        setDraft("");
+        await loadThread(selectedId);
+        void refresh();
+      } catch (e) {
+        setAttachErr(e instanceof Error ? e.message : "Failed to send attachment.");
+      } finally {
+        setUploading(false);
+      }
+    },
+    [selectedId, uploading, draft, loadThread, refresh],
+  );
 
   const suggest = useCallback(async () => {
     if (!selectedId || suggesting) return;
@@ -631,7 +668,29 @@ export function WhatsAppInbox({
                                 : "rounded-tl-none bg-white text-[#111b21] dark:bg-[#202c33] dark:text-[#e9edef]"
                             }`}
                           >
-                            <div className="whitespace-pre-wrap break-words">{m.content}</div>
+                            {m.mediaUrl && m.mediaType === "image" && (
+                              <a href={m.mediaUrl} target="_blank" rel="noreferrer" className="block">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={m.mediaUrl} alt="" className="mb-1 max-h-64 rounded-md object-cover" />
+                              </a>
+                            )}
+                            {m.mediaUrl && m.mediaType === "video" && (
+                              <video src={m.mediaUrl} controls className="mb-1 max-h-64 w-full rounded-md" />
+                            )}
+                            {m.mediaUrl && m.mediaType === "document" && (
+                              <a
+                                href={m.mediaUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="mb-1 flex items-center gap-2 rounded-md bg-black/5 px-2 py-1.5 dark:bg-white/10"
+                              >
+                                <span>📄</span>
+                                <span className="truncate underline">{m.content?.trim() || "Document"}</span>
+                              </a>
+                            )}
+                            {m.content && m.mediaType !== "document" && (
+                              <div className="whitespace-pre-wrap break-words">{m.content}</div>
+                            )}
                             <div
                               className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${
                                 out
@@ -669,7 +728,30 @@ export function WhatsAppInbox({
             )}
 
             {/* Composer */}
+            {attachErr && (
+              <div className="bg-[#f0f2f5] px-4 pt-1 text-xs text-red-500 dark:bg-[#202c33]">{attachErr}</div>
+            )}
             <div className="flex items-end gap-2 bg-[#f0f2f5] px-3 py-2.5 dark:bg-[#202c33]">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleAttach(f);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading || sending}
+                title="Attach image, video or document"
+                aria-label="Attach"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
+              >
+                {uploading ? "…" : "📎"}
+              </button>
               <button
                 onClick={suggest}
                 disabled={suggesting}
