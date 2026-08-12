@@ -50,6 +50,28 @@ interface FormItem {
   status: string;
 }
 
+// Turn plain message text into React nodes with clickable http(s) links —
+// WhatsApp auto-links URLs, and it makes the maps links on shared locations
+// (and any pasted link) tappable.
+const URL_SPLIT = /(https?:\/\/[^\s]+)/g;
+function linkify(text: string) {
+  return text.split(URL_SPLIT).map((part, i) =>
+    /^https?:\/\//.test(part) ? (
+      <a
+        key={i}
+        href={part}
+        target="_blank"
+        rel="noreferrer"
+        className="break-all underline"
+      >
+        {part}
+      </a>
+    ) : (
+      <span key={i}>{part}</span>
+    ),
+  );
+}
+
 type Assignment = "all" | "mine" | "unassigned";
 
 // --- Power tools ported from the previous card-grid inbox --------------------
@@ -689,7 +711,7 @@ export function WhatsAppInbox({
                               </a>
                             )}
                             {m.content && m.mediaType !== "document" && (
-                              <div className="whitespace-pre-wrap break-words">{m.content}</div>
+                              <div className="whitespace-pre-wrap break-words">{linkify(m.content)}</div>
                             )}
                             <div
                               className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${
