@@ -55,21 +55,41 @@ interface FormItem {
 // (and any pasted link) tappable.
 const URL_SPLIT = /(https?:\/\/[^\s]+)/g;
 function linkify(text: string) {
-  return text.split(URL_SPLIT).map((part, i) =>
-    /^https?:\/\//.test(part) ? (
-      <a
-        key={i}
-        href={part}
-        target="_blank"
-        rel="noreferrer"
-        className="break-all underline"
-      >
-        {part}
-      </a>
-    ) : (
-      <span key={i}>{part}</span>
-    ),
-  );
+  return text.split(URL_SPLIT).map((part, i) => {
+    if (!/^https?:\/\//.test(part)) return <span key={i}>{part}</span>;
+    // Don't swallow punctuation that trails a URL in a sentence ("…link).").
+    const trailing = part.match(/[.,);\]!?}>'"]+$/)?.[0] ?? "";
+    const url = trailing ? part.slice(0, part.length - trailing.length) : part;
+    return (
+      <span key={i}>
+        <a href={url} target="_blank" rel="noreferrer" className="break-all underline">
+          {url}
+        </a>
+        {trailing}
+      </span>
+    );
+  });
+}
+
+// The MIME types the server-side WhatsApp media validator accepts. Reject
+// anything else client-side with a clear message instead of a confusing 400.
+const SEND_MEDIA: Record<"image" | "video" | "document", string[]> = {
+  image: ["image/jpeg", "image/png"],
+  video: ["video/mp4", "video/3gpp"],
+  document: [
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "text/plain",
+  ],
+};
+function resolveSendKind(mime: string): "image" | "video" | "document" | null {
+  for (const k of ["image", "video", "document"] as const) {
+    if (SEND_MEDIA[k].includes(mime)) return k;
+  }
+  return null;
 }
 
 type Assignment = "all" | "mine" | "unassigned";
@@ -404,11 +424,13 @@ export function WhatsAppInbox({
   const handleAttach = useCallback(
     async (file: File) => {
       if (!selectedId || uploading) return;
-      const kind: "image" | "video" | "document" = file.type.startsWith("image/")
-        ? "image"
-        : file.type.startsWith("video/")
-          ? "video"
-          : "document";
+      const kind = resolveSendKind(file.type);
+      if (!kind) {
+        setAttachErr(
+          "Unsupported file type. Send a JPG/PNG image, MP4/3GP video, or PDF / Word / Excel / TXT document.",
+        );
+        return;
+      }
       setUploading(true);
       setAttachErr(null);
       try {
@@ -695,6 +717,11 @@ export function WhatsAppInbox({
                     </div>
                     {group.items.map((m) => {
                       const out = m.direction === "OUTBOUND";
+                      // Only ever render/link http(s) media — a javascript:/data:
+                      // mediaUrl (which zod .url() would accept) must never become
+                      // a clickable link or a src (stored-XSS defence).
+                      const media =
+                        m.mediaUrl && /^https?:\/\//i.test(m.mediaUrl) ? m.mediaUrl : null;
                       return (
                         <div
                           key={m.id}
@@ -707,18 +734,18 @@ export function WhatsAppInbox({
                                 : "rounded-tl-none bg-white text-[#111b21] dark:bg-[#202c33] dark:text-[#e9edef]"
                             }`}
                           >
-                            {m.mediaUrl && m.mediaType === "image" && (
-                              <button type="button" onClick={() => setLightbox(m.mediaUrl!)} className="block">
+                            {media && m.mediaType === "image" && (
+                              <button type="button" onClick={() => setLightbox(media)} className="block">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={m.mediaUrl} alt="" className="mb-1 max-h-64 cursor-pointer rounded-md object-cover" />
+                                <img src={media} alt="" className="mb-1 max-h-64 cursor-pointer rounded-md object-cover" />
                               </button>
                             )}
-                            {m.mediaUrl && m.mediaType === "video" && (
-                              <video src={m.mediaUrl} controls className="mb-1 max-h-64 w-full rounded-md" />
+                            {media && m.mediaType === "video" && (
+                              <video src={media} controls className="mb-1 max-h-64 w-full rounded-md" />
                             )}
-                            {m.mediaUrl && m.mediaType === "document" && (
+                            {media && m.mediaType === "document" && (
                               <a
-                                href={m.mediaUrl}
+                                href={media}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="mb-1 flex items-center gap-2 rounded-md bg-black/5 px-2 py-1.5 dark:bg-white/10"
@@ -774,7 +801,7 @@ export function WhatsAppInbox({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+                accept="image/jpeg,image/png,video/mp4,video/3gpp,application/pdf,.doc,.docx,.xls,.xlsx,.txt"
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];

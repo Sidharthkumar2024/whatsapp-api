@@ -13,6 +13,11 @@ describe("extForMime", () => {
   it("maps known mimes and falls back to the subtype", () => {
     expect(extForMime("image/jpeg")).toBe("jpg");
     expect(extForMime("application/pdf")).toBe("pdf");
+    // Office docs: explicit mapping, not the "bin" fallback (long dotted subtype).
+    expect(
+      extForMime("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ).toBe("docx");
+    expect(extForMime("application/vnd.ms-excel")).toBe("xls");
     expect(extForMime("audio/ogg; codecs=opus")).toBe("ogg"); // strips params
     expect(extForMime("image/gif")).toBe("gif"); // unknown → subtype
     expect(extForMime("weird")).toBe("bin"); // no subtype → bin
