@@ -53,20 +53,16 @@ The single honest list of remaining work, after the full audit + build-out of
 July 2026. Everything not listed here is shipped.
 
 ### A. Blocked on a decision or external credentials (owner: you)
+- **Live payments activation** — the Razorpay/Stripe integration is fully coded (real gateway HTTP clients in `apps/api/src/lib/{razorpay,stripe}.ts`, webhook wallet-credit, and `autoRecharge.service.ts` charging a saved token/method with idempotent credit). It runs in stub-mode only until you supply `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` (or `STRIPE_SECRET_KEY`) and card-on-file tokens per wallet. **Config, not code.**
 - **T-022 Postpaid cycle invoicing (money path)** — read-only usage statement is live; the invoice-generation/payment-reset path needs 3 decisions: cycle anchor (calendar vs per-tenant rolling), whether invoice issuance or payment resets the balance, and non-payment handling (auto-suspend vs overdue-monitor only).
 - **T-040 Real SSL provisioning** — needs a Cloudflare-for-SaaS account + API token; building another stub is prohibited by the review checklist.
-- **T-150 GBP Pub/Sub notifications** — needs a GCP Pub/Sub topic + service account, and Google's Basic API Access approval (see docs/GOOGLE_GBP_INTEGRATION.md). Until then, 6h polling covers it.
-- **Live-data config** — populate keys the platform already manages (config gaps, not code gaps). Most are SuperAdmin-managed with envelope-encrypted-at-rest storage: Google OAuth (`/google-config`), SMTP (`/smtp-config`), object storage (`/storage-config`), AI provider keys (`/secret-vault` + `/ai-providers`), Meta app secret (`/platform-settings`), payment gateways (`/billing`). Genuinely **env-only** (bootstrap/global, no admin UI by design): `GOOGLE_PLACES_API_KEY` (grid/leaderboard/battle-map live data), `JWT_SECRET`, `TENANT_TOKEN_ENCRYPTION_KEY`, `SENTRY_DSN`. Adding `GOOGLE_PLACES_API_KEY` to the admin Secret Vault is a small, worthwhile follow-up (see bucket B).
+- **Live-data config** — populate keys the platform already manages (config gaps, not code gaps). SuperAdmin-managed with envelope-encrypted-at-rest storage: Google OAuth (`/google-config`), SMTP (`/smtp-config`), object storage (`/storage-config`), AI provider keys (`/secret-vault` + `/ai-providers`), Meta app secret (`/platform-settings`), payment gateways (`/billing`). Env-only bootstrap keys: `JWT_SECRET`, `TENANT_TOKEN_ENCRYPTION_KEY`, `SENTRY_DSN`.
 
 ### B. Buildable next (no blockers, in rough value order)
-1. **Remaining Adgrowly mockups** — Dashboard, WhatsApp Panel, Home, Feature Map (`.dc.html` files in the Claude Design project; Business Panel + GMB Panel are done).
-2. **T-042 White-label sandboxed iframe preview** — real customer-portal iframe with partner branding (inline mockup preview is shipped).
-3. **T-154 GBP Mode B** — partner-owned Google Cloud project credentials (agency model).
-4. **T-030b / T-033** — partner role split enum; richer partner team management (both optional polish).
-5. **Inbox follow-up composer + send-form** — the two remaining old-inbox tools not yet ported into `WhatsAppInbox` (sentiment / summarize / extract-lead / route-agent / notes are done). Both need a home in the WhatsApp layout (composer attachment menu).
-6. **Move `GOOGLE_PLACES_API_KEY` into the admin Secret Vault** — the only live-data key still env-only; a SuperAdmin field would let the grid/leaderboard/battle-map be configured without a redeploy (mirrors the existing Google-config pattern).
+1. **T-042 White-label sandboxed iframe preview** — real customer-portal iframe with partner branding (inline mockup preview is shipped).
+2. **T-030b / T-033** — partner role split enum; richer partner team management (both optional polish).
 
-**GBP write gating:** Q&A, Place Actions and Verifications all store + approve locally today and report `publishedToGoogle:false` / `submittedToGoogle:false`; the actual Google writes are one small wiring task once a live GBP connection + the Business Profile write endpoints are exercised (shares the reviews' `updateGoogleReviewReply` pattern). **The GBP API suite from the spec is now complete** — only T-150 (Pub/Sub, blocked on GCP infra) and T-154 (Mode B) remain.
+_Shipped 2026-08-11 (this session):_ unified **`partner-portal`** (all 14 tabs wired to live partner APIs), business **Support workspace** (`/dashboard/support` + `/api/v1/support-tickets`, IDOR + note-isolation tested), and the last two inbox tools — **follow-up composer** and **send WhatsApp Form** — now live in `WhatsAppInbox`. All prior GMB / GBP backlog (Adgrowly/GMB mockups, T-150/T-152/T-154, `GOOGLE_PLACES_API_KEY`, GBP write-gating, the "Google Business Profile — Phase 2" section, and the GMB entries in the Done log below) is **obsolete** — the product was removed (see the scope-change note above).
 
 ### C. Deferred by design (do not start without a trigger)
 - **T-110/T-111/T-112/T-114** — partitioning, cold archival, OpenSearch, wallet sharding: gated on the `prisma migrate` mode-swap and real 1M-scale load.
