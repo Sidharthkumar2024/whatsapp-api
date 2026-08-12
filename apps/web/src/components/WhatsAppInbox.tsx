@@ -201,6 +201,7 @@ export function WhatsAppInbox({
   const [uploading, setUploading] = useState(false);
   const [attachErr, setAttachErr] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [lightbox, setLightbox] = useState<string | null>(null);
   const [suggesting, setSuggesting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -691,10 +692,10 @@ export function WhatsAppInbox({
                             }`}
                           >
                             {m.mediaUrl && m.mediaType === "image" && (
-                              <a href={m.mediaUrl} target="_blank" rel="noreferrer" className="block">
+                              <button type="button" onClick={() => setLightbox(m.mediaUrl!)} className="block">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={m.mediaUrl} alt="" className="mb-1 max-h-64 rounded-md object-cover" />
-                              </a>
+                                <img src={m.mediaUrl} alt="" className="mb-1 max-h-64 cursor-pointer rounded-md object-cover" />
+                              </button>
                             )}
                             {m.mediaUrl && m.mediaType === "video" && (
                               <video src={m.mediaUrl} controls className="mb-1 max-h-64 w-full rounded-md" />
@@ -1044,6 +1045,31 @@ export function WhatsAppInbox({
           onClose={() => setShowFollowUp(false)}
           onCreated={() => setShowFollowUp(false)}
         />
+      )}
+
+      {lightbox && (
+        <div
+          onClick={() => setLightbox(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6"
+          role="dialog"
+          aria-label="Image preview"
+        >
+          <button
+            type="button"
+            onClick={() => setLightbox(null)}
+            aria-label="Close"
+            className="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-white/10 text-2xl text-white hover:bg-white/20"
+          >
+            ×
+          </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightbox}
+            alt=""
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-full max-w-full rounded-md object-contain"
+          />
+        </div>
       )}
     </div>
   );
