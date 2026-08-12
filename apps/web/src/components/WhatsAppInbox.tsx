@@ -202,6 +202,7 @@ export function WhatsAppInbox({
   const [attachErr, setAttachErr] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -663,7 +664,22 @@ export function WhatsAppInbox({
             {/* Messages on the WhatsApp wallpaper */}
             <div
               ref={scrollRef}
-              className="wa-wallpaper flex-1 overflow-y-auto bg-[#efeae2] px-4 py-4 dark:bg-[#0b141a]"
+              onDragOver={(e) => {
+                if (Array.from(e.dataTransfer.types).includes("Files")) {
+                  e.preventDefault();
+                  setDragOver(true);
+                }
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) void handleAttach(file);
+              }}
+              className={`wa-wallpaper flex-1 overflow-y-auto bg-[#efeae2] px-4 py-4 dark:bg-[#0b141a] ${
+                dragOver ? "ring-2 ring-inset ring-[#00a884]" : ""
+              }`}
             >
               {threadLoading && !thread ? (
                 <div className="py-10 text-center text-sm text-[#667781] dark:text-[#8696a0]">
@@ -790,6 +806,15 @@ export function WhatsAppInbox({
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     void send();
+                  }
+                }}
+                onPaste={(e) => {
+                  const file = Array.from(e.clipboardData?.items ?? [])
+                    .find((it) => it.kind === "file" && it.type.startsWith("image/"))
+                    ?.getAsFile();
+                  if (file) {
+                    e.preventDefault();
+                    void handleAttach(file);
                   }
                 }}
                 rows={1}
