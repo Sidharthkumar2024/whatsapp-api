@@ -92,6 +92,15 @@ function resolveSendKind(mime: string): "image" | "video" | "document" | null {
   return null;
 }
 
+// A small, dependency-free set of common emojis for the composer picker.
+const EMOJIS = [
+  "😀", "😂", "🙂", "😍", "😊", "😉", "😎", "🤔",
+  "😅", "😢", "😭", "😡", "🥳", "😴", "🙈", "👀",
+  "👍", "🙏", "👏", "🙌", "👋", "💪", "🤝", "✍️",
+  "❤️", "🔥", "✅", "💯", "⭐", "🎉", "🚀", "💡",
+  "📌", "📷", "📞", "📍", "⏰", "💐", "🎯", "🥰",
+];
+
 type Assignment = "all" | "mine" | "unassigned";
 
 // --- Power tools ported from the previous card-grid inbox --------------------
@@ -223,6 +232,7 @@ export function WhatsAppInbox({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [showEmoji, setShowEmoji] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -826,6 +836,34 @@ export function WhatsAppInbox({
               >
                 {suggesting ? "…" : "✦"}
               </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowEmoji((v) => !v)}
+                  title="Emoji"
+                  aria-label="Emoji"
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 dark:text-[#8696a0] dark:hover:bg-white/10"
+                >
+                  😊
+                </button>
+                {showEmoji && (
+                  <div className="absolute bottom-12 left-0 z-10 grid w-64 grid-cols-8 gap-0.5 rounded-lg border border-[#e9edef] bg-white p-2 shadow-lg dark:border-[#2a3942] dark:bg-[#233138]">
+                    {EMOJIS.map((e) => (
+                      <button
+                        key={e}
+                        type="button"
+                        onClick={() => {
+                          setDraft((d) => d + e);
+                          setShowEmoji(false);
+                        }}
+                        className="rounded p-1 text-lg hover:bg-black/5 dark:hover:bg-white/10"
+                      >
+                        {e}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <textarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
