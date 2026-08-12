@@ -42,6 +42,12 @@ interface ConvoDetail {
   messages: ThreadMessage[];
 }
 
+interface FormItem {
+  id: string;
+  name: string;
+  status: string;
+}
+
 type Assignment = "all" | "mine" | "unassigned";
 
 // --- Power tools ported from the previous card-grid inbox --------------------
@@ -182,6 +188,11 @@ export function WhatsAppInbox({
   const [notes, setNotes] = useState<Note[]>([]);
   const [noteDraft, setNoteDraft] = useState("");
   const [showFollowUp, setShowFollowUp] = useState(false);
+  const [showFormPicker, setShowFormPicker] = useState(false);
+  const [forms, setForms] = useState<FormItem[]>([]);
+  const [formsLoaded, setFormsLoaded] = useState(false);
+  const [sendingFormId, setSendingFormId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [toolBusy, setToolBusy] = useState<string | null>(null);
 
   const inboxEndpoint = useMemo(() => {
@@ -306,6 +317,39 @@ export function WhatsAppInbox({
   const selectedConvo = useMemo(
     () => convos.find((c) => c.id === selectedId) ?? null,
     [convos, selectedId],
+  );
+
+  const openFormPicker = useCallback(async () => {
+    setFormError(null);
+    setShowFormPicker((v) => !v);
+    if (formsLoaded) return;
+    try {
+      const all = await api.get<FormItem[]>("/api/v1/whatsapp-forms");
+      setForms(all.filter((f) => f.status === "PUBLISHED"));
+      setFormsLoaded(true);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "Could not load forms.");
+    }
+  }, [formsLoaded]);
+
+  const sendForm = useCallback(
+    async (formId: string) => {
+      if (!selectedConvo || !selectedId) return;
+      setSendingFormId(formId);
+      setFormError(null);
+      try {
+        await api.post(`/api/v1/whatsapp-forms/${formId}/send`, {
+          contactId: selectedConvo.contact.id,
+        });
+        setShowFormPicker(false);
+        await loadThread(selectedId);
+      } catch (e) {
+        setFormError(e instanceof Error ? e.message : "Could not send form.");
+      } finally {
+        setSendingFormId(null);
+      }
+    },
+    [selectedConvo, selectedId, loadThread],
   );
 
   const send = useCallback(async () => {
@@ -698,12 +742,44 @@ export function WhatsAppInbox({
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8696a0]">
               Actions
             </p>
-            <button
-              onClick={() => setShowFollowUp(true)}
-              className="w-full rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
-            >
-              ⏰ Schedule follow-up
-            </button>
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={() => setShowFollowUp(true)}
+                className="w-full rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+              >
+                ⏰ Schedule follow-up
+              </button>
+              <button
+                onClick={() => void openFormPicker()}
+                className="w-full rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+              >
+                📋 Send form
+              </button>
+            </div>
+            {showFormPicker && (
+              <div className="mt-2 rounded-lg border border-[#e9edef] p-2 dark:border-[#2a3942]">
+                {!formsLoaded ? (
+                  <p className="px-1 py-0.5 text-xs text-[#8696a0]">Loading forms…</p>
+                ) : forms.length === 0 ? (
+                  <p className="px-1 py-0.5 text-xs text-[#8696a0]">No published forms yet.</p>
+                ) : (
+                  <ul className="flex flex-col gap-0.5">
+                    {forms.map((f) => (
+                      <li key={f.id}>
+                        <button
+                          onClick={() => void sendForm(f.id)}
+                          disabled={sendingFormId !== null}
+                          className="w-full truncate rounded-md px-2 py-1 text-left text-xs text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                        >
+                          {sendingFormId === f.id ? "Sending…" : f.name}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {formError && <p className="mt-2 text-xs text-red-500">{formError}</p>}
           </div>
 
           {/* AI tools */}
