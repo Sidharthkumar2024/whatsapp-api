@@ -66,6 +66,7 @@ export default function ThemeBuilderPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<"mockup" | "portal">("mockup");
 
   async function refresh() {
     try {
@@ -310,9 +311,60 @@ export default function ThemeBuilderPage() {
 
         {/* Live preview */}
         <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-100 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Live preview
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Live preview
+            </span>
+            <div className="inline-flex rounded-md border border-slate-200 p-0.5 text-[11px] font-medium">
+              {(["mockup", "portal"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setPreviewMode(m)}
+                  className={`rounded px-2 py-0.5 transition ${
+                    previewMode === m
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {m === "mockup" ? "Mockup" : "Live portal"}
+                </button>
+              ))}
+            </div>
           </div>
+          {previewMode === "portal" ? (
+            <div className="p-4">
+              <div className="overflow-hidden rounded-md border border-slate-200">
+                <div
+                  className="flex items-center gap-2 px-3 py-2"
+                  style={{ background: draft.primaryColor, fontFamily: draft.fontFamily }}
+                >
+                  {branding?.logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={branding.logoUrl}
+                      alt="Brand logo"
+                      className="h-4 max-w-[130px] object-contain"
+                    />
+                  ) : (
+                    <span className="text-xs font-semibold text-white">Customer portal</span>
+                  )}
+                </div>
+                <iframe
+                  src="/"
+                  title="Customer portal preview"
+                  sandbox="allow-scripts allow-same-origin allow-forms"
+                  loading="lazy"
+                  className="block h-[360px] w-full border-0 bg-white"
+                />
+              </div>
+              <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
+                A live, sandboxed view of the real customer portal. Your saved
+                colours + font apply automatically when customers open it on your
+                mapped white-label domain.
+              </p>
+            </div>
+          ) : (
           <div className="space-y-3 p-4" style={previewStyle}>
             <div className="rounded-md p-4" style={{ background: draft.primaryColor }}>
               <div
@@ -363,6 +415,7 @@ export default function ThemeBuilderPage() {
               </div>
             </div>
           </div>
+          )}
           {branding && (
             <div className="border-t border-slate-100 bg-slate-50 px-4 py-2 text-[10px] text-slate-500">
               Saved theme:{" "}
