@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
 import { api, uploadInboxMedia } from "../lib/api";
+import { resolveSendKind, previewText } from "../lib/inboxFormat";
 import { useInbox } from "../hooks/useInbox";
 import { FollowUpComposer } from "./FollowUpComposer";
 
@@ -70,40 +71,6 @@ function linkify(text: string) {
       </span>
     );
   });
-}
-
-// The MIME types the server-side WhatsApp media validator accepts. Reject
-// anything else client-side with a clear message instead of a confusing 400.
-const SEND_MEDIA: Record<"image" | "video" | "document", string[]> = {
-  image: ["image/jpeg", "image/png"],
-  video: ["video/mp4", "video/3gpp"],
-  document: [
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "text/plain",
-  ],
-};
-function resolveSendKind(mime: string): "image" | "video" | "document" | null {
-  for (const k of ["image", "video", "document"] as const) {
-    if (SEND_MEDIA[k].includes(mime)) return k;
-  }
-  return null;
-}
-
-// Chat-list preview: show a media label like WhatsApp ("📷 Photo") instead of
-// an empty/placeholder body when the last message is a media attachment.
-function previewText(m: { content: string; mediaType?: string | null }): string {
-  const cap = m.content?.trim();
-  if (m.mediaType === "image") return cap ? `📷 ${cap}` : "📷 Photo";
-  if (m.mediaType === "video") return cap ? `🎥 ${cap}` : "🎥 Video";
-  if (m.mediaType === "document") return cap ? `📄 ${cap}` : "📄 Document";
-  // Location messages store "📍 label\n<maps url>" as content — collapse the
-  // list preview to a clean label instead of showing the raw URL.
-  if (cap?.startsWith("📍")) return cap.split("\n")[0];
-  return m.content;
 }
 
 // A small, dependency-free set of common emojis for the composer picker.
