@@ -1,6 +1,6 @@
 import { prisma, ConversationChannel } from "@nexaflow/db";
 import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow/shared";
-import { sendWhatsAppText, sendWhatsAppMedia } from "./whatsapp.service";
+import { sendWhatsAppText, sendWhatsAppMedia, sendWhatsAppLocation } from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
@@ -193,6 +193,77 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       content: body,
       mediaUrl: input.mediaUrl ?? null,
       mediaType: input.mediaType ?? null,
+      metaMessageId,
+    },
+  });
+
+  return { message, metaMessageId, conversation };
+}
+
+export interface SendConversationLocationInput {
+  tenantId: string;
+  conversationId: string;
+  latitude: number;
+  longitude: number;
+  name?: string;
+  address?: string;
+  actorUserId?: string;
+}
+
+/**
+ * Send a location pin on a WhatsApp conversation. Mirrors sendConversationReply
+ * (validate, afford + throttle, resolve the bound number, send, debit, persist)
+ * but for a location message. The stored OUTBOUND message carries a maps link
+ * as its content so the inbox renders + linkifies it.
+ */
+export async function sendConversationLocation(input: SendConversationLocationInput) {
+  const { tenantId, conversationId, latitude, longitude } = input;
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, tenantId },
+    include: { contact: { select: { id: true, phoneNumber: true, optedOut: true } } },
+  });
+  if (!conversation) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+  }
+  if (conversation.contact.optedOut) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
+  }
+  if (conversation.channel !== ConversationChannel.WHATSAPP) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Location messages are only supported on WhatsApp.");
+  }
+
+  const label = input.name?.trim() || input.address?.trim() || "Location";
+  const content = `📍 ${label}\nhttps://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
+
+  await assertCanAffordMessage(tenantId);
+  const boundIdentity = await resolveSendIdentity(tenantId, conversation.wabaNumberId);
+  const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
+  await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+
+  const to = conversation.contact.phoneNumber.replace(/^\+/, "");
+  const metaMessageId = await sendWhatsAppLocation({
+    tenantId,
+    phoneNumberId: config.phoneNumberId,
+    accessToken: config.accessToken,
+    to,
+    latitude,
+    longitude,
+    name: input.name,
+    address: input.address,
+  });
+  await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  await debitMessage(tenantId, metaMessageId, {
+    actorUserId: input.actorUserId,
+    reason: `Conversation location ${conversation.id}`,
+  });
+
+  const message = await prisma.message.create({
+    data: {
+      conversationId: conversation.id,
+      direction: MessageDirection.OUTBOUND,
+      status: MessageStatus.SENT,
+      content,
       metaMessageId,
     },
   });

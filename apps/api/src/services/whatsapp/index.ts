@@ -6,6 +6,7 @@ import type {
   SendCtaUrlArgs,
   SendFlowArgs,
   SendListArgs,
+  SendLocationArgs,
   SendMediaArgs,
   SendMpmArgs,
   SendOrderDetailsArgs,
@@ -438,6 +439,34 @@ export async function sendWhatsAppMedia(
         caption: args.caption,
         filename: args.filename,
       }),
+  });
+  return result.providerMessageId;
+}
+
+/** Send a location pin. Providers without sendLocation reject with a clear error. */
+export async function sendWhatsAppLocation(
+  args: SendLocationArgs & ProviderSelector,
+): Promise<string> {
+  const result = await routedSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    // No LOCATION variant in WhatsAppSendKind; it's a content message, so its
+    // provider-health sample is bucketed under TEXT (see sendWhatsAppMedia).
+    kind: WhatsAppSendKind.TEXT,
+    send: (provider) =>
+      provider.sendLocation
+        ? provider.sendLocation({
+            phoneNumberId: args.phoneNumberId,
+            accessToken: args.accessToken,
+            to: args.to,
+            latitude: args.latitude,
+            longitude: args.longitude,
+            name: args.name,
+            address: args.address,
+          })
+        : Promise.reject(
+            new Error("This WhatsApp provider does not support sending a location."),
+          ),
   });
   return result.providerMessageId;
 }

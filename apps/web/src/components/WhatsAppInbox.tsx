@@ -239,6 +239,7 @@ export function WhatsAppInbox({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [sendingLocation, setSendingLocation] = useState(false);
   const [attachErr, setAttachErr] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
@@ -472,6 +473,38 @@ export function WhatsAppInbox({
     },
     [selectedId, uploading, draft, loadThread, refresh],
   );
+
+  // Share the agent's current location as a WhatsApp location pin.
+  const sendLocation = useCallback(() => {
+    if (!selectedId || sendingLocation) return;
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setAttachErr("Location isn't available in this browser.");
+      return;
+    }
+    setSendingLocation(true);
+    setAttachErr(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await api.post(`/api/v1/conversations/${selectedId}/location`, {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+          });
+          await loadThread(selectedId);
+          void refresh();
+        } catch (e) {
+          setAttachErr(e instanceof Error ? e.message : "Failed to send location.");
+        } finally {
+          setSendingLocation(false);
+        }
+      },
+      (err) => {
+        setAttachErr(err.message || "Could not get your location.");
+        setSendingLocation(false);
+      },
+      { enableHighAccuracy: false, timeout: 10000 },
+    );
+  }, [selectedId, sendingLocation, loadThread, refresh]);
 
   const suggest = useCallback(async () => {
     if (!selectedId || suggesting) return;
@@ -838,6 +871,16 @@ export function WhatsAppInbox({
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
               >
                 {uploading ? "…" : "📎"}
+              </button>
+              <button
+                type="button"
+                onClick={sendLocation}
+                disabled={sendingLocation || sending}
+                title="Send your current location"
+                aria-label="Send location"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
+              >
+                {sendingLocation ? "…" : "📍"}
               </button>
               <button
                 onClick={suggest}

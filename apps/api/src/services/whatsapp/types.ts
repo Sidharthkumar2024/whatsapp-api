@@ -213,6 +213,19 @@ export interface SendContext {
   config?: Record<string, unknown> | null;
 }
 
+export interface SendLocationArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  /** Recipient phone (E.164, no leading "+"). */
+  to: string;
+  latitude: number;
+  longitude: number;
+  /** Optional place name shown on the pin. */
+  name?: string;
+  /** Optional street address shown under the name. */
+  address?: string;
+}
+
 export interface WhatsAppProvider extends ProviderCapabilities {
   sendText(args: SendTextArgs, ctx?: SendContext): Promise<SendResult>;
   sendTemplate(args: SendTemplateArgs, ctx?: SendContext): Promise<SendResult>;
@@ -224,4 +237,7 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendMpm(args: SendMpmArgs, ctx?: SendContext): Promise<SendResult>;
   sendOrderDetails(args: SendOrderDetailsArgs, ctx?: SendContext): Promise<SendResult>;
   sendFlow(args: SendFlowArgs, ctx?: SendContext): Promise<SendResult>;
+  /** Optional: send a location pin. Providers that don't implement it are
+   *  handled gracefully by the caller (sendWhatsAppLocation). */
+  sendLocation?(args: SendLocationArgs, ctx?: SendContext): Promise<SendResult>;
 }

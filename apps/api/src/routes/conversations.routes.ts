@@ -12,7 +12,7 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
-import { sendConversationReply } from "../services/conversationSend.service";
+import { sendConversationReply, sendConversationLocation } from "../services/conversationSend.service";
 import { sendFormMessage } from "../services/whatsappFormSend.service";
 import { publishWebchatTyping } from "../services/webchatStream.service";
 import {
@@ -635,6 +635,73 @@ router.post(
         success: true,
         data: { conversation: updated, message, metaMessageId },
       });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+const locationSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  name: z.string().trim().max(200).optional(),
+  address: z.string().trim().max(500).optional(),
+});
+
+// POST /conversations/:id/location — send a location pin from the inbox.
+router.post(
+  "/:id/location",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = locationSchema.parse(req.body);
+      const { message, metaMessageId, conversation } = await sendConversationLocation({
+        tenantId: req.tenantId!,
+        conversationId: req.params.id,
+        latitude: body.latitude,
+        longitude: body.longitude,
+        name: body.name,
+        address: body.address,
+        actorUserId: req.userId,
+      });
+      const now = new Date();
+      const updated = await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          agentId: conversation.agentId ?? req.userId,
+          lastMessageAt: now,
+          lastOutboundAt: now,
+          slaBreachedAt: null,
+        },
+        include: { contact: true, agent: { select: { id: true, name: true } } },
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "Message",
+        resourceId: message.id,
+        newValues: { conversationId: conversation.id, direction: "OUTBOUND", type: "location" },
+        ...extractRequestMeta(req),
+      });
+      const messageEnvelope = {
+        conversationId: conversation.id,
+        messageId: message.id,
+        contactId: conversation.contactId,
+        content: message.content,
+        mediaUrl: null,
+        agentId: req.userId,
+        createdAt: message.createdAt.toISOString(),
+      };
+      emitToConversation(req.tenantId!, conversation.id, "message:sent", messageEnvelope);
+      emitToTenant(req.tenantId!, "conversation:updated", {
+        conversationId: conversation.id,
+        lastMessageAt: now.toISOString(),
+        lastOutboundAt: now.toISOString(),
+        agentId: updated.agentId,
+      });
+      void emitWebhookEvent(req.tenantId!, "MESSAGE_SENT", messageEnvelope);
+      res.json({ success: true, data: { conversation: updated, message, metaMessageId } });
     } catch (err) {
       next(err);
     }

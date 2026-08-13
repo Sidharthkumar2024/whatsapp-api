@@ -7,6 +7,7 @@ export {
   sendWhatsAppText,
   sendWhatsAppTemplate,
   sendWhatsAppMedia,
+  sendWhatsAppLocation,
   sendWhatsAppButtons,
   sendWhatsAppList,
   sendWhatsAppCtaUrl,

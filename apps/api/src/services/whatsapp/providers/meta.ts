@@ -8,6 +8,7 @@ import type {
   SendFlowArgs,
   SendListArgs,
   SendMediaArgs,
+  SendLocationArgs,
   SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
@@ -122,6 +123,23 @@ export const metaProvider: WhatsAppProvider = {
       to: args.to,
       type: args.mediaType,
       [args.mediaType]: media,
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendLocation(args: SendLocationArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const location: Record<string, unknown> = {
+      latitude: args.latitude,
+      longitude: args.longitude,
+    };
+    if (args.name) location.name = args.name;
+    if (args.address) location.address = args.address;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "location",
+      location,
     });
     return { providerMessageId: unwrapMessageId(res) };
   },
