@@ -100,6 +100,9 @@ function previewText(m: { content: string; mediaType?: string | null }): string 
   if (m.mediaType === "image") return cap ? `📷 ${cap}` : "📷 Photo";
   if (m.mediaType === "video") return cap ? `🎥 ${cap}` : "🎥 Video";
   if (m.mediaType === "document") return cap ? `📄 ${cap}` : "📄 Document";
+  // Location messages store "📍 label\n<maps url>" as content — collapse the
+  // list preview to a clean label instead of showing the raw URL.
+  if (cap?.startsWith("📍")) return cap.split("\n")[0];
   return m.content;
 }
 
