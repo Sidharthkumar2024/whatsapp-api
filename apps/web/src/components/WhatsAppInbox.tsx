@@ -24,6 +24,7 @@ interface ConvoListItem {
     content: string;
     direction: "INBOUND" | "OUTBOUND";
     createdAt: string;
+    mediaType?: string | null;
   }>;
 }
 
@@ -90,6 +91,16 @@ function resolveSendKind(mime: string): "image" | "video" | "document" | null {
     if (SEND_MEDIA[k].includes(mime)) return k;
   }
   return null;
+}
+
+// Chat-list preview: show a media label like WhatsApp ("📷 Photo") instead of
+// an empty/placeholder body when the last message is a media attachment.
+function previewText(m: { content: string; mediaType?: string | null }): string {
+  const cap = m.content?.trim();
+  if (m.mediaType === "image") return cap ? `📷 ${cap}` : "📷 Photo";
+  if (m.mediaType === "video") return cap ? `🎥 ${cap}` : "🎥 Video";
+  if (m.mediaType === "document") return cap ? `📄 ${cap}` : "📄 Document";
+  return m.content;
 }
 
 // A small, dependency-free set of common emojis for the composer picker.
@@ -604,7 +615,7 @@ export function WhatsAppInbox({
                       )}
                       <span className="truncate">
                         {last
-                          ? `${last.direction === "OUTBOUND" ? "You: " : ""}${last.content}`
+                          ? `${last.direction === "OUTBOUND" ? "You: " : ""}${previewText(last)}`
                           : "No messages yet"}
                       </span>
                       {!c.agent && (
