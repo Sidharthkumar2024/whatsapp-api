@@ -440,12 +440,25 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           // into meaningful content (📍 maps link, 👤 contact, reaction) instead
           // of the bare "[location]" placeholder. Falls back to inboundBody.
           const inboundContent = describeInbound(msg) ?? inboundBody;
+          // If this inbound quotes one of our messages, resolve the quoted
+          // provider id back to our local Message so the thread can render the
+          // reply relationship (best-effort — an unknown id just leaves it null).
+          let replyToId: string | null = null;
+          const quotedProviderId = msg.context?.id;
+          if (quotedProviderId) {
+            const quoted = await prisma.message.findUnique({
+              where: { metaMessageId: quotedProviderId },
+              select: { id: true },
+            });
+            replyToId = quoted?.id ?? null;
+          }
           const inboundMessage = await createInboundMessageOnce({
             conversationId: conversation.id,
             content: inboundContent,
             // Persist Meta's provider id so the @unique index dedupes
             // any future replay of this exact message.
             metaMessageId: msg.id ?? null,
+            replyToId,
           });
           if (!inboundMessage) {
             continue;

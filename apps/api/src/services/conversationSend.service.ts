@@ -55,6 +55,8 @@ export interface SendConversationReplyInput {
   /** Optional media attachment (image/video/document) sent with the reply. */
   mediaUrl?: string;
   mediaType?: "image" | "video" | "document";
+  /** Local id of the message being quoted (reply-to). */
+  replyToMessageId?: string;
   /** Attributed actor for the wallet-debit audit trail; omit for system/automation sends. */
   actorUserId?: string;
   /** Debit reason; defaults to `Conversation reply <id>`. */
@@ -167,6 +169,15 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
   const to = conversation.contact.phoneNumber.replace(/^\+/, "");
+  // Resolve the quoted message's provider id so WhatsApp threads the reply.
+  const contextMessageId = input.replyToMessageId
+    ? (
+        await prisma.message.findFirst({
+          where: { id: input.replyToMessageId, conversationId },
+          select: { metaMessageId: true },
+        })
+      )?.metaMessageId ?? undefined
+    : undefined;
   const metaMessageId = input.mediaUrl
     ? await sendWhatsAppMedia({
         tenantId,
@@ -176,6 +187,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
         mediaType: input.mediaType ?? "image",
         link: input.mediaUrl,
         caption: body || undefined,
+        contextMessageId,
       })
     : await sendWhatsAppText({
         tenantId,
@@ -183,6 +195,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
         accessToken: config.accessToken,
         to,
         body,
+        contextMessageId,
       });
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, {
@@ -198,6 +211,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       content: body,
       mediaUrl: input.mediaUrl ?? null,
       mediaType: input.mediaType ?? null,
+      replyToId: input.replyToMessageId ?? null,
       metaMessageId,
     },
   });

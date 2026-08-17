@@ -1603,6 +1603,11 @@ model Message {
 
   metaMessageId String? @unique
 
+  // Reply-to-quote: the message this one quotes (WhatsApp `context.message_id`).
+  replyToId String?
+  replyTo   Message?  @relation("MessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   Message[] @relation("MessageReply")
+
   aiGenerated Boolean @default(false)
   aiModel     String? // "claude-3-sonnet", etc.
 

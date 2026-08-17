@@ -18,6 +18,8 @@ export interface SendTextArgs {
   to: string;
   /** Plain text body, ≤ 4096 chars per WhatsApp limits. */
   body: string;
+  /** When set, marks this send as a reply quoting that provider message id. */
+  contextMessageId?: string;
 }
 
 export interface SendTemplateArgs {
@@ -45,6 +47,8 @@ export interface SendMediaArgs {
   caption?: string;
   /** Optional filename — document only; ignored for image/video. */
   filename?: string;
+  /** When set, marks this send as a reply quoting that provider message id. */
+  contextMessageId?: string;
 }
 
 export interface InteractiveButton {

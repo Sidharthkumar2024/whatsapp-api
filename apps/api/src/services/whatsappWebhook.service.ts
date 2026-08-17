@@ -65,6 +65,8 @@ export async function createInboundMessageOnce(input: {
   conversationId: string;
   content: string;
   metaMessageId?: string | null;
+  /** Local id of the message this inbound quotes (reply-to), if resolved. */
+  replyToId?: string | null;
 }) {
   try {
     return await prisma.message.create({
@@ -75,6 +77,7 @@ export async function createInboundMessageOnce(input: {
         content: input.content,
         deliveredAt: new Date(),
         metaMessageId: input.metaMessageId ?? null,
+        replyToId: input.replyToId ?? null,
       },
     });
   } catch (err) {

@@ -86,6 +86,7 @@ const replySchema = z
     body: z.string().max(4096).optional().default(""),
     mediaUrl: z.string().url().max(2000).optional(),
     mediaType: z.enum(["image", "video", "document"]).optional(),
+    replyToMessageId: z.string().min(1).optional(),
   })
   // Either text or media must be present.
   .refine((b) => b.body.trim().length > 0 || !!b.mediaUrl, {
@@ -230,7 +231,20 @@ router.get(
         include: {
           contact: true,
           agent: { select: { id: true, name: true } },
-          messages: { orderBy: { createdAt: "asc" }, take: 200 },
+          messages: {
+            orderBy: { createdAt: "asc" },
+            take: 200,
+            include: {
+              replyTo: {
+                select: {
+                  id: true,
+                  content: true,
+                  direction: true,
+                  mediaType: true,
+                },
+              },
+            },
+          },
         },
       });
       if (!convo) {
@@ -252,14 +266,17 @@ router.get(
 // existing send paths.
 // ----------------------------------------------------------------------------
 
-const replyTextSchema = z.object({ body: z.string().min(1).max(4096) });
+const replyTextSchema = z.object({
+  body: z.string().min(1).max(4096),
+  replyToMessageId: z.string().min(1).optional(),
+});
 
 router.post(
   "/:id/messages",
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const { body } = replyTextSchema.parse(req.body);
+      const { body, replyToMessageId } = replyTextSchema.parse(req.body);
 
       // Shared send pipeline (compliance → afford → throttle → send → debit →
       // persist). Compliance is enforced (default) on this agent-reply path.
@@ -267,6 +284,7 @@ router.post(
         tenantId: req.tenantId!,
         conversationId: req.params.id,
         body,
+        replyToMessageId,
         actorUserId: req.userId,
         reason: `Conversation reply ${req.params.id}`,
       });
@@ -566,6 +584,7 @@ router.post(
         body: body.body,
         mediaUrl: body.mediaUrl,
         mediaType: body.mediaType,
+        replyToMessageId: body.replyToMessageId,
         actorUserId: req.userId,
         reason: "Inbox reply",
         // Preserve this path's prior behavior: the inbox reply did not run the

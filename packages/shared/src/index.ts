@@ -756,6 +756,9 @@ export interface MetaWebhookEntry {
         };
         // Legacy quick-reply button (template button taps).
         button?: { payload?: string; text?: string };
+        // Reply-to context: present when the user quoted an earlier message.
+        // `id` is the provider message id of the quoted message.
+        context?: { from?: string; id?: string };
         // Click-to-WhatsApp ad attribution (Phase 2b). Present when the
         // user opened the conversation from a CTWA ad or FB post.
         referral?: {

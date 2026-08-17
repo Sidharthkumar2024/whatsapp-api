@@ -394,6 +394,7 @@ export async function sendWhatsAppText(
         accessToken: args.accessToken,
         to: args.to,
         body: args.body,
+        contextMessageId: args.contextMessageId,
       }),
   });
   return result.providerMessageId;
@@ -439,6 +440,7 @@ export async function sendWhatsAppMedia(
         link: args.link,
         caption: args.caption,
         filename: args.filename,
+        contextMessageId: args.contextMessageId,
       }),
   });
   return result.providerMessageId;

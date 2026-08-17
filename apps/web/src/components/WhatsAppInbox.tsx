@@ -29,6 +29,13 @@ interface ConvoListItem {
   }>;
 }
 
+interface ReplyToSnippet {
+  id: string;
+  content: string;
+  direction: "INBOUND" | "OUTBOUND";
+  mediaType?: string | null;
+}
+
 interface ThreadMessage {
   id: string;
   content: string;
@@ -38,6 +45,7 @@ interface ThreadMessage {
   mediaUrl?: string | null;
   mediaType?: string | null;
   reactions?: { emoji: string; from: string }[] | null;
+  replyTo?: ReplyToSnippet | null;
 }
 
 interface ConvoDetail {
@@ -220,6 +228,7 @@ export function WhatsAppInbox({
   const [dragOver, setDragOver] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [reactTarget, setReactTarget] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null);
   const [suggesting, setSuggesting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -404,8 +413,12 @@ export function WhatsAppInbox({
     setSending(true);
     setErr(null);
     try {
-      await api.post(`/api/v1/conversations/${selectedId}/messages`, { body });
+      await api.post(`/api/v1/conversations/${selectedId}/messages`, {
+        body,
+        ...(replyTo ? { replyToMessageId: replyTo.id } : {}),
+      });
       setDraft("");
+      setReplyTo(null);
       await loadThread(selectedId);
       void refresh();
     } catch (e) {
@@ -413,7 +426,7 @@ export function WhatsAppInbox({
     } finally {
       setSending(false);
     }
-  }, [draft, selectedId, sending, loadThread, refresh]);
+  }, [draft, selectedId, sending, replyTo, loadThread, refresh]);
 
   // Attach + send a media message (image / video / document). Uploads to the
   // public media store, then sends via /reply (which accepts mediaUrl). The
@@ -436,8 +449,10 @@ export function WhatsAppInbox({
           body: draft.trim(),
           mediaUrl: url,
           mediaType: kind,
+          ...(replyTo ? { replyToMessageId: replyTo.id } : {}),
         });
         setDraft("");
+        setReplyTo(null);
         await loadThread(selectedId);
         void refresh();
       } catch (e) {
@@ -446,7 +461,7 @@ export function WhatsAppInbox({
         setUploading(false);
       }
     },
-    [selectedId, uploading, draft, loadThread, refresh],
+    [selectedId, uploading, draft, replyTo, loadThread, refresh],
   );
 
   // Share the agent's current location as a WhatsApp location pin.
@@ -778,6 +793,18 @@ export function WhatsAppInbox({
                                 : "rounded-tl-none bg-white text-[#111b21] dark:bg-[#202c33] dark:text-[#e9edef]"
                             }`}
                           >
+                            {m.replyTo && (
+                              <div className="mb-1 rounded border-l-2 border-[#06cf9c] bg-black/5 px-2 py-1 dark:bg-white/10">
+                                <div className="text-[11px] font-medium text-[#06cf9c]">
+                                  {m.replyTo.direction === "OUTBOUND"
+                                    ? "You"
+                                    : thread?.contact.name || "Contact"}
+                                </div>
+                                <div className="truncate text-[12px] text-[#667781] dark:text-[#8696a0]">
+                                  {previewText(m.replyTo)}
+                                </div>
+                              </div>
+                            )}
                             {media && m.mediaType === "image" && (
                               <button type="button" onClick={() => setLightbox(media)} className="block">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -836,6 +863,14 @@ export function WhatsAppInbox({
                             )}
                             <button
                               type="button"
+                              onClick={() => setReplyTo(m)}
+                              aria-label="Reply"
+                              className="absolute -top-2.5 right-8 hidden rounded-full border border-[#e9edef] bg-white px-1 text-xs shadow-sm group-hover:block dark:border-[#2a3942] dark:bg-[#2a3942]"
+                            >
+                              ↩
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setReactTarget((t) => (t === m.id ? null : m.id))}
                               aria-label="React"
                               className="absolute -top-2.5 right-1 hidden rounded-full border border-[#e9edef] bg-white px-1 text-xs shadow-sm group-hover:block dark:border-[#2a3942] dark:bg-[#2a3942]"
@@ -874,6 +909,29 @@ export function WhatsAppInbox({
             {/* Composer */}
             {attachErr && (
               <div className="bg-[#f0f2f5] px-4 pt-1 text-xs text-red-500 dark:bg-[#202c33]">{attachErr}</div>
+            )}
+            {replyTo && (
+              <div className="flex items-center gap-2 border-l-4 border-[#06cf9c] bg-[#f0f2f5] px-4 py-1.5 dark:bg-[#202c33]">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-medium text-[#06cf9c]">
+                    Replying to{" "}
+                    {replyTo.direction === "OUTBOUND"
+                      ? "yourself"
+                      : thread?.contact.name || "contact"}
+                  </div>
+                  <div className="truncate text-xs text-[#667781] dark:text-[#8696a0]">
+                    {previewText(replyTo)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReplyTo(null)}
+                  aria-label="Cancel reply"
+                  className="shrink-0 rounded-full px-2 text-lg text-[#54656f] hover:bg-black/5 dark:text-[#8696a0] dark:hover:bg-white/10"
+                >
+                  ✕
+                </button>
+              </div>
             )}
             <div className="flex items-end gap-2 bg-[#f0f2f5] px-3 py-2.5 dark:bg-[#202c33]">
               <input

@@ -73,12 +73,14 @@ export const metaProvider: WhatsAppProvider = {
 
   async sendText(args: SendTextArgs, _ctx?: SendContext): Promise<SendResult> {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
-    const res = await postToMeta(url, args.accessToken, {
+    const body: Record<string, unknown> = {
       messaging_product: "whatsapp",
       to: args.to,
       type: "text",
       text: { body: args.body, preview_url: false },
-    });
+    };
+    if (args.contextMessageId) body.context = { message_id: args.contextMessageId };
+    const res = await postToMeta(url, args.accessToken, body);
     return { providerMessageId: unwrapMessageId(res) };
   },
 
@@ -119,12 +121,14 @@ export const metaProvider: WhatsAppProvider = {
     if (args.mediaType === "document" && args.filename) {
       media.filename = args.filename;
     }
-    const res = await postToMeta(url, args.accessToken, {
+    const body: Record<string, unknown> = {
       messaging_product: "whatsapp",
       to: args.to,
       type: args.mediaType,
       [args.mediaType]: media,
-    });
+    };
+    if (args.contextMessageId) body.context = { message_id: args.contextMessageId };
+    const res = await postToMeta(url, args.accessToken, body);
     return { providerMessageId: unwrapMessageId(res) };
   },
 
