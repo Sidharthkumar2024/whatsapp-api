@@ -1594,6 +1594,9 @@ model Message {
   content   String
   mediaUrl  String?
   mediaType String? // "image", "video", "audio", "document"
+  // Emoji reactions on this message: [{ emoji, from: "CUSTOMER" | "AGENT" }].
+  // WhatsApp allows one reaction per sender; an empty emoji removes it.
+  reactions Json?
 
   templateId String?
   template   WhatsAppTemplate? @relation(fields: [templateId], references: [id])

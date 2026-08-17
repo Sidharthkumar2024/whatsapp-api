@@ -1,6 +1,11 @@
-import { prisma, ConversationChannel } from "@nexaflow/db";
+import { prisma, ConversationChannel, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow/shared";
-import { sendWhatsAppText, sendWhatsAppMedia, sendWhatsAppLocation } from "./whatsapp.service";
+import {
+  sendWhatsAppText,
+  sendWhatsAppMedia,
+  sendWhatsAppLocation,
+  sendWhatsAppReaction,
+} from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
@@ -198,6 +203,75 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   });
 
   return { message, metaMessageId, conversation };
+}
+
+interface MessageReaction {
+  emoji: string;
+  from: "CUSTOMER" | "AGENT";
+}
+
+/**
+ * React to a message in a conversation with an emoji (agent side). Sends the
+ * reaction to WhatsApp and records it on the target message's `reactions` so
+ * the inbox can render it on the bubble. An empty emoji removes the agent's
+ * reaction. WhatsApp allows one reaction per sender, so an agent re-react
+ * replaces the previous one.
+ */
+export async function sendConversationReaction(input: {
+  tenantId: string;
+  conversationId: string;
+  messageId: string;
+  emoji: string;
+  actorUserId?: string;
+}) {
+  const { tenantId, conversationId, messageId } = input;
+  const emoji = input.emoji.trim();
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, tenantId },
+    include: { contact: { select: { id: true, phoneNumber: true, optedOut: true } } },
+  });
+  if (!conversation) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+  }
+  if (conversation.channel !== ConversationChannel.WHATSAPP) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reactions are only supported on WhatsApp.");
+  }
+
+  const target = await prisma.message.findFirst({
+    where: { id: messageId, conversationId },
+    select: { id: true, metaMessageId: true, reactions: true },
+  });
+  if (!target?.metaMessageId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This message can't be reacted to yet.");
+  }
+
+  const config =
+    (await resolveSendIdentity(tenantId, conversation.wabaNumberId)) ??
+    (await getTenantWabaConfig(tenantId));
+  await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+
+  await sendWhatsAppReaction({
+    tenantId,
+    phoneNumberId: config.phoneNumberId,
+    accessToken: config.accessToken,
+    to: conversation.contact.phoneNumber.replace(/^\+/, ""),
+    messageId: target.metaMessageId,
+    emoji,
+  });
+  await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
+
+  // Merge: one reaction per sender. Drop the agent's prior reaction, then add
+  // the new one unless the emoji is empty (a removal).
+  const current = Array.isArray(target.reactions) ? (target.reactions as unknown as MessageReaction[]) : [];
+  const others = current.filter((r) => r && r.from !== "AGENT");
+  const next = emoji ? [...others, { emoji, from: "AGENT" as const }] : others;
+
+  const message = await prisma.message.update({
+    where: { id: target.id },
+    data: { reactions: next as unknown as Prisma.InputJsonValue },
+  });
+  return { message, conversation };
 }
 
 export interface SendConversationLocationInput {

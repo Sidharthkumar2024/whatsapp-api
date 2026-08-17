@@ -226,6 +226,17 @@ export interface SendLocationArgs {
   address?: string;
 }
 
+export interface SendReactionArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  /** Recipient phone (E.164, no leading "+"). */
+  to: string;
+  /** The provider message id being reacted to (Meta `context.message_id`). */
+  messageId: string;
+  /** The reaction emoji; empty string removes a prior reaction. */
+  emoji: string;
+}
+
 export interface WhatsAppProvider extends ProviderCapabilities {
   sendText(args: SendTextArgs, ctx?: SendContext): Promise<SendResult>;
   sendTemplate(args: SendTemplateArgs, ctx?: SendContext): Promise<SendResult>;
@@ -240,4 +251,6 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   /** Optional: send a location pin. Providers that don't implement it are
    *  handled gracefully by the caller (sendWhatsAppLocation). */
   sendLocation?(args: SendLocationArgs, ctx?: SendContext): Promise<SendResult>;
+  /** Optional: react to a message with an emoji. */
+  sendReaction?(args: SendReactionArgs, ctx?: SendContext): Promise<SendResult>;
 }

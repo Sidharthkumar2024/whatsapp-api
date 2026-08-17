@@ -7,6 +7,7 @@ import type {
   SendFlowArgs,
   SendListArgs,
   SendLocationArgs,
+  SendReactionArgs,
   SendMediaArgs,
   SendMpmArgs,
   SendOrderDetailsArgs,
@@ -466,6 +467,30 @@ export async function sendWhatsAppLocation(
           })
         : Promise.reject(
             new Error("This WhatsApp provider does not support sending a location."),
+          ),
+  });
+  return result.providerMessageId;
+}
+
+/** React to a message with an emoji. Providers without sendReaction reject. */
+export async function sendWhatsAppReaction(
+  args: SendReactionArgs & ProviderSelector,
+): Promise<string> {
+  const result = await routedSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    kind: WhatsAppSendKind.TEXT,
+    send: (provider) =>
+      provider.sendReaction
+        ? provider.sendReaction({
+            phoneNumberId: args.phoneNumberId,
+            accessToken: args.accessToken,
+            to: args.to,
+            messageId: args.messageId,
+            emoji: args.emoji,
+          })
+        : Promise.reject(
+            new Error("This WhatsApp provider does not support reactions."),
           ),
   });
   return result.providerMessageId;

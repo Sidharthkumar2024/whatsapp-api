@@ -12,7 +12,11 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
-import { sendConversationReply, sendConversationLocation } from "../services/conversationSend.service";
+import {
+  sendConversationReply,
+  sendConversationLocation,
+  sendConversationReaction,
+} from "../services/conversationSend.service";
 import { sendFormMessage } from "../services/whatsappFormSend.service";
 import { publishWebchatTyping } from "../services/webchatStream.service";
 import {
@@ -702,6 +706,33 @@ router.post(
       });
       void emitWebhookEvent(req.tenantId!, "MESSAGE_SENT", messageEnvelope);
       res.json({ success: true, data: { conversation: updated, message, metaMessageId } });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+const reactSchema = z.object({
+  messageId: z.string().min(1),
+  // Empty string removes the agent's reaction.
+  emoji: z.string().max(16),
+});
+
+// POST /conversations/:id/react — react to a message with an emoji.
+router.post(
+  "/:id/react",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = reactSchema.parse(req.body);
+      const { message } = await sendConversationReaction({
+        tenantId: req.tenantId!,
+        conversationId: req.params.id,
+        messageId: body.messageId,
+        emoji: body.emoji,
+        actorUserId: req.userId,
+      });
+      res.json({ success: true, data: { message } });
     } catch (err) {
       next(err);
     }

@@ -37,6 +37,7 @@ interface ThreadMessage {
   status?: string | null;
   mediaUrl?: string | null;
   mediaType?: string | null;
+  reactions?: { emoji: string; from: string }[] | null;
 }
 
 interface ConvoDetail {
@@ -81,6 +82,9 @@ const EMOJIS = [
   "❤️", "🔥", "✅", "💯", "⭐", "🎉", "🚀", "💡",
   "📌", "📷", "📞", "📍", "⏰", "💐", "🎯", "🥰",
 ];
+
+// Quick reactions offered on a message (WhatsApp's default reaction row).
+const REACT_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 type Assignment = "all" | "mine" | "unassigned";
 
@@ -215,6 +219,7 @@ export function WhatsAppInbox({
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [reactTarget, setReactTarget] = useState<string | null>(null);
   const [suggesting, setSuggesting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -475,6 +480,21 @@ export function WhatsAppInbox({
       { enableHighAccuracy: false, timeout: 10000 },
     );
   }, [selectedId, sendingLocation, loadThread, refresh]);
+
+  // React to a message with an emoji (empty string removes the agent's reaction).
+  const react = useCallback(
+    async (messageId: string, emoji: string) => {
+      if (!selectedId) return;
+      setReactTarget(null);
+      try {
+        await api.post(`/api/v1/conversations/${selectedId}/react`, { messageId, emoji });
+        await loadThread(selectedId);
+      } catch (e) {
+        setAttachErr(e instanceof Error ? e.message : "Failed to react.");
+      }
+    },
+    [selectedId, loadThread],
+  );
 
   const suggest = useCallback(async () => {
     if (!selectedId || suggesting) return;
@@ -752,7 +772,7 @@ export function WhatsAppInbox({
                           className={`mb-1.5 flex ${out ? "justify-end" : "justify-start"}`}
                         >
                           <div
-                            className={`relative max-w-[75%] rounded-lg px-2.5 py-1.5 text-sm shadow-sm ${
+                            className={`group relative max-w-[75%] rounded-lg px-2.5 py-1.5 text-sm shadow-sm ${
                               out
                                 ? "rounded-tr-none bg-[#d9fdd3] text-[#111b21] dark:bg-[#005c4b] dark:text-[#e9edef]"
                                 : "rounded-tl-none bg-white text-[#111b21] dark:bg-[#202c33] dark:text-[#e9edef]"
@@ -802,6 +822,40 @@ export function WhatsAppInbox({
                                 </span>
                               )}
                             </div>
+                            {m.reactions && m.reactions.length > 0 && (
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {m.reactions.map((r, ri) => (
+                                  <span
+                                    key={ri}
+                                    className="rounded-full bg-black/5 px-1.5 py-0.5 text-xs dark:bg-white/10"
+                                  >
+                                    {r.emoji}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setReactTarget((t) => (t === m.id ? null : m.id))}
+                              aria-label="React"
+                              className="absolute -top-2.5 right-1 hidden rounded-full border border-[#e9edef] bg-white px-1 text-xs shadow-sm group-hover:block dark:border-[#2a3942] dark:bg-[#2a3942]"
+                            >
+                              🙂
+                            </button>
+                            {reactTarget === m.id && (
+                              <div className="absolute -top-9 right-0 z-10 flex gap-0.5 rounded-full border border-[#e9edef] bg-white px-1.5 py-1 shadow-lg dark:border-[#2a3942] dark:bg-[#233138]">
+                                {REACT_EMOJIS.map((e) => (
+                                  <button
+                                    key={e}
+                                    type="button"
+                                    onClick={() => void react(m.id, e)}
+                                    className="rounded-full px-1 text-base hover:bg-black/5 dark:hover:bg-white/10"
+                                  >
+                                    {e}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
