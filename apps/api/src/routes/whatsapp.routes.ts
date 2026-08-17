@@ -20,7 +20,6 @@ import { requirePermission } from "../middleware/rbac";
 import {
   sendWhatsAppText,
   sendWhatsAppTemplate,
-  verifyMetaWebhookSubscription,
 } from "../services/whatsapp.service";
 import { pickNextAgent } from "../services/routing.service";
 import { scoreLead } from "../services/ai.service";
@@ -29,11 +28,17 @@ import {
   assertCanAffordMessage,
   debitMessage,
   compensateFailedMessage,
+  releasePaidNotification,
 } from "../services/billing.service";
 import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.service";
 import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
 import { extractInboundReply } from "../services/flow/inboundReply";
+import { describeInbound } from "../services/whatsappInboundParse.service";
+import {
+  extractInboundMedia,
+  downloadWhatsAppMedia,
+} from "../services/whatsappMediaDownload.service";
 import { handleFormSubmission } from "../services/whatsappFormResponse.service";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { fireAutomation } from "../services/automationRunner.service";
@@ -51,6 +56,11 @@ import {
 } from "../services/whatsappWebhook.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import {
+  isConfirmedUnreachableRecipient,
+  metaFailureReason,
+  resolveDeliveryStatus,
+} from "../services/whatsappDeliveryStatus.service";
+import {
   listNumbers,
   addNumber,
   updateNumber,
@@ -62,8 +72,162 @@ import {
   ComplianceScope,
   assertComplianceAllowed,
 } from "../services/compliance.service";
+import {
+  getMetaAppCredentials,
+  getMetaWebhookVerifyToken,
+  getPlatformReviewRequestConfig,
+} from "../services/platformSettings.service";
+import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
 
 const router = Router();
+
+interface MetaDeliveryStatusEvent {
+  id: string;
+  status: "sent" | "delivered" | "read" | "failed";
+  timestamp: string;
+  recipient_id: string;
+  errors?: Array<{
+    code?: number;
+    title?: string;
+    message?: string;
+    error_data?: { details?: string };
+  }>;
+}
+
+async function processDeliveryStatuses(
+  statuses: MetaDeliveryStatusEvent[] | undefined,
+): Promise<void> {
+  for (const status of statuses ?? []) {
+    const mapped: Record<string, MessageStatus | undefined> = {
+      sent: MessageStatus.SENT,
+      delivered: MessageStatus.DELIVERED,
+      read: MessageStatus.READ,
+      failed: MessageStatus.FAILED,
+    };
+    const incoming = mapped[status.status];
+    if (!incoming) continue;
+    const existing = await prisma.message.findUnique({
+      where: { metaMessageId: status.id },
+      select: {
+        id: true,
+        status: true,
+        campaignId: true,
+        deliveredAt: true,
+        readAt: true,
+        campaign: { select: { tenantId: true, type: true } },
+        conversation: { select: { tenantId: true, contactId: true } },
+      },
+    });
+    if (!existing) {
+      const notification = await prisma.whatsAppNotificationDelivery.findUnique({
+        where: { metaMessageId: status.id },
+        select: { id: true, tenantId: true, status: true },
+      });
+      if (!notification) continue;
+      if (status.status === "failed") {
+        await prisma.whatsAppNotificationDelivery.update({
+          where: { id: notification.id },
+          data: {
+            status: "FAILED",
+            failureReason: metaFailureReason(status.errors),
+          },
+        });
+        await releasePaidNotification(
+          notification.tenantId,
+          notification.id,
+          "Paid WhatsApp notification credit returned: Meta delivery failed",
+        );
+      }
+      continue;
+    }
+
+    const next = resolveDeliveryStatus(existing.status as MessageStatus, incoming);
+    if (next === existing.status) {
+      // Refund is ledger-idempotent. Re-run it on a repeated FAILED callback
+      // so a process crash after persisting FAILED but before compensating can
+      // self-heal when Meta retries the webhook.
+      if (next === MessageStatus.FAILED) {
+        if (isConfirmedUnreachableRecipient(status.errors)) {
+          await prisma.contact.updateMany({
+            where: { id: existing.conversation.contactId, whatsappReachable: true },
+            data: {
+              whatsappReachable: false,
+              whatsappUnreachableAt: new Date(),
+              whatsappUnreachableReason: metaFailureReason(status.errors),
+            },
+          });
+        }
+        await compensateFailedMessage(existing.campaign?.tenantId ?? existing.conversation.tenantId, status.id, {
+          reason: existing.campaign?.type === "REVIEW_REQUEST"
+            ? "Ask for Reviews credit return: Meta delivery failed"
+            : undefined,
+          referenceType: existing.campaign?.type === "REVIEW_REQUEST"
+            ? "ReviewMessageCompensation"
+            : undefined,
+        });
+      }
+      continue;
+    }
+    const eventAt = Number.isFinite(Number(status.timestamp))
+      ? new Date(Number(status.timestamp) * 1000)
+      : new Date();
+    const wasDelivered = existing.status === MessageStatus.DELIVERED || existing.status === MessageStatus.READ;
+    const wasRead = existing.status === MessageStatus.READ;
+
+    // Compare-and-swap on the status observed above. Meta may deliver SENT,
+    // DELIVERED and READ concurrently or out of order; without this guard a
+    // slower DELIVERED write could overwrite a newer READ state and double
+    // increment campaign counters/refunds.
+    const transitioned = await prisma.$transaction(async (tx) => {
+      const updated = await tx.message.updateMany({
+        where: { id: existing.id, status: existing.status },
+        data: {
+          status: next,
+          deliveredAt: (next === MessageStatus.DELIVERED || next === MessageStatus.READ) && !existing.deliveredAt ? eventAt : undefined,
+          readAt: next === MessageStatus.READ && !existing.readAt ? eventAt : undefined,
+          failureReason: next === MessageStatus.FAILED ? metaFailureReason(status.errors) : undefined,
+        },
+      });
+      if (updated.count === 0) return false;
+      if (existing.campaignId) {
+        const campaignData: {
+          deliveredCount?: { increment: number };
+          readCount?: { increment: number };
+          failedCount?: { increment: number };
+        } = {};
+        if ((next === MessageStatus.DELIVERED || next === MessageStatus.READ) && !wasDelivered) campaignData.deliveredCount = { increment: 1 };
+        if (next === MessageStatus.READ && !wasRead) campaignData.readCount = { increment: 1 };
+        if (next === MessageStatus.FAILED) campaignData.failedCount = { increment: 1 };
+        if (Object.keys(campaignData).length > 0) {
+          await tx.campaign.update({ where: { id: existing.campaignId }, data: campaignData });
+        }
+      }
+      if (next === MessageStatus.FAILED && isConfirmedUnreachableRecipient(status.errors)) {
+        await tx.contact.updateMany({
+          where: { id: existing.conversation.contactId, whatsappReachable: true },
+          data: {
+            whatsappReachable: false,
+            whatsappUnreachableAt: eventAt,
+            whatsappUnreachableReason: metaFailureReason(status.errors),
+          },
+        });
+      }
+      return true;
+    });
+    if (!transitioned) continue;
+
+    if (next === MessageStatus.FAILED) {
+      await compensateFailedMessage(existing.campaign?.tenantId ?? existing.conversation.tenantId, status.id, {
+        reason: existing.campaign?.type === "REVIEW_REQUEST"
+          ? "Ask for Reviews credit return: Meta delivery failed"
+          : undefined,
+        referenceType: existing.campaign?.type === "REVIEW_REQUEST"
+          ? "ReviewMessageCompensation"
+          : undefined,
+      });
+    }
+  }
+}
 
 // ----------------------------------------------------------------------------
 // PUBLIC: Meta webhook verification (GET) + delivery (POST)
@@ -72,17 +236,16 @@ const router = Router();
 
 export const webhookRouter = Router();
 
-webhookRouter.get("/", (req: Request, res: Response) => {
-  const challenge = verifyMetaWebhookSubscription(
-    req.query["hub.mode"] as string | undefined,
-    req.query["hub.verify_token"] as string | undefined,
-    req.query["hub.challenge"] as string | undefined,
-  );
-  if (challenge) {
+webhookRouter.get("/", async (req: Request, res: Response) => {
+  const expected = await getMetaWebhookVerifyToken();
+  const mode = req.query["hub.mode"] as string | undefined;
+  const token = req.query["hub.verify_token"] as string | undefined;
+  const challenge = req.query["hub.challenge"] as string | undefined;
+  if (expected && mode === "subscribe" && token === expected && challenge) {
     res.status(200).send(challenge);
-    return;
+  } else {
+    res.status(403).send("Forbidden");
   }
-  res.status(403).send("Forbidden");
 });
 
 webhookRouter.post("/", async (req: Request, res: Response) => {
@@ -91,7 +254,8 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   // secret will recover after rotation. Spoofed payloads die here.
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
   const sig = req.headers["x-hub-signature-256"] as string | undefined;
-  if (!verifyMetaSignature(rawBody, sig)) {
+  const configuredSecret = (await getMetaAppCredentials()).appSecret ?? undefined;
+  if (!verifyMetaSignature(rawBody, sig, { secret: configuredSecret })) {
     console.warn("[whatsapp:webhook] signature mismatch — rejecting");
     res.status(403).send("Forbidden");
     return;
@@ -110,13 +274,21 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
         // Resolve the tenant by the WABA id (entry.id) and sync the local row.
         if (change.field === "message_template_status_update") {
           const v = change.value;
+          const metaId = v.message_template_id != null ? String(v.message_template_id) : null;
           const tmplTenant = await prisma.tenant.findFirst({ where: { wabaId: entry.id } });
-          if (tmplTenant) {
-            const metaId = v.message_template_id != null ? String(v.message_template_id) : null;
+          const platformReview = await getPlatformReviewRequestConfig();
+          const platformWabaEvent = platformReview.wabaId === entry.id;
+          if (tmplTenant || (platformWabaEvent && platformReview.templateIds.length > 0)) {
             const tmpl = await prisma.whatsAppTemplate.findFirst({
-              where: metaId
-                ? { tenantId: tmplTenant.id, metaTemplateId: metaId }
-                : { tenantId: tmplTenant.id, name: v.message_template_name ?? "__none__" },
+              where: {
+                ...(tmplTenant ? { tenantId: tmplTenant.id } : {}),
+                ...(platformWabaEvent && platformReview.templateIds.length
+                  ? { id: { in: platformReview.templateIds } }
+                  : {}),
+                ...(metaId
+                  ? { metaTemplateId: metaId }
+                  : { name: v.message_template_name ?? "__none__" }),
+              },
             });
             if (tmpl) {
               await prisma.whatsAppTemplate.update({
@@ -137,6 +309,8 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
         // Multi-number inbox: the message may have arrived on the tenant's
         // primary number OR any extra WabaNumber. Resolve both the owning
         // tenant and the number row to stamp on the conversation.
+        await processDeliveryStatuses(change.value.statuses);
+
         const inbound = await resolveInboundNumber(phoneNumberId);
         if (!inbound) continue;
         const tenant = await prisma.tenant.findUnique({
@@ -262,15 +436,48 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           // template buttons are surfaced to the flow engine as their payload
           // id so SWITCH/CONDITION can branch on the user's selection.
           const { flowReplyText, inboundBody } = extractInboundReply(msg);
+          // Location / contacts / reaction carry their payload inline: turn them
+          // into meaningful content (📍 maps link, 👤 contact, reaction) instead
+          // of the bare "[location]" placeholder. Falls back to inboundBody.
+          const inboundContent = describeInbound(msg) ?? inboundBody;
           const inboundMessage = await createInboundMessageOnce({
             conversationId: conversation.id,
-            content: inboundBody,
+            content: inboundContent,
             // Persist Meta's provider id so the @unique index dedupes
             // any future replay of this exact message.
             metaMessageId: msg.id ?? null,
           });
           if (!inboundMessage) {
             continue;
+          }
+
+          // Inbound media (image/video/audio/document/sticker): the message
+          // carries only a Meta media id. Fetch the bytes + store them, then
+          // patch mediaUrl/mediaType onto the row — fire-and-forget so the 200
+          // (already sent) and the thread aren't held on Meta's media API.
+          const inboundMedia = extractInboundMedia(msg);
+          if (inboundMedia) {
+            const mediaToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+            if (mediaToken) {
+              const messageId = inboundMessage.id;
+              void downloadWhatsAppMedia({
+                mediaId: inboundMedia.mediaId,
+                tenantId: tenant.id,
+                accessToken: mediaToken,
+              })
+                .then((stored) =>
+                  prisma.message.update({
+                    where: { id: messageId },
+                    data: {
+                      mediaUrl: stored.mediaUrl,
+                      mediaType: inboundMedia.kind === "sticker" ? "image" : inboundMedia.kind,
+                    },
+                  }),
+                )
+                .catch((err) =>
+                  console.warn("[whatsapp:inbound-media]", (err as Error).message),
+                );
+            }
           }
 
           // WhatsApp Form (Flow) submission: parse + store the answers,
@@ -313,6 +520,15 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             lastInboundAt: now.toISOString(),
             agentId: assignedAgentId,
           });
+
+          void notifyTenantInboundReply({
+            tenantId: tenant.id,
+            messageId: inboundMessage.id,
+            contactName: contact.name || contact.phoneNumber,
+            content: inboundBody,
+          }).catch((error) =>
+            console.warn("[whatsapp-notification] inbound alert failed", error),
+          );
 
           // Emit MESSAGE_RECEIVED to subscribed webhooks (fire-and-forget).
           void emitWebhookEvent(tenant.id, "MESSAGE_RECEIVED", realtimePayload);
@@ -454,80 +670,6 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           }
         }
 
-        // Delivery status updates
-        for (const status of change.value.statuses ?? []) {
-          const mapped: Record<string, MessageStatus | undefined> = {
-            sent: MessageStatus.SENT,
-            delivered: MessageStatus.DELIVERED,
-            read: MessageStatus.READ,
-            failed: MessageStatus.FAILED,
-          };
-          const next = mapped[status.status];
-          if (!next) continue;
-          const existing = await prisma.message.findUnique({
-            where: { metaMessageId: status.id },
-            select: {
-              id: true,
-              status: true,
-              campaignId: true,
-              deliveredAt: true,
-              readAt: true,
-            },
-          });
-          if (!existing) continue;
-
-          const eventAt = Number.isFinite(Number(status.timestamp))
-            ? new Date(Number(status.timestamp) * 1000)
-            : new Date();
-          const wasDelivered =
-            existing.status === MessageStatus.DELIVERED ||
-            existing.status === MessageStatus.READ;
-          const wasRead = existing.status === MessageStatus.READ;
-
-          await prisma.message.update({
-            where: { id: existing.id },
-            data: {
-              status: next,
-              deliveredAt:
-                (next === MessageStatus.DELIVERED || next === MessageStatus.READ) &&
-                !existing.deliveredAt
-                  ? eventAt
-                  : undefined,
-              readAt:
-                next === MessageStatus.READ && !existing.readAt ? eventAt : undefined,
-              failureReason:
-                next === MessageStatus.FAILED ? "Failed by Meta delivery status" : undefined,
-            },
-          });
-
-          // Credit back the message cost — it was debited on send, but Meta
-          // is now reporting the send never actually delivered. Only fires
-          // on the transition into FAILED (not on a duplicate webhook
-          // redelivery of an already-FAILED status); adjustWalletIdempotent
-          // is the real double-fire guard either way.
-          if (next === MessageStatus.FAILED && existing.status !== MessageStatus.FAILED) {
-            await compensateFailedMessage(tenant.id, status.id);
-          }
-
-          if (existing.campaignId) {
-            const campaignData: { deliveredCount?: { increment: number }; readCount?: { increment: number } } = {};
-            if (
-              (next === MessageStatus.DELIVERED || next === MessageStatus.READ) &&
-              !wasDelivered
-            ) {
-              campaignData.deliveredCount = { increment: 1 };
-            }
-            if (next === MessageStatus.READ && !wasRead) {
-              campaignData.readCount = { increment: 1 };
-            }
-            if (Object.keys(campaignData).length > 0) {
-              await prisma.campaign.update({
-                where: { id: existing.campaignId },
-                data: campaignData,
-              });
-            }
-          }
-        }
       }
     }
   } catch (err) {

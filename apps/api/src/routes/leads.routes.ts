@@ -57,6 +57,42 @@ function daysBetween(a: Date, b: Date): number {
   return Math.max(0, Math.floor((a.getTime() - b.getTime()) / 86_400_000));
 }
 
+async function assertAssignableLeadMember(
+  tenantId: string,
+  assigneeId: string | null | undefined,
+): Promise<void> {
+  if (!assigneeId) return;
+  const member = await prisma.user.findFirst({
+    where: {
+      id: assigneeId,
+      tenantId,
+      role: { in: ["AGENT", "TEAM_LEAD"] },
+      status: "ACTIVE",
+    },
+    select: { id: true },
+  });
+  if (!member) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Assignee must be an active member of this workspace.",
+    );
+  }
+}
+
+function assertAgentOwnsLead(
+  req: RequestWithAuth,
+  lead: { assigneeId: string | null },
+): void {
+  if (req.userRole === "AGENT" && lead.assigneeId !== req.userId) {
+    throw new ApiError(
+      ErrorCodes.FORBIDDEN,
+      403,
+      "This lead is assigned to another agent.",
+    );
+  }
+}
+
 // GET /leads — Kanban view, grouped by status
 router.get("/", requirePermission(Permissions.CONTACT_READ), async (req: RequestWithAuth, res, next) => {
   try {
@@ -128,6 +164,15 @@ router.post("/", requirePermission(Permissions.LEAD_UPDATE), async (req: Request
     if (!contact) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Contact not found.");
     }
+    if (req.userRole === "AGENT" && body.assigneeId && body.assigneeId !== req.userId) {
+      throw new ApiError(
+        ErrorCodes.FORBIDDEN,
+        403,
+        "Agents can only create leads assigned to themselves.",
+      );
+    }
+    const assigneeId = req.userRole === "AGENT" ? req.userId! : body.assigneeId;
+    await assertAssignableLeadMember(req.tenantId!, assigneeId);
 
     const lead = await prisma.lead.create({
       data: {
@@ -136,7 +181,7 @@ router.post("/", requirePermission(Permissions.LEAD_UPDATE), async (req: Request
         title: body.title,
         description: body.description,
         value: body.value,
-        assigneeId: body.assigneeId,
+        assigneeId,
         status: LeadStatus.NEW,
       },
       include: { contact: true },
@@ -186,6 +231,7 @@ router.post(
       if (!lead) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Lead not found.");
       }
+      assertAgentOwnsLead(req, lead);
 
       const [tenant, conversation] = await prisma.$transaction([
         prisma.tenant.findUnique({
@@ -288,6 +334,7 @@ router.patch(
       if (!lead) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Lead not found.");
       }
+      assertAgentOwnsLead(req, lead);
       if (body.followUpStatus === "SCHEDULED") {
         const message = body.followUpMessage ?? lead.followUpMessage;
         const dueAt = body.followUpDueAt ?? lead.followUpDueAt;
@@ -346,6 +393,14 @@ router.post(
   requirePermission(Permissions.LEAD_UPDATE),
   async (req: RequestWithAuth, res, next) => {
     try {
+      const lead = await prisma.lead.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
+        select: { assigneeId: true },
+      });
+      if (!lead) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Lead not found.");
+      }
+      assertAgentOwnsLead(req, lead);
       const result = await sendLeadFollowUp(req.params.id, req.tenantId!);
       await logAudit({
         tenantId: req.tenantId!,
@@ -372,6 +427,17 @@ router.patch("/:id", requirePermission(Permissions.LEAD_UPDATE), async (req: Req
     });
     if (!existing) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Lead not found.");
+    }
+    assertAgentOwnsLead(req, existing);
+    if (req.userRole === "AGENT" && body.assigneeId !== undefined) {
+      throw new ApiError(
+        ErrorCodes.FORBIDDEN,
+        403,
+        "Agents cannot reassign leads.",
+      );
+    }
+    if (body.assigneeId !== undefined) {
+      await assertAssignableLeadMember(req.tenantId!, body.assigneeId);
     }
 
     const closingNow =

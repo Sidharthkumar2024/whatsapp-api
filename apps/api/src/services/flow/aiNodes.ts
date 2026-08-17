@@ -1,5 +1,4 @@
 import { prisma } from "@nexaflow/db";
-import { UserRole } from "@nexaflow/shared";
 import {
   classifyIntent,
   extractStructuredData,
@@ -14,6 +13,7 @@ import {
   dispatchAgentTool,
   ToolDispatchResult,
 } from "../aiAgentTool.service";
+import { getEligibleRoutingCandidates } from "../agentWorkforce.service";
 import { FlowNode, NodeHandler, NodeRunResult } from "./types";
 
 function getConfig<T>(node: FlowNode, key: string, fallback?: T): T {
@@ -335,15 +335,7 @@ const aiRouteBestAgentHandler: NodeHandler = {
   type: "AI_ROUTE_BEST_AGENT",
   label: "AI route to agent",
   async run(node, ctx): Promise<NodeRunResult> {
-    const agents = await prisma.user.findMany({
-      where: {
-        tenantId: ctx.tenantId,
-        role: { in: [UserRole.AGENT, UserRole.TEAM_LEAD] },
-        status: "ACTIVE",
-      },
-      select: { id: true, name: true },
-      take: 20,
-    });
+    const agents = (await getEligibleRoutingCandidates(ctx.tenantId)).slice(0, 20);
     if (agents.length === 0) {
       return { nextNodeId: node.next ?? null, trail: { skipped: "no agents" } };
     }
@@ -356,7 +348,7 @@ const aiRouteBestAgentHandler: NodeHandler = {
     const agentId = agents.find((a) => a.id === parsed.agentId)?.id ?? agents[0].id;
     if (ctx.conversationId) {
       await prisma.conversation.update({
-        where: { id: ctx.conversationId },
+        where: { id: ctx.conversationId, tenantId: ctx.tenantId },
         data: { agentId },
       });
     }

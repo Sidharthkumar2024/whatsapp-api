@@ -252,6 +252,10 @@ vi.mock("../services/twoFactor.service", () => ({
   maybeSendLoginOtp: vi.fn(async () => {}),
 }));
 
+vi.mock("../services/whatsappNotification.service", () => ({
+  notifyLogin: vi.fn(async () => ({ outcome: "disabled" })),
+}));
+
 vi.mock("../lib/observability", () => ({
   captureException: vi.fn(),
 }));

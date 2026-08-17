@@ -16,7 +16,7 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertCampaignQuota } from "../services/quota.service";
-import { enqueueCampaign } from "../services/campaign.service";
+import { enqueueCampaign, enqueueCampaignResume } from "../services/campaign.service";
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
 import { requireFeature } from "../services/features.service";
 import {
@@ -166,7 +166,11 @@ router.post(
       }
       // Enqueue into BullMQ. The worker processes one dispatch at a time and
       // the jobId dedupes against the scan scheduler racing the same campaign.
-      await enqueueCampaign(campaign.id);
+      if (campaign.status === CampaignStatus.PAUSED) {
+        await enqueueCampaignResume(campaign.id);
+      } else {
+        await enqueueCampaign(campaign.id);
+      }
       await logAudit({
         tenantId: req.tenantId!,
         userId: req.userId!,

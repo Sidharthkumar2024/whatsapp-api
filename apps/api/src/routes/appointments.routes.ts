@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
-import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import {
   requireAuth,
   requireTenantScope,
@@ -12,6 +12,7 @@ import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { dispatchFlowTriggers } from "../services/flow/flowTrigger.service";
 import { requireFeature } from "../services/features.service";
+import { assertAssignableWorkforceMember } from "../services/agentWorkforce.service";
 
 // ============================================================================
 // PUBLIC booking router — mounted at /public/booking (no auth)
@@ -22,7 +23,10 @@ export const publicBookingRouter = Router();
 const phoneSchema = z
   .string()
   .trim()
-  .regex(/^\+?[1-9]\d{6,14}$/, "Phone number must be E.164 (e.g. +919876543210)");
+  .regex(
+    /^\+?[1-9]\d{6,14}$/,
+    "Phone number must be E.164 (e.g. +919876543210)",
+  );
 
 const publicBookingSchema = z.object({
   serviceId: z.string().cuid(),
@@ -31,6 +35,7 @@ const publicBookingSchema = z.object({
   phoneNumber: phoneSchema,
   email: z.string().email().optional(),
   notes: z.string().max(2000).optional(),
+  reviewRequestOptIn: z.boolean().default(false),
 });
 
 // GET /public/booking/:tenantId — returns tenant info + active services
@@ -152,6 +157,10 @@ publicBookingRouter.post(
           status: "PENDING",
           notes: body.notes,
           source: "PUBLIC_FORM",
+          reviewRequestOptInAt: body.reviewRequestOptIn ? new Date() : null,
+          reviewRequestOptInSource: body.reviewRequestOptIn
+            ? "PUBLIC_BOOKING"
+            : null,
         },
       });
 
@@ -204,6 +213,7 @@ const listQuerySchema = z.object({
     .optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
+  assignedAgentId: z.string().cuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
@@ -213,6 +223,8 @@ const createSchema = z.object({
   serviceId: z.string().cuid(),
   scheduledAt: z.string().datetime(),
   notes: z.string().max(2000).optional(),
+  reviewRequestOptIn: z.boolean().default(false),
+  assignedAgentId: z.string().cuid().nullable().optional(),
 });
 
 const updateSchema = z.object({
@@ -221,7 +233,14 @@ const updateSchema = z.object({
     .enum(["PENDING", "CONFIRMED", "CANCELLED", "COMPLETED", "NO_SHOW"])
     .optional(),
   notes: z.string().max(2000).nullable().optional(),
+  assignedAgentId: z.string().cuid().nullable().optional(),
 });
+
+const agentStatusSchema = z
+  .object({
+    status: z.enum(["CONFIRMED", "CANCELLED", "COMPLETED", "NO_SHOW"]),
+  })
+  .strict();
 
 router.get(
   "/",
@@ -230,6 +249,11 @@ router.get(
     try {
       const q = listQuerySchema.parse(req.query);
       const where: Record<string, unknown> = { tenantId: req.tenantId };
+      if (req.userRole === UserRole.AGENT) {
+        where.assignedAgentId = req.userId;
+      } else if (q.assignedAgentId) {
+        where.assignedAgentId = q.assignedAgentId;
+      }
       if (q.status) where.status = q.status;
       if (q.from || q.to) {
         const range: Record<string, Date> = {};
@@ -252,9 +276,35 @@ router.get(
         }),
       ]);
 
+      const assignedIds = [
+        ...new Set(
+          items.flatMap((item) =>
+            item.assignedAgentId ? [item.assignedAgentId] : [],
+          ),
+        ),
+      ];
+      const assignedUsers = assignedIds.length
+        ? await prisma.user.findMany({
+            where: { tenantId: req.tenantId, id: { in: assignedIds } },
+            select: { id: true, name: true },
+          })
+        : [];
+      const assignedNames = new Map(
+        assignedUsers.map((user) => [user.id, user.name]),
+      );
+
       res.json({
         success: true,
-        data: items,
+        data: items.map((item) => ({
+          ...item,
+          assignedAgent: item.assignedAgentId
+            ? {
+                id: item.assignedAgentId,
+                name:
+                  assignedNames.get(item.assignedAgentId) ?? "Former member",
+              }
+            : null,
+        })),
         pagination: {
           page: q.page,
           limit: q.limit,
@@ -274,13 +324,20 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
-      const [contact, service] = await Promise.all([
+      const [contact, service, assignedAgent] = await Promise.all([
         prisma.contact.findFirst({
           where: { id: body.contactId, tenantId: req.tenantId },
         }),
         prisma.service.findFirst({
           where: { id: body.serviceId, tenantId: req.tenantId, isActive: true },
         }),
+        body.assignedAgentId
+          ? assertAssignableWorkforceMember(
+              req.tenantId!,
+              body.assignedAgentId,
+              req.userRole!,
+            )
+          : Promise.resolve(null),
       ]);
       if (!contact) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Contact not found.");
@@ -299,6 +356,11 @@ router.post(
           notes: body.notes,
           status: "CONFIRMED", // admin-created appointments default to confirmed
           source: "ADMIN",
+          assignedAgentId: assignedAgent?.id ?? null,
+          reviewRequestOptInAt: body.reviewRequestOptIn ? new Date() : null,
+          reviewRequestOptInSource: body.reviewRequestOptIn
+            ? "ADMIN_CONFIRMED"
+            : null,
         },
         include: {
           contact: { select: { id: true, name: true, phoneNumber: true } },
@@ -312,7 +374,11 @@ router.post(
         action: "CREATE",
         resource: "Appointment",
         resourceId: created.id,
-        newValues: { scheduledAt: created.scheduledAt, serviceId: service.id },
+        newValues: {
+          scheduledAt: created.scheduledAt,
+          serviceId: service.id,
+          assignedAgentId: assignedAgent?.id ?? null,
+        },
         ...extractRequestMeta(req),
       });
 
@@ -343,11 +409,83 @@ router.post(
 );
 
 router.patch(
+  "/:id/status",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      if (req.userRole !== UserRole.AGENT) {
+        throw new ApiError(
+          ErrorCodes.FORBIDDEN,
+          403,
+          "This endpoint is for assigned agents only.",
+        );
+      }
+      const body = agentStatusSchema.parse(req.body);
+      const existing = await prisma.appointment.findFirst({
+        where: {
+          id: req.params.id,
+          tenantId: req.tenantId,
+          assignedAgentId: req.userId,
+        },
+      });
+      if (!existing) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Appointment not found.");
+      }
+      const terminal = ["CANCELLED", "COMPLETED", "NO_SHOW"].includes(
+        existing.status,
+      );
+      if (terminal && body.status !== existing.status) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "A completed, cancelled, or no-show appointment cannot be reopened by an agent.",
+        );
+      }
+      const updated = await prisma.appointment.update({
+        where: { id: existing.id, tenantId: req.tenantId },
+        data: {
+          status: body.status,
+          ...(body.status === "CANCELLED" && existing.status !== "CANCELLED"
+            ? { cancelledAt: new Date() }
+            : {}),
+          ...(body.status === "COMPLETED" && existing.status !== "COMPLETED"
+            ? { completedAt: new Date() }
+            : {}),
+        },
+        include: {
+          contact: { select: { id: true, name: true, phoneNumber: true } },
+          service: { select: { id: true, name: true, priceInPaisa: true } },
+        },
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "Appointment",
+        resourceId: updated.id,
+        oldValues: { status: existing.status },
+        newValues: { status: body.status, actorScope: "ASSIGNED_AGENT" },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.patch(
   "/:id",
   requirePermission(Permissions.CONTACT_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateSchema.parse(req.body);
+      if (body.assignedAgentId) {
+        await assertAssignableWorkforceMember(
+          req.tenantId!,
+          body.assignedAgentId,
+          req.userRole!,
+        );
+      }
       const existing = await prisma.appointment.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
       });
@@ -368,7 +506,7 @@ router.patch(
       }
 
       const updated = await prisma.appointment.update({
-        where: { id: existing.id },
+        where: { id: existing.id, tenantId: req.tenantId },
         data,
         include: {
           contact: { select: { id: true, name: true, phoneNumber: true } },
@@ -382,7 +520,10 @@ router.patch(
         action: "UPDATE",
         resource: "Appointment",
         resourceId: updated.id,
-        oldValues: { status: existing.status, scheduledAt: existing.scheduledAt },
+        oldValues: {
+          status: existing.status,
+          scheduledAt: existing.scheduledAt,
+        },
         newValues: body,
         ...extractRequestMeta(req),
       });

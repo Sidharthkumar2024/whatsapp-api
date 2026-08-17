@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   userFindMany: vi.fn(),
+  userFindFirst: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -18,7 +19,7 @@ vi.mock("@nexaflow/db", () => ({
       update: mocks.update,
       delete: mocks.remove,
     },
-    user: { findMany: mocks.userFindMany },
+    user: { findMany: mocks.userFindMany, findFirst: mocks.userFindFirst },
   },
 }));
 
@@ -52,6 +53,7 @@ function dbTask(over: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.userFindMany.mockResolvedValue([{ id: "u1", name: "Ravi" }]);
+  mocks.userFindFirst.mockResolvedValue({ id: "u1" });
 });
 
 describe("pure normalizers", () => {
@@ -83,6 +85,14 @@ describe("createTask", () => {
     expect(task.status).toBe("TODO");
     expect(task.assigneeName).toBe("Ravi");
   });
+
+  it("rejects an assignee outside the active workspace team", async () => {
+    mocks.userFindFirst.mockResolvedValue(null);
+    await expect(
+      createTask("ten1", { title: "Follow up", assigneeId: "outside" }),
+    ).rejects.toThrow(/active member/i);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
 });
 
 describe("listTasks / getTask", () => {
@@ -94,5 +104,10 @@ describe("listTasks / getTask", () => {
   it("404s for a missing task", async () => {
     mocks.findFirst.mockResolvedValue(null);
     await expect(getTask("ten1", "nope")).rejects.toThrow(/not found/i);
+  });
+
+  it("hides another agent's task from an agent viewer", async () => {
+    mocks.findFirst.mockResolvedValue(dbTask({ assigneeId: "u2" }));
+    await expect(getTask("ten1", "t1", "u1")).rejects.toThrow(/not found/i);
   });
 });

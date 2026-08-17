@@ -42,6 +42,10 @@ vi.mock("./email.service", () => ({
   sendEmail: vi.fn(),
 }));
 
+vi.mock("./whatsappNotification.service", () => ({
+  notifyTenantReportReady: vi.fn(),
+}));
+
 import { AnalyticsReportFrequency, AnalyticsReportScope } from "@nexaflow/db";
 import {
   analyticsReportScheduleKey,

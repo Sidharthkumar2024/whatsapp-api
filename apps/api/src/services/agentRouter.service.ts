@@ -29,6 +29,7 @@
 
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { getEligibleRoutingCandidates } from "./agentWorkforce.service";
 
 interface AgentCandidate {
   userId: string;
@@ -86,42 +87,13 @@ function fallbackReasoning(best: AgentCandidate, total: number): string {
 }
 
 async function collectCandidates(tenantId: string): Promise<AgentCandidate[]> {
-  // Tenant-scoped agent pool. AGENT role + ACTIVE only; skips suspended
-  // / pending users so the suggestion is always actionable.
-  const agents = await prisma.user.findMany({
-    where: { tenantId, role: "AGENT", status: "ACTIVE" },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      createdAt: true,
-    },
-  });
-  if (agents.length === 0) return [];
-
-  // One groupBy gives O(1) per-agent open-conversation count instead of
-  // N queries. Conversations are "open" when isActive=true.
-  const grouped = await prisma.conversation.groupBy({
-    by: ["agentId"],
-    where: {
-      tenantId,
-      isActive: true,
-      agentId: { in: agents.map((a) => a.id) },
-    },
-    _count: { _all: true },
-  });
-  const loadMap = new Map<string, number>(
-    grouped
-      .filter((g): g is typeof g & { agentId: string } => g.agentId !== null)
-      .map((g) => [g.agentId, g._count._all]),
-  );
-
+  const agents = await getEligibleRoutingCandidates(tenantId);
   const now = Date.now();
   return agents.map((a) => ({
     userId: a.id,
     name: a.name,
     email: a.email,
-    openConversationCount: loadMap.get(a.id) ?? 0,
+    openConversationCount: a.openConversationCount,
     tenureMs: now - a.createdAt.getTime(),
   }));
 }

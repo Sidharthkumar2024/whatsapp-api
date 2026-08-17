@@ -30,9 +30,6 @@
   ],
   "author": "Sidharth Kumar",
   "license": "MIT",
-  "dependencies": {
-    "next": "^14.2.35"
-  },
   "devDependencies": {
     "react": "18.3.1",
     "react-dom": "18.3.1",
@@ -41,7 +38,32 @@
   },
   "overrides": {
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "@types/node-fetch": {
+      "form-data": "4.0.6"
+    },
+    "@expo/cli": {
+      "form-data": "3.0.5"
+    },
+    "engine.io": "6.6.9",
+    "engine.io-client": "6.6.6",
+    "openai": {
+      "ws": "8.21.3"
+    },
+    "socket.io-adapter": "2.5.8",
+    "socket.io-parser": "4.2.7",
+    "nanoid": "3.3.18",
+    "postcss": "8.5.26",
+    "fast-uri": "3.1.5",
+    "minimatch@3.1.5": {
+      "brace-expansion": "1.1.18"
+    },
+    "minimatch@8.0.7": {
+      "brace-expansion": "2.1.4"
+    },
+    "minimatch@9.0.3": {
+      "brace-expansion": "2.1.4"
+    }
   },
   "packageManager": "npm@10.0.0"
 }

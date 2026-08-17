@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { permanentRedirect } from "next/navigation";
 
-export default function GmbAdminPartnersPage() {
-  redirect("/partner-overview");
+export default function RetiredPartnerConsoleRedirectPage() {
+  permanentRedirect("/partner-overview");
 }

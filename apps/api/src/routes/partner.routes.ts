@@ -1196,7 +1196,11 @@ router.post(
         action: "CREATE",
         resource: "PartnerTeamMember",
         resourceId: user.id,
-        newValues: { email: user.email, role: user.role },
+        newValues: {
+          email: user.email,
+          role: user.role,
+          partnerRole: user.partnerRole,
+        },
         ...extractRequestMeta(req),
       });
       res.status(201).json({ success: true, data: user });
@@ -1250,6 +1254,7 @@ router.patch(
         action: "UPDATE",
         resource: "PartnerTeamMember",
         resourceId: updated.id,
+        oldValues: { partnerRole: member.partnerRole },
         newValues: { partnerRole },
         ...extractRequestMeta(req),
       });
@@ -1274,7 +1279,7 @@ router.delete(
       }
       const member = await prisma.user.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
-        select: { id: true, partnerRole: true },
+        select: { id: true, email: true, name: true, partnerRole: true },
       });
       if (!member) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
@@ -1296,6 +1301,11 @@ router.delete(
         action: "DELETE",
         resource: "PartnerTeamMember",
         resourceId: member.id,
+        oldValues: {
+          email: member.email,
+          name: member.name,
+          partnerRole: member.partnerRole,
+        },
         ...extractRequestMeta(req),
       });
       res.json({ success: true, data: { removed: true } });
@@ -2037,6 +2047,367 @@ router.patch(
         ...extractRequestMeta(req),
       });
       res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Partner wholesale invoices — what Adgrowly bills them monthly.
+// Scoped to the partner tenant; 404 if the invoiceId doesn't belong.
+router.get("/invoices", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    const invoices = await prisma.invoice.findMany({
+      where: {
+        tenantId: partner.id,
+      },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        amountInPaisa: true,
+        currency: true,
+        status: true,
+        dueAt: true,
+        paidAt: true,
+        createdAt: true,
+      },
+    });
+    res.json({
+      success: true,
+      data: invoices.map((inv) => ({
+        ...inv,
+        amountInCents: inv.amountInPaisa,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Partner audit log — who did what and when in the partner account.
+// Scoped to the partner's tenantId.
+router.get("/audit", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    const { limit = "50", offset = "0" } = req.query;
+    const take = Math.min(parseInt(String(limit)) || 50, 100);
+    const skip = parseInt(String(offset)) || 0;
+
+    const [logs, total] = await Promise.all([
+      prisma.auditLog.findMany({
+        where: { tenantId: partner.id },
+        orderBy: { createdAt: "desc" },
+        take,
+        skip,
+        select: {
+          id: true,
+          action: true,
+          resource: true,
+          resourceId: true,
+          userId: true,
+          newValues: true,
+          oldValues: true,
+          createdAt: true,
+        },
+      }),
+      prisma.auditLog.count({ where: { tenantId: partner.id } }),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        logs,
+        pagination: { total, limit: take, offset: skip },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /partner/api-keys — List partner's API keys
+router.get("/api-keys", requireAuth, requireTenantScope, async (req, res, next) => {
+  try {
+    const { tenantId } = req as RequestWithAuth;
+    const partner = await assertPartnerTenant(tenantId!);
+
+    const keys = await prisma.apiKey.findMany({
+      where: { tenantId: partner.id },
+      select: {
+        id: true,
+        name: true,
+        lastUsedAt: true,
+        expiresAt: true,
+        createdAt: true,
+        rateLimit: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    res.json({ success: true, data: keys });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /partner/api-keys — Create a new API key
+router.post(
+  "/api-keys",
+  requireAuth,
+  requireTenantScope,
+  async (req, res, next) => {
+    try {
+      const { tenantId, userId } = req as RequestWithAuth;
+      const partner = await assertPartnerTenant(tenantId!);
+
+      const schema = z.object({
+        name: z.string().min(1).max(100),
+        rateLimit: z.number().int().positive().default(1000),
+      });
+
+      const body = schema.parse(req.body);
+
+      // Generate a random API key
+      const rawKey = crypto.randomBytes(32).toString("hex");
+      const keyHash = crypto.createHash("sha256").update(rawKey).digest("hex");
+
+      const apiKey = await prisma.apiKey.create({
+        data: {
+          tenantId: partner.id,
+          userId: userId!,
+          name: body.name,
+          keyHash,
+          rateLimit: body.rateLimit,
+        },
+      });
+
+      // Only return the raw key once during creation
+      res.status(201).json({
+        success: true,
+        data: {
+          id: apiKey.id,
+          name: apiKey.name,
+          key: rawKey,
+          prefix: rawKey.substring(0, 8),
+          createdAt: apiKey.createdAt,
+        },
+      });
+
+      await logAudit({
+        tenantId: partner.id,
+        userId: userId!,
+        action: "CREATE",
+        resource: "ApiKey",
+        resourceId: apiKey.id,
+        newValues: { name: apiKey.name, rateLimit: apiKey.rateLimit },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// DELETE /partner/api-keys/:keyId — Revoke an API key
+router.delete(
+  "/api-keys/:keyId",
+  requireAuth,
+  requireTenantScope,
+  async (req, res, next) => {
+    try {
+      const { tenantId, userId } = req as RequestWithAuth;
+      const { keyId } = req.params;
+      const partner = await assertPartnerTenant(tenantId!);
+
+      const apiKey = await prisma.apiKey.findUnique({ where: { id: keyId } });
+
+      if (!apiKey || apiKey.tenantId !== partner.id) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "API key not found");
+      }
+
+      await prisma.apiKey.delete({ where: { id: keyId } });
+
+      res.json({ success: true });
+
+      await logAudit({
+        tenantId: partner.id,
+        userId: userId!,
+        action: "DELETE",
+        resource: "ApiKey",
+        resourceId: keyId,
+        oldValues: { name: apiKey.name },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// GET /partner/account — Get current account info
+router.get("/account", requireAuth, requireTenantScope, async (req, res, next) => {
+  try {
+    const { tenantId, userId } = req as RequestWithAuth;
+    await assertPartnerTenant(tenantId!);
+
+    const [user, account] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId! },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          createdAt: true,
+        },
+      }),
+      prisma.tenant.findUnique({
+        where: { id: tenantId! },
+        select: {
+          id: true,
+          name: true,
+          type: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        user,
+        account,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /partner/account — Update account info
+router.put("/account", requireAuth, requireTenantScope, async (req, res, next) => {
+  try {
+    const { tenantId, userId } = req as RequestWithAuth;
+    const partner = await assertPartnerTenant(tenantId!);
+
+    const schema = z.object({
+      name: z.string().min(1).max(255),
+      userDisplayName: z.string().min(1).max(255).optional(),
+    });
+
+    const body = schema.parse(req.body);
+
+    const oldPartnerName = partner.name;
+    const oldUserName = await prisma.user
+      .findUnique({ where: { id: userId! } })
+      .then((u) => u?.name);
+
+    const updatedPartner = await prisma.tenant.update({
+      where: { id: partner.id },
+      data: { name: body.name },
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        createdAt: true,
+      },
+    });
+
+    let updatedUser = null;
+    if (body.userDisplayName) {
+      updatedUser = await prisma.user.update({
+        where: { id: userId! },
+        data: { name: body.userDisplayName },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+        },
+      });
+    }
+
+    res.json({
+      success: true,
+      data: {
+        account: updatedPartner,
+        user: updatedUser,
+      },
+    });
+
+    const changes: Record<string, unknown> = {};
+    if (body.name !== oldPartnerName) {
+      changes.partnerName = body.name;
+    }
+    if (body.userDisplayName && body.userDisplayName !== oldUserName) {
+      changes.userName = body.userDisplayName;
+    }
+
+    if (Object.keys(changes).length > 0) {
+      await logAudit({
+        tenantId: partner.id,
+        userId: userId!,
+        action: "UPDATE",
+        resource: "Account",
+        resourceId: partner.id,
+        oldValues: {
+          partnerName: oldPartnerName,
+          userName: oldUserName,
+        },
+        newValues: changes,
+      });
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /partner/account/password — Change password
+router.put(
+  "/account/password",
+  requireAuth,
+  requireTenantScope,
+  async (req, res, next) => {
+    try {
+      const { tenantId, userId } = req as RequestWithAuth;
+      await assertPartnerTenant(tenantId!);
+
+      const schema = z.object({
+        currentPassword: z.string().min(1),
+        newPassword: z.string().min(8),
+      });
+
+      const body = schema.parse(req.body);
+
+      const user = await prisma.user.findUnique({ where: { id: userId! } });
+      if (!user) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found");
+      }
+
+      // Verify current password
+      const isValid = await authService.comparePassword(
+        body.currentPassword,
+        user.password,
+      );
+      if (!isValid) {
+        throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Current password is incorrect");
+      }
+
+      // Hash and update password
+      const hashedPassword = await authService.hashPassword(body.newPassword);
+      await prisma.user.update({
+        where: { id: userId! },
+        data: { password: hashedPassword },
+      });
+
+      res.json({ success: true });
+
+      await logAudit({
+        tenantId: tenantId!,
+        userId: userId!,
+        action: "UPDATE",
+        resource: "Password",
+        resourceId: userId!,
+        newValues: { changed: true },
+      });
     } catch (err) {
       next(err);
     }

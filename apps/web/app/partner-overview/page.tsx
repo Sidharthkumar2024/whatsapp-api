@@ -1,6 +1,6 @@
 "use client";
 
-// AdGrowly — SuperAdmin Partners overview ("Partners Wallet Management").
+// NexaFlow — SuperAdmin Partners overview ("Partners Wallet Management").
 // Read-only table: wallet balance + org counts per partner. Backed by
 // GET /api/v1/admin/partner-overview.
 

@@ -474,7 +474,7 @@ const agentTransferHandler: NodeHandler = {
       return { nextNodeId: node.next ?? null, trail: { skipped: "no eligible agent" } };
     }
     await prisma.conversation.update({
-      where: { id: ctx.conversationId },
+      where: { id: ctx.conversationId, tenantId: ctx.tenantId },
       data: { agentId },
     });
     return {

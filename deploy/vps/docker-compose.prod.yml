@@ -62,7 +62,7 @@ services:
       APP_MODE: api
       PORT: "3001"
       # Behind Caddy + Cloudflare/etc — trust the first proxy hop.
-      TRUST_PROXY: "1"
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       # CORS — must match the web origin. Set by bootstrap.sh to
       # https://${DOMAIN_WEB} (or set WEB_URL manually to override).
       WEB_URL: ${WEB_URL:-https://${DOMAIN_WEB}}
@@ -97,7 +97,8 @@ services:
       # Rate limit knobs
       API_RATE_LIMIT_MAX: "300"
       PUBLIC_BOOKING_RATE_LIMIT_MAX: "20"
-      WALLET_BILLING_ENABLED: "false"
+      WALLET_BILLING_ENABLED: ${WALLET_BILLING_ENABLED:-false}
+      SERVER_STORAGE_PATH: ${SERVER_STORAGE_PATH:-/}
     depends_on:
       postgres:
         condition: service_healthy
@@ -169,7 +170,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
-      WALLET_BILLING_ENABLED: "false"
+      WALLET_BILLING_ENABLED: ${WALLET_BILLING_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

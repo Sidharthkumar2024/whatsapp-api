@@ -14,7 +14,31 @@ blueprint reference, scope (S/M/L), and acceptance criteria.
 
 ## Active
 
-_(none)_
+- **T-156 — WhatsApp Ask for Reviews activation** — code-complete on 2026-08-12:
+  centrally managed Meta sender, up to four approved templates, customer
+  upload/paste + send/schedule UI, signed live delivery/read/failure reporting,
+  exact-credit reversals, SuperAdmin oversight, and partner child-workspace
+  reporting. Completed appointments can also queue one delayed approved
+  template, but only when the public booking captured purpose-specific review
+  consent; the appointment-to-campaign link is idempotent. Production activation is configuration-only: apply the additive
+  migration, then enter the Meta WABA/phone/token/app-secret/webhook token and
+  select approved templates in SuperAdmin Platform Settings.
+- **T-157 — Server Security Center + paid WhatsApp operational alerts** —
+  code-complete on 2026-08-12. SuperAdmin Platform Health now reports real
+  host/container RAM, process memory, disk, uptime, runtime, Postgres/Redis,
+  realtime clients, secret/config posture, failed-login clusters and aggregated
+  rate-limit evidence. Customers can opt into paid login, inbound-reply and
+  weekly/monthly report-ready WhatsApp alerts. Each event has a unique delivery
+  key, separate approved UTILITY template, serializable wallet reservation and
+  exact idempotent rejection/failure compensation. Production activation still
+  requires the additive migration, wallet billing, the central Meta sender and
+  three approved templates. Host-wide SSH/firewall/CVE visibility requires an
+  external VPS agent and remains deliberately outside the web process.
+  Release verification on 2026-08-13: API/Web builds and isolated Docker images
+  pass, 1,994/1,994 tests pass, focused API/Web production audits have zero
+  high/critical advisories, and notification/payment ledger replay tests pass.
+  The legacy Expo mobile workspace still has high/critical transitive advisories
+  and is blocked from mobile release until its dedicated major upgrade.
 
 ---
 
@@ -30,8 +54,8 @@ this a **pure WhatsApp platform**. Scope of the change:
   `gmbOrgs` metric).
 - **Web**: deleted 13 `gmb-*` page dirs, 6 `Gmb*` components + `useGmbLocation`,
   the Google API Monitor and Store Locator pages, and all GMB nav/marketing/i18n
-  entries. (`gmb-admin/` + `GmbAdminConsole` were **kept** — they are a
-  mislabelled generic tenant/billing admin, not GMB.)
+  entries. The remaining legacy `gmb-admin/*` URLs now permanently redirect to
+  the correctly named SuperAdmin surfaces, and `GmbAdminConsole` was removed.
 - **Database**: removed 19 `Gmb*` models + 14 enums + `GoogleApiLog` from the
   Prisma schema. Migration `20260811000000_remove_gmb`. Applied to a **working
   copy** `nexaflow_wa`; the original `nexaflow_dev` is untouched.
@@ -59,9 +83,13 @@ July 2026. Everything not listed here is shipped.
 - **Live-data config** — populate keys the platform already manages (config gaps, not code gaps). SuperAdmin-managed with envelope-encrypted-at-rest storage: Google OAuth (`/google-config`), SMTP (`/smtp-config`), object storage (`/storage-config`), AI provider keys (`/secret-vault` + `/ai-providers`), Meta app secret (`/platform-settings`), payment gateways (`/billing`). Env-only bootstrap keys: `JWT_SECRET`, `TENANT_TOKEN_ENCRYPTION_KEY`, `SENTRY_DSN`.
 
 ### B. Buildable next (no blockers, in rough value order)
-1. **T-030b / T-033** — partner role split enum (Owner / Admin / Staff) + richer partner team management. Needs a product decision first: the exact permission matrix per partner role (which endpoints each may hit) before enforcing it in `partner.routes.ts`.
+1. **T-030b / T-033 (deferred by product direction)** — consolidate duplicate partner team flows and finalize the Owner / Admin / Staff endpoint permission matrix only when reseller work becomes the active product priority.
 
 _Shipped 2026-08-11 (this session):_ unified **`partner-portal`** (all 14 tabs wired to live partner APIs), business **Support workspace** (`/dashboard/support` + `/api/v1/support-tickets`, IDOR + note-isolation tested), the last two inbox tools — **follow-up composer** and **send WhatsApp Form** — now live in `WhatsAppInbox`, and **T-042** the white-label **sandboxed portal-preview iframe** on the theme builder. All prior GMB / GBP backlog (Adgrowly/GMB mockups, T-150/T-152/T-154, `GOOGLE_PLACES_API_KEY`, GBP write-gating, the "Google Business Profile — Phase 2" section, and the GMB entries in the Done log below) is **obsolete** — the product was removed (see the scope-change note above).
+
+_Shipped 2026-08-13:_ team-first business member lifecycle (`/api/v1/teams/members*`) with secure invite activation, seat enforcement, role/status/primary-team controls, audits, DB-authoritative role changes, polished `/settings/teams` UI, responsive agent navigation, own-task/own-lead scoping, and an actionable agent lead board. See `docs/PANEL_FEATURE_AUDIT_2026-08-13.md`.
+
+_Shipped 2026-08-13:_ **T-158/T-159** workforce and agent workday completion: audited availability/capacity/shift/time-off controls, optional Redis-TTL live presence, eligibility filtering before round-robin and AI routing, same-tenant appointment assignment, agent-only schedule mutation, self-only response/resolution/CSAT metrics, and responsive manager/agent UI. Migration: `20260813230000_team_workforce_and_agent_schedule`.
 
 ### C. Deferred by design (do not start without a trigger)
 - **T-110/T-111/T-112/T-114** — partitioning, cold archival, OpenSearch, wallet sharding: gated on the `prisma migrate` mode-swap and real 1M-scale load.
@@ -248,6 +276,8 @@ Detailed plan in [`docs/PHASE_D_STORAGE_PLAN.md`](docs/PHASE_D_STORAGE_PLAN.md).
 ---
 
 ## Done (recent)
+
+- ✅ **T-158/T-159 Team/agent completion** — workforce roster and controls, presence/shift/time-off/capacity-aware routing, manager appointment assignment, dedicated agent schedule, safe appointment progression, and self-only performance metrics. Additive migration; focused and full-suite coverage; desktop/mobile browser verification.
 
 Collapsed at the end of each calendar month.
 

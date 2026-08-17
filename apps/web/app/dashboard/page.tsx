@@ -29,6 +29,13 @@ import {
   Zap,
   Bot,
   BarChart3,
+  Star,
+  Building2,
+  CreditCard,
+  HeartPulse,
+  ShieldCheck,
+  Smartphone,
+  UserPlus,
 } from "lucide-react";
 
 interface DashboardSummary {
@@ -77,12 +84,25 @@ interface OnboardingSummary {
   completed: boolean;
 }
 
+interface AdminReviewSummary {
+  totals: {
+    batches: number;
+    recipients: number;
+    delivered: number;
+    read: number;
+    failed: number;
+    refundedCredits: number;
+  };
+}
+
 export default function DashboardPage() {
   const { t } = useI18n();
   const { user, features, products, loading, signOut } = useAuth({ required: true });
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [walletAlert, setWalletAlert] = useState<WalletAlert | null>(null);
   const [onboarding, setOnboarding] = useState<OnboardingSummary | null>(null);
+  const [adminReviewSummary, setAdminReviewSummary] =
+    useState<AdminReviewSummary | null>(null);
   const [marketplace, setMarketplace] =
     useState<CustomerProductAccessResponse | null>(null);
   const [billingIntent, setBillingIntent] = useState<BillingIntent>({
@@ -100,6 +120,12 @@ export default function DashboardPage() {
       .get<DashboardSummary>("/api/v1/analytics/summary")
       .then(setSummary)
       .catch(() => setSummary(null));
+    if (user.role === "SUPER_ADMIN") {
+      api
+        .get<AdminReviewSummary>("/api/v1/admin/review-requests")
+        .then(setAdminReviewSummary)
+        .catch(() => setAdminReviewSummary(null));
+    }
     if (user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") {
       api
         .get<WalletAlert | null>("/api/v1/wallets/alerts")
@@ -199,7 +225,9 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {user.role === "SUPER_ADMIN" && <SuperAdminCards summary={summary} />}
+      {user.role === "SUPER_ADMIN" && (
+        <SuperAdminCards summary={summary} reviews={adminReviewSummary} />
+      )}
       {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && (
         <BusinessCards summary={summary} marketplace={marketplace} />
       )}
@@ -249,27 +277,112 @@ function formatCurrencyFromCents(value?: number) {
   }).format(value / 100);
 }
 
-function SuperAdminCards({ summary }: { summary: DashboardSummary | null }) {
+function SuperAdminCards({
+  summary,
+  reviews,
+}: {
+  summary: DashboardSummary | null;
+  reviews: AdminReviewSummary | null;
+}) {
   const { t } = useI18n();
   const totals = summary?.totals;
   return (
-    <div className="grid gap-4 md:grid-cols-3">
-      <StatCard
-        label={t("dashboard.tenants")}
-        value={totals?.tenants?.toString() ?? "—"}
-        hint={t("dashboard.nActive", { n: totals?.activeTenants ?? "—" })}
-      />
-      <StatCard
-        label={t("dashboard.messagesToday")}
-        value={totals?.messagesToday?.toString() ?? "—"}
-        hint={t("dashboard.nThisMonth", { n: totals?.messagesMonth ?? "—" })}
-      />
-      <StatCard
-        label={t("dashboard.mrr")}
-        value={formatCurrencyFromPaisa(totals?.mrrInPaisa)}
-        hint={t("dashboard.fromActiveSubs")}
-      />
-    </div>
+    <>
+      <div className="grid gap-4 md:grid-cols-3">
+        <StatCard
+          label={t("dashboard.tenants")}
+          value={totals?.tenants?.toString() ?? "—"}
+          hint={t("dashboard.nActive", { n: totals?.activeTenants ?? "—" })}
+        />
+        <StatCard
+          label={t("dashboard.messagesToday")}
+          value={totals?.messagesToday?.toString() ?? "—"}
+          hint={t("dashboard.nThisMonth", { n: totals?.messagesMonth ?? "—" })}
+        />
+        <StatCard
+          label={t("dashboard.mrr")}
+          value={formatCurrencyFromPaisa(totals?.mrrInPaisa)}
+          hint={t("dashboard.fromActiveSubs")}
+        />
+      </div>
+      <section className="mt-6">
+        <div className="mb-3 flex items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
+              Platform operations
+            </p>
+            <h2 className="mt-1 text-lg font-semibold text-slate-950">
+              Quick control centre
+            </h2>
+          </div>
+          <span className="hidden text-xs text-slate-500 sm:block">
+            Tenant, revenue, health, and audit workflows
+          </span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ModernActionCard
+            title="Tenants"
+            description="Provision, suspend, inspect, or impersonate workspaces"
+            icon={<Building2 className="h-6 w-6" />}
+            href="/tenants"
+          />
+          <ModernActionCard
+            title="Partners"
+            description="Monitor white-label agencies and managed customers"
+            icon={<Users className="h-6 w-6" />}
+            href="/partner-overview"
+          />
+          <ModernActionCard
+            title="Payments"
+            description="Review subscriptions, invoices, wallets, and recharges"
+            icon={<CreditCard className="h-6 w-6" />}
+            href="/payments"
+          />
+          <ModernActionCard
+            title="Platform health"
+            description="Provider status, queues, dependencies, and incidents"
+            icon={<HeartPulse className="h-6 w-6" />}
+            href="/platform-health"
+          />
+          <ModernActionCard
+            title="Security monitor"
+            description="Operational signals and governed recovery actions"
+            icon={<ShieldCheck className="h-6 w-6" />}
+            href="/platform-monitor"
+          />
+          <ModernActionCard
+            title="Audit log"
+            description="Trace sensitive mutations across every tenant"
+            icon={<BarChart3 className="h-6 w-6" />}
+            href="/audit-logs"
+          />
+        </div>
+      </section>
+      <section className="mt-6 overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-sm">
+        <div className="flex flex-col justify-between gap-3 bg-[linear-gradient(110deg,#052e2b,#134e4a)] px-5 py-4 text-white sm:flex-row sm:items-center">
+          <div>
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.16em] text-[#25D366]"><Star className="h-4 w-4" /> WhatsApp Ask for Reviews</p>
+            <p className="mt-1 text-sm text-emerald-50">Live platform usage from signed Meta delivery webhooks.</p>
+          </div>
+          <a href="/admin-review-requests" className="self-start rounded-lg bg-white px-3 py-2 text-xs font-bold text-emerald-950">Open control centre</a>
+        </div>
+        <div className="grid grid-cols-2 gap-px bg-slate-200 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            ["Batches", reviews?.totals.batches],
+            ["Recipients", reviews?.totals.recipients],
+            ["Delivered", reviews?.totals.delivered],
+            ["Read", reviews?.totals.read],
+            ["Failed", reviews?.totals.failed],
+            ["Credits returned", reviews?.totals.refundedCredits],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="bg-white px-4 py-4">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</p>
+              <p className="mt-1 text-xl font-bold text-slate-950">{typeof value === "number" ? value.toLocaleString() : "—"}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
   );
 }
 
@@ -404,6 +517,26 @@ function BusinessCards({
             description="Set up drip campaigns and workflows"
             icon={<Zap className="h-6 w-6" />}
             href="/drip-sequences"
+          />
+          <ModernActionCard
+            title="Connect WhatsApp"
+            description="Finish official Meta onboarding and phone setup"
+            icon={<Smartphone className="h-6 w-6" />}
+            href="/channels"
+            badge="Official"
+          />
+          <ModernActionCard
+            title="Manage Team"
+            description="Invite members, assign roles, shifts, and capacity"
+            icon={<UserPlus className="h-6 w-6" />}
+            href="/settings/teams"
+          />
+          <ModernActionCard
+            title="Ask for Reviews"
+            description="Send consented customers a review destination on WhatsApp"
+            icon={<Star className="h-6 w-6" />}
+            href="/review-requests"
+            badge="Meta"
           />
         </div>
       </div>

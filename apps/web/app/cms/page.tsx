@@ -1,6 +1,6 @@
 "use client";
 
-// AdGrowly — CMS Manager (planning PDF §4). SUPER_ADMIN-curated site content
+// NexaFlow — CMS Manager (planning PDF §4). SUPER_ADMIN-curated site content
 // (pages, blogs, FAQs, testimonials, legal, SEO meta). Backed by module 7:
 // /api/v1/admin/cms. Public surface reads published rows at /api/v1/public/cms.
 

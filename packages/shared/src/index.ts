@@ -347,6 +347,7 @@ export interface Conversation {
 
 export enum CampaignType {
   BROADCAST = "BROADCAST",
+  REVIEW_REQUEST = "REVIEW_REQUEST",
   SCHEDULED = "SCHEDULED",
   TRIGGERED = "TRIGGERED",
   A_B_TEST = "A_B_TEST",
@@ -564,6 +565,7 @@ export const Permissions = {
   TEMPLATE_SUBMIT: "template:submit",
   FLOW_PUBLISH: "flow:publish",
   TEAM_MANAGE: "team:manage",
+  WORKFORCE_MANAGE: "workforce:manage",
   BILLING_VIEW: "billing:view",
   BILLING_MANAGE: "billing:manage",
   WALLET_VIEW: "wallet:view",
@@ -626,6 +628,7 @@ export const RolePermissions: Record<UserRole, Permission[]> = {
     Permissions.TEMPLATE_SUBMIT,
     Permissions.FLOW_PUBLISH,
     Permissions.TEAM_MANAGE,
+    Permissions.WORKFORCE_MANAGE,
     Permissions.BILLING_VIEW,
     Permissions.WALLET_VIEW,
     Permissions.WABA_CONFIGURE,
@@ -652,6 +655,7 @@ export const RolePermissions: Record<UserRole, Permission[]> = {
     Permissions.GOOGLE_ADS_MANAGE,
   ],
   [UserRole.TEAM_LEAD]: [
+    Permissions.WORKFORCE_MANAGE,
     Permissions.CAMPAIGN_CREATE,
     Permissions.CAMPAIGN_SEND,
     Permissions.CONTACT_CREATE,
@@ -769,6 +773,12 @@ export interface MetaWebhookEntry {
         status: "sent" | "delivered" | "read" | "failed";
         timestamp: string;
         recipient_id: string;
+        errors?: Array<{
+          code?: number;
+          title?: string;
+          message?: string;
+          error_data?: { details?: string };
+        }>;
       }>;
       // Template status updates (field === "message_template_status_update").
       message_template_id?: string | number;

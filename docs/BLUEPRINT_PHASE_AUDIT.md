@@ -3,7 +3,12 @@
 Source of truth: `/Users/sidharthkumar/Downloads/NexaFlow_Codex_FINAL_Full_Implementation_Blueprint_and_Features.pdf`  
 Companion gap matrix (Claude FINAL PDF): [`CLAUDE_FINAL_PDF_GAP_MATRIX.md`](CLAUDE_FINAL_PDF_GAP_MATRIX.md)
 
-Last checked: 2026-05-20
+Last checked: 2026-08-14
+
+Current panel-by-panel counts and the team-first implementation status are in
+[`PANEL_FEATURE_AUDIT_2026-08-13.md`](PANEL_FEATURE_AUDIT_2026-08-13.md).
+The canonical blueprint PDF was unavailable at its recorded local path during
+the 2026-08-13 pass, so that dated audit clearly marks the fallback sources.
 
 ## Summary
 
@@ -20,8 +25,8 @@ They are not identical in priority:
 | --- | --- | --- | --- |
 | Phase 1 | Core customer product: auth, dashboard, WhatsApp Cloud API, inbox, contacts, templates, campaigns | Partial / working foundation. Auth, dashboard, contacts, leads, templates, campaigns, inbox, canned replies, SLA, opt-out, and throttle are present. | Production-grade tests, import/export polish, full template submission to Meta, campaign analytics depth |
 | Phase 2 | Meta onboarding: Embedded Signup, WABA connection, phone number connection, webhook automation, business profile manager | Partial. Manual WhatsApp settings, WABA/phone/token storage, quality sync, inbound webhook, STOP handler, outbound sends are present. | Meta Embedded Signup, automatic webhook registration, provider token lifecycle, display-name update flow |
-| Phase 3 | Partner portal: partner dashboard, customer management, wallet, transactions, team, demo system | Early partial. Tenant hierarchy, white-label admin role, customer tenants, feature flags, and tenant CRUD exist. | Dedicated partner dashboard, wallet/ledger, customer onboarding wizard, demo workspace, commissions |
-| Phase 4 | White label portal: custom domains, logo/colors, email branding, module control, preview mode | Partial. Tenant branding fields, feature flags, and custom-domain connection flow are present. | Branding UI, email sender/domain setup, preview mode, SSL provider automation |
+| Phase 3 | Partner portal: partner dashboard, customer management, wallet, transactions, team, demo system | Strong partial. Dashboard, customer provisioning, wallet/transactions, invoices, commissions, demos, proposals, products, channels, support, API keys, AI, and the consolidated owner-governed Team & Access lifecycle are present. | Finalize the partner permission matrix and automate payouts/settlements |
+| Phase 4 | White label portal: custom domains, logo/colors, email branding, module control, preview mode | Strong partial. Theme/branding, email sender/domain, modules, custom domains, health, and sandboxed preview are present. | Fully automated external DNS/SSL/email deliverability remediation |
 | Phase 5 | AI automation: AI workflow builder, AI agents, AI compliance, AI partner assistant, AI onboarding assistant | Partial. AI copy, smart segmenting, reply suggestions, sentiment, lead scoring, autopilot, flow runtime, visual editor, and AI nodes exist. | AI Agent Builder, AI Knowledge Base, compliance auditor, partner assistant, onboarding assistant |
 | Phase 6 | Enterprise scale: provider routing, developer/API portal, marketplace, advanced analytics, omnichannel expansion | Early. Platform health, webhooks, API-key model, API-key management UI, analytics summary, and rate throttling exist. Provider routing ✅ (T-005). | API logs/docs/sandbox polish, marketplace (T-142), advanced exports/reports, omnichannel, CI/CD hardening |
 | Workflow (PDF Phase 5) | React Flow builder, runtime, triggers, action/AI nodes, marketplace | Partial → stronger. Event triggers + SEND_TEMPLATE + CREATE_LEAD shipped 2026-05-20 (T-060, T-061). | AI nodes (T-050), WAIT_FOR_REPLY (T-062), marketplace templates (T-142) |
@@ -39,7 +44,7 @@ They are not identical in priority:
 | Phase 7 Analytics | Business Operating Layer + Enterprise Analytics | Partial: summary/health and dashboard cards; scheduled reports/PDF exports/revenue attribution pending |
 | Phase 8 AI Creative Studio | AI Intelligence Layer | Partial: copy, segments, scoring, reply, sentiment, autopilot; image generation and creative library pending |
 | Phase 9 Ads Integration | Not front-loaded in final blueprint | Not implemented; keep as later marketplace/enterprise expansion |
-| Phase 10 Agent Portal | Agent Portal | Partial: inbox, assignment, notes, labels, SLA, canned replies, AI reply tools |
+| Phase 10 Agent Portal | Agent Portal | Implemented: secure member invites/seats/roles/status, teams, responsive shell, scoped inbox/tasks/leads, workforce presence/shifts/time-off/capacity, routing eligibility, manager appointment assignment, dedicated personal schedule, AI tools, manager reporting, and self-only performance metrics. |
 | Phase 11 Android Mobile App | Not front-loaded in final blueprint | Not started; keep as post-web scale phase |
 | Phase 12 Public API & Webhooks | Webhooks/API Layer | Partial: outbound webhooks, API-key model, and API-key management UI exist; OpenAPI docs, SDK, API logs, and sandbox pending |
 | Phase 13 Billing & Payments | Wallet, Transactions & Credit Line System + Billing | Partial: plan/subscription/invoice models and billing UI; Razorpay/Stripe/wallet/credits pending |

@@ -1,13 +1,14 @@
 // ============================================================================
-// Teams (Settings → Teams) — tenant-scoped CRUD + membership. Gated by
-// TEAM_MANAGE. Conversations can later be assigned to a team.
+// Teams (Settings → Teams) — tenant-scoped groups + business member lifecycle.
+// BUSINESS_ADMIN manages leads/agents; TEAM_LEAD is constrained to agents by
+// the member service. Conversations can be assigned to a primary team.
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { Permissions } from "@nexaflow/shared";
+import { UserRole } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requireRole } from "../middleware/rbac";
 import {
   createTeam,
   deleteTeam,
@@ -17,9 +18,20 @@ import {
   setTeamAgents,
   updateTeam,
 } from "../services/team.service";
+import {
+  inviteBusinessTeamMember,
+  listBusinessTeamMembers,
+  resendBusinessTeamInvite,
+  updateBusinessTeamMember,
+} from "../services/businessTeamMember.service";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 
 const router = Router();
-router.use(requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE));
+router.use(
+  requireAuth,
+  requireTenantScope,
+  requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD),
+);
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -36,6 +48,123 @@ const updateSchema = z.object({
 const agentsSchema = z.object({
   agentIds: z.array(z.string().trim().min(1).max(64)).max(200),
 });
+
+const inviteMemberSchema = z.object({
+  email: z.string().trim().email().max(254),
+  name: z.string().trim().min(1).max(120),
+  role: z.enum(["TEAM_LEAD", "AGENT"]).default("AGENT"),
+  assignedTeamId: z.string().trim().min(1).max(64).nullable().optional(),
+});
+
+const updateMemberSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    role: z.enum(["TEAM_LEAD", "AGENT"]).optional(),
+    status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
+    assignedTeamId: z.string().trim().min(1).max(64).nullable().optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, {
+    message: "At least one member field is required.",
+  });
+
+// Business workspace member lifecycle. These routes intentionally live under
+// /teams so one settings screen can manage seats and primary team assignment.
+router.get(
+  "/members",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({
+        success: true,
+        data: await listBusinessTeamMembers(req.tenantId!),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/members/invite",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = inviteMemberSchema.parse(req.body);
+      const member = await inviteBusinessTeamMember({
+        tenantId: req.tenantId!,
+        actorRole: req.userRole!,
+        input: body,
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "BusinessTeamMember",
+        resourceId: member.id,
+        newValues: {
+          email: member.email,
+          role: member.role,
+          assignedTeamId: member.assignedTeamId,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.status(201).json({ success: true, data: member });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.patch(
+  "/members/:memberId",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = updateMemberSchema.parse(req.body);
+      const member = await updateBusinessTeamMember({
+        tenantId: req.tenantId!,
+        actorUserId: req.userId!,
+        actorRole: req.userRole!,
+        memberId: req.params.memberId,
+        input: body,
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "BusinessTeamMember",
+        resourceId: member.id,
+        newValues: body,
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: member });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/members/:memberId/resend-invite",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await resendBusinessTeamInvite({
+        tenantId: req.tenantId!,
+        actorRole: req.userRole!,
+        memberId: req.params.memberId,
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "BusinessTeamMemberInvite",
+        resourceId: req.params.memberId,
+        newValues: { resent: true },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: { sent: true } });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
@@ -57,7 +186,17 @@ router.get("/assignable-agents", async (req: RequestWithAuth, res: Response, nex
 router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = createSchema.parse(req.body);
-    res.status(201).json({ success: true, data: await createTeam(req.tenantId!, body) });
+    const team = await createTeam(req.tenantId!, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "CREATE",
+      resource: "Team",
+      resourceId: team.id,
+      newValues: body,
+      ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: team });
   } catch (err) {
     next(err);
   }
@@ -74,7 +213,17 @@ router.get("/:id", async (req: RequestWithAuth, res: Response, next: NextFunctio
 router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = updateSchema.parse(req.body);
-    res.json({ success: true, data: await updateTeam(req.tenantId!, req.params.id, body) });
+    const team = await updateTeam(req.tenantId!, req.params.id, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "Team",
+      resourceId: team.id,
+      newValues: body,
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: team });
   } catch (err) {
     next(err);
   }
@@ -83,7 +232,17 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
 router.put("/:id/agents", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const { agentIds } = agentsSchema.parse(req.body);
-    res.json({ success: true, data: await setTeamAgents(req.tenantId!, req.params.id, agentIds) });
+    const team = await setTeamAgents(req.tenantId!, req.params.id, agentIds);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "TeamMembership",
+      resourceId: team.id,
+      newValues: { agentIds },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: team });
   } catch (err) {
     next(err);
   }
@@ -91,7 +250,17 @@ router.put("/:id/agents", async (req: RequestWithAuth, res: Response, next: Next
 
 router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
+    const team = await getTeam(req.tenantId!, req.params.id);
     await deleteTeam(req.tenantId!, req.params.id);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "DELETE",
+      resource: "Team",
+      resourceId: team.id,
+      oldValues: { name: team.name, memberIds: team.members.map((member) => member.id) },
+      ...extractRequestMeta(req),
+    });
     res.json({ success: true });
   } catch (err) {
     next(err);

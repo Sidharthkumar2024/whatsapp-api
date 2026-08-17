@@ -1,14 +1,15 @@
 import { readBillingIntentFromSearchParams } from "../../../src/lib/billingIntent";
 import { LoginForm } from "./LoginForm";
 
-export default function LoginPage({
+export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Record<string, string | string[] | undefined>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  const resolvedSearchParams = await searchParams;
   return (
     <LoginForm
-      billingIntent={readBillingIntentFromSearchParams(searchParams)}
+      billingIntent={readBillingIntentFromSearchParams(resolvedSearchParams)}
     />
   );
 }

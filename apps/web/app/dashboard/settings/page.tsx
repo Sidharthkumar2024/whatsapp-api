@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Globe,
   ShieldCheck,
+  BellRing,
   WalletCards,
 } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -89,6 +90,13 @@ export default function DashboardSettingsPage() {
             description="Manage AI agents, knowledge base, AI Studio access, and automation behavior."
             href="/ai-agents"
             status={features?.aiAgents === false ? "Disabled" : "Enabled"}
+          />
+          <SettingsLinkCard
+            icon={BellRing}
+            title="WhatsApp notifications"
+            description="Opt into paid login, customer-reply, and PDF report alerts."
+            href="/settings/whatsapp-notifications"
+            status="Configurable"
           />
           <SettingsLinkCard
             icon={ShieldCheck}

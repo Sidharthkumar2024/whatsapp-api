@@ -1,13 +1,13 @@
 {
   "name": "@nexaflow/web",
   "version": "0.1.0",
-  "description": "NexaFlow AI - Next.js 14 Web Application (All Portals)",
+  "description": "NexaFlow AI - Next.js Web Application (All Portals)",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
     "type-check": "tsc --noEmit",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
@@ -24,13 +24,13 @@
     "@types/react-dom": "^18.2.0",
     "@xyflow/react": "^12.10.2",
     "autoprefixer": "^10.4.0",
-    "axios": "^1.4.0",
+    "axios": "^1.19.0",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.0.0",
     "date-fns": "^2.30.0",
     "lucide-react": "^0.263.0",
-    "next": "^14.0.0",
-    "postcss": "^8.4.0",
+    "next": "^16.3.0",
+    "postcss": "^8.5.26",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-hook-form": "^7.48.0",
@@ -44,7 +44,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.44.0",
-    "eslint": "^8.50.0",
-    "eslint-config-next": "^14.0.0"
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.3.0"
   }
 }

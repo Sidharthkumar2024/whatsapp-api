@@ -844,3 +844,84 @@ Format:
   - **One resolve serves both attempts.** `resolveWhatsAppRoute()` returns `{provider, retryTarget}` from the single existing `ProviderRoute` lookup, so retry adds no query on the hot path. `retryTarget` is null when the circuit already failed over — a send is never retried back onto a primary known to be unhealthy. All 10 send wrappers funnel through one `routedSend()`, so routing, telemetry and retry are identical for every message kind (the wrappers got *shorter*).
   - **Both attempts record their own `ProviderHealthSample`**, so a degrading primary still trips its ADR-049 circuit and stops being selected at all. When the fallback also fails, the **primary's** error is rethrown — it describes the tenant's configured path; the fallback's incidental error would mislead whoever debugs it.
 - **Consequences**: Inherits ADR-049's gating unchanged — opt-in per route (needs `fallbackProviderKey`) and the `PROVIDER_FAILOVER_ENABLED` kill switch, both covered by tests. No schema change, no new env vars. 46 new tests; the suite was mutation-checked by introducing the naive "5xx = retry" bug, which fails 5 of them including the 502 double-send guard.
+
+## ADR-051 — Ask for Reviews: central Meta sender, tenant-owned data, webhook-truth refunds
+
+- **Date**: 2026-08-12
+- **Status**: Accepted; code-complete, production activation requires Meta credentials and approved templates.
+- **Context**: Business customers should be able to upload opted-in numbers and
+  request Google reviews without each customer becoming a Meta developer. The
+  platform also needs customer, partner, and SuperAdmin reporting, while
+  protecting consent, tenant isolation and wallet balances. Meta does not offer
+  a reliable preflight API for classifying arbitrary uploaded numbers as valid
+  WhatsApp users, and delivery webhooks can arrive more than once or out of
+  order.
+- **Decision**:
+  - `NEXAFLOW_OWNED` workspaces send through one SuperAdmin-configured WABA;
+    partner/customer-owned modes keep their own WABA. The sender credential is
+    shared infrastructure only: Campaign, Contact, Conversation, Message,
+    AuditLog and wallet rows remain scoped to the customer tenant.
+  - SuperAdmin allows at most four Meta-APPROVED templates and enforces
+    `{{1}}=business name`, `{{2}}=HTTPS Google review URL`. The permanent token
+    and Meta app secret are encrypted, write-only, and excluded from audit JSON.
+  - Input is E.164-normalized/deduplicated, capped at 25,000 rows and requires
+    explicit opt-in attestation. Existing opt-outs, campaign quota, compliance,
+    wallet affordability and send throttling remain hard gates.
+  - Meta's signed delivery callback is the validity/source-of-truth boundary.
+    Status changes are monotonic and compare-and-swap guarded. A terminal
+    failure reverses the exact original debit with a distinct idempotency key;
+    duplicate callbacks can self-heal a crash between status persistence and
+    compensation but can never refund twice.
+    Meta-confirmed `131026` recipients are suppressed from later WhatsApp
+    audiences without deleting their compliance/history row; other failure
+    codes do not change reachability.
+  - Partner visibility is read-only and restricted to direct child tenants.
+    SuperAdmin gets cross-tenant usage; customers get send/schedule, live
+    summary and a paginated per-recipient report. Usage rollups select the
+    latest Message per campaign/contact so retry rows never double-count a
+    recipient. Automatic retry includes only local failures without a provider
+    message id; once Meta accepted a send, even a later hard failure is never
+    duplicate-sent. The worker also re-checks template approval and the central
+    allow-list immediately before dispatch and retry. Both initial dispatch and
+    the single retry use a database compare-and-swap claim in addition to the
+    BullMQ job id; duplicate worker deliveries cannot run the same batch twice.
+- **Consequences**: Additive `CampaignType.REVIEW_REQUEST`, platform sender
+  fields and campaign indexes; no separate review database or queue. Activation
+  needs a permanent System User token, WABA/phone ids, app secret, verify token,
+  webhook subscription and approved templates. Rollback leaves the additive
+  enum value in PostgreSQL but removes the optional columns/indexes after the
+  application is rolled back. See `docs/WHATSAPP_REVIEW_REQUESTS.md`.
+
+## ADR-052 — Workforce policy is durable; presence is ephemeral; routing has one eligibility boundary
+
+- **Date**: 2026-08-13
+- **Status**: Accepted. Completes T-158/T-159 and the Team/Agent capability map.
+- **Context**: Round-robin treated every active agent as available. The product
+  had no shifts, leave, capacity, or disconnect signal, and agents reused the
+  manager appointment screen. Putting every heartbeat in PostgreSQL would turn
+  a high-frequency liveness signal into write amplification; requiring a
+  heartbeat immediately would also remove all legacy agents from routing on
+  deployment.
+- **Decision**:
+  - Durable policy lives in validated `User.agentWorkforceConfig` JSON. Presence
+    is a tenant-and-user-namespaced Redis key with a short TTL; heartbeat is
+    ephemeral and never mutates durable configuration.
+  - Null/legacy profiles remain routable without presence. Live-presence gating
+    is opt-in per member and fails closed on Redis/stale-heartbeat only after a
+    manager enables it. Availability, routing pause, shifts, time off, active
+    status, and capacity are always evaluated from durable/current data.
+  - `getEligibleRoutingCandidates()` is the single pool boundary for automatic
+    round-robin, human-transfer tools, AI route suggestions, and flow routing.
+    The existing Redis INCR cursor still chooses fairly inside that filtered
+    pool; no parallel routing algorithm is introduced.
+  - Appointment assignment is relation-free but validated on every write for
+    tenant, active status, role, and actor/target authority. Agent reads and
+    status writes are pinned to the authenticated tenant/user. Personal metrics
+    accept no peer id and use `CsatResponse.agentId`, with a name fallback only
+    for legacy rows.
+- **Consequences**: Additive migration
+  `20260813230000_team_workforce_and_agent_schedule`; new
+  `WORKFORCE_MANAGE` permission; manager workforce and appointment UI; dedicated
+  agent schedule/self-performance page. Rollback is application-first, then
+  drop the two indexes and three nullable columns only after confirming no new
+  assignment/config/CSAT data must be retained.

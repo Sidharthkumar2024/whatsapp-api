@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #f4f1e9; }
+  a { color: #16753c; text-decoration: none; }
+  a:hover { color: #123823; text-decoration: underline; }
+  ::placeholder { color: #aaa593; }
+</style>
+</helmet>
+<div style="display: flex; height: 100vh; background: #f4f1e9; font-family: Geist, sans-serif; color: #1f1d17; overflow: hidden;">
+  <aside style="width: 244px; flex-shrink: 0; background: #123823; color: #e9f2ec; display: flex; flex-direction: column;">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 20px 20px 16px;">
+      <div style="width: 30px; height: 30px; border-radius: 9px; background: #e9f2ec; color: #123823; display: flex; align-items: center; justify-content: center; font-family: Newsreader, serif; font-size: 17px; font-weight: 600;">a</div>
+      <div>
+        <div style="font-family: Newsreader, serif; font-size: 18px; font-weight: 500; letter-spacing: -0.015em; line-height: 1;">NexaFlow</div>
+        <div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #7ba88d; margin-top: 3px;">SuperAdmin</div>
+      </div>
+    </div>
+    <nav style="flex: 1; overflow-y: auto; padding: 6px 12px 12px; display: flex; flex-direction: column; gap: 18px;">
+      <sc-for list="{{ navSections }}" as="sec" hint-placeholder-count="3">
+        <div>
+          <div style="padding: 0 10px 7px; font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #7ba88d;">{{ sec.label }}</div>
+          <div style="display: flex; flex-direction: column; gap: 1px;">
+            <sc-for list="{{ sec.items }}" as="item" hint-placeholder-count="4">
+              <button onClick="{{ item.select }}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: none; border-radius: 9px; background: {{ item.bg }}; color: {{ item.color }}; font-family: Geist, sans-serif; font-size: 13px; font-weight: {{ item.weight }}; text-align: left; cursor: pointer; width: 100%;" style-hover="background: #1a4a2f;">
+                <span>{{ item.name }}</span>
+                <sc-if value="{{ item.badge }}" hint-placeholder-val="{{ false }}">
+                  <span style="background: #e9f2ec; color: #123823; border-radius: 99px; font-size: 10.5px; font-weight: 600; padding: 1px 7px;">{{ item.badge }}</span>
+                </sc-if>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+      </sc-for>
+    </nav>
+    <div style="margin: 12px; padding: 12px 14px; background: #1a4a2f; border-radius: 14px;">
+      <div style="display: flex; align-items: center; gap: 7px;">
+        <span style="width: 7px; height: 7px; border-radius: 99px; background: #7dd8a0;"></span>
+        <span style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #a5cdb4;">All systems operational</span>
+      </div>
+      <div style="font-size: 11px; color: #7ba88d; margin-top: 6px;">API p95 142ms · queue depth 3</div>
+    </div>
+  </aside>
+  <main style="flex: 1; display: flex; flex-direction: column; min-width: 0;">
+    <header style="height: 64px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 28px; border-bottom: 1px solid #e7e2d4; background: #f4f1e9;">
+      <h1 style="font-family: Newsreader, serif; font-size: 24px; font-weight: 500; letter-spacing: -0.015em; margin: 0;">{{ screenTitle }}</h1>
+      <div style="flex: 1;"></div>
+      <input placeholder="Search tenants, partners, users…" style="width: 240px; padding: 8px 12px; border: 1px solid #e7e2d4; border-radius: 9px; background: #fbfaf5; font-family: Geist, sans-serif; font-size: 12.5px; color: #1f1d17; outline: none;">
+      <span style="padding: 4px 12px; border-radius: 99px; background: #f9e8e6; color: #a8453a; font-family: 'Geist Mono', monospace; font-size: 10px; letter-spacing: 0.06em;">PRODUCTION</span>
+      <div style="width: 34px; height: 34px; border-radius: 99px; background: #123823; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;">SK</div>
+    </header>
+    <div style="flex: 1; overflow-y: auto; padding: 24px 28px 40px;">
+
+      <sc-if value="{{ showOverview }}" hint-placeholder-val="{{ true }}">
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;">
+          <sc-for list="{{ kpis }}" as="k" hint-placeholder-count="4">
+            <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; padding: 16px 20px;">
+              <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">{{ k.label }}</div>
+              <div style="font-family: Newsreader, serif; font-size: 30px; font-weight: 500; letter-spacing: -0.015em; margin-top: 6px;">{{ k.value }}</div>
+              <div style="font-size: 11.5px; color: #908c7c; margin-top: 2px;">{{ k.hint }}</div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display: grid; grid-template-columns: 1.5fr 1fr; gap: 14px; margin-top: 14px;">
+          <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; overflow: hidden;">
+            <div style="padding: 14px 20px; border-bottom: 1px solid #ece8de; font-size: 14px; font-weight: 600;">Needs attention</div>
+            <sc-for list="{{ attention }}" as="at" hint-placeholder-count="4">
+              <div style="display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #f2efe6;" style-hover="background: #fbfaf5;">
+                <span style="width: 8px; height: 8px; flex-shrink: 0; border-radius: 99px; background: {{ at.dot }};"></span>
+                <div style="flex: 1;">
+                  <div style="font-size: 13px; font-weight: 500;">{{ at.title }}</div>
+                  <div style="font-size: 11.5px; color: #908c7c; margin-top: 1px;">{{ at.detail }}</div>
+                </div>
+                <a href="#" style="font-size: 12px; font-weight: 500; flex-shrink: 0;">{{ at.cta }}</a>
+              </div>
+            </sc-for>
+          </div>
+          <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; padding: 20px 24px;">
+            <span style="font-size: 14px; font-weight: 600;">Platform revenue · July</span>
+            <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 14px;">
+              <sc-for list="{{ revenue }}" as="rv" hint-placeholder-count="4">
+                <div>
+                  <div style="display: flex; justify-content: space-between; font-size: 12px; color: #6b6859; margin-bottom: 4px;">
+                    <span>{{ rv.label }}</span>
+                    <span style="font-family: 'Geist Mono', monospace; font-weight: 500; color: #1f1d17;">{{ rv.value }}</span>
+                  </div>
+                  <div style="height: 6px; background: #f0ede2; border-radius: 99px; overflow: hidden;"><div style="height: 100%; width: {{ rv.w }}; background: {{ rv.color }}; border-radius: 99px;"></div></div>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showTenants }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px;">
+          <span style="font-size: 13px; color: #6b6859;">1,284 tenants · 96 via partners</span>
+          <div style="flex: 1;"></div>
+          <select style="padding: 8px 10px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; font-family: Geist, sans-serif; font-size: 12.5px; color: #6b6859;"><option>All plans</option><option>Starter</option><option>Growth</option><option>Scale</option></select>
+          <select style="padding: 8px 10px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; font-family: Geist, sans-serif; font-size: 12.5px; color: #6b6859;"><option>All statuses</option><option>Active</option><option>Trial</option><option>Suspended</option></select>
+          <button style="padding: 8px 14px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; color: #6b6859; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer;">Export CSV</button>
+        </div>
+        <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; overflow: hidden;">
+          <div style="display: grid; grid-template-columns: 1.8fr 1.1fr 0.8fr 0.9fr 0.9fr 0.9fr 1fr; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #ece8de; background: #fbfaf5;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Tenant</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Partner</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Plan</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; text-align: right;">MRR</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; text-align: right;">Msgs 30d</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Status</span>
+            <span></span>
+          </div>
+          <sc-for list="{{ tenants }}" as="t" hint-placeholder-count="7">
+            <div style="display: grid; grid-template-columns: 1.8fr 1.1fr 0.8fr 0.9fr 0.9fr 0.9fr 1fr; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid #f2efe6;" style-hover="background: #fbfaf5;">
+              <div>
+                <div style="font-size: 13px; font-weight: 500;">{{ t.name }}</div>
+                <div style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #908c7c; margin-top: 1px;">{{ t.id }}</div>
+              </div>
+              <span style="font-size: 12px; color: #6b6859;">{{ t.partner }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: #f0ede2; color: #6b6859; font-size: 10.5px;">{{ t.plan }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right;">{{ t.mrr }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right; color: #6b6859;">{{ t.msgs }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: {{ t.statusBg }}; color: {{ t.statusColor }}; font-size: 10.5px; font-weight: 600;">{{ t.status }}</span>
+              <div style="display: flex; gap: 10px; justify-content: flex-end;">
+                <a href="#" style="font-size: 12px; font-weight: 500;">Impersonate</a>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showPartners }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px;">
+          <span style="font-size: 13px; color: #6b6859;">18 partners · $41,280 partner-sourced MRR</span>
+          <div style="flex: 1;"></div>
+          <button style="padding: 8px 16px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer;">+ Invite partner</button>
+        </div>
+        <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; overflow: hidden;">
+          <div style="display: grid; grid-template-columns: 1.6fr 1.2fr 0.8fr 0.9fr 1fr 0.9fr; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #ece8de; background: #fbfaf5;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Partner</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Domain</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; text-align: right;">Tenants</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; text-align: right;">MRR</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Tier</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Status</span>
+          </div>
+          <sc-for list="{{ partners }}" as="p" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 1.6fr 1.2fr 0.8fr 0.9fr 1fr 0.9fr; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid #f2efe6;" style-hover="background: #fbfaf5;">
+              <span style="font-size: 13px; font-weight: 500;">{{ p.name }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #6b6859;">{{ p.domain }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right;">{{ p.tenants }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right;">{{ p.mrr }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: {{ p.tierBg }}; color: {{ p.tierColor }}; font-size: 10.5px; font-weight: 600;">{{ p.tier }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: {{ p.statusBg }}; color: {{ p.statusColor }}; font-size: 10.5px; font-weight: 600;">{{ p.status }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showConfig }}" hint-placeholder-val="{{ false }}">
+        <div style="display: grid; grid-template-columns: 200px 1fr; gap: 20px; align-items: start;">
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <sc-for list="{{ configTabs }}" as="cfg" hint-placeholder-count="6">
+              <span style="padding: 8px 12px; border-radius: 9px; background: {{ cfg.bg }}; color: {{ cfg.color }}; font-size: 12.5px; font-weight: {{ cfg.weight }}; cursor: pointer;">{{ cfg.name }}</span>
+            </sc-for>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: #f7ecd4; border: 1px solid #ecd9a8; border-radius: 14px; font-size: 12.5px; color: #8a6d1f;">
+              <strong style="font-weight: 600;">Production keys.</strong> Values are write-only — stored encrypted, shown masked, never returned by the API.
+            </div>
+            <sc-for list="{{ configGroups }}" as="grp" hint-placeholder-count="3">
+              <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; overflow: hidden;">
+                <div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid #ece8de;">
+                  <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 14px; font-weight: 600;">{{ grp.name }}</span>
+                    <span style="padding: 2px 10px; border-radius: 99px; background: {{ grp.statusBg }}; color: {{ grp.statusColor }}; font-size: 10.5px; font-weight: 600;">{{ grp.status }}</span>
+                  </div>
+                  <button style="padding: 6px 14px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; color: #6b6859; font-family: Geist, sans-serif; font-size: 11.5px; font-weight: 500; cursor: pointer;">Test connection</button>
+                </div>
+                <sc-for list="{{ grp.fields }}" as="fld" hint-placeholder-count="3">
+                  <div style="display: grid; grid-template-columns: 200px 1fr auto; gap: 14px; align-items: center; padding: 11px 20px; border-bottom: 1px solid #f2efe6;">
+                    <span style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #6b6859;">{{ fld.key }}</span>
+                    <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; color: {{ fld.valColor }};">{{ fld.value }}</span>
+                    <div style="display: flex; gap: 8px;">
+                      <a href="#" style="font-size: 11.5px; font-weight: 500;">Replace</a>
+                      <sc-if value="{{ fld.canReveal }}" hint-placeholder-val="{{ false }}"><a href="#" style="font-size: 11.5px; font-weight: 500;">Reveal once</a></sc-if>
+                    </div>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showPlans }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px;">
+          <span style="font-size: 13px; color: #6b6859;">Platform plans and per-unit pricing</span>
+          <div style="flex: 1;"></div>
+          <button style="padding: 8px 16px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer;">+ New plan</button>
+        </div>
+        <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; overflow: hidden; margin-bottom: 14px;">
+          <div style="display: grid; grid-template-columns: 1.2fr 0.9fr 0.9fr 1fr 1fr 0.8fr; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #ece8de; background: #fbfaf5;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Plan</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; text-align: right;">Retail</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; text-align: right;">Wholesale</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; text-align: right;">Included msgs</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; text-align: right;">Tenants on plan</span>
+            <span></span>
+          </div>
+          <sc-for list="{{ platformPlans }}" as="pl" hint-placeholder-count="3">
+            <div style="display: grid; grid-template-columns: 1.2fr 0.9fr 0.9fr 1fr 1fr 0.8fr; gap: 12px; align-items: center; padding: 13px 20px; border-bottom: 1px solid #f2efe6;" style-hover="background: #fbfaf5;">
+              <span style="font-size: 13px; font-weight: 500;">{{ pl.name }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right;">{{ pl.retail }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right; color: #6b6859;">{{ pl.wholesale }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right; color: #6b6859;">{{ pl.msgs }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right;">{{ pl.count }}</span>
+              <a href="#" style="font-size: 12px; font-weight: 500; justify-self: end;">Edit</a>
+            </div>
+          </sc-for>
+        </div>
+        <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; padding: 18px 22px;">
+          <span style="font-size: 14px; font-weight: 600;">Unit pricing</span>
+          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px;">
+            <sc-for list="{{ unitPrices }}" as="up" hint-placeholder-count="4">
+              <div style="border: 1px solid #ece8de; border-radius: 12px; padding: 12px 14px;">
+                <div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">{{ up.label }}</div>
+                <div style="font-family: Newsreader, serif; font-size: 20px; font-weight: 500; margin-top: 4px;">{{ up.value }}</div>
+                <div style="font-size: 10.5px; color: #908c7c;">{{ up.unit }}</div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showAudit }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px;">
+          <select style="padding: 8px 10px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; font-family: Geist, sans-serif; font-size: 12.5px; color: #6b6859;"><option>All actors</option><option>Admins</option><option>Partners</option><option>System</option></select>
+          <select style="padding: 8px 10px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; font-family: Geist, sans-serif; font-size: 12.5px; color: #6b6859;"><option>Last 24 hours</option><option>Last 7 days</option><option>Last 30 days</option></select>
+          <div style="flex: 1;"></div>
+          <button style="padding: 8px 14px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; color: #6b6859; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer;">Export log</button>
+        </div>
+        <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; overflow: hidden;">
+          <sc-for list="{{ audit }}" as="au" hint-placeholder-count="8">
+            <div style="display: grid; grid-template-columns: 120px 1fr auto; gap: 14px; align-items: center; padding: 12px 20px; border-bottom: 1px solid #f2efe6;">
+              <span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #908c7c;">{{ au.time }}</span>
+              <div style="font-size: 12.5px;"><strong style="font-weight: 600;">{{ au.actor }}</strong> {{ au.action }} <span style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #16753c;">{{ au.target }}</span></div>
+              <span style="padding: 2px 10px; border-radius: 99px; background: {{ au.tagBg }}; color: {{ au.tagColor }}; font-size: 10px; font-weight: 600;">{{ au.tag }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  state = { screen: "overview" };
+
+  renderVals() {
+    const screen = this.state.screen;
+    const setScreen = (s) => () => this.setState({ screen: s });
+    const sections = [
+      { label: "Platform", items: [["Overview", "overview"], ["Tenants", "tenants"], ["Partners", "partners"]] },
+      { label: "Billing", items: [["Plans & pricing", "plans"], ["Invoices", null], ["Credits", null]] },
+      { label: "System", items: [["Configuration", "config"], ["Audit log", "audit"], ["Feature flags", null], ["Health", null]] },
+    ];
+    const navSections = sections.map((sec) => ({
+      label: sec.label,
+      items: sec.items.map(([name, key, badge]) => {
+        const active = key === screen;
+        return {
+          name, badge: badge || false,
+          select: key ? setScreen(key) : () => {},
+          bg: active ? "#e9f2ec" : "transparent",
+          color: active ? "#123823" : "#a5cdb4",
+          weight: active ? 600 : 400,
+        };
+      }),
+    }));
+
+    const kpis = [
+      { label: "Tenants", value: "1,284", hint: "+38 this month" },
+      { label: "Platform MRR", value: "$96,410", hint: "+6.2% MoM" },
+      { label: "Msgs · 30 days", value: "2.4M", hint: "94.8% delivered" },
+      { label: "Open incidents", value: "0", hint: "last: Jun 30, 14m" },
+    ];
+    const attention = [
+      { dot: "#a8453a", title: "3 tenants past due > 14 days", detail: "Sparkle Auto, QuickCuts Barber, Zen Yoga — total $1,047 outstanding", cta: "Review" },
+      { dot: "#a8453a", title: "Meta template rejection spike", detail: "Rejection rate 11% this week (avg 3%) — mostly Marketing category", cta: "Inspect" },
+      { dot: "#8a6d1f", title: "Twilio SMS balance below threshold", detail: "$182 remaining · burn rate ~$60/day", cta: "Top up" },
+      { dot: "#8a6d1f", title: "2 partner payout accounts unverified", detail: "GrowLabs OK · PixelReach and NorthSide pending Stripe KYC", cta: "Nudge" },
+    ];
+    const revenue = [
+      { label: "Subscriptions", value: "$71,180", w: "74%", color: "#16753c" },
+      { label: "Message overages", value: "$14,860", w: "15%", color: "#3b8557" },
+      { label: "AI usage", value: "$6,240", w: "6%", color: "#7ba88d" },
+      { label: "Automation add-on", value: "$4,130", w: "5%", color: "#cfe3d6" },
+    ];
+
+    const tStatus = { Active: ["#e9f2ec", "#16753c"], Trial: ["#f7ecd4", "#8a6d1f"], Suspended: ["#f9e8e6", "#a8453a"] };
+    const tenants = [
+      ["Maple Dental Studio", "tn_84h2k1", "GrowLabs", "Growth", "$159", "4,210", "Active"],
+      ["Lakeview Realty Group", "tn_02x9m4", "GrowLabs", "Scale", "$289", "8,772", "Active"],
+      ["Bella Beauty Bar", "tn_77c3p8", "—", "Growth", "$199", "3,105", "Active"],
+      ["QuickCuts Barber", "tn_19d5r2", "PixelReach", "Starter", "$79", "644", "Suspended"],
+      ["Harbour Seafood Co.", "tn_53f8w6", "—", "Scale", "$399", "12,480", "Active"],
+      ["Zen Yoga Collective", "tn_31k7t9", "NorthSide", "Starter", "$79", "418", "Suspended"],
+      ["FitFirst Gym", "tn_66m2q3", "GrowLabs", "Starter", "$79", "980", "Trial"],
+    ].map(([name, id, partner, plan, mrr, msgs, status]) => ({
+      name, id, partner, plan, mrr, msgs, status,
+      statusBg: tStatus[status][0], statusColor: tStatus[status][1],
+    }));
+
+    const tierStyles = { Gold: ["#f7ecd4", "#8a6d1f"], Silver: ["#f0ede2", "#6b6859"], Bronze: ["#f3e4d8", "#9a5b2e"] };
+    const pStatus = { Active: ["#e9f2ec", "#16753c"], "KYC pending": ["#f7ecd4", "#8a6d1f"] };
+    const partners = [
+      ["GrowLabs Agency", "app.growlabs.agency", "12", "$3,480", "Gold", "Active"],
+      ["PixelReach Media", "chat.pixelreach.io", "8", "$1,912", "Silver", "KYC pending"],
+      ["NorthSide Digital", "msg.northside.ca", "6", "$1,340", "Silver", "KYC pending"],
+      ["Summit Web Co.", "app.summitweb.co", "4", "$996", "Bronze", "Active"],
+      ["Brightline Marketing", "wa.brightline.mx", "11", "$2,857", "Gold", "Active"],
+    ].map(([name, domain, tenants2, mrr, tier, status]) => ({
+      name, domain, tenants: tenants2, mrr, tier, status,
+      tierBg: tierStyles[tier][0], tierColor: tierStyles[tier][1],
+      statusBg: pStatus[status][0], statusColor: pStatus[status][1],
+    }));
+
+    const configTabs = ["Provider keys", "WhatsApp / Meta", "Payments", "Email & SMS", "AI models", "Storage"].map((name, i) => ({
+      name, bg: i === 0 ? "#e9f2ec" : "transparent", color: i === 0 ? "#16753c" : "#6b6859", weight: i === 0 ? 600 : 400,
+    }));
+    const ok = ["#e9f2ec", "#16753c"], warn = ["#f7ecd4", "#8a6d1f"];
+    const configGroups = [
+      { name: "Meta / WhatsApp Cloud API", status: "Connected", statusBg: ok[0], statusColor: ok[1], fields: [
+        { key: "META_APP_ID", value: "718402935561204", valColor: "#1f1d17", canReveal: false },
+        { key: "META_APP_SECRET", value: "••••••••••••••••••••3f8a", valColor: "#908c7c", canReveal: true },
+        { key: "WEBHOOK_VERIFY_TOKEN", value: "••••••••••••9c2e", valColor: "#908c7c", canReveal: true },
+      ]},
+      { name: "Anthropic (AI features)", status: "Connected", statusBg: ok[0], statusColor: ok[1], fields: [
+        { key: "ANTHROPIC_API_KEY", value: "sk-ant-••••••••••••••••wR2d", valColor: "#908c7c", canReveal: true },
+        { key: "DEFAULT_MODEL", value: "claude-sonnet-4", valColor: "#1f1d17", canReveal: false },
+        { key: "MONTHLY_BUDGET_USD", value: "8,000", valColor: "#1f1d17", canReveal: false },
+      ]},
+      { name: "Stripe (billing)", status: "Connected", statusBg: ok[0], statusColor: ok[1], fields: [
+        { key: "STRIPE_SECRET_KEY", value: "sk_live_••••••••••••••••Kd91", valColor: "#908c7c", canReveal: true },
+        { key: "STRIPE_WEBHOOK_SECRET", value: "whsec_••••••••••••4h7t", valColor: "#908c7c", canReveal: true },
+      ]},
+      { name: "Twilio (SMS fallback)", status: "Low balance", statusBg: warn[0], statusColor: warn[1], fields: [
+        { key: "TWILIO_ACCOUNT_SID", value: "AC4f2••••••••••••••••", valColor: "#908c7c", canReveal: true },
+        { key: "TWILIO_AUTH_TOKEN", value: "••••••••••••••••8m3v", valColor: "#908c7c", canReveal: true },
+      ]},
+    ];
+
+    const platformPlans = [
+      { name: "Starter", retail: "$79", wholesale: "$49", msgs: "2,000", count: "612" },
+      { name: "Growth", retail: "$199", wholesale: "$119", msgs: "10,000", count: "489" },
+      { name: "Scale", retail: "$399", wholesale: "$229", msgs: "40,000", count: "183" },
+    ];
+    const unitPrices = [
+      { label: "Marketing msg", value: "$0.031", unit: "per delivered · NA" },
+      { label: "Utility msg", value: "$0.008", unit: "per delivered · NA" },
+      { label: "AI tokens", value: "$4.20", unit: "per 1M blended" },
+      { label: "Rank scan", value: "1 credit", unit: "per 49-pt grid" },
+    ];
+
+    const tagStyles = { security: ["#f9e8e6", "#a8453a"], billing: ["#f7ecd4", "#8a6d1f"], config: ["#e8effa", "#3b5b8f"], access: ["#e9f2ec", "#16753c"] };
+    const audit = [
+      ["09:41 today", "operator@nexaflow.example", "rotated key", "STRIPE_WEBHOOK_SECRET", "security"],
+      ["09:12 today", "operator@nexaflow.example", "impersonated tenant", "tn_84h2k1 · Maple Dental", "access"],
+      ["08:55 today", "system", "suspended tenant for non-payment", "tn_19d5r2 · QuickCuts", "billing"],
+      ["Yesterday 17:30", "finance@nexaflow.example", "changed unit price", "marketing_msg_na → $0.031", "billing"],
+      ["Yesterday 15:02", "finance@nexaflow.example", "enabled feature flag", "ai_segments · 100% rollout", "config"],
+      ["Yesterday 11:48", "system", "auto-topped-up Twilio", "+$250.00", "billing"],
+      ["Jul 18 16:20", "operator@nexaflow.example", "invited partner", "brightline.mx", "access"],
+      ["Jul 18 10:05", "system", "webhook signature failure ×3", "meta_cloud_api", "security"],
+    ].map(([time, actor, action, target, tag]) => ({
+      time, actor, action, target, tag,
+      tagBg: tagStyles[tag][0], tagColor: tagStyles[tag][1],
+    }));
+
+    return {
+      navSections, kpis, attention, revenue, tenants, partners, configTabs, configGroups,
+      platformPlans, unitPrices, audit,
+      screenTitle: { overview: "Overview", tenants: "Tenants", partners: "Partners", plans: "Plans & pricing", config: "Configuration", audit: "Audit log" }[screen],
+      showOverview: screen === "overview", showTenants: screen === "tenants",
+      showPartners: screen === "partners", showPlans: screen === "plans",
+      showConfig: screen === "config", showAudit: screen === "audit",
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -39,6 +39,8 @@ import {
   verifyUserToken,
   maybeSendLoginOtp,
 } from "../services/twoFactor.service";
+import { notifyLogin } from "../services/whatsappNotification.service";
+import { recordLoginFailureSignal } from "../services/securitySignal.service";
 
 const router = Router();
 
@@ -378,6 +380,11 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
     const throttleCfg = getLoginThrottleConfig();
     const existingFails = await getLoginFailCount(email);
     if (existingFails >= throttleCfg.max) {
+      void recordLoginFailureSignal({
+        ipAddress: meta.ipAddress,
+        reason: "THROTTLED",
+        userAgent: meta.userAgent,
+      }).catch(() => undefined);
       throw new ApiError(
         ErrorCodes.TOO_MANY_REQUESTS,
         429,
@@ -399,6 +406,11 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
       // Record the fail even when the account doesn't exist — otherwise
       // attackers can enumerate addresses for free.
       await recordLoginFail(email);
+      void recordLoginFailureSignal({
+        ipAddress: meta.ipAddress,
+        reason: "UNKNOWN_ACCOUNT",
+        userAgent: meta.userAgent,
+      }).catch(() => undefined);
       throw invalidCredentials;
     }
 
@@ -415,6 +427,11 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
           ...meta,
         });
       }
+      void recordLoginFailureSignal({
+        ipAddress: meta.ipAddress,
+        reason: "PASSWORD",
+        userAgent: meta.userAgent,
+      }).catch(() => undefined);
       throw invalidCredentials;
     }
 
@@ -444,6 +461,11 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
         : false;
       const gate = gateTwoFactor(true, twoFactorCode, codeValid);
       if (gate !== "ok") {
+        void recordLoginFailureSignal({
+          ipAddress: meta.ipAddress,
+          reason: "TWO_FACTOR",
+          userAgent: meta.userAgent,
+        }).catch(() => undefined);
         // Email-OTP method: when no code was supplied, mail one now so the
         // client can resubmit. No-op for TOTP (the authenticator app has it).
         if (gate === "code_required") await maybeSendLoginOtp(user.id);
@@ -467,9 +489,10 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
     // doesn't start halfway to lockout.
     await clearLoginFails(email);
 
+    const loginAt = new Date();
     await prisma.user.update({
       where: { id: user.id },
-      data: { lastLoginAt: new Date() },
+      data: { lastLoginAt: loginAt },
     });
 
     if (user.tenantId) {
@@ -481,6 +504,18 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
         resourceId: user.id,
         ...meta,
       });
+      // A paid, explicitly opted-in alert. Fire after authentication succeeds;
+      // Meta/billing outages must never prevent the user from signing in.
+      void notifyLogin({
+        userId: user.id,
+        tenantId: user.tenantId,
+        referenceId: `${user.id}:${loginAt.getTime()}`,
+        name: user.name,
+        at: loginAt,
+        ipAddress: meta.ipAddress,
+      }).catch((error) =>
+        console.warn("[whatsapp-notification] login alert failed", error),
+      );
     }
 
     res.json({
@@ -617,11 +652,29 @@ router.post(
         );
       }
 
+      const resetUser = await prisma.user.findUnique({
+        where: { id: record.userId },
+        select: { status: true, emailVerified: true },
+      });
       const passwordHash = await authService.hashPassword(newPassword);
       await prisma.$transaction([
         prisma.user.update({
           where: { id: record.userId },
-          data: { password: passwordHash },
+          data: {
+            password: passwordHash,
+            // A password-reset token was delivered to the account email. For
+            // invited team members, successfully consuming it also proves
+            // email ownership and activates the pending account.
+            status:
+              resetUser?.status === UserStatus.PENDING_EMAIL_VERIFICATION
+                ? UserStatus.ACTIVE
+                : undefined,
+            emailVerified:
+              resetUser?.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
+              !resetUser.emailVerified
+                ? new Date()
+                : undefined,
+          },
         }),
         prisma.passwordResetToken.update({
           where: { id: record.id },

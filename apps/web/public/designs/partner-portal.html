@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #16141f; }
+  a { color: #7dd8a0; text-decoration: none; }
+  a:hover { color: #a5e8bf; text-decoration: underline; }
+  ::placeholder { color: #6b6880; }
+</style>
+</helmet>
+<div style="display: flex; height: 100vh; background: #16141f; font-family: Geist, sans-serif; color: #edecf4; overflow: hidden;">
+  <aside style="width: 236px; flex-shrink: 0; background: #1d1a29; border-right: 1px solid #2c2839; display: flex; flex-direction: column;">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 20px 20px 16px;">
+      <div style="width: 30px; height: 30px; border-radius: 9px; background: #7dd8a0; color: #16141f; display: flex; align-items: center; justify-content: center; font-family: Newsreader, serif; font-size: 17px; font-weight: 600;">a</div>
+      <div>
+        <div style="font-family: Newsreader, serif; font-size: 18px; font-weight: 500; letter-spacing: -0.015em; line-height: 1;">NexaFlow</div>
+        <div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; margin-top: 3px;">Partner portal</div>
+      </div>
+    </div>
+    <nav style="flex: 1; overflow-y: auto; padding: 6px 12px 12px; display: flex; flex-direction: column; gap: 1px;">
+      <sc-for list="{{ navItems }}" as="item" hint-placeholder-count="7">
+        <button onClick="{{ item.select }}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: none; border-radius: 9px; background: {{ item.bg }}; color: {{ item.color }}; font-family: Geist, sans-serif; font-size: 13px; font-weight: {{ item.weight }}; text-align: left; cursor: pointer; width: 100%;" style-hover="background: #262234;">
+        <span>{{ item.name }}</span>
+        <sc-if value="{{ item.badge }}" hint-placeholder-val="{{ false }}">
+          <span style="background: #21382c; color: #7dd8a0; border-radius: 99px; font-size: 10.5px; font-weight: 600; padding: 1px 7px;">{{ item.badge }}</span>
+        </sc-if>
+        </button>
+      </sc-for>
+    </nav>
+    <div style="margin: 12px; padding: 12px 14px; background: #262234; border: 1px solid #2c2839; border-radius: 14px;">
+      <div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Commission · July</div>
+      <div style="font-family: Newsreader, serif; font-size: 22px; font-weight: 500; letter-spacing: -0.015em; margin-top: 4px; color: #7dd8a0;">$1,842.60</div>
+      <div style="font-size: 11px; color: #9894a8; margin-top: 2px;">Payout Aug 1 · Stripe</div>
+    </div>
+  </aside>
+  <main style="flex: 1; display: flex; flex-direction: column; min-width: 0;">
+    <header style="height: 64px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 28px; border-bottom: 1px solid #2c2839;">
+      <h1 style="font-family: Newsreader, serif; font-size: 24px; font-weight: 500; letter-spacing: -0.015em; margin: 0;">{{ screenTitle }}</h1>
+      <div style="flex: 1;"></div>
+      <span style="padding: 4px 12px; border-radius: 99px; border: 1px solid #2c2839; font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #9894a8;">growlabs.agency</span>
+      <button style="padding: 8px 16px; background: #7dd8a0; color: #16141f; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer;" style-hover="background: #a5e8bf;">+ New customer</button>
+      <div style="width: 34px; height: 34px; border-radius: 99px; background: #21382c; color: #7dd8a0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;">GL</div>
+    </header>
+    <div style="flex: 1; overflow-y: auto; padding: 24px 28px 40px;">
+
+      <sc-if value="{{ showDashboard }}" hint-placeholder-val="{{ true }}">
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;">
+          <sc-for list="{{ kpis }}" as="k" hint-placeholder-count="4">
+            <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 16px 20px;">
+              <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">{{ k.label }}</div>
+              <div style="font-family: Newsreader, serif; font-size: 30px; font-weight: 500; letter-spacing: -0.015em; margin-top: 6px; color: {{ k.color }};">{{ k.value }}</div>
+              <div style="font-size: 11.5px; color: #9894a8; margin-top: 2px;">{{ k.hint }}</div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; margin-top: 18px;">
+          <span style="font-size: 15px; font-weight: 600;">Revenue &amp; growth</span>
+          <div style="flex: 1;"></div>
+          <div style="display: flex; gap: 4px; padding: 3px; background: #1d1a29; border: 1px solid #2c2839; border-radius: 99px;">
+            <sc-for list="{{ periodTabs }}" as="pt" hint-placeholder-count="2">
+              <button onClick="{{ pt.select }}" style="padding: 6px 16px; border: none; border-radius: 99px; background: {{ pt.bg }}; color: {{ pt.color }}; font-family: Geist, sans-serif; font-size: 12px; font-weight: {{ pt.weight }}; cursor: pointer;">{{ pt.name }}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 12px;">
+          <sc-for list="{{ periodKpis }}" as="k" hint-placeholder-count="4">
+            <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 14px 18px;">
+              <div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">{{ k.label }}</div>
+              <div style="font-family: Newsreader, serif; font-size: 24px; font-weight: 500; letter-spacing: -0.015em; margin-top: 4px; color: {{ k.color }};">{{ k.value }}</div>
+              <div style="font-size: 11px; color: {{ k.deltaColor }}; margin-top: 1px;">{{ k.delta }}</div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px; margin-top: 14px;">
+          <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 18px;">
+            <span style="font-size: 13.5px; font-weight: 600;">{{ trendTitle }}</span>
+            <div style="flex: 1;"></div>
+            <span style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: #9894a8;"><span style="width: 9px; height: 9px; border-radius: 2px; background: #7dd8a0;"></span>Revenue</span>
+            <span style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: #9894a8;"><span style="width: 9px; height: 9px; border-radius: 2px; background: #4a6b8f;"></span>Margin</span>
+          </div>
+          <div style="display: flex; align-items: flex-end; gap: 8px; height: 200px;">
+            <sc-for list="{{ trendBars }}" as="b" hint-placeholder-count="12">
+              <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; align-self: stretch; justify-content: flex-end;">
+                <span style="font-family: 'Geist Mono', monospace; font-size: 8.5px; color: #9894a8;">{{ b.top }}</span>
+                <div style="width: 100%; display: flex; align-items: flex-end; gap: 3px; height: 150px;">
+                  <div style="flex: 1; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, #8fe3ac, #7dd8a0); height: {{ b.revH }};"></div>
+                  <div style="flex: 1; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, #5a80a8, #4a6b8f); height: {{ b.marH }};"></div>
+                </div>
+                <span style="font-family: 'Geist Mono', monospace; font-size: 9px; color: #6b6880;">{{ b.label }}</span>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px;">
+          <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px;">
+            <span style="font-size: 13.5px; font-weight: 600;">Revenue by plan · {{ periodLabel }}</span>
+            <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 16px;">
+              <sc-for list="{{ revByPlan }}" as="p" hint-placeholder-count="3">
+                <div>
+                  <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px;"><span>{{ p.name }}</span><span style="font-family: 'Geist Mono', monospace; color: #9894a8;">{{ p.value }}</span></div>
+                  <div style="height: 8px; border-radius: 99px; background: #16141f; overflow: hidden;"><div style="height: 100%; border-radius: 99px; background: {{ p.color }}; width: {{ p.pct }};"></div></div>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+          <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px;">
+            <span style="font-size: 13.5px; font-weight: 600;">Top customers · {{ periodLabel }}</span>
+            <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 16px;">
+              <sc-for list="{{ topCustomers }}" as="c" hint-placeholder-count="4">
+                <div style="display: flex; align-items: center; gap: 12px;">
+                  <span style="flex: 1; font-size: 12.5px;">{{ c.name }}</span>
+                  <span style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #9894a8;">{{ c.plan }}</span>
+                  <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; color: #7dd8a0; width: 56px; text-align: right;">{{ c.value }}</span>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; overflow: hidden; margin-top: 14px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid #2c2839;">
+            <span style="font-size: 14px; font-weight: 600;">Customers</span>
+            <input placeholder="Filter customers…" style="width: 200px; padding: 7px 12px; border: 1px solid #2c2839; border-radius: 9px; background: #16141f; font-family: Geist, sans-serif; font-size: 12px; color: #edecf4; outline: none;">
+          </div>
+          <div style="display: grid; grid-template-columns: 1.8fr 1fr 0.9fr 0.9fr 1fr 0.9fr; gap: 12px; padding: 11px 20px; border-bottom: 1px solid #2c2839; background: #211e2e;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Business</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Plan</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; text-align: right;">MRR</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; text-align: right;">Msgs 30d</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Status</span>
+            <span></span>
+          </div>
+          <sc-for list="{{ tenants }}" as="t" hint-placeholder-count="6">
+            <div style="display: grid; grid-template-columns: 1.8fr 1fr 0.9fr 0.9fr 1fr 0.9fr; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid #242131;" style-hover="background: #211e2e;">
+              <div>
+                <div style="font-size: 13px; font-weight: 500;">{{ t.name }}</div>
+                <div style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #6b6880; margin-top: 1px;">{{ t.domain }}</div>
+              </div>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: #262234; color: #9894a8; font-size: 10.5px;">{{ t.plan }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right; color: #7dd8a0;">{{ t.mrr }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right; color: #9894a8;">{{ t.msgs }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: {{ t.statusBg }}; color: {{ t.statusColor }}; font-size: 10.5px; font-weight: 600;">{{ t.status }}</span>
+              <div style="display: flex; gap: 10px; justify-content: flex-end;">
+                <a href="#" style="font-size: 12px; font-weight: 500;">Log in as</a>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showBranding }}" hint-placeholder-val="{{ false }}">
+        <div style="display: grid; grid-template-columns: 340px 1fr; gap: 14px; align-items: start;">
+          <div style="display: flex; flex-direction: column; gap: 14px;">
+            <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px;">
+              <span style="font-size: 14px; font-weight: 600;">White-label settings</span>
+              <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 16px;">
+                <div>
+                  <div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; margin-bottom: 5px;">Brand name</div>
+                  <input value="GrowLabs Messaging" style="width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid #2c2839; border-radius: 9px; background: #16141f; font-family: Geist, sans-serif; font-size: 12.5px; color: #edecf4; outline: none;">
+                </div>
+                <div>
+                  <div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; margin-bottom: 5px;">Custom domain</div>
+                  <input value="app.growlabs.agency" style="width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid #2c2839; border-radius: 9px; background: #16141f; font-family: 'Geist Mono', monospace; font-size: 12px; color: #edecf4; outline: none;">
+                  <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px;"><span style="width: 6px; height: 6px; border-radius: 99px; background: #7dd8a0;"></span><span style="font-size: 11px; color: #9894a8;">DNS verified · SSL active</span></div>
+                  <button onClick="{{ toggleBuyDomain }}" style="margin-top: 8px; padding: 6px 12px; border: 1px solid #2c2839; border-radius: 9px; background: #16141f; color: #7dd8a0; font-family: Geist, sans-serif; font-size: 11px; font-weight: 500; cursor: pointer;">{{ buyDomainLabel }}</button>
+                </div>
+                <sc-if value="{{ buyDomainOpen }}" hint-placeholder-val="{{ false }}">
+                  <div style="border: 1px solid #2c2839; border-radius: 12px; padding: 14px;">
+                    <div style="font-size: 12px; font-weight: 600;">Buy a new domain</div>
+                    <div style="display: flex; gap: 6px; margin-top: 8px;">
+                      <input placeholder="growlabs" style="flex: 1; box-sizing: border-box; padding: 8px 10px; border: 1px solid #2c2839; border-radius: 8px; background: #16141f; font-family: 'Geist Mono', monospace; font-size: 12px; color: #edecf4; outline: none;">
+                      <button onClick="{{ searchDomain }}" style="padding: 8px 12px; border: 1px solid #2c2839; border-radius: 8px; background: #262234; color: #edecf4; font-family: Geist, sans-serif; font-size: 11.5px; cursor: pointer;">Search</button>
+                    </div>
+                    <sc-if value="{{ domainSearched }}" hint-placeholder-val="{{ false }}">
+                      <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 10px;">
+                        <sc-for list="{{ domainResults }}" as="dr" hint-placeholder-count="3">
+                          <div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid {{ dr.border }}; border-radius: 9px; background: {{ dr.bg }};">
+                            <span style="flex: 1; font-family: 'Geist Mono', monospace; font-size: 12px;">{{ dr.name }}</span>
+                            <span style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #9894a8;">{{ dr.price }}/yr</span>
+                            <button onClick="{{ dr.buy }}" style="padding: 5px 12px; border: none; border-radius: 8px; background: #7dd8a0; color: #16141f; font-family: Geist, sans-serif; font-size: 11px; font-weight: 600; cursor: pointer;">{{ dr.buyLabel }}</button>
+                          </div>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                  </div>
+                </sc-if>
+                <div>
+                  <div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; margin-bottom: 5px;">Brand color</div>
+                  <div style="display: flex; gap: 8px;">
+                    <sc-for list="{{ brandColors }}" as="bc" hint-placeholder-count="5">
+                      <button onClick="{{ bc.select }}" style="width: 30px; height: 30px; border-radius: 99px; background: {{ bc.hex }}; border: 2px solid {{ bc.ring }}; cursor: pointer; box-sizing: border-box; padding: 0;"></button>
+                    </sc-for>
+                  </div>
+                </div>
+                <div>
+                  <div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; margin-bottom: 5px;">Logo</div>
+                  <div style="border: 1px dashed #3a3550; border-radius: 12px; padding: 18px; text-align: center; font-size: 12px; color: #9894a8; cursor: pointer;" style-hover="border-color: #7dd8a0;">Drop SVG or PNG · max 1 MB</div>
+                </div>
+                <label style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; margin-top: 4px; cursor: pointer;">
+                  <span style="width: 34px; height: 20px; border-radius: 99px; background: #7dd8a0; position: relative; display: inline-block;"><span style="position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 99px; background: #16141f;"></span></span>
+                  Hide "Powered by NexaFlow"
+                </label>
+              </div>
+              <button style="width: 100%; margin-top: 18px; padding: 10px; background: #7dd8a0; color: #16141f; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 13px; font-weight: 600; cursor: pointer;" style-hover="background: #a5e8bf;">Save branding</button>
+            </div>
+          </div>
+          <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px;">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <span style="font-size: 14px; font-weight: 600;">Live preview — what your customers see</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #6b6880;">{{ previewDomain }}</span>
+            </div>
+            <div style="display: flex; gap: 6px; margin-top: 12px;">
+              <sc-for list="{{ previewProducts }}" as="pp" hint-placeholder-count="2">
+                <button onClick="{{ pp.select }}" style="padding: 6px 14px; border: 1px solid {{ pp.border }}; border-radius: 99px; background: {{ pp.bg }}; color: {{ pp.color }}; font-family: Geist, sans-serif; font-size: 11.5px; font-weight: {{ pp.weight }}; cursor: pointer;">{{ pp.name }}</button>
+              </sc-for>
+            </div>
+            <sc-if value="{{ showWaPreview }}" hint-placeholder-val="{{ true }}">
+            <div style="margin-top: 14px; border: 1px solid #2c2839; border-radius: 14px; overflow: hidden; background: #f4f1e9;">
+              <div style="display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: #e9e5d9; border-bottom: 1px solid #dcd7c8;">
+                <span style="width: 9px; height: 9px; border-radius: 99px; background: #d9d4c5;"></span>
+                <span style="width: 9px; height: 9px; border-radius: 99px; background: #d9d4c5;"></span>
+                <span style="width: 9px; height: 9px; border-radius: 99px; background: #d9d4c5;"></span>
+                <span style="flex: 1; margin-left: 8px; background: #f4f1e9; border-radius: 6px; padding: 3px 10px; font-family: 'Geist Mono', monospace; font-size: 10px; color: #908c7c;">app.growlabs.agency/inbox</span>
+              </div>
+              <div style="display: flex; height: 300px;">
+                <div style="width: 150px; background: #fbfaf5; border-right: 1px solid #e7e2d4; padding: 12px; box-sizing: border-box;">
+                  <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 12px;">
+                    <span style="width: 18px; height: 18px; border-radius: 6px; background: {{ previewBrandHex }}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;">G</span>
+                    <span style="font-size: 11px; font-weight: 600; color: #1f1d17;">GrowLabs</span>
+                  </div>
+                  <sc-for list="{{ previewNav }}" as="pn" hint-placeholder-count="5">
+                    <div style="padding: 5px 8px; border-radius: 6px; font-size: 10px; color: {{ pn.color }}; background: {{ pn.bg }}; margin-bottom: 2px;">{{ pn.name }}</div>
+                  </sc-for>
+                </div>
+                <div style="flex: 1; padding: 14px; box-sizing: border-box;">
+                  <div style="font-size: 13px; font-weight: 600; color: #1f1d17;">Inbox</div>
+                  <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 10px;">
+                    <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 8px; padding: 8px 10px; font-size: 10px; color: #6b6859;">Priya S. — Perfect, Saturday 10am works!</div>
+                    <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 8px; padding: 8px 10px; font-size: 10px; color: #6b6859;">Marcus C. — Do you take Sun Life?</div>
+                    <div style="background: #fdf3e7; border: 1px solid #f3ddc0; border-radius: 8px; padding: 8px 10px; font-size: 10px; color: #b25e09;">3 conversations unattended</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            </sc-if>
+            <div style="font-size: 11.5px; color: #9894a8; margin-top: 12px;">Customers never see NexaFlow branding, pricing, or domains. Emails send from your domain too.</div>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showPlans }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px;">
+          <span style="font-size: 13px; color: #9894a8;">Your resale plans — you set the price, NexaFlow bills you wholesale</span>
+          <div style="flex: 1;"></div>
+          <button style="padding: 8px 16px; background: #7dd8a0; color: #16141f; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer;">+ New plan</button>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;">
+          <sc-for list="{{ plans }}" as="p" hint-placeholder-count="3">
+            <div style="background: #1d1a29; border: 1px solid {{ p.border }}; border-radius: 16px; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px;">
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                <span style="font-size: 14px; font-weight: 600;">{{ p.name }}</span>
+                <span style="padding: 2px 10px; border-radius: 99px; background: #262234; color: #9894a8; font-size: 10.5px;">{{ p.tenants }} customers</span>
+              </div>
+              <div>
+                <span style="font-family: Newsreader, serif; font-size: 32px; font-weight: 500; letter-spacing: -0.015em;">{{ p.price }}</span>
+                <span style="font-size: 12px; color: #6b6880;">/mo per customer</span>
+              </div>
+              <div style="font-size: 11.5px; color: #9894a8;">Wholesale {{ p.wholesale }} · your margin <span style="color: #7dd8a0; font-weight: 600;">{{ p.margin }}</span></div>
+              <div style="display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #2c2839; padding-top: 12px;">
+                <sc-for list="{{ p.features }}" as="f" hint-placeholder-count="4">
+                  <span style="font-size: 12px; color: #c6c3d4;">· {{ f }}</span>
+                </sc-for>
+              </div>
+              <a href="#" style="font-size: 12px; font-weight: 500;">Edit plan</a>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      </sc-if>
+
+      <sc-if value="{{ showTransactions }}" hint-placeholder-val="{{ false }}">
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 14px;">
+          <sc-for list="{{ txnKpis }}" as="k" hint-placeholder-count="3">
+            <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 16px 20px;">
+              <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">{{ k.label }}</div>
+              <div style="font-family: Newsreader, serif; font-size: 28px; font-weight: 500; margin-top: 6px; color: {{ k.color }};">{{ k.value }}</div>
+              <div style="font-size: 11.5px; color: #9894a8; margin-top: 2px;">{{ k.hint }}</div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display: flex; gap: 6px; margin-bottom: 12px;">
+          <sc-for list="{{ txnTabs }}" as="tt" hint-placeholder-count="4">
+            <button onClick="{{ tt.select }}" style="padding: 7px 15px; border: 1px solid {{ tt.border }}; border-radius: 99px; background: {{ tt.bg }}; color: {{ tt.color }}; font-family: Geist, sans-serif; font-size: 12px; font-weight: {{ tt.weight }}; cursor: pointer;">{{ tt.name }}</button>
+          </sc-for>
+        </div>
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; overflow: hidden;">
+          <div style="display: grid; grid-template-columns: 1fr 1.4fr 0.9fr 0.9fr 0.9fr 0.9fr; gap: 12px; padding: 11px 20px; border-bottom: 1px solid #2c2839; background: #211e2e;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Txn</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Tenant</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Gateway</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; text-align: right;">Amount</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Status</span>
+            <span></span>
+          </div>
+          <sc-for list="{{ transactions }}" as="tx" hint-placeholder-count="6">
+            <div style="display: grid; grid-template-columns: 1fr 1.4fr 0.9fr 0.9fr 0.9fr 0.9fr; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid #242131;">
+              <span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #6b6880;">{{ tx.id }}</span>
+              <span style="font-size: 12.5px;">{{ tx.account }}</span>
+              <span style="font-size: 11.5px; color: #9894a8;">{{ tx.gateway }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right;">{{ tx.amount }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: {{ tx.statusBg }}; color: {{ tx.statusColor }}; font-size: 10.5px; font-weight: 600;">{{ tx.status }}</span>
+              <sc-if value="{{ tx.canRefund }}" hint-placeholder-val="{{ false }}">
+                <button onClick="{{ tx.refund }}" style="justify-self: end; padding: 5px 12px; border: 1px solid #3d2323; border-radius: 9px; background: #16141f; color: #e58c7f; font-family: Geist, sans-serif; font-size: 11px; cursor: pointer;">Refund</button>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showInvoices }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px;">
+          <span style="font-size: 13px; color: #9894a8;">Wholesale invoices billed to you by NexaFlow</span>
+          <div style="flex: 1;"></div>
+          <button style="padding: 8px 14px; border: 1px solid #2c2839; border-radius: 9px; background: #1d1a29; color: #9894a8; font-family: Geist, sans-serif; font-size: 12.5px; cursor: pointer;">Export CSV</button>
+        </div>
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; overflow: hidden;">
+          <div style="display: grid; grid-template-columns: 1fr 1.4fr 0.9fr 0.9fr; gap: 12px; padding: 11px 20px; border-bottom: 1px solid #2c2839; background: #211e2e;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Invoice</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Period</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; text-align: right;">Amount</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Status</span>
+          </div>
+          <sc-for list="{{ partnerInvoices }}" as="inv" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 1fr 1.4fr 0.9fr 0.9fr; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid #242131;">
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #7dd8a0;">{{ inv.id }}</span>
+              <span style="font-size: 12.5px;">{{ inv.period }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11.5px; text-align: right;">{{ inv.amount }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: {{ inv.statusBg }}; color: {{ inv.statusColor }}; font-size: 10.5px; font-weight: 600;">{{ inv.status }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showGateways }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; gap: 6px; margin-bottom: 14px;">
+          <sc-for list="{{ gwRegionTabs }}" as="rt" hint-placeholder-count="3">
+            <button onClick="{{ rt.select }}" style="padding: 7px 16px; border: 1px solid {{ rt.border }}; border-radius: 99px; background: {{ rt.bg }}; color: {{ rt.color }}; font-family: Geist, sans-serif; font-size: 12px; font-weight: {{ rt.weight }}; cursor: pointer;">{{ rt.name }}</button>
+          </sc-for>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px;">
+          <sc-for list="{{ gateways }}" as="gw" hint-placeholder-count="6">
+            <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <span style="width: 30px; height: 30px; border-radius: 9px; background: #262234; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;">{{ gw.glyph }}</span>
+                <div style="flex: 1;"><div style="font-size: 13px; font-weight: 600;">{{ gw.name }}</div><div style="font-family: 'Geist Mono', monospace; font-size: 9px; color: #6b6880;">{{ gw.region }} · {{ gw.methods }}</div></div>
+              </div>
+              <button onClick="{{ gw.toggle }}" style="padding: 6px; border: 1px solid {{ gw.btnBorder }}; border-radius: 9px; background: {{ gw.btnBg }}; color: {{ gw.btnColor }}; font-family: Geist, sans-serif; font-size: 11.5px; font-weight: 600; cursor: pointer;">{{ gw.btnLabel }}</button>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showSmtp }}" hint-placeholder-val="{{ false }}">
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px; max-width: 640px;">
+          <span style="font-size: 14px; font-weight: 600;">SMTP · send from your own domain</span>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px;">
+            <sc-for list="{{ smtpFields }}" as="f" hint-placeholder-count="6">
+              <div><div style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; margin-bottom: 5px;">{{ f.label }}</div>
+                <input value="{{ f.value }}" style="width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid #2c2839; border-radius: 9px; background: #16141f; font-family: 'Geist Mono', monospace; font-size: 11.5px; color: {{ f.color }}; outline: none;">
+              </div>
+            </sc-for>
+          </div>
+          <div style="display: flex; gap: 8px; margin-top: 16px;">
+            <button onClick="{{ saveSmtp }}" style="padding: 9px 18px; background: #7dd8a0; color: #16141f; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer;">{{ saveSmtpLabel }}</button>
+            <button onClick="{{ testSmtp }}" style="padding: 9px 16px; border: 1px solid #2c2839; border-radius: 9px; background: #16141f; color: #9894a8; font-family: Geist, sans-serif; font-size: 12.5px; cursor: pointer;">{{ testSmtpLabel }}</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showTeam }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px;">
+          <span style="font-size: 13px; color: #9894a8;">Your agency's own staff — separate from tenant users</span>
+          <div style="flex: 1;"></div>
+          <button style="padding: 8px 16px; background: #7dd8a0; color: #16141f; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer;">+ Invite staff</button>
+        </div>
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; overflow: hidden;">
+          <div style="display: grid; grid-template-columns: 1.6fr 1fr 0.9fr; gap: 12px; padding: 11px 20px; border-bottom: 1px solid #2c2839; background: #211e2e;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Staff</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Role</span>
+            <span></span>
+          </div>
+          <sc-for list="{{ staff }}" as="s" hint-placeholder-count="4">
+            <div style="display: grid; grid-template-columns: 1.6fr 1fr 0.9fr; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid #242131;">
+              <div><div style="font-size: 12.5px; font-weight: 500;">{{ s.name }}</div><div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; color: #6b6880;">{{ s.email }}</div></div>
+              <div style="display: flex; gap: 5px;">
+                <sc-for list="{{ s.roleOptions }}" as="ro" hint-placeholder-count="3">
+                  <button onClick="{{ ro.select }}" style="padding: 4px 10px; border: 1px solid {{ ro.border }}; border-radius: 99px; background: {{ ro.bg }}; color: {{ ro.color }}; font-family: Geist, sans-serif; font-size: 10.5px; font-weight: {{ ro.weight }}; cursor: pointer;">{{ ro.name }}</button>
+                </sc-for>
+              </div>
+              <a href="#" style="font-size: 12px; font-weight: 500; justify-self: end;">Remove</a>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showSecurity }}" hint-placeholder-val="{{ false }}">
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px; max-width: 560px;">
+          <span style="font-size: 14px; font-weight: 600;">Email two-factor authentication</span>
+          <div style="font-size: 12px; color: #9894a8; margin-top: 4px; line-height: 1.6;">We send a 6-digit code to your team's email on every login instead of an authenticator app.</div>
+          <div style="display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #242131;">
+            <div style="flex: 1;"><div style="font-size: 12.5px;">Require email OTP for all staff</div></div>
+            <button onClick="{{ toggle2fa }}" style="width: 40px; height: 22px; border: none; border-radius: 99px; background: {{ sec2faBg }}; cursor: pointer; position: relative;">
+              <span style="position: absolute; top: 3px; left: {{ sec2faKnob }}; width: 16px; height: 16px; border-radius: 99px; background: #fff; transition: left 0.15s;"></span>
+            </button>
+          </div>
+          <sc-if value="{{ sec2faOn }}" hint-placeholder-val="{{ true }}">
+            <div style="margin-top: 12px; padding: 12px 14px; background: #16141f; border: 1px solid #2c2839; border-radius: 10px; font-size: 11.5px; color: #9894a8;">✓ Enforced for 4 staff members · codes expire in 5 minutes</div>
+          </sc-if>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showTickets }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; gap: 6px; margin-bottom: 14px;">
+          <sc-for list="{{ ticketQueues }}" as="q" hint-placeholder-count="2">
+            <button onClick="{{ q.select }}" style="padding: 7px 15px; border: 1px solid {{ q.border }}; border-radius: 99px; background: {{ q.bg }}; color: {{ q.color }}; font-family: Geist, sans-serif; font-size: 12px; font-weight: {{ q.weight }}; cursor: pointer;">{{ q.name }}</button>
+          </sc-for>
+          <div style="flex: 1;"></div>
+          <button onClick="{{ newTicket }}" style="padding: 8px 16px; background: #7dd8a0; color: #16141f; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer;">{{ newTicketLabel }}</button>
+        </div>
+        <div style="font-size: 12px; color: #9894a8; margin-bottom: 14px;">{{ ticketQueueHint }}</div>
+        <sc-if value="{{ newTicketOpen }}" hint-placeholder-val="{{ false }}">
+          <div style="background: #1d1a29; border: 1.5px solid #2f4636; border-radius: 16px; padding: 18px 20px; margin-bottom: 14px;">
+            <span style="font-size: 14px; font-weight: 600;">{{ newTicketTitle }}</span>
+            <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 14px;">
+              <div style="display: flex; gap: 6px;">
+                <sc-for list="{{ ticketPriorities }}" as="p" hint-placeholder-count="4">
+                  <button onClick="{{ p.select }}" style="padding: 6px 13px; border: 1px solid {{ p.border }}; border-radius: 99px; background: {{ p.bg }}; color: {{ p.color }}; font-family: Geist, sans-serif; font-size: 11.5px; font-weight: {{ p.weight }}; cursor: pointer;">{{ p.name }}</button>
+                </sc-for>
+              </div>
+              <input placeholder="Subject" style="width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid #2c2839; border-radius: 9px; background: #16141f; font-family: Geist, sans-serif; font-size: 13px; color: #edecf4; outline: none;" style-focus="border-color: #7dd8a0;">
+              <textarea placeholder="Describe the issue…" style="width: 100%; box-sizing: border-box; height: 84px; padding: 10px 14px; border: 1px solid #2c2839; border-radius: 9px; background: #16141f; font-family: Geist, sans-serif; font-size: 13px; color: #edecf4; outline: none; resize: vertical;"></textarea>
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <button style="padding: 7px 12px; border: 1px dashed #3a3650; border-radius: 8px; background: #16141f; color: #9894a8; font-family: Geist, sans-serif; font-size: 11.5px; cursor: pointer;">+ Attach file</button>
+                <div style="flex: 1;"></div>
+                <button onClick="{{ submitTicket }}" style="padding: 9px 18px; background: #7dd8a0; color: #16141f; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer;">{{ submitTicketLabel }}</button>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; overflow: hidden;">
+          <div style="display: grid; grid-template-columns: 0.8fr 2.2fr 0.9fr 0.9fr 1fr 0.8fr; gap: 12px; padding: 11px 20px; border-bottom: 1px solid #2c2839; background: #211e2e;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">ID</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Subject</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Priority</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Status</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">{{ ticketWhoCol }}</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Updated</span>
+          </div>
+          <sc-for list="{{ tickets }}" as="t" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 0.8fr 2.2fr 0.9fr 0.9fr 1fr 0.8fr; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid #242131;" style-hover="background: #211e2e;">
+              <span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #6b6880;">{{ t.id }}</span>
+              <span style="font-size: 12.5px;">{{ t.subject }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: {{ t.prBg }}; color: {{ t.prColor }}; font-size: 10.5px; font-weight: 600;">{{ t.priority }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: {{ t.stBg }}; color: {{ t.stColor }}; font-size: 10.5px; font-weight: 600;">{{ t.status }}</span>
+              <span style="font-size: 11.5px; color: #9894a8;">{{ t.who }}</span>
+              <span style="font-size: 11.5px; color: #6b6880;">{{ t.updated }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showAudit }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; gap: 6px; margin-bottom: 14px;">
+          <sc-for list="{{ auditTabs }}" as="at" hint-placeholder-count="2">
+            <button onClick="{{ at.select }}" style="padding: 7px 15px; border: 1px solid {{ at.border }}; border-radius: 99px; background: {{ at.bg }}; color: {{ at.color }}; font-family: Geist, sans-serif; font-size: 12px; font-weight: {{ at.weight }}; cursor: pointer;">{{ at.name }}</button>
+          </sc-for>
+          <div style="flex: 1;"></div>
+          <button style="padding: 8px 14px; border: 1px solid #2c2839; border-radius: 9px; background: #1d1a29; color: #9894a8; font-family: Geist, sans-serif; font-size: 12.5px; cursor: pointer;">Export CSV</button>
+        </div>
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; overflow: hidden;">
+          <div style="display: grid; grid-template-columns: 1fr 1.3fr 1.9fr 1.4fr; gap: 12px; padding: 11px 20px; border-bottom: 1px solid #2c2839; background: #211e2e;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">When</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Actor</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Action</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Device / IP</span>
+          </div>
+          <sc-for list="{{ auditRows }}" as="l" hint-placeholder-count="7">
+            <div style="display: grid; grid-template-columns: 1fr 1.3fr 1.9fr 1.4fr; gap: 12px; align-items: start; padding: 12px 20px; border-bottom: 1px solid #242131;" style-hover="background: #211e2e;">
+              <span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #6b6880;">{{ l.when }}</span>
+              <div>
+                <div style="font-size: 12px;">{{ l.actor }}</div>
+                <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; color: #6b6880;">{{ l.role }}</div>
+              </div>
+              <div>
+                <div style="font-size: 12.5px;">{{ l.action }}</div>
+                <sc-if value="{{ l.hasDiff }}" hint-placeholder-val="{{ false }}">
+                  <div style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #9894a8; margin-top: 3px;"><span style="color: #e58c7f;">{{ l.before }}</span> → <span style="color: #7dd8a0;">{{ l.after }}</span></div>
+                </sc-if>
+              </div>
+              <div style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #6b6880;">{{ l.device }}<br>{{ l.ip }}</div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showEmails }}" hint-placeholder-val="{{ false }}">
+        <div style="display: grid; grid-template-columns: 240px 1fr; gap: 14px; align-items: start;">
+          <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; overflow: hidden;">
+            <div style="padding: 12px 16px; border-bottom: 1px solid #2c2839; font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Templates</div>
+            <sc-for list="{{ emailList }}" as="e" hint-placeholder-count="7">
+              <button onClick="{{ e.select }}" style="display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 16px; border: none; border-bottom: 1px solid #242131; background: {{ e.bg }}; color: {{ e.color }}; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: {{ e.weight }}; text-align: left; cursor: pointer;">
+                <span style="flex: 1;">{{ e.name }}</span>
+                <span style="width: 7px; height: 7px; border-radius: 99px; background: {{ e.dot }};"></span>
+              </button>
+            </sc-for>
+          </div>
+          <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-size: 15px; font-weight: 600;">{{ emailName }}</span>
+              <span style="padding: 2px 10px; border-radius: 99px; background: {{ emailEnabledBg }}; color: {{ emailEnabledColor }}; font-size: 10.5px; font-weight: 600;">{{ emailEnabledLabel }}</span>
+              <div style="flex: 1;"></div>
+              <button onClick="{{ toggleEmailEnabled }}" style="width: 40px; height: 22px; border: none; border-radius: 99px; background: {{ emailToggleBg }}; cursor: pointer; position: relative;">
+                <span style="position: absolute; top: 3px; left: {{ emailToggleKnob }}; width: 16px; height: 16px; border-radius: 99px; background: #fff; transition: left 0.15s;"></span>
+              </button>
+            </div>
+            <div style="margin-top: 16px;">
+              <div style="font-family: 'Geist Mono', monospace; font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; margin-bottom: 4px;">Subject line</div>
+              <input value="{{ emailSubject }}" onChange="{{ setEmailSubject }}" style="width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid #2c2839; border-radius: 8px; background: #16141f; font-family: Geist, sans-serif; font-size: 13px; color: #edecf4; outline: none;" style-focus="border-color: #7dd8a0;">
+            </div>
+            <div style="margin-top: 12px;">
+              <div style="font-family: 'Geist Mono', monospace; font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; margin-bottom: 4px;">Body</div>
+              <textarea onChange="{{ setEmailBody }}" style="width: 100%; box-sizing: border-box; height: 180px; padding: 12px 14px; border: 1px solid #2c2839; border-radius: 8px; background: #16141f; font-family: 'Geist Mono', monospace; font-size: 12px; line-height: 1.6; color: #c6c3d4; outline: none; resize: vertical;" style-focus="border-color: #7dd8a0;">{{ emailBody }}</textarea>
+            </div>
+            <div style="margin-top: 12px;">
+              <div style="font-family: 'Geist Mono', monospace; font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; margin-bottom: 6px;">Insert variable</div>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                <sc-for list="{{ emailVars }}" as="v" hint-placeholder-count="6">
+                  <span style="padding: 4px 10px; border: 1px solid #2c2839; border-radius: 8px; background: #16141f; font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #7dd8a0; cursor: pointer;">{{ v }}</span>
+                </sc-for>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #242131;">
+              <button onClick="{{ saveEmail }}" style="padding: 9px 18px; background: #7dd8a0; color: #16141f; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer;">{{ saveEmailLabel }}</button>
+              <button style="padding: 9px 16px; background: #262234; color: #edecf4; border: 1px solid #2c2839; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer;">Send test</button>
+              <div style="flex: 1;"></div>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #6b6880;">Sends from no-reply@growlabs.agency</span>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showReports }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 14px;">
+          <span style="font-size: 13px; color: #9894a8;">Blended analytics across all your customers</span>
+          <div style="flex: 1;"></div>
+          <sc-for list="{{ reportExports }}" as="e" hint-placeholder-count="3">
+            <button style="padding: 8px 14px; border: 1px solid #2c2839; border-radius: 9px; background: #1d1a29; color: #9894a8; font-family: Geist, sans-serif; font-size: 12px; cursor: pointer;">{{ e }}</button>
+          </sc-for>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px;">
+          <sc-for list="{{ reportKpis }}" as="k" hint-placeholder-count="4">
+            <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 16px 20px;">
+              <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">{{ k.label }}</div>
+              <div style="font-family: Newsreader, serif; font-size: 26px; font-weight: 500; margin-top: 6px; color: {{ k.color }};">{{ k.value }}</div>
+              <div style="font-size: 11px; color: {{ k.deltaColor }}; margin-top: 2px;">{{ k.delta }}</div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px;">
+          <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-size: 14px; font-weight: 600;">Revenue &amp; subscription growth</span>
+              <div style="flex: 1;"></div>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 10px; color: #6b6880;">last 8 months</span>
+            </div>
+            <div style="display: flex; align-items: flex-end; gap: 10px; height: 160px; margin-top: 20px;">
+              <sc-for list="{{ revBars }}" as="b" hint-placeholder-count="8">
+                <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px;">
+                  <div style="width: 100%; display: flex; flex-direction: column; justify-content: flex-end; height: 130px;">
+                    <div style="width: 100%; border-radius: 6px 6px 0 0; background: linear-gradient(180deg, #7dd8a0, #4fae74); height: {{ b.h }};"></div>
+                  </div>
+                  <span style="font-family: 'Geist Mono', monospace; font-size: 9px; color: #6b6880;">{{ b.label }}</span>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+          <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 20px 24px;">
+            <span style="font-size: 14px; font-weight: 600;">Customers by plan</span>
+            <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 18px;">
+              <sc-for list="{{ planSplit }}" as="p" hint-placeholder-count="3">
+                <div>
+                  <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px;"><span>{{ p.name }}</span><span style="font-family: 'Geist Mono', monospace; color: #9894a8;">{{ p.count }}</span></div>
+                  <div style="height: 8px; border-radius: 99px; background: #16141f; overflow: hidden;"><div style="height: 100%; border-radius: 99px; background: {{ p.color }}; width: {{ p.pct }};"></div></div>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showCommissions }}" hint-placeholder-val="{{ false }}">
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 14px;">
+          <sc-for list="{{ commKpis }}" as="k" hint-placeholder-count="3">
+            <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; padding: 16px 20px;">
+              <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">{{ k.label }}</div>
+              <div style="font-family: Newsreader, serif; font-size: 30px; font-weight: 500; letter-spacing: -0.015em; margin-top: 6px; color: {{ k.color }};">{{ k.value }}</div>
+              <div style="font-size: 11.5px; color: #9894a8; margin-top: 2px;">{{ k.hint }}</div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="background: #1d1a29; border: 1px solid #2c2839; border-radius: 16px; overflow: hidden;">
+          <div style="padding: 14px 20px; border-bottom: 1px solid #2c2839; font-size: 14px; font-weight: 600;">Payout history</div>
+          <div style="display: grid; grid-template-columns: 1fr 1.6fr 1fr 0.9fr; gap: 12px; padding: 11px 20px; border-bottom: 1px solid #2c2839; background: #211e2e;">
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Period</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Method</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880;">Status</span>
+            <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b6880; text-align: right;">Amount</span>
+          </div>
+          <sc-for list="{{ payouts }}" as="po" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 1fr 1.6fr 1fr 0.9fr; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid #242131;">
+              <span style="font-size: 12.5px;">{{ po.period }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #9894a8;">{{ po.method }}</span>
+              <span style="justify-self: start; padding: 2px 10px; border-radius: 99px; background: {{ po.statusBg }}; color: {{ po.statusColor }}; font-size: 10.5px; font-weight: 600;">{{ po.status }}</span>
+              <span style="font-family: 'Geist Mono', monospace; font-size: 12px; text-align: right; color: #7dd8a0;">{{ po.amount }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{}">
+class Component extends DCLogic {
+  state = { screen: "dashboard", buyDomainOpen: false, domainSearched: false, domainBought: {} };
+
+  emailVals() {
+    const sel = this.state.emailSel || "welcome";
+    const defs = [
+      ["welcome", "Welcome email", "Welcome to {{company}}, {{user_name}}!", "Hi {{user_name}},\n\nWelcome aboard {{company}}. Your account is ready — sign in to connect your WhatsApp number and start messaging.\n\n— The {{company}} team"],
+      ["reset", "Password reset", "Reset your {{company}} password", "Hi {{user_name}},\n\nWe received a request to reset your password. This link expires in 30 minutes.\n\n[Reset password]\n\nIf you didn't request this, ignore this email."],
+      ["invoice", "Invoice", "Invoice {{invoice_number}} from {{company}}", "Hi {{user_name}},\n\nYour invoice {{invoice_number}} for {{payment_amount}} is attached.\n\nPlan: {{plan_name}}\nDue: {{expiry_date}}\n\nThank you for your business."],
+      ["paid", "Payment success", "Payment received — {{payment_amount}}", "Hi {{user_name}},\n\nWe've received your payment of {{payment_amount}} for {{plan_name}}. Your subscription is active until {{expiry_date}}.\n\nThanks!"],
+      ["failed", "Payment failed", "Action needed: payment failed", "Hi {{user_name}},\n\nWe couldn't process your payment of {{payment_amount}} for {{plan_name}}. Please update your payment method to avoid interruption."],
+      ["trial", "Trial ending", "Your {{company}} trial ends {{expiry_date}}", "Hi {{user_name}},\n\nYour free trial ends on {{expiry_date}}. Upgrade to {{plan_name}} to keep your profiles ranking without interruption."],
+      ["otp", "OTP / login code", "Your {{company}} verification code", "Hi {{user_name}},\n\nYour verification code is: 482913\n\nIt expires in 5 minutes. Never share this code with anyone."],
+    ];
+    const enabled = this.state.emailEnabled || {};
+    const isOn = (k) => enabled[k] !== undefined ? enabled[k] : true;
+    const emailList = defs.map(([key, name]) => ({
+      name, select: () => this.setState({ emailSel: key, emailSaved: false }),
+      bg: key === sel ? "#262234" : "transparent", color: key === sel ? "#edecf4" : "#9894a8",
+      weight: key === sel ? 600 : 400, dot: isOn(key) ? "#7dd8a0" : "#4a4658",
+    }));
+    const cur = defs.find((d) => d[0] === sel) || defs[0];
+    const drafts = this.state.emailDrafts || {};
+    const draft = drafts[sel] || { subject: cur[2], body: cur[3] };
+    const setDraft = (patch) => this.setState((s) => ({ emailDrafts: { ...s.emailDrafts, [sel]: { ...draft, ...patch } }, emailSaved: false }));
+    const on = isOn(sel);
+    return {
+      emailList, emailName: cur[1],
+      emailSubject: draft.subject, emailBody: draft.body,
+      setEmailSubject: (e) => setDraft({ subject: e.target.value }),
+      setEmailBody: (e) => setDraft({ body: e.target.value }),
+      emailVars: ["{{user_name}}", "{{company}}", "{{invoice_number}}", "{{payment_amount}}", "{{plan_name}}", "{{expiry_date}}"],
+      emailEnabledLabel: on ? "Enabled" : "Disabled",
+      emailEnabledBg: on ? "#21382c" : "#242131", emailEnabledColor: on ? "#7dd8a0" : "#9894a8",
+      emailToggleBg: on ? "#7dd8a0" : "#2c2839", emailToggleKnob: on ? "21px" : "3px",
+      toggleEmailEnabled: () => this.setState((s) => ({ emailEnabled: { ...s.emailEnabled, [sel]: !on } })),
+      saveEmail: () => this.setState({ emailSaved: true }),
+      saveEmailLabel: this.state.emailSaved ? "Saved ✓" : "Save template",
+    };
+  }
+
+  auditReportVals() {
+    const tab = this.state.auditTab || "audit";
+    const auditTabs = [["Audit log", "audit"], ["Activity", "activity"]].map(([name, key]) => {
+      const on = key === tab;
+      return { name, select: () => this.setState({ auditTab: key }),
+        bg: on ? "#7dd8a0" : "#1d1a29", color: on ? "#16141f" : "#9894a8", border: on ? "#7dd8a0" : "#2c2839", weight: on ? 600 : 400 };
+    });
+    const auditData = [
+      ["09:42 today", "Aisha Khan", "Agency owner", "Updated white-label primary color", true, "#5a4af0", "#7dd8a0", "Chrome · macOS", "142.114.20.88"],
+      ["09:31 today", "Aisha Khan", "Agency owner", "Changed plan price · Grow", true, "$49", "$59", "Chrome · macOS", "142.114.20.88"],
+      ["08:58 today", "Tomás Vega", "Manager", "Created tenant · Peak Physio", false, "", "", "Safari · iOS", "99.240.18.7"],
+      ["Yesterday 17:20", "Nadia Rahman", "Staff", "Connected WhatsApp account", false, "", "", "Chrome · Windows", "68.201.4.22"],
+      ["Yesterday 16:04", "Aisha Khan", "Agency owner", "Edited SMTP host", true, "smtp.mailgun.org", "smtp.sendgrid.net", "Chrome · macOS", "142.114.20.88"],
+      ["Yesterday 11:12", "Tomás Vega", "Manager", "Refunded transaction TXN-2231", false, "", "", "Safari · iOS", "99.240.18.7"],
+      ["Jul 22 09:03", "system", "Automation", "Sent trial-ending emails · 3 tenants", false, "", "", "server", "—"],
+    ];
+    const activityData = [
+      ["10:02 today", "Nadia Rahman", "Staff", "Logged in", false, "", "", "Chrome · Windows", "68.201.4.22"],
+      ["09:50 today", "WhatsApp API", "Automation", "Synced delivery events · 9 accounts", false, "", "", "server", "—"],
+      ["09:12 today", "Failed login", "Security", "Wrong password · aisha@growlabs.agency", false, "", "", "Unknown · Linux", "45.9.12.200"],
+      ["08:40 today", "Email", "Automation", "Invoice #INV-4821 delivered", false, "", "", "server", "—"],
+      ["Yesterday 22:15", "Payment", "Automation", "Subscription renewed · Casa Nonna", false, "", "", "server", "—"],
+      ["Yesterday 19:30", "Tomás Vega", "Manager", "Logged out", false, "", "", "Safari · iOS", "99.240.18.7"],
+    ];
+    const auditRows = (tab === "audit" ? auditData : activityData).map(([when, actor, role, action, hasDiff, before, after, device, ip]) => ({
+      when, actor, role, action, hasDiff, before, after, device, ip,
+    }));
+    const reportKpis = [
+      { label: "Revenue · July", value: "$3,480", delta: "▲ 12% MoM", color: "#edecf4", deltaColor: "#7dd8a0" },
+      { label: "Active tenants", value: "12", delta: "▲ 2 new", color: "#edecf4", deltaColor: "#7dd8a0" },
+      { label: "Churn", value: "1.4%", delta: "▼ 0.6pt", color: "#edecf4", deltaColor: "#7dd8a0" },
+      { label: "Avg revenue / tenant", value: "$290", delta: "▲ $18", color: "#edecf4", deltaColor: "#7dd8a0" },
+    ];
+    const revValues = [1.6, 1.9, 2.2, 2.4, 2.7, 3.0, 3.2, 3.48];
+    const revBars = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul"].map((label, i) => ({
+      label, h: Math.round((revValues[i] / 3.48) * 100) + "%",
+    }));
+    const planSplit = [
+      { name: "Dominate", count: "3", pct: "25%", color: "#e3b558" },
+      { name: "Grow", count: "7", pct: "58%", color: "#7dd8a0" },
+      { name: "Scan", count: "2", pct: "17%", color: "#8fb4e8" },
+    ];
+    return { auditTabs, auditRows, reportExports: ["PDF", "Excel", "CSV"], reportKpis, revBars, planSplit };
+  }
+
+  ticketAndTrendVals() {
+    const partnerTrend = (() => {
+    const period = this.state.dashPeriod || "month";
+    const periodTabs = [["Monthly", "month"], ["Yearly", "year"]].map(([name, key]) => {
+      const on = key === period;
+      return { name, select: () => this.setState({ dashPeriod: key }),
+        bg: on ? "#7dd8a0" : "transparent", color: on ? "#16141f" : "#9894a8", weight: on ? 600 : 400 };
+    });
+    const month = {
+      periodLabel: "July", trendTitle: "Revenue & margin · last 12 months",
+      kpis: [
+        { label: "Revenue", value: "$3,480", delta: "▲ 12% MoM", color: "#edecf4", deltaColor: "#7dd8a0" },
+        { label: "Margin", value: "$1,843", delta: "▲ $210", color: "#7dd8a0", deltaColor: "#7dd8a0" },
+        { label: "New customers", value: "2", delta: "▲ 1 vs June", color: "#edecf4", deltaColor: "#7dd8a0" },
+        { label: "ARPU", value: "$290", delta: "▲ $18", color: "#edecf4", deltaColor: "#7dd8a0" },
+      ],
+      labels: ["Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar","Apr","May","Jun","Jul"],
+      rev: [1.9,2.1,2.3,2.4,2.6,2.8,2.9,3.0,3.1,3.3,3.2,3.48],
+      mar: [1.0,1.1,1.2,1.3,1.4,1.5,1.5,1.6,1.6,1.7,1.7,1.84],
+      tops: ["$1.9k","$2.1k","$2.3k","$2.4k","$2.6k","$2.8k","$2.9k","$3.0k","$3.1k","$3.3k","$3.2k","$3.5k"],
+      revMax: 3.48, marMax: 1.84,
+      revByPlan: [
+        { name: "Dominate", value: "$1,047", pct: "30%", color: "#e3b558" },
+        { name: "Grow", value: "$2,088", pct: "60%", color: "#7dd8a0" },
+        { name: "Scan", value: "$345", pct: "10%", color: "#8fb4e8" },
+      ],
+      topCustomers: [
+        { name: "Lakeview Realty", plan: "Dominate", value: "$349" },
+        { name: "Maple Dental", plan: "Grow", value: "$290" },
+        { name: "Casa Nonna", plan: "Grow", value: "$290" },
+        { name: "Bloor Physio", plan: "Grow", value: "$249" },
+      ],
+    };
+    const year = {
+      periodLabel: "2026 YTD", trendTitle: "Annual revenue & margin · last 6 years",
+      kpis: [
+        { label: "Annual revenue", value: "$38.2k", delta: "▲ 34% YoY", color: "#edecf4", deltaColor: "#7dd8a0" },
+        { label: "Annual margin", value: "$20.3k", delta: "▲ $5.1k", color: "#7dd8a0", deltaColor: "#7dd8a0" },
+        { label: "New customers", value: "12", delta: "▲ 5 YoY", color: "#edecf4", deltaColor: "#7dd8a0" },
+        { label: "Retention", value: "94%", delta: "▲ 3pt", color: "#edecf4", deltaColor: "#7dd8a0" },
+      ],
+      labels: ["2021","2022","2023","2024","2025","2026"],
+      rev: [0,0,8,17,28,38],
+      mar: [0,0,4,9,15,20],
+      tops: ["—","—","$8k","$17k","$28k","$38k"],
+      revMax: 38, marMax: 20,
+      revByPlan: [
+        { name: "Dominate", value: "$12.6k", pct: "33%", color: "#e3b558" },
+        { name: "Grow", value: "$21.4k", pct: "56%", color: "#7dd8a0" },
+        { name: "Scan", value: "$4.2k", pct: "11%", color: "#8fb4e8" },
+      ],
+      topCustomers: [
+        { name: "Lakeview Realty", plan: "Dominate", value: "$4.2k" },
+        { name: "Maple Dental", plan: "Grow", value: "$3.5k" },
+        { name: "Casa Nonna", plan: "Grow", value: "$3.5k" },
+        { name: "Bloor Physio", plan: "Grow", value: "$3.0k" },
+      ],
+    };
+    const d = period === "year" ? year : month;
+    const trendBars = d.labels.map((label, i) => ({
+      label, top: d.tops[i],
+      revH: Math.round((d.rev[i] / d.revMax) * 100) + "%",
+      marH: Math.round((d.mar[i] / d.marMax) * 100) + "%",
+    }));
+    return { periodTabs, periodKpis: d.kpis, trendBars, trendTitle: d.trendTitle, periodLabel: d.periodLabel, revByPlan: d.revByPlan, topCustomers: d.topCustomers };
+    })();
+
+    const queue = this.state.ticketQueue || "customer";
+    const queues = [["Customer tickets", "customer"], ["Platform tickets", "platform"]].map(([name, key]) => {
+      const on = key === queue;
+      return { name, select: () => this.setState({ ticketQueue: key, newTicketOpen: false }),
+        bg: on ? "#7dd8a0" : "#1d1a29", color: on ? "#16141f" : "#9894a8", border: on ? "#7dd8a0" : "#2c2839", weight: on ? 600 : 400 };
+    });
+    const cat = this.state.ticketPriority || "Medium";
+    const prStyle = { Low: ["#242131", "#9894a8"], Medium: ["#2a3242", "#8fb4e8"], High: ["#3a3222", "#e3b558"], Critical: ["#3d2323", "#e58c7f"] };
+    const priorities = ["Low", "Medium", "High", "Critical"].map((name) => {
+      const on = name === cat;
+      return { name, select: () => this.setState({ ticketPriority: name }),
+        bg: on ? prStyle[name][0] : "#16141f", color: on ? prStyle[name][1] : "#9894a8", border: on ? prStyle[name][1] : "#2c2839", weight: on ? 600 : 400 };
+    });
+    const stStyle = { Open: ["#3a3222", "#e3b558"], Pending: ["#2a3242", "#8fb4e8"], Resolved: ["#21382c", "#7dd8a0"], Closed: ["#242131", "#9894a8"] };
+    const submitted = this.state.ticketSubmitted;
+    const customerTickets = [
+      ["#T-2041", "Reviews not syncing for Casa Nonna", "High", "Open", "Casa Nonna", "18m ago"],
+      ["#T-2038", "How do I add a second location?", "Low", "Pending", "Maple Dental", "2h ago"],
+      ["#T-2033", "Photo upload keeps failing", "Medium", "Open", "QuickCuts", "5h ago"],
+      ["#T-2020", "Billing question on July invoice", "Medium", "Resolved", "Lakeview Realty", "1d ago"],
+      ["#T-2011", "Auto-reply posted wrong tone", "High", "Closed", "Peak Physio", "3d ago"],
+    ];
+    const platformTickets = [
+      ["#P-108", "Need higher WhatsApp throughput", "High", "Open", "→ NexaFlow", "42m ago"],
+      ["#P-104", "White-label domain SSL renewal", "Medium", "Pending", "→ NexaFlow", "6h ago"],
+      ["#P-097", "Payout schedule change request", "Low", "Resolved", "→ NexaFlow", "4d ago"],
+    ];
+    let rows = (queue === "customer" ? customerTickets : platformTickets).map(([id, subject, priority, status, who, updated]) => ({
+      id, subject, priority, status, who, updated,
+      prBg: prStyle[priority][0], prColor: prStyle[priority][1],
+      stBg: stStyle[status][0], stColor: stStyle[status][1],
+    }));
+    if (submitted) rows = [{ id: queue === "customer" ? "#T-2042" : "#P-109", subject: "New ticket", priority: cat, status: "Open", who: queue === "customer" ? "You" : "→ NexaFlow", updated: "Just now",
+      prBg: prStyle[cat][0], prColor: prStyle[cat][1], stBg: stStyle.Open[0], stColor: stStyle.Open[1] }].concat(rows);
+
+    return {
+      ...partnerTrend,
+      ticketQueues: queues,
+      ticketQueueHint: queue === "customer" ? "Support requests from your customers' business owners" : "Your escalations to the NexaFlow platform team",
+      ticketWhoCol: queue === "customer" ? "Customer" : "Queue",
+      ticketPriorities: priorities,
+      tickets: rows,
+      newTicketOpen: this.state.newTicketOpen,
+      newTicketLabel: this.state.newTicketOpen ? "Cancel" : "+ New ticket",
+      newTicketTitle: queue === "customer" ? "Log a ticket on behalf of a customer" : "Escalate to NexaFlow platform team",
+      newTicket: () => this.setState((s) => ({ newTicketOpen: !s.newTicketOpen, ticketSubmitted: false })),
+      submitTicket: () => this.setState({ ticketSubmitted: true, newTicketOpen: false }),
+      submitTicketLabel: "Submit ticket",
+    };
+  }
+
+  renderVals() {
+    const screen = this.state.screen;
+    const setScreen = (s) => () => this.setState({ screen: s });
+    const items = [["Dashboard", "dashboard"], ["Customers", "dashboard", "12"], ["Branding", "branding"], ["Plans & pricing", "plans"], ["Commissions", "commissions"], ["Transactions", "transactions"], ["Invoices", "invoices"], ["Payment gateways", "gateways"], ["SMTP & email", "smtp"], ["Team & access", "team"], ["Tickets", "tickets", "3"], ["Email templates", "emails"], ["Reports", "reports"], ["Audit logs", "audit"], ["Security", "security"]];
+    const navItems = items.map(([name, key, badge]) => {
+      const active = key === screen && name !== "Customers";
+      return {
+        name, badge: badge || false,
+        select: key ? setScreen(key) : () => {},
+        bg: active ? "#21382c" : "transparent",
+        color: active ? "#7dd8a0" : "#9894a8",
+        weight: active ? 600 : 400,
+      };
+    });
+
+    const kpis = [
+      { label: "Customers", value: "12", hint: "2 in trial", color: "#edecf4" },
+      { label: "Total MRR", value: "$3,480", hint: "your retail billing", color: "#edecf4" },
+      { label: "Wholesale cost", value: "$1,637", hint: "billed by NexaFlow", color: "#edecf4" },
+      { label: "Margin · July", value: "$1,843", hint: "53% blended", color: "#7dd8a0" },
+    ];
+    const tStatus = { Active: ["#21382c", "#7dd8a0"], Trial: ["#3a3222", "#e3b558"], "Past due": ["#3d2323", "#e58c7f"] };
+    const tenants = [
+      ["Maple Dental Studio", "mapledental.ca", "Growth", "$349", "4,210", "Active"],
+      ["Bloor Physio Clinic", "bloorphysio.com", "Growth", "$349", "2,861", "Active"],
+      ["Casa Nonna Trattoria", "casanonna.ca", "Starter", "$149", "1,540", "Active"],
+      ["FitFirst Gym", "fitfirst.fit", "Starter", "$149", "980", "Trial"],
+      ["Lakeview Realty Group", "lakeviewrealty.ca", "Scale", "$649", "8,772", "Active"],
+      ["Sparkle Auto Detailing", "sparkleauto.ca", "Starter", "$149", "312", "Past due"],
+    ].map(([name, domain, plan, mrr, msgs, status]) => ({
+      name, domain, plan, mrr, msgs, status,
+      statusBg: tStatus[status][0], statusColor: tStatus[status][1],
+    }));
+
+    const brandHexes = ["#d97706", "#16753c", "#5a4af0", "#0e7490", "#be185d"];
+    const bIdx = this.state.brandIdx ?? 0;
+    const brandColors = brandHexes.map((hex, i) => ({
+      hex, ring: i === bIdx ? "#edecf4" : "transparent",
+      select: () => this.setState({ brandIdx: i }),
+    }));
+    const activeHex = brandHexes[bIdx];
+    const previewNav = ["Inbox", "Contacts", "Campaigns", "Reports", "Settings"].map((name, i) => ({
+      name,
+      bg: i === 0 ? activeHex + "22" : "transparent",
+      color: i === 0 ? activeHex : "#6b6859",
+    }));
+    const previewProducts = [["WhatsApp Business Panel", "wa"]].map(([name, key]) => {
+      const on = true;
+      return {
+        name, select: () => this.setState({ previewProduct: key }),
+        bg: on ? "#2c2452" : "#16141f", border: on ? "#3d3564" : "#2c2839",
+        color: on ? "#b3a9ff" : "#9894a8", weight: on ? 600 : 400,
+      };
+    });
+
+    const plans = [
+      { name: "Starter", price: "$149", wholesale: "$79", margin: "$70", tenants: "5", border: "#2c2839", features: ["1 WhatsApp number", "2 seats", "2,000 msgs/mo included", "Basic chatbot"] },
+      { name: "Growth", price: "$349", wholesale: "$159", margin: "$190", tenants: "5", border: "#7dd8a0", features: ["2 numbers · 6 seats", "10,000 msgs/mo included", "AI agents + knowledge base", "Advanced automation included"] },
+      { name: "Scale", price: "$649", wholesale: "$289", margin: "$360", tenants: "2", border: "#2c2839", features: ["5 numbers · unlimited seats", "40,000 msgs/mo included", "Priority support", "API access + webhooks"] },
+    ];
+
+    const commKpis = [
+      { label: "Accrued · July", value: "$1,842.60", hint: "pays out Aug 1", color: "#7dd8a0" },
+      { label: "Lifetime earnings", value: "$14,205", hint: "since Nov 2025", color: "#edecf4" },
+      { label: "Avg margin / tenant", value: "$153", hint: "up from $128 in Q1", color: "#edecf4" },
+    ];
+    const pStatus = { Paid: ["#21382c", "#7dd8a0"], Pending: ["#3a3222", "#e3b558"] };
+    const payouts = [
+      ["Jul 2026", "Stripe ····8231", "Pending", "$1,842.60"],
+      ["Jun 2026", "Stripe ····8231", "Paid", "$1,714.20"],
+      ["May 2026", "Stripe ····8231", "Paid", "$1,590.00"],
+      ["Apr 2026", "Stripe ····8231", "Paid", "$1,242.80"],
+      ["Mar 2026", "Stripe ····8231", "Paid", "$1,101.40"],
+    ].map(([period, method, status, amount]) => ({
+      period, method, status, amount,
+      statusBg: pStatus[status][0], statusColor: pStatus[status][1],
+    }));
+
+    return {
+      navItems, kpis, tenants, brandColors, previewNav, plans, commKpis, payouts,
+      previewProducts,
+      previewDomain: "app.growlabs.agency",
+      showWaPreview: true,
+      previewBrandHex: activeHex, previewBrandBg: activeHex + "1a", previewBrandBorder: activeHex + "40",
+      ...this.domainVals(),
+      ...this.opsVals(),
+      ...this.ticketAndTrendVals(),
+      ...this.auditReportVals(),
+      ...this.emailVals(),
+      screenTitle: { dashboard: "Customers", branding: "Branding & white-label", plans: "Plans & pricing", commissions: "Commissions", transactions: "Transactions", invoices: "Invoices", gateways: "Payment gateways", smtp: "SMTP", team: "Team", security: "Security", customers: "Customers", tickets: "Support tickets", emails: "Email templates", reports: "Reports", audit: "Audit logs" }[screen] || "Customers",
+      showTickets: screen === "tickets",
+      showAudit: screen === "audit", showReports: screen === "reports",
+      showEmails: screen === "emails",
+      showDashboard: screen === "dashboard", showBranding: screen === "branding",
+      showPlans: screen === "plans", showCommissions: screen === "commissions",
+    };
+  }
+
+  opsVals() {
+    const screen = this.state.screen;
+    const txFilter = this.state.txFilter || "All";
+    const txStatus = { Success: ["#1c3527", "#7dd8a0"], Failed: ["#3d2323", "#e58c7f"], Refunded: ["#4a4227", "#e3b558"] };
+    const refunded = this.state.txRefunded || {};
+    const rawTx = [
+      ["#TX-2210", "Maple Dental Studio", "Razorpay", "$199.00", "Success"],
+      ["#TX-2209", "Bloor Physio Clinic", "Stripe", "$349.00", "Success"],
+      ["#TX-2205", "FitFirst Gym", "Razorpay", "$149.00", "Failed"],
+      ["#TX-2198", "Casa Nonna Trattoria", "PayU India", "$149.00", "Success"],
+      ["#TX-2190", "Sparkle Auto Detailing", "Stripe", "$149.00", "Failed"],
+    ];
+    const transactions = rawTx.map(([id, account, gateway, amount, st0], i) => {
+      const status = refunded[i] ? "Refunded" : st0;
+      return {
+        id, account, gateway, amount, status,
+        statusBg: txStatus[status][0], statusColor: txStatus[status][1],
+        canRefund: status === "Success",
+        refund: () => this.setState({ txRefunded: { ...refunded, [i]: true } }),
+      };
+    });
+    const filtered = txFilter === "All" ? transactions : transactions.filter((t) => t.status === txFilter);
+    const txnTabs = ["All", "Success", "Failed", "Refunded"].map((name) => {
+      const on = name === txFilter;
+      return { name, select: () => this.setState({ txFilter: name }), bg: on ? "#21382c" : "transparent", color: on ? "#7dd8a0" : "#9894a8", border: on ? "#2a4a37" : "#2c2839", weight: on ? 600 : 400 };
+    });
+    const txnKpis = [
+      { label: "Processed · 30d", value: "$3,142", hint: "your resale volume", color: "#edecf4" },
+      { label: "Success rate", value: "80%", hint: "4 of 5 shown", color: "#7dd8a0" },
+      { label: "Refunded", value: "$0", hint: "none this month", color: "#edecf4" },
+    ];
+
+    const invStStyles = { Paid: ["#21382c", "#7dd8a0"], Pending: ["#3a3222", "#e3b558"] };
+    const partnerInvoices = [
+      ["#PINV-118", "Jul 2026", "$1,637.00", "Pending"],
+      ["#PINV-107", "Jun 2026", "$1,512.00", "Paid"],
+      ["#PINV-096", "May 2026", "$1,398.00", "Paid"],
+    ].map(([id, period, amount, status]) => ({ id, period, amount, status, statusBg: invStStyles[status][0], statusColor: invStStyles[status][1] }));
+
+    const gwRegion = this.state.gwRegion || "All";
+    const gwOn = this.state.gwOn || {};
+    const gwRegionTabs = ["All", "India", "International"].map((name) => {
+      const on = name === gwRegion;
+      return { name, select: () => this.setState({ gwRegion: name }), bg: on ? "#21382c" : "transparent", color: on ? "#7dd8a0" : "#9894a8", border: on ? "#2a4a37" : "#2c2839", weight: on ? 600 : 400 };
+    });
+    const rawGw = [
+      ["Razorpay", "R", "India", "UPI, cards", true],
+      ["PayU India", "P", "India", "UPI, EMI", true],
+      ["Cashfree", "C", "India", "UPI, payout", false],
+      ["Stripe", "S", "International", "Cards, wallets", true],
+      ["PayPal", "Pp", "International", "PayPal, cards", false],
+    ];
+    const gateways = rawGw.filter((g) => gwRegion === "All" || g[2] === gwRegion).map(([name, glyph, region, methods, def], i) => {
+      const on = gwOn[name] !== undefined ? gwOn[name] : def;
+      return {
+        name, glyph, region, methods,
+        toggle: () => this.setState({ gwOn: { ...gwOn, [name]: !on } }),
+        btnLabel: on ? "Enabled" : "Enable",
+        btnBg: on ? "#21382c" : "#16141f", btnColor: on ? "#7dd8a0" : "#9894a8", btnBorder: on ? "#2a4a37" : "#2c2839",
+      };
+    });
+
+    const smtpFields = [
+      { label: "Host", value: "smtp.sendgrid.net", color: "#edecf4" },
+      { label: "Port", value: "587", color: "#edecf4" },
+      { label: "From address", value: "no-reply@growlabs.agency", color: "#edecf4" },
+      { label: "API key", value: "••••••••••••••K8d2", color: "#6b6880" },
+    ];
+
+    const roleDefs = ["Owner", "Admin", "Support"];
+    const staffRaw = [
+      ["Aisha Khan", "aisha@growlabs.agency", "Owner"],
+      ["Marcus Webb", "marcus@growlabs.agency", "Admin"],
+      ["Priya Rao", "priya@growlabs.agency", "Support"],
+    ];
+    const staffRoleSel = this.state.staffRoles || {};
+    const staff = staffRaw.map(([name, email, defRole], i) => {
+      const role = staffRoleSel[i] || defRole;
+      return {
+        name, email,
+        roleOptions: roleDefs.map((r) => {
+          const on = r === role;
+          return { name: r, select: () => this.setState({ staffRoles: { ...staffRoleSel, [i]: r } }), bg: on ? "#21382c" : "#16141f", color: on ? "#7dd8a0" : "#9894a8", border: on ? "#2a4a37" : "#2c2839", weight: on ? 600 : 400 };
+        }),
+      };
+    });
+
+    const sec2faOn = this.state.sec2faOn ?? true;
+    return {
+      txnKpis, txnTabs, transactions: filtered,
+      partnerInvoices, gwRegionTabs, gateways, smtpFields,
+      saveSmtp: () => this.setState({ smtpSaved: true }), saveSmtpLabel: this.state.smtpSaved ? "Saved ✓" : "Save configuration",
+      testSmtp: () => this.setState({ smtpTested: true }), testSmtpLabel: this.state.smtpTested ? "Test sent ✓" : "Send test email",
+      staff,
+      sec2faOn, toggle2fa: () => this.setState({ sec2faOn: !sec2faOn }),
+      sec2faBg: sec2faOn ? "#7dd8a0" : "#2c2839", sec2faKnob: sec2faOn ? "21px" : "3px",
+      showTransactions: screen === "transactions", showInvoices: screen === "invoices",
+      showGateways: screen === "gateways", showSmtp: screen === "smtp",
+      showTeam: screen === "team", showSecurity: screen === "security",
+    };
+  }
+
+  domainVals() {
+    const bought = this.state.domainBought;
+    const results = [
+      { name: "growlabs.agency", price: "$14", key: "a" },
+      { name: "growlabsapp.com", price: "$12", key: "b" },
+      { name: "mygrowlabs.io", price: "$34", key: "c" },
+    ].map((d) => ({
+      name: d.name, price: d.price,
+      buy: () => this.setState((s) => ({ domainBought: { ...s.domainBought, [d.key]: true } })),
+      buyLabel: bought[d.key] ? "Purchased ✓" : "Buy",
+      border: bought[d.key] ? "#2a4a37" : "#2c2839", bg: bought[d.key] ? "#1c3527" : "#16141f",
+    }));
+    return {
+      buyDomainOpen: this.state.buyDomainOpen,
+      toggleBuyDomain: () => this.setState((s) => ({ buyDomainOpen: !s.buyDomainOpen })),
+      buyDomainLabel: this.state.buyDomainOpen ? "Cancel" : "+ Buy a new domain",
+      domainSearched: this.state.domainSearched,
+      searchDomain: () => this.setState({ domainSearched: true }),
+      domainResults: results,
+    };
+  }
+}
+</script>
+</body>
+</html>

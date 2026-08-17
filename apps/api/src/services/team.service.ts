@@ -3,7 +3,8 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 // =====================================================================
 // Teams (Settings → Teams). Organise agents into groups; conversations
-// can be assigned to a team. Agents↔Teams is an implicit many-to-many.
+// can be assigned to a team. A user has one primary team in the current
+// schema (`User.assignedTeamId`), while a team can contain many users.
 // toTeamPublic is pure + unit-tested; the rest is tenant-scoped Prisma.
 // =====================================================================
 
@@ -146,7 +147,14 @@ export async function setTeamAgents(
   await findScoped(tenantId, id);
   const ids = [...new Set(agentIds)];
   if (ids.length > 0) {
-    const valid = await prisma.user.count({ where: { id: { in: ids }, tenantId } });
+    const valid = await prisma.user.count({
+      where: {
+        id: { in: ids },
+        tenantId,
+        role: { in: ["AGENT", "TEAM_LEAD"] },
+        status: { in: ["ACTIVE", "PENDING_EMAIL_VERIFICATION"] },
+      },
+    });
     if (valid !== ids.length) {
       throw new ApiError(
         ErrorCodes.BAD_REQUEST,
@@ -165,7 +173,11 @@ export async function setTeamAgents(
 /** Tenant users that can be added to a team. */
 export async function listAssignableAgents(tenantId: string): Promise<TeamMember[]> {
   const users = await prisma.user.findMany({
-    where: { tenantId },
+    where: {
+      tenantId,
+      role: { in: ["AGENT", "TEAM_LEAD"] },
+      status: { in: ["ACTIVE", "PENDING_EMAIL_VERIFICATION"] },
+    },
     orderBy: { name: "asc" },
     select: { id: true, name: true, email: true, role: true },
   });

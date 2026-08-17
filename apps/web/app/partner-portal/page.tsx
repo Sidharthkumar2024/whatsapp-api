@@ -4,12 +4,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 
-// Native React rebuild of the Adgrowly Partner Portal design comp — exact
+// Native React rebuild of the NexaFlow Partner Portal design comp — original
 // palette/typography from the source, wired to the live partner APIs (real
 // tenant data, not the comp's mock values). New route, non-destructive.
 //
 // Every tab lazy-loads its own endpoint the first time it's opened. Tabs the
-// partner role has no backend for (payment gateways, Google API, email
+// partner role has no backend for (payment gateways and email
 // templates) show an honest "managed centrally" panel rather than faking data.
 
 const C = {
@@ -105,7 +105,7 @@ interface Account {
 const NAV: { group: string; items: string[] }[] = [
   { group: "Overview", items: ["Dashboard", "Customers", "Branding"] },
   { group: "Revenue", items: ["Plans & pricing", "Commissions", "Transactions", "Invoices"] },
-  { group: "Config", items: ["Payment gateways", "SMTP & email", "Team & roles", "Google API"] },
+  { group: "Config", items: ["Payment gateways", "SMTP & email", "Team & access"] },
   { group: "Records", items: ["Email templates", "Reports", "Audit logs", "Security"] },
 ];
 
@@ -114,10 +114,6 @@ const CENTRAL_TABS: Record<string, { blurb: string; where: string }> = {
   "Payment gateways": {
     blurb: "Razorpay / Stripe keys are held at the platform level. Your wallet recharges route through the platform gateway; live card charging is being enabled.",
     where: "SuperAdmin › Payments",
-  },
-  "Google API": {
-    blurb: "Google OAuth app credentials are configured centrally for the whole platform — partners don't hold their own Google keys.",
-    where: "SuperAdmin › Google API Config",
   },
   "Email templates": {
     blurb: "Transactional email templates are shared platform-wide. Your sending identity is set under SMTP & email; branding is under Branding.",
@@ -146,7 +142,7 @@ function toneFor(status: string): { fg: string; bg: string } {
 
 function useDesignFonts() {
   useEffect(() => {
-    const id = "adgrowly-design-fonts";
+    const id = "nexaflow-design-fonts";
     if (document.getElementById(id)) return;
     const pre = document.createElement("link");
     pre.rel = "preconnect";
@@ -228,7 +224,7 @@ const ENDPOINTS: Record<string, string> = {
   Commissions: "/api/v1/partner-commissions",
   Invoices: "/api/v1/partner/invoices",
   "SMTP & email": "/api/v1/partner/whitelabel/email-sender",
-  "Team & roles": "/api/v1/partner/team",
+  "Team & access": "/api/v1/partner/team",
   "Audit logs": "/api/v1/partner/audit",
   Security: "/api/v1/partner/account",
 };
@@ -280,7 +276,7 @@ export default function PartnerPortalNative() {
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "20px 20px 16px" }}>
           <div style={{ width: 30, height: 30, borderRadius: 9, background: C.green, color: C.bg, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SERIF, fontSize: 17, fontWeight: 600 }}>a</div>
           <div>
-            <div style={{ fontFamily: SERIF, fontSize: 18, fontWeight: 500, lineHeight: 1 }}>Adgrowly</div>
+            <div style={{ fontFamily: SERIF, fontSize: 18, fontWeight: 500, lineHeight: 1 }}>NexaFlow</div>
             <div style={{ fontSize: 10, letterSpacing: "0.08em", color: C.faint, textTransform: "uppercase", marginTop: 3 }}>Partner Portal</div>
           </div>
         </div>
@@ -440,20 +436,20 @@ function renderDataTab(tab: string, state: TabState | undefined) {
       const rows = (d as Customer[]).map((c) => {
         const sub = c.subscriptions?.[0];
         return [
-          <span style={{ fontWeight: 500 }}>{c.name}</span>,
-          <Badge text={c.status} />,
-          sub ? `${sub.plan.displayName}` : <Muted>—</Muted>,
-          <Muted>{c._count.users}u · {c._count.contacts}c · {c._count.campaigns}camp</Muted>,
-          <Muted>{date(c.createdAt)}</Muted>,
+          <span key="business" style={{ fontWeight: 500 }}>{c.name}</span>,
+          <Badge key="status" text={c.status} />,
+          sub ? `${sub.plan.displayName}` : <Muted key="plan">—</Muted>,
+          <Muted key="usage">{c._count.users}u · {c._count.contacts}c · {c._count.campaigns}camp</Muted>,
+          <Muted key="joined">{date(c.createdAt)}</Muted>,
         ];
       });
       return <Panel title={`Customers (${(d as Customer[]).length})`}><Table head={["Business", "Status", "Plan", "Usage", "Joined"]} rows={rows} /></Panel>;
     }
     case "Plans & pricing": {
       const rows = (d as Plan[]).map((p) => [
-        <span style={{ fontWeight: 500 }}>{p.displayName}</span>,
+        <span key="plan" style={{ fontWeight: 500 }}>{p.displayName}</span>,
         money(p.priceInPaisa, "INR"),
-        <Muted>{p.billingCycle}</Muted>,
+        <Muted key="cycle">{p.billingCycle}</Muted>,
         p.messageQuota.toLocaleString("en-IN"),
         p.contactLimit.toLocaleString("en-IN"),
         p.agentLimit,
@@ -464,12 +460,12 @@ function renderDataTab(tab: string, state: TabState | undefined) {
     case "Commissions": {
       const r = d as CommissionsResponse;
       const rows = (r.items ?? []).map((x) => [
-        <span style={{ fontWeight: 500 }}>{x.customerName}</span>,
+        <span key="customer" style={{ fontWeight: 500 }}>{x.customerName}</span>,
         plain(x.amount, x.currency),
-        <Muted>{x.commissionPercent}%</Muted>,
-        <span style={{ color: C.green }}>{plain(x.commissionAmount, x.currency)}</span>,
-        <Badge text={x.status} />,
-        <Muted>{date(x.createdAt)}</Muted>,
+        <Muted key="rate">{x.commissionPercent}%</Muted>,
+        <span key="commission" style={{ color: C.green }}>{plain(x.commissionAmount, x.currency)}</span>,
+        <Badge key="status" text={x.status} />,
+        <Muted key="date">{date(x.createdAt)}</Muted>,
       ]);
       return (
         <>
@@ -483,21 +479,21 @@ function renderDataTab(tab: string, state: TabState | undefined) {
     }
     case "Transactions": {
       const rows = (d as TxResponse).transactions.map((t) => [
-        <Muted>{date(t.createdAt)}</Muted>,
-        <span style={{ textTransform: "capitalize" }}>{t.type.toLowerCase().replace(/_/g, " ")}</span>,
-        <span style={{ color: t.amountCredits >= 0 ? C.green : C.red, fontFamily: MONO }}>{t.amountCredits >= 0 ? "+" : ""}{t.amountCredits.toLocaleString("en-IN")}</span>,
-        <Muted>{t.balanceAfterCredits.toLocaleString("en-IN")}</Muted>,
-        <Muted>{t.reason}</Muted>,
+        <Muted key="date">{date(t.createdAt)}</Muted>,
+        <span key="type" style={{ textTransform: "capitalize" }}>{t.type.toLowerCase().replace(/_/g, " ")}</span>,
+        <span key="credits" style={{ color: t.amountCredits >= 0 ? C.green : C.red, fontFamily: MONO }}>{t.amountCredits >= 0 ? "+" : ""}{t.amountCredits.toLocaleString("en-IN")}</span>,
+        <Muted key="balance">{t.balanceAfterCredits.toLocaleString("en-IN")}</Muted>,
+        <Muted key="reason">{t.reason}</Muted>,
       ]);
       return <Panel title="Wallet ledger" sub="Latest 25 credit movements on your partner wallet."><Table head={["Date", "Type", "Credits", "Balance after", "Reason"]} rows={rows} /></Panel>;
     }
     case "Invoices": {
       const rows = (d as Invoice[]).map((i) => [
-        <span style={{ fontFamily: MONO, fontSize: 12.5 }}>{i.invoiceNumber}</span>,
+        <span key="invoice" style={{ fontFamily: MONO, fontSize: 12.5 }}>{i.invoiceNumber}</span>,
         money(i.amountInCents, i.currency),
-        <Badge text={i.status} />,
-        <Muted>{date(i.dueAt)}</Muted>,
-        <Muted>{date(i.paidAt)}</Muted>,
+        <Badge key="status" text={i.status} />,
+        <Muted key="due">{date(i.dueAt)}</Muted>,
+        <Muted key="paid">{date(i.paidAt)}</Muted>,
       ]);
       return <Panel title="Invoices"><Table head={["Invoice", "Amount", "Status", "Due", "Paid"]} rows={rows} /></Panel>;
     }
@@ -524,7 +520,6 @@ function renderDataTab(tab: string, state: TabState | undefined) {
           </Panel>
           {b.logoUrl && (
             <Panel title="Logo">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={b.logoUrl} alt="Partner logo" style={{ maxHeight: 48, maxWidth: 220, objectFit: "contain" }} />
             </Panel>
           )}
@@ -545,22 +540,22 @@ function renderDataTab(tab: string, state: TabState | undefined) {
         </Panel>
       );
     }
-    case "Team & roles": {
+    case "Team & access": {
       const rows = (d as TeamMember[]).map((m) => [
-        <span style={{ fontWeight: 500 }}>{m.name}</span>,
-        <Muted>{m.email}</Muted>,
-        m.partnerRole ? <span style={{ textTransform: "capitalize" }}>{m.partnerRole.toLowerCase()}</span> : <Muted>—</Muted>,
-        <Badge text={m.status} />,
-        <Muted>{date(m.lastLoginAt)}</Muted>,
+        <span key="name" style={{ fontWeight: 500 }}>{m.name}</span>,
+        <Muted key="email">{m.email}</Muted>,
+        m.partnerRole ? <span key="role" style={{ textTransform: "capitalize" }}>{m.partnerRole.toLowerCase()}</span> : <Muted key="role">—</Muted>,
+        <Badge key="status" text={m.status} />,
+        <Muted key="login">{date(m.lastLoginAt)}</Muted>,
       ]);
       return <Panel title={`Team (${(d as TeamMember[]).length})`}><Table head={["Name", "Email", "Role", "Status", "Last login"]} rows={rows} /></Panel>;
     }
     case "Audit logs": {
       const rows = (d as AuditResponse).logs.map((l) => [
-        <Muted>{date(l.createdAt)}</Muted>,
-        <Badge text={l.action} />,
-        <span>{l.resource}</span>,
-        <span style={{ fontFamily: MONO, fontSize: 11.5, color: C.muted }}>{l.resourceId?.slice(0, 12) || "—"}</span>,
+        <Muted key="date">{date(l.createdAt)}</Muted>,
+        <Badge key="action" text={l.action} />,
+        <span key="resource">{l.resource}</span>,
+        <span key="reference" style={{ fontFamily: MONO, fontSize: 11.5, color: C.muted }}>{l.resourceId?.slice(0, 12) || "—"}</span>,
       ]);
       return <Panel title="Activity log" sub="Recent changes across your partner account."><Table head={["When", "Action", "Resource", "Ref"]} rows={rows} /></Panel>;
     }

@@ -60,6 +60,10 @@ import billingRoutes from "./routes/billing.routes";
 import productsRoutes from "./routes/products.routes";
 import adminProductsRoutes from "./routes/admin-products.routes";
 import adminPlatformSettingsRoutes from "./routes/admin-platform-settings.routes";
+import reviewRequestsRoutes from "./routes/review-requests.routes";
+import adminReviewRequestsRoutes from "./routes/admin-review-requests.routes";
+import whatsappNotificationsRoutes from "./routes/whatsapp-notifications.routes";
+import partnerReviewRequestsRoutes from "./routes/partner-review-requests.routes";
 import providerRoutesRoutes from "./routes/provider-routes.routes";
 import demoRoutes from "./routes/demo.routes";
 import proposalRoutes from "./routes/proposal.routes";
@@ -105,6 +109,7 @@ import complianceEscalationsRoutes from "./routes/compliance-escalations.routes"
 import walletRiskRoutes from "./routes/wallet-risk.routes";
 import platformMonitorRoutes from "./routes/platform-monitor.routes";
 import agentPerformanceRoutes from "./routes/agent-performance.routes";
+import workforceRoutes from "./routes/workforce.routes";
 import followUpTasksRoutes from "./routes/follow-up-tasks.routes";
 import customerWalletsRoutes from "./routes/customer-wallets.routes";
 import razorpayWebhookRoutes from "./routes/razorpay-webhook.routes";
@@ -303,7 +308,19 @@ function isValidOrigin(origin: string): boolean {
 
 const allowedWebOrigins = getAllowedWebOrigins().filter(isValidOrigin);
 
-app.set("trust proxy", 1);
+function configuredTrustProxy(): number | false {
+  const raw = process.env.TRUST_PROXY?.trim();
+  if (!raw || raw === "0" || raw.toLowerCase() === "false") return false;
+  if (!/^\d+$/.test(raw)) {
+    throw new Error("TRUST_PROXY must be a non-negative integer proxy-hop count.");
+  }
+  return Number(raw);
+}
+
+// Trust forwarded client addresses only when deployment explicitly declares
+// how many reverse-proxy hops sit in front of the API. Direct/local runs default
+// to false so a forged X-Forwarded-For header cannot bypass rate limits.
+app.set("trust proxy", configuredTrustProxy());
 app.use(helmet());
 
 app.use((req, res, next) => {
@@ -434,6 +451,7 @@ app.use("/api/v1/contacts", contactsRoutes);
 app.use("/api/v1/leads", leadsRoutes);
 app.use("/api/v1/templates", templatesRoutes);
 app.use("/api/v1/campaigns", campaignsRoutes);
+app.use("/api/v1/review-requests", reviewRequestsRoutes);
 app.use("/api/v1/conversations", conversationsRoutes);
 app.use("/api/v1/whatsapp", whatsappRoutes);
 app.use("/api/v1/ai", aiRoutes);
@@ -444,6 +462,7 @@ app.use("/api/v1/public/help-center", publicHelpRoutes);
 app.use("/api/v1/admin/impersonate", impersonationRoutes);
 app.use("/api/v1/admin/products", adminProductsRoutes);
 app.use("/api/v1/admin/platform-settings", adminPlatformSettingsRoutes);
+app.use("/api/v1/admin/review-requests", adminReviewRequestsRoutes);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/canned-replies", cannedRepliesRoutes);
 app.use("/api/v1/support-tickets", supportTicketsRoutes);
@@ -514,6 +533,7 @@ const webchatLimiter = redisRateLimit({
 app.use("/api/v1/public/webchat", webchatLimiter, publicWebchatRoutes);
 app.use("/api/v1/public", publicProposalRoutes);
 app.use("/api/v1/partner/whitelabel", whitelabelRoutes);
+app.use("/api/v1/partner/review-requests", partnerReviewRequestsRoutes);
 app.use("/api/v1/partner", partnerRoutes);
 app.use("/api/v1/flow-templates", flowTemplatesRoutes);
 app.use("/api/v1/retention", retentionRoutes);
@@ -556,7 +576,9 @@ app.use("/api/v1/compliance", complianceRoutes);
 app.use("/api/v1/admin/compliance-escalations", complianceEscalationsRoutes);
 app.use("/api/v1/wallet-risk", walletRiskRoutes);
 app.use("/api/v1/admin/platform-monitor", platformMonitorRoutes);
+app.use("/api/v1/whatsapp-notifications", whatsappNotificationsRoutes);
 app.use("/api/v1/agent-performance", agentPerformanceRoutes);
+app.use("/api/v1/workforce", workforceRoutes);
 app.use("/api/v1/follow-up-tasks", followUpTasksRoutes);
 app.use("/api/v1/customer/wallets", customerWalletsRoutes);
 app.use("/api/public/v1", publicApiRoutes);

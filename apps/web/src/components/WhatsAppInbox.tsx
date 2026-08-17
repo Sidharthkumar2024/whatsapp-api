@@ -87,7 +87,7 @@ type Assignment = "all" | "mine" | "unassigned";
 // --- Power tools ported from the previous card-grid inbox --------------------
 // Same endpoints and payload shapes; surfaced here as a contact-details side
 // panel (WhatsApp's own contact-info pattern, and the "AI summary + Convert to
-// lead" card from the Adgrowly Business Panel mockup).
+// lead" card from the editorial Business Panel mockup).
 
 interface Sentiment {
   label: "positive" | "neutral" | "negative";
@@ -925,7 +925,7 @@ export function WhatsAppInbox({
 
       {/* ---------------- Right pane: contact details + AI tools -------------
           The power tools from the previous card-grid inbox, surfaced the way
-          WhatsApp surfaces contact info and the Adgrowly Business Panel mockup
+          WhatsApp surfaces contact info and the editorial Business Panel mockup
           surfaces its "AI summary / Convert to lead" card. */}
       {selectedConvo && panelOpen && (
         <aside className="hidden w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e9edef] bg-white dark:border-[#2a3942] dark:bg-[#111b21] lg:flex">

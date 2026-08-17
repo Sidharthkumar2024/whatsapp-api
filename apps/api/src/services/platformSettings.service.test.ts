@@ -31,6 +31,7 @@ beforeEach(() => {
   delete process.env.WEB_URL;
   delete process.env.META_APP_ID;
   delete process.env.META_APP_SECRET;
+  delete process.env.META_WEBHOOK_VERIFY_TOKEN;
 });
 
 describe("getWebUrl (DB → env → default)", () => {
@@ -107,5 +108,40 @@ describe("updatePlatformSettings", () => {
     const m = await fresh();
     await m.updatePlatformSettings({ clearMetaAppSecret: true });
     expect(mocks.upsert.mock.calls[0][0].update.metaAppSecretCiphertext).toBeNull();
+  });
+
+  it("encrypts the webhook verify token and keeps it write-only", async () => {
+    mocks.upsert.mockResolvedValue({});
+    mocks.findUnique.mockResolvedValue({
+      metaWebhookVerifyTokenCiphertext: "enc(verify-me)",
+    });
+    const m = await fresh();
+    const view = await m.updatePlatformSettings({
+      metaWebhookVerifyToken: "verify-me",
+    });
+    const update = mocks.upsert.mock.calls[0][0].update;
+    expect(update.metaWebhookVerifyTokenCiphertext).toBe("enc(verify-me)");
+    expect(update.metaWebhookVerifyToken).toBeNull();
+    expect(view).not.toHaveProperty("metaWebhookVerifyToken");
+    expect(view.hasMetaWebhookVerifyToken).toBe(true);
+  });
+});
+
+describe("getMetaWebhookVerifyToken", () => {
+  it("decrypts the stored ciphertext", async () => {
+    mocks.findUnique.mockResolvedValue({
+      metaWebhookVerifyTokenCiphertext: "enc(db-token)",
+    });
+    const m = await fresh();
+    expect(await m.getMetaWebhookVerifyToken()).toBe("db-token");
+  });
+
+  it("supports the legacy plaintext value during migration", async () => {
+    mocks.findUnique.mockResolvedValue({
+      metaWebhookVerifyToken: "legacy-token",
+      metaWebhookVerifyTokenCiphertext: null,
+    });
+    const m = await fresh();
+    expect(await m.getMetaWebhookVerifyToken()).toBe("legacy-token");
   });
 });

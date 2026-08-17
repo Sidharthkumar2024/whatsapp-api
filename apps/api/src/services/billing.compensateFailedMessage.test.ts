@@ -21,12 +21,14 @@ vi.mock("./creditRule.service", () => ({
   KNOWN_CREDIT_ACTIONS: [],
 }));
 
-import { compensateFailedMessage } from "./billing.service";
+import { compensateFailedMessage, releasePaidNotification } from "./billing.service";
 
 const originalEnv = { ...process.env };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.walletTransactionFindFirst.mockResolvedValue(null);
+  mocks.adjustWalletIdempotent.mockResolvedValue(undefined);
   process.env = { ...originalEnv, WALLET_BILLING_ENABLED: "true" };
 });
 
@@ -53,6 +55,24 @@ describe("compensateFailedMessage", () => {
         amountCredits: 3,
         referenceType: "MessageCompensation",
         referenceId: "wamid.123",
+      }),
+    );
+  });
+
+  it("uses a distinct idempotency namespace for review-request refunds", async () => {
+    mocks.walletTransactionFindFirst.mockResolvedValue({ amountCredits: 2.5 });
+
+    await compensateFailedMessage("t1", "wamid.review", {
+      reason: "Ask for Reviews credit return: Meta delivery failed",
+      referenceType: "ReviewMessageCompensation",
+    });
+
+    expect(mocks.adjustWalletIdempotent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amountCredits: 2.5,
+        reason: "Ask for Reviews credit return: Meta delivery failed",
+        referenceType: "ReviewMessageCompensation",
+        referenceId: "wamid.review",
       }),
     );
   });
@@ -84,5 +104,39 @@ describe("compensateFailedMessage", () => {
     mocks.adjustWalletIdempotent.mockRejectedValue(new Error("db down"));
 
     await expect(compensateFailedMessage("t1", "wamid.err")).resolves.toBeUndefined();
+  });
+});
+
+describe("releasePaidNotification", () => {
+  it("returns the exact reservation using a separate idempotency namespace", async () => {
+    mocks.walletTransactionFindFirst.mockResolvedValue({ amountCredits: 4 });
+
+    await releasePaidNotification("t1", "delivery_1", "Meta delivery failed");
+
+    expect(mocks.walletTransactionFindFirst).toHaveBeenCalledWith({
+      where: {
+        tenantId: "t1",
+        referenceType: "NotificationReservation",
+        referenceId: "delivery_1",
+      },
+      select: { amountCredits: true },
+    });
+    expect(mocks.adjustWalletIdempotent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        direction: "CREDIT",
+        amountCredits: 4,
+        referenceType: "NotificationCompensation",
+        referenceId: "delivery_1",
+        reason: "Meta delivery failed",
+      }),
+    );
+  });
+
+  it("does not invent a refund when no reservation ledger row exists", async () => {
+    mocks.walletTransactionFindFirst.mockResolvedValue(null);
+
+    await releasePaidNotification("t1", "delivery_missing");
+
+    expect(mocks.adjustWalletIdempotent).not.toHaveBeenCalled();
   });
 });

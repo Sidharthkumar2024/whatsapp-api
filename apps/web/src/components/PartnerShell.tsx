@@ -29,7 +29,12 @@ type MenuConfig = Partial<
     | "Channels"
     | "AI"
     | "Team"
-    | "Commissions",
+    | "Commissions"
+    | "Invoices"
+    | "Audit"
+    | "ApiKeys"
+    | "Account"
+    | "Support",
     MenuItemOverride
   >
 >;
@@ -48,13 +53,12 @@ export function PartnerShell({
   children: ReactNode;
 }) {
   const pathname = usePathname() ?? "/";
-  
+
   // Theme settings (loaded from localStorage or default to dark)
   const [theme, setTheme] = useState<"dark" | "light" | "glass" | "sunset">("dark");
   const [menuConfig, setMenuConfig] = useState<MenuConfig>({});
   const [brandLogo, setBrandLogo] = useState<string>("");
   const [brandName, setBrandName] = useState<string>("Partner Portal");
-  const [primaryColor, setPrimaryColor] = useState<string>("#6366f1"); // Indigo
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const loadMenuConfig = useCallback(async () => {
@@ -98,9 +102,6 @@ export function PartnerShell({
     const storedName = localStorage.getItem("nexaflow_brand_name");
     if (storedName) setBrandName(storedName);
 
-    const storedColor = localStorage.getItem("nexaflow_brand_primary");
-    if (storedColor) setPrimaryColor(storedColor);
-
     // /partner/menu dispatches this after a successful save.
     const handler = () => void loadMenuConfig();
     window.addEventListener("nexaflow-menu-change", handler);
@@ -127,6 +128,9 @@ export function PartnerShell({
     { key: "Customers", href: "/partner/customers", label: "Customers", icon: "👥" },
     { key: "Demos", href: "/partner/demos", label: "Demo-to-Paid", icon: "🚀" },
     { key: "Commissions", href: "/partner/commissions", label: "Commissions", icon: "🪙" },
+    { key: "Invoices", href: "/partner/invoices", label: "Invoices", icon: "📃" },
+    { key: "Audit", href: "/partner/audit", label: "Audit Log", icon: "📋" },
+    { key: "ApiKeys", href: "/partner/api-keys", label: "API Keys", icon: "🔑" },
     { key: "Proposals", href: "/partner/proposals", label: "Proposals", icon: "📄" },
     { key: "Wallet", href: "/partner/wallet", label: "Wallet & Recharge", icon: "💳" },
     { key: "Whitelabel", href: "/partner/whitelabel", label: "White-label Setup", icon: "🏷️" },
@@ -137,7 +141,9 @@ export function PartnerShell({
     { key: "Tickets", href: "/partner/tickets", label: "Support Tickets", icon: "🎫" },
     { key: "Channels", href: "/partner/channels", label: "WhatsApp Channels", icon: "💬" },
     { key: "AI", href: "/partner/ai", label: "AI overview", icon: "✦" },
-    { key: "Team", href: "/partner/team", label: "Team", icon: "🏢" },
+    { key: "Team", href: "/partner/team-members", label: "Team & Access", icon: "🏢" },
+    { key: "Account", href: "/partner/account", label: "Account Settings", icon: "⚙️" },
+    { key: "Support", href: "/partner/support", label: "Help & Support", icon: "❓" },
   ];
 
   const navItems = DEFAULT_NAV.filter((item) => {

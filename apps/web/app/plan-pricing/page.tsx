@@ -1,6 +1,6 @@
 "use client";
 
-// AdGrowly — SuperAdmin "Manage Defaults": default subscription pricing matrix.
+// NexaFlow — SuperAdmin "Manage Defaults": default subscription pricing matrix.
 // Per scope (Partners vs Self): plans x {monthly, quarterly, yearly} + per
 // add-location prices. Prices edited in rupees, stored as paise.
 // Backed by GET/PUT /api/v1/admin/plan-pricing.

@@ -15,8 +15,9 @@ export function generateStaticParams() {
   return Object.keys(featurePages).map((slug) => ({ slug }));
 }
 
-export function generateMetadata({ params }: { params: { slug: string } }) {
-  const feature = featurePages[params.slug as FeatureSlug];
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const feature = featurePages[slug as FeatureSlug];
   if (!feature) return {};
   return {
     title: `${feature.title} | NexaFlow AI`,
@@ -24,11 +25,12 @@ export function generateMetadata({ params }: { params: { slug: string } }) {
   };
 }
 
-export default function FeaturePage({ params }: { params: { slug: string } }) {
-  const feature = featurePages[params.slug as FeatureSlug];
+export default async function FeaturePage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const feature = featurePages[slug as FeatureSlug];
   if (!feature) notFound();
 
-  const related = productPillars.filter((item) => item.href !== `/features/${params.slug}`);
+  const related = productPillars.filter((item) => item.href !== `/features/${slug}`);
 
   return (
     <MarketingPageShell>

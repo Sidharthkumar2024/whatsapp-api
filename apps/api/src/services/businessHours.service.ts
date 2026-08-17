@@ -65,37 +65,51 @@ export interface BusinessHoursConfig {
   schedule: DaySchedule[];
 }
 
-/** Pure: is `now` within the configured open hours? Disabled ⇒ always true. */
-export function isWithinBusinessHours(config: BusinessHoursConfig, now: Date): boolean {
-  if (!config.enabled) return true;
-  const schedule =
-    config.schedule.length === 7 ? config.schedule : normalizeSchedule(config.schedule);
-  let dayIndex: number;
-  let minutes: number;
+export interface ZonedDayMinute {
+  dayIndex: number;
+  minutes: number;
+}
+
+/** Resolve an instant into a weekday + minute-of-day for an IANA timezone. */
+export function getZonedDayMinute(
+  timezone: string,
+  now: Date,
+): ZonedDayMinute | null {
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: config.timezone || "UTC",
+      timeZone: timezone || "UTC",
       weekday: "short",
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
     }).formatToParts(now);
-    const weekday = parts.find((p) => p.type === "weekday")?.value ?? "Sun";
-    const hourRaw = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
-    const hour = hourRaw === 24 ? 0 : hourRaw;
-    const minute = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
-    dayIndex = SHORT_DAYS.indexOf(weekday);
-    if (dayIndex < 0) dayIndex = 0;
-    minutes = hour * 60 + minute;
+    const weekday = parts.find((part) => part.type === "weekday")?.value ?? "Sun";
+    const rawHour = Number(parts.find((part) => part.type === "hour")?.value ?? "0");
+    const hour = rawHour === 24 ? 0 : rawHour;
+    const minute = Number(parts.find((part) => part.type === "minute")?.value ?? "0");
+    const dayIndex = SHORT_DAYS.indexOf(weekday);
+    return {
+      dayIndex: dayIndex < 0 ? 0 : dayIndex,
+      minutes: hour * 60 + minute,
+    };
   } catch {
-    return true; // unknown timezone → don't enforce
+    return null;
   }
-  const day = schedule[dayIndex];
-  if (!day || !day.open) return false;
-  return minutes >= minutesOfDay(day.start) && minutes < minutesOfDay(day.end);
 }
 
-function isValidTimezone(tz: string): boolean {
+/** Pure: is `now` within the configured open hours? Disabled ⇒ always true. */
+export function isWithinBusinessHours(config: BusinessHoursConfig, now: Date): boolean {
+  if (!config.enabled) return true;
+  const schedule =
+    config.schedule.length === 7 ? config.schedule : normalizeSchedule(config.schedule);
+  const zoned = getZonedDayMinute(config.timezone, now);
+  if (!zoned) return true; // unknown timezone → don't enforce
+  const day = schedule[zoned.dayIndex];
+  if (!day || !day.open) return false;
+  return zoned.minutes >= minutesOfDay(day.start) && zoned.minutes < minutesOfDay(day.end);
+}
+
+export function isValidTimezone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
     return true;

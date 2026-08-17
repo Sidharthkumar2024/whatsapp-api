@@ -169,6 +169,11 @@ export const requireAuth = async (
         ),
       );
     }
+    // The database-backed context is authoritative for mutable identity
+    // fields. This makes a team-member demotion effective on the next request
+    // instead of leaving the old JWT role active for up to 15 minutes.
+    req.userRole = ctx.role as UserRole;
+    if (ctx.tenantId) req.tenantId = ctx.tenantId;
     // Expose the partner sub-role for requirePartnerRole guards.
     req.partnerRole = ctx.partnerRole ?? null;
     next();

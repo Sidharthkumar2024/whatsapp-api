@@ -2,14 +2,27 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
+import {
+  Activity,
+  CalendarDays,
+  CheckCircle2,
+  ClipboardCheck,
+  Inbox,
+  LayoutDashboard,
+  LogOut,
+  Target,
+  type LucideIcon,
+} from "lucide-react";
+import { api } from "../lib/api";
 
-const NAV = [
-  { href: "/agent/home", label: "My Queue" },
-  { href: "/agent/inbox", label: "Inbox" },
-  { href: "/agent/leads", label: "My leads" },
-  { href: "/appointments", label: "Appointments" },
+const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
+  { href: "/agent/home", label: "My Queue", icon: LayoutDashboard },
+  { href: "/agent/inbox", label: "Inbox", icon: Inbox },
+  { href: "/agent/tasks", label: "Tasks", icon: ClipboardCheck },
+  { href: "/agent/leads", label: "My leads", icon: Target },
+  { href: "/agent/appointments", label: "Schedule", icon: CalendarDays },
 ];
 
 export function AgentShell({
@@ -26,50 +39,147 @@ export function AgentShell({
 }) {
   const pathname = usePathname() ?? "/";
 
+  useEffect(() => {
+    const heartbeat = () => {
+      if (document.visibilityState !== "visible") return;
+      void api
+        .post("/api/v1/workforce/me/heartbeat", {})
+        .catch(() => undefined);
+    };
+    heartbeat();
+    const interval = window.setInterval(heartbeat, 60_000);
+    document.addEventListener("visibilitychange", heartbeat);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", heartbeat);
+    };
+  }, [user.id]);
+
   return (
-    <div className="flex min-h-full">
-      <aside className="hidden w-56 shrink-0 border-r border-slate-100 bg-white md:flex md:flex-col">
-        <div className="flex h-16 items-center gap-3 border-b border-slate-100 px-4 text-sm font-semibold">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 text-base font-black text-white shadow-sm">
+    <div className="flex min-h-full bg-[#f6f4ed]">
+      <aside className="hidden w-64 shrink-0 border-r border-[#ded9cc] bg-[#fbfaf6] md:flex md:flex-col">
+        <div className="flex h-16 items-center gap-3 border-b border-[#e7e2d7] px-4 text-sm font-semibold">
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#174b33] text-base font-black text-white shadow-sm">
             N
           </span>
           <span className="flex flex-col leading-tight">
-            <span className="font-black text-slate-950">Agent</span>
-            <span className="text-[10px] font-medium text-slate-400">My workspace</span>
+            <span className="font-black text-[#14261a]">NexaFlow</span>
+            <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-[#718076]">
+              Agent workspace
+            </span>
           </span>
         </div>
         <nav className="flex-1 space-y-0.5 p-3">
+          <p className="px-3 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#879188]">
+            My work
+          </p>
           {NAV.map((item) => {
             const active = pathname.startsWith(item.href);
+            const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`block rounded-xl px-3 py-2 text-sm font-medium ${
+                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
                   active
-                    ? "bg-primary-50 text-primary-700"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                    ? "bg-[#dff3e6] text-[#174b33]"
+                    : "text-[#5f6b62] hover:bg-[#efede5] hover:text-[#14261a]"
                 }`}
               >
+                <Icon className="h-4 w-4" aria-hidden="true" />
                 {item.label}
               </Link>
             );
           })}
         </nav>
-        <div className="border-t border-slate-100 p-3">
-          <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-            <div className="truncate text-sm font-semibold text-slate-900">{user.name}</div>
+        <div className="border-t border-[#e7e2d7] p-3">
+          <div className="rounded-2xl border border-[#ded9cc] bg-white p-3.5 shadow-sm">
+            <div className="flex items-start gap-3">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#174b33] text-xs font-bold text-white">
+                {user.name.slice(0, 1).toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold text-[#14261a]">
+                  {user.name}
+                </div>
+                <div className="truncate text-[11px] text-[#718076]">{user.email}</div>
+              </div>
+            </div>
+            <div className="mt-3 flex items-center gap-2 rounded-lg bg-[#edf8f0] px-2.5 py-2 text-[11px] font-semibold text-[#247046]">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Live presence active
+            </div>
             <button
               type="button"
               onClick={signOut}
-              className="mt-2 block w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left text-xs font-semibold text-slate-600 hover:text-slate-950"
+              className="mt-2 flex w-full items-center gap-2 rounded-lg border border-[#ded9cc] bg-white px-2.5 py-2 text-left text-xs font-semibold text-[#5f6b62] hover:bg-[#f7f5ee] hover:text-[#14261a]"
             >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               Sign out
             </button>
           </div>
         </div>
       </aside>
-      <main className="flex-1 overflow-auto bg-slate-50 p-4 md:p-6">{children}</main>
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-20 hidden h-16 items-center justify-between border-b border-[#ded9cc] bg-[#fbfaf6]/95 px-6 backdrop-blur md:flex">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#718076]">
+              WhatsApp operations
+            </p>
+            <p className="mt-0.5 text-sm font-semibold text-[#14261a]">Your live work queue</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#c8ddcf] bg-[#edf8f0] px-3 py-1.5 text-xs font-semibold text-[#247046]">
+              <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+              Available
+            </span>
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#174b33] text-xs font-bold text-white">
+              {user.name.slice(0, 1).toUpperCase()}
+            </span>
+          </div>
+        </header>
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[#ded9cc] bg-[#fbfaf6]/95 px-4 backdrop-blur md:hidden">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-950">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#174b33] text-white">
+              N
+            </span>
+            Agent workspace
+          </div>
+          <button
+            type="button"
+            onClick={signOut}
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-950"
+            aria-label="Sign out"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </header>
+        <main className="overflow-auto bg-[#f6f4ed] p-4 pb-24 md:p-6 md:pb-6">
+          {children}
+        </main>
+      </div>
+      <nav
+        aria-label="Agent navigation"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#ded9cc] bg-[#fbfaf6] px-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 shadow-[0_-8px_24px_rgba(15,23,42,0.06)] md:hidden"
+      >
+        {NAV.map((item) => {
+          const active = pathname.startsWith(item.href);
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+              className={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-medium ${
+                active ? "bg-[#dff3e6] text-[#174b33]" : "text-[#718076]"
+              }`}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              <span className="truncate">{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
     </div>
   );
 }

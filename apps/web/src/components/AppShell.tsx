@@ -41,7 +41,6 @@ import {
   LayoutGrid,
   LifeBuoy,
   LogOut,
-  MapPin,
   Mail,
   Megaphone,
   Instagram,
@@ -49,7 +48,6 @@ import {
   MessageSquare,
   Package,
   Plug,
-  Plus,
   Search,
   Settings,
   Sparkles,
@@ -202,6 +200,15 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         feature: "campaigns",
         product: "campaigns",
         activeRoutes: ["/broadcast"],
+      },
+      {
+        href: "/review-requests",
+        label: "Ask for Reviews",
+        icon: Star,
+        roles: BUSINESS_ROLES,
+        feature: "campaigns",
+        product: "campaigns",
+        activeRoutes: ["/review-requests"],
       },
       {
         href: "/sms",
@@ -575,6 +582,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["SUPER_ADMIN"],
       },
       {
+        href: "/admin-review-requests",
+        label: "Review Requests",
+        icon: Star,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
         href: "/recharge-requests",
         label: "Recharge requests",
         icon: WalletCards,
@@ -616,7 +629,6 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       { href: "/ai-routing", label: "AI Routing", icon: Workflow, roles: ["SUPER_ADMIN"] },
       { href: "/credit-rules", label: "Credit Engine", icon: Coins, roles: ["SUPER_ADMIN"] },
       { href: "/secret-vault", label: "API Keys", icon: Settings, roles: ["SUPER_ADMIN"] },
-      { href: "/google-config", label: "Google API Config", icon: Globe, roles: ["SUPER_ADMIN"] },
       { href: "/storage-config", label: "Object Storage (S3/R2)", icon: Settings, roles: ["SUPER_ADMIN"] },
       { href: "/google-login-config", label: "Google Login (SSO)", icon: Globe, roles: ["SUPER_ADMIN"] },
       { href: "/smtp-config", label: "Email / SMTP", icon: Inbox, roles: ["SUPER_ADMIN"] },
@@ -827,12 +839,12 @@ export function Sidebar({
       >
         <Link href="/dashboard" className="flex min-w-0 items-center gap-3">
           <span className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-[#16753c] text-base font-black text-white shadow-sm">
-            A
+            N
           </span>
           {!collapsed && (
             <span className="flex min-w-0 flex-col leading-tight">
               <span className="truncate text-[15px] font-bold text-[#1f1d17]">
-                Adgrowly
+                NexaFlow
               </span>
               <span className="ag-mono truncate text-[9px] font-semibold">
                 {user.role === "SUPER_ADMIN" ? "Admin panel" : "Business panel"}
@@ -890,7 +902,7 @@ export function Sidebar({
         ))}
       </nav>
 
-      {/* Upgrade card (Adgrowly design) — a customer upsell. Hidden when
+      {/* Upgrade card (editorial design) — a customer upsell. Hidden when
           collapsed and never shown to platform admins. */}
       {!collapsed && user.role !== "SUPER_ADMIN" && (
         <div className="px-3 pb-2">
@@ -1145,7 +1157,7 @@ export function Topbar({
           <span>{t("common.searchPlaceholder")}</span>
         </div>
 
-        {/* Wallet credits chip + Buy credits (Adgrowly design). */}
+        {/* Wallet credits chip + Buy credits. */}
         <Link
           href="/dashboard/wallet"
           className="inline-flex h-10 items-center gap-2 rounded-xl border border-primary-100 bg-primary-50 px-3 text-xs font-bold text-primary-700 hover:border-primary-200"
@@ -1361,7 +1373,7 @@ export function AppShell({
     };
   }, [configureLanguages, user.tenantId]);
 
-  // Wallet credits for the header chip (Adgrowly design). Best-effort;
+  // Wallet credits for the header chip. Best-effort;
   // the chip just hides its number if the call fails or the role has no
   // customer wallet (SuperAdmin/partner).
   useEffect(() => {

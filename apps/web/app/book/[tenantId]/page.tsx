@@ -64,6 +64,7 @@ export default function PublicBookingPage() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
+  const [reviewRequestOptIn, setReviewRequestOptIn] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +111,7 @@ export default function PublicBookingPage() {
           phoneNumber: phoneNumber.trim(),
           email: email.trim() || undefined,
           notes: notes.trim() || undefined,
+          reviewRequestOptIn,
         }),
       });
       const json = await res.json();
@@ -316,6 +318,19 @@ export default function PublicBookingPage() {
                 className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
+
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={reviewRequestOptIn}
+                onChange={(e) => setReviewRequestOptIn(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300"
+              />
+              <span>
+                <strong className="block text-slate-900">WhatsApp review follow-up (optional)</strong>
+                After my completed visit, {tenant.name} may send me one WhatsApp message with its review link. I can opt out anytime.
+              </span>
+            </label>
 
             {error && (
               <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">

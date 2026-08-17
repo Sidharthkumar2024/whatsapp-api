@@ -42,38 +42,50 @@ const faqs = [
 export default function LandingPage() {
   return (
     <MarketingPageShell>
-      <section className="overflow-hidden border-b border-slate-200 bg-white">
-        <div className="mx-auto grid max-w-7xl gap-12 px-4 pb-16 pt-12 sm:px-6 md:pt-16 lg:grid-cols-[0.9fr_1.1fr] lg:px-8 lg:pb-20">
+      <section className="relative overflow-hidden border-b border-[#dcd7ca] bg-[#f7f5ee]">
+        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#1f51350a_1px,transparent_1px),linear-gradient(to_bottom,#1f51350a_1px,transparent_1px)] bg-[size:56px_56px]" />
+        <div className="relative mx-auto grid max-w-7xl gap-12 px-4 pb-16 pt-12 sm:px-6 md:pt-16 lg:grid-cols-[0.92fr_1.08fr] lg:px-8 lg:pb-20">
           <div className="flex flex-col justify-center">
-            <h1 className="text-5xl font-semibold tracking-tight text-slate-950 md:text-6xl lg:text-7xl">
-              AI WhatsApp Growth Platform
+            <div className="mb-7 flex flex-wrap items-center gap-3 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#315f47]">
+              <span className="rounded-full border border-[#b9cbbf] bg-white/70 px-3 py-1.5">
+                Official WhatsApp Business Platform
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-[#25d366] shadow-[0_0_0_5px_rgba(37,211,102,.12)]" />
+                Built for live operations
+              </span>
+            </div>
+            <h1 className="font-serif text-5xl font-medium leading-[0.94] tracking-[-0.045em] text-[#11261a] md:text-6xl lg:text-[4.8rem]">
+              Turn every WhatsApp conversation into{" "}
+              <em className="font-normal text-[#2f7652]">revenue.</em>
             </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-              Run WhatsApp sales, support, campaigns, automations, AI agents,
-              compliance, and partner operations from one tenant-safe workspace.
+            <p className="mt-7 max-w-2xl text-lg leading-8 text-[#536157]">
+              One operating system for WhatsApp sales, support, campaigns,
+              AI automation, appointments, team routing, and partner operations.
+              Official Meta onboarding included.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
                 href="/signup"
-                className="inline-flex items-center justify-center gap-2 rounded-md bg-slate-950 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#174b33] px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0f3826]"
               >
-                Start building
+                Start your workspace
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
-                href="/features/ai-agents"
-                className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                href="/#product"
+                className="inline-flex items-center justify-center rounded-full border border-[#cfc9bb] bg-white/75 px-6 py-3 text-sm font-semibold text-[#263b2e] transition hover:bg-white"
               >
-                Explore AI agents
+                Explore the platform
               </Link>
             </div>
-            <div className="mt-10 grid grid-cols-2 gap-4 border-t border-slate-200 pt-8 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-10 grid grid-cols-2 gap-4 border-t border-[#dcd7ca] pt-8 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
               {proofPoints.map((point) => (
                 <div key={point.label}>
-                  <div className="text-2xl font-semibold text-slate-950">
+                  <div className="font-serif text-2xl font-medium text-[#11261a]">
                     {point.value}
                   </div>
-                  <div className="mt-1 text-xs leading-5 text-slate-500">
+                  <div className="mt-1 text-xs leading-5 text-[#667268]">
                     {point.label}
                   </div>
                 </div>
@@ -84,11 +96,11 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="border-b border-slate-200 bg-slate-50">
+      <section className="border-b border-[#dcd7ca] bg-[#10241a]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-8 gap-y-3 px-4 py-5 text-sm font-medium text-slate-600 sm:px-6 lg:px-8">
           {useCases.map((item) => (
-            <span key={item} className="inline-flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+            <span key={item} className="inline-flex items-center gap-2 text-[#dce9df]">
+              <CheckCircle2 className="h-4 w-4 text-[#56d982]" />
               {item}
             </span>
           ))}

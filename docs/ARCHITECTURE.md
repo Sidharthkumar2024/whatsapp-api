@@ -35,6 +35,7 @@ NexaFlow AI is a multi-tenant SaaS on **PostgreSQL + Express + Next.js**, with *
                        (refresh JTI / blacklist,
                         send-throttle counters,
                         round-robin cursor,
+                        agent presence TTL,
                         rate limiter, cache)
 
    Background workers (started from apps/api/src/index.ts on listen):
@@ -48,6 +49,7 @@ NexaFlow AI is a multi-tenant SaaS on **PostgreSQL + Express + Next.js**, with *
    Inbound from Meta:
      POST /webhooks/whatsapp → 200 immediately → enqueue async work
        → upsert contact, conversation, message
+       → filter eligible workforce (availability/shift/leave/capacity/presence)
        → auto-assign agent (round-robin via Redis INCR)
        → opt-out keyword check
        → match keyword flow (start FlowRun)
@@ -142,6 +144,38 @@ factory routes to the fallback until the primary recovers. Opt-in per route,
 cached off the hot path, and fail-safe (any telemetry error keeps the primary).
 Master switch `PROVIDER_FAILOVER_ENABLED`.
 
+**Ask for Reviews sender routing (ADR-051).** `Campaign(type=REVIEW_REQUEST)`
+reuses the campaign queue, message ledger, throttle and provider send surface.
+For `NEXAFLOW_OWNED` workspaces, `reviewRequest.service.ts` injects the central
+phone-number id and encrypted System User token from `PlatformSetting`; other
+ownership modes retain tenant WABA routing. The campaign and every resulting
+Contact/Conversation/Message remain scoped to the customer tenant — the
+central sender is credentials, never a shared data tenant. Raw-number imports
+use bounded `createMany`/read-back chunks rather than one query per recipient.
+
+## Team workforce and agent workday (T-158/T-159)
+
+Durable workforce policy is stored as validated JSON on
+`User.agentWorkforceConfig`: availability, routing pause, maximum open
+conversations, IANA timezone, weekly shifts, time off, and whether a live
+heartbeat is required. Ephemeral presence stays in Redis at
+`presence:{tenantId}:{userId}` with `AGENT_PRESENCE_TTL_SECONDS` (default 120s).
+Heartbeat calls do not mutate PostgreSQL. Legacy/null profiles do not require a
+heartbeat, so rollout does not silently stop existing assignment pools.
+
+`agentWorkforce.service.ts` combines active-conversation counts, durable policy,
+and Redis presence in bounded batch reads. Both `routing.service.ts` and AI
+routing consume only its eligible candidate list; the existing atomic Redis
+round-robin cursor remains the final chooser. Redis failure is fail-closed only
+for profiles whose manager explicitly enabled live-presence gating.
+
+Appointments carry a relation-free `assignedAgentId` indexed with tenant and
+time. Managers may assign only active same-tenant workforce members (team leads
+may target agents, not peers). Agent list and status endpoints ignore supplied
+assignee filters and pin every read/write to JWT `tenantId + userId`.
+`CsatResponse.agentId` makes personal CSAT stable across name changes while a
+legacy agent-name fallback preserves old rows.
+
 ---
 
 ## Background workers
@@ -171,6 +205,7 @@ Tenant ── 1:N ── User
        ── 1:N ── Contact ── 1:N ── Conversation ── 1:N ── Message
                          ── 1:N ── Lead
                          ── 1:N ── Appointment ── N:1 ── Service
+                                      └─ assignedAgentId (tenant-validated User)
        ── 1:N ── Campaign ── N:1 ── WhatsAppTemplate
        ── 1:N ── ChatbotFlow ── 1:N ── FlowRun
        ── 1:N ── Webhook ── 1:N ── WebhookLog
@@ -218,7 +253,13 @@ wallet/rate governance.
 
 ## Webhooks
 
-- **Inbound from Meta** at `/webhooks/whatsapp`. Verified by `WHATSAPP_WEBHOOK_TOKEN`. Responds 200 immediately. All work is async.
+- **Inbound from Meta** at `/webhooks/whatsapp`. The verification token and app
+  secret resolve from encrypted SuperAdmin platform settings with the existing
+  environment values as bootstrap fallback. POST bodies are HMAC-verified over
+  the raw bytes. The handler responds 200 immediately and processes delivery
+  state monotonically (`SENT → DELIVERED → READ`; terminal failures do not
+  regress confirmed delivery), using compare-and-swap updates for concurrent or
+  out-of-order callbacks.
 - **Outbound to tenant subscribers**: HMAC-SHA256 signed in `X-NexaFlow-Signature`. Per-subscription secret revealed once on create. Failed deliveries persist to `WebhookLog` with exponential backoff.
 
 Events currently emitted: `MESSAGE_SENT`, `MESSAGE_RECEIVED`, `LEAD_CREATED`,

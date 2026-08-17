@@ -43,6 +43,7 @@ import {
   type FeatureKey,
 } from "../services/features.service";
 import { summarizeAdminBillingSubscriptions } from "../services/adminBillingOverview.service";
+import { getServerSecuritySnapshot } from "../services/serverSecurity.service";
 
 const router = Router();
 
@@ -111,6 +112,15 @@ const auditQuerySchema = z.object({
 });
 
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
+
+// Real host/container telemetry plus evidence-backed auth/rate-limit signals.
+router.get("/server-security", async (_req, res, next) => {
+  try {
+    res.json({ success: true, data: await getServerSecuritySnapshot() });
+  } catch (err) {
+    next(err);
+  }
+});
 
 const queueCleanSchema = z.object({
   state: z.enum(["failed", "completed"]).default("failed"),

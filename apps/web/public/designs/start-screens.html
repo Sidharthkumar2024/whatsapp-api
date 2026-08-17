@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #f4f1e9; }
+  a { color: #16753c; text-decoration: none; }
+  a:hover { color: #123823; text-decoration: underline; }
+  ::placeholder { color: #aaa593; }
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; padding-bottom: 76px; background: #f4f1e9; font-family: Geist, sans-serif; color: #1f1d17; display: flex; flex-direction: column;">
+  <div style="position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; gap: 4px; background: #ffffff; border: 1px solid #e7e2d4; border-radius: 99px; padding: 4px; box-shadow: 0 4px 16px rgba(31,29,23,0.1);">
+    <sc-for list="{{ viewTabs }}" as="vt" hint-placeholder-count="5">
+      <button onClick="{{ vt.select }}" style="padding: 6px 14px; border: none; border-radius: 99px; background: {{ vt.bg }}; color: {{ vt.color }}; font-family: Geist, sans-serif; font-size: 11.5px; font-weight: {{ vt.weight }}; cursor: pointer;">{{ vt.name }}</button>
+    </sc-for>
+  </div>
+
+  <sc-if value="{{ showHome }}" hint-placeholder-val="{{ true }}">
+    <header style="display: flex; align-items: center; gap: 28px; padding: 18px 48px; border-bottom: 1px solid #e7e2d4;">
+      <div style="display: flex; align-items: center; gap: 9px;">
+        <div style="width: 28px; height: 28px; border-radius: 9px; background: #16753c; color: #fff; display: flex; align-items: center; justify-content: center; font-family: Newsreader, serif; font-size: 16px; font-weight: 600;">a</div>
+        <span style="font-family: Newsreader, serif; font-size: 19px; font-weight: 500; letter-spacing: -0.015em;">NexaFlow</span>
+      </div>
+      <nav style="display: flex; gap: 22px; font-size: 13px; color: #6b6859;">
+        <a href="#" style="color: #6b6859;">Features</a>
+        <a href="#" style="color: #6b6859;">Pricing</a>
+        <a href="#" style="color: #6b6859;">WhatsApp Platform</a>
+        <a href="#" style="color: #6b6859;">Partners</a>
+      </nav>
+      <div style="flex: 1;"></div>
+      <button onClick="{{ goLogin }}" style="padding: 8px 16px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; color: #1f1d17; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer;">Log in</button>
+      <button onClick="{{ goSignup }}" style="padding: 8px 18px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer;" style-hover="background: #2c2839;">Get started free</button>
+    </header>
+    <main style="flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 72px 48px 96px;">
+      <span style="font-family: 'Geist Mono', monospace; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: #16753c; background: #e9f2ec; padding: 5px 14px; border-radius: 99px;">WhatsApp marketing &amp; AI inbox for local business</span>
+      <h1 style="font-family: Newsreader, serif; font-size: 58px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.08; margin: 26px 0 0; max-width: 760px; text-wrap: balance;">Every customer conversation, growing your business</h1>
+      <p style="font-size: 16px; color: #6b6859; line-height: 1.6; max-width: 540px; margin: 20px 0 0;">Broadcasts, AI agents, bookings and payments — all inside the chat app your customers already use. Set up in minutes, not weeks.</p>
+      <div style="display: flex; gap: 12px; margin-top: 30px;">
+        <button onClick="{{ goSignup }}" style="padding: 13px 26px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 14px; font-weight: 500; cursor: pointer;" style-hover="background: #2c2839;">Start free — no card needed</button>
+        <button style="padding: 13px 26px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; color: #1f1d17; font-family: Geist, sans-serif; font-size: 14px; font-weight: 500; cursor: pointer;" style-hover="background: #fbfaf5;">Book a demo</button>
+      </div>
+      <div style="display: flex; gap: 40px; margin-top: 56px;">
+        <sc-for list="{{ heroStats }}" as="hs" hint-placeholder-count="3">
+          <div>
+            <div style="font-family: Newsreader, serif; font-size: 30px; font-weight: 500; letter-spacing: -0.015em;">{{ hs.value }}</div>
+            <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; margin-top: 4px;">{{ hs.label }}</div>
+          </div>
+        </sc-for>
+      </div>
+      <div style="margin-top: 64px; width: 100%; max-width: 880px; height: 380px; border: 1px solid #e7e2d4; border-radius: 20px; background: repeating-linear-gradient(45deg, #efece1, #efece1 10px, #f6f3ea 10px, #f6f3ea 20px); display: flex; align-items: center; justify-content: center; box-shadow: 0 20px 60px rgba(31,29,23,0.08);">
+        <span style="font-family: 'Geist Mono', monospace; font-size: 11px; letter-spacing: 0.08em; color: #908c7c; background: #ffffff; padding: 6px 16px; border-radius: 99px;">product screenshot — inbox + dashboard</span>
+      </div>
+    </main>
+  </sc-if>
+
+  <sc-if value="{{ showAuthCard }}" hint-placeholder-val="{{ false }}">
+    <main style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 48px 24px;">
+      <div style="width: 400px;">
+        <div style="display: flex; align-items: center; gap: 9px; justify-content: center; margin-bottom: 28px;">
+          <div style="width: 30px; height: 30px; border-radius: 9px; background: #16753c; color: #fff; display: flex; align-items: center; justify-content: center; font-family: Newsreader, serif; font-size: 17px; font-weight: 600;">a</div>
+          <span style="font-family: Newsreader, serif; font-size: 20px; font-weight: 500; letter-spacing: -0.015em;">NexaFlow</span>
+        </div>
+        <div style="background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; padding: 30px 32px; box-shadow: 0 8px 32px rgba(31,29,23,0.06);">
+
+          <sc-if value="{{ showLogin }}" hint-placeholder-val="{{ true }}">
+            <div style="font-family: Newsreader, serif; font-size: 26px; font-weight: 500; letter-spacing: -0.015em; text-align: center;">Welcome back</div>
+            <div style="font-size: 12.5px; color: #6b6859; text-align: center; margin-top: 6px;">Log in to your workspace</div>
+            <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 24px;">
+              <div>
+                <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; margin-bottom: 5px;">Email</div>
+                <input placeholder="you@business.com" style="width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid #e7e2d4; border-radius: 9px; background: #fbfaf5; font-family: Geist, sans-serif; font-size: 13px; outline: none;" style-focus="border-color: #16753c;">
+              </div>
+              <div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                  <span style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">Password</span>
+                  <a href="#" style="font-size: 11px;">Forgot?</a>
+                </div>
+                <input type="password" placeholder="••••••••" style="width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid #e7e2d4; border-radius: 9px; background: #fbfaf5; font-family: Geist, sans-serif; font-size: 13px; outline: none;" style-focus="border-color: #16753c;">
+              </div>
+              <button onClick="{{ go2fa }}" style="padding: 11px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; margin-top: 4px;" style-hover="background: #2c2839;">Log in</button>
+              <div style="display: flex; align-items: center; gap: 10px; margin: 4px 0;">
+                <div style="flex: 1; height: 1px; background: #ece8de;"></div>
+                <span style="font-family: 'Geist Mono', monospace; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593;">or</span>
+                <div style="flex: 1; height: 1px; background: #ece8de;"></div>
+              </div>
+              <button style="padding: 10px; border: 1px solid #e7e2d4; border-radius: 9px; background: #ffffff; color: #1f1d17; font-family: Geist, sans-serif; font-size: 12.5px; font-weight: 500; cursor: pointer;" style-hover="background: #fbfaf5;">Continue with Google</button>
+            </div>
+            <div style="font-size: 12px; color: #6b6859; text-align: center; margin-top: 20px;">New to NexaFlow? <a href="#" onClick="{{ goSignup }}">Create an account</a></div>
+          </sc-if>
+
+          <sc-if value="{{ show2fa }}" hint-placeholder-val="{{ false }}">
+            <div style="font-family: Newsreader, serif; font-size: 26px; font-weight: 500; letter-spacing: -0.015em; text-align: center;">Two-step verification</div>
+            <div style="font-size: 12.5px; color: #6b6859; text-align: center; margin-top: 6px; line-height: 1.5;">Enter the 6-digit code from your authenticator app</div>
+            <div style="display: flex; gap: 8px; justify-content: center; margin-top: 24px;">
+              <sc-for list="{{ codeBoxes }}" as="cb" hint-placeholder-count="6">
+                <input maxLength="1" value="{{ cb.v }}" style="width: 42px; height: 50px; text-align: center; border: 1px solid {{ cb.border }}; border-radius: 9px; background: #fbfaf5; font-family: 'Geist Mono', monospace; font-size: 20px; outline: none;">
+              </sc-for>
+            </div>
+            <button style="width: 100%; padding: 11px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; margin-top: 22px;" style-hover="background: #2c2839;">Verify</button>
+            <div style="font-size: 12px; color: #6b6859; text-align: center; margin-top: 16px;">Lost your device? <a href="#">Use a backup code</a></div>
+          </sc-if>
+
+          <sc-if value="{{ showSignup }}" hint-placeholder-val="{{ false }}">
+            <div style="font-family: Newsreader, serif; font-size: 26px; font-weight: 500; letter-spacing: -0.015em; text-align: center;">Create your workspace</div>
+            <div style="font-size: 12.5px; color: #6b6859; text-align: center; margin-top: 6px;">Free for 14 days · no card needed</div>
+            <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 24px;">
+              <div>
+                <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; margin-bottom: 5px;">Business name</div>
+                <input placeholder="Maple Dental Studio" style="width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid #e7e2d4; border-radius: 9px; background: #fbfaf5; font-family: Geist, sans-serif; font-size: 13px; outline: none;" style-focus="border-color: #16753c;">
+              </div>
+              <div>
+                <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; margin-bottom: 5px;">Work email</div>
+                <input placeholder="you@business.com" style="width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid #e7e2d4; border-radius: 9px; background: #fbfaf5; font-family: Geist, sans-serif; font-size: 13px; outline: none;" style-focus="border-color: #16753c;">
+              </div>
+              <div>
+                <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; margin-bottom: 5px;">Password</div>
+                <input type="password" placeholder="8+ characters" style="width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid #e7e2d4; border-radius: 9px; background: #fbfaf5; font-family: Geist, sans-serif; font-size: 13px; outline: none;" style-focus="border-color: #16753c;">
+              </div>
+              <button onClick="{{ goOnboarding }}" style="padding: 11px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; margin-top: 4px;" style-hover="background: #2c2839;">Create workspace</button>
+            </div>
+            <div style="font-size: 11px; color: #908c7c; text-align: center; margin-top: 14px; line-height: 1.5;">By continuing you agree to the <a href="#">Terms</a> and <a href="#">Privacy policy</a>.</div>
+            <div style="font-size: 12px; color: #6b6859; text-align: center; margin-top: 14px;">Already have an account? <a href="#" onClick="{{ goLogin }}">Log in</a></div>
+          </sc-if>
+
+        </div>
+      </div>
+    </main>
+  </sc-if>
+
+  <sc-if value="{{ showOnboarding }}" hint-placeholder-val="{{ false }}">
+    <main style="flex: 1; display: flex; flex-direction: column; align-items: center; padding: 56px 24px;">
+      <div style="display: flex; align-items: center; gap: 9px; margin-bottom: 32px;">
+        <div style="width: 28px; height: 28px; border-radius: 9px; background: #16753c; color: #fff; display: flex; align-items: center; justify-content: center; font-family: Newsreader, serif; font-size: 16px; font-weight: 600;">a</div>
+        <span style="font-family: Newsreader, serif; font-size: 19px; font-weight: 500; letter-spacing: -0.015em;">NexaFlow</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 28px;">
+        <sc-for list="{{ obSteps }}" as="ob" hint-placeholder-count="4">
+          <div style="display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 8px; border-radius: 99px; border: 1px solid {{ ob.border }}; background: {{ ob.bg }};">
+            <span style="width: 20px; height: 20px; border-radius: 99px; background: {{ ob.dotBg }}; color: {{ ob.dotColor }}; display: flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 600;">{{ ob.num }}</span>
+            <span style="font-size: 12px; font-weight: {{ ob.weight }}; color: {{ ob.color }};">{{ ob.name }}</span>
+          </div>
+        </sc-for>
+      </div>
+      <div style="width: 560px; max-width: 100%; background: #ffffff; border: 1px solid #e7e2d4; border-radius: 16px; padding: 32px 36px; box-shadow: 0 8px 32px rgba(31,29,23,0.06);">
+        <div style="font-family: Newsreader, serif; font-size: 24px; font-weight: 500; letter-spacing: -0.015em;">Connect your WhatsApp number</div>
+        <div style="font-size: 13px; color: #6b6859; margin-top: 6px; line-height: 1.6;">We use Meta's embedded signup — you'll pick or register a number, verify your business, and be messaging in about 5 minutes.</div>
+        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 22px;">
+          <div style="display: flex; align-items: center; gap: 14px; border: 1.5px solid #16753c; background: #f6faf7; border-radius: 14px; padding: 14px 16px; cursor: pointer;">
+            <span style="width: 16px; height: 16px; flex-shrink: 0; border-radius: 99px; background: #16753c; box-sizing: border-box;"></span>
+            <div>
+              <div style="font-size: 13px; font-weight: 600;">Use a new number</div>
+              <div style="font-size: 11.5px; color: #6b6859; margin-top: 1px;">We provision a number for your country — recommended</div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 14px; border: 1.5px solid #e7e2d4; border-radius: 14px; padding: 14px 16px; cursor: pointer;">
+            <span style="width: 16px; height: 16px; flex-shrink: 0; border-radius: 99px; border: 1.5px solid #d8d3c4; box-sizing: border-box;"></span>
+            <div>
+              <div style="font-size: 13px; font-weight: 600;">Migrate my existing WhatsApp number</div>
+              <div style="font-size: 11.5px; color: #6b6859; margin-top: 1px;">Keep your current number — chat history stays on your phone</div>
+            </div>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #ece8de;">
+          <a href="#" style="font-size: 12px;">I'll do this later</a>
+          <div style="flex: 1;"></div>
+          <button style="padding: 10px 20px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer;" style-hover="background: #2c2839;">Continue with Meta</button>
+        </div>
+      </div>
+    </main>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;startView&quot;: {&quot;editor&quot;: &quot;enum&quot;, &quot;options&quot;: [&quot;home&quot;, &quot;login&quot;, &quot;2fa&quot;, &quot;signup&quot;, &quot;onboarding&quot;], &quot;default&quot;: &quot;home&quot;, &quot;tsType&quot;: &quot;string&quot;, &quot;section&quot;: &quot;View&quot;}}">
+class Component extends DCLogic {
+  state = { view: null };
+
+  renderVals() {
+    const view = this.state.view ?? this.props.startView ?? "home";
+    const go = (v) => () => this.setState({ view: v });
+
+    const tabs = [["Home", "home"], ["Login", "login"], ["2FA", "2fa"], ["Signup", "signup"], ["Onboarding", "onboarding"]];
+    const viewTabs = tabs.map(([name, key]) => ({
+      name, select: go(key),
+      bg: key === view ? "#1a1726" : "transparent",
+      color: key === view ? "#ffffff" : "#6b6859",
+      weight: key === view ? 600 : 400,
+    }));
+
+    const obNames = ["Connect WhatsApp", "Business profile", "Import contacts", "Invite team"];
+    const obSteps = obNames.map((name, i) => {
+      const active = i === 0;
+      return {
+        name, num: String(i + 1),
+        bg: active ? "#e9f2ec" : "#ffffff", border: active ? "#cfe3d6" : "#e7e2d4",
+        dotBg: active ? "#16753c" : "#f0ede2", dotColor: active ? "#ffffff" : "#aaa593",
+        color: active ? "#16753c" : "#6b6859", weight: active ? 600 : 400,
+      };
+    });
+
+    const code = ["4", "8", "", "", "", ""];
+    const codeBoxes = code.map((v, i) => ({ v, border: i === 2 ? "#16753c" : "#e7e2d4" }));
+
+    return {
+      viewTabs, obSteps, codeBoxes,
+      heroStats: [
+        { value: "3,200+", label: "businesses" },
+        { value: "98%", label: "msg open rate" },
+        { value: "5 min", label: "to go live" },
+      ],
+      goLogin: go("login"), goSignup: go("signup"), go2fa: go("2fa"), goOnboarding: go("onboarding"),
+      showHome: view === "home",
+      showAuthCard: view === "login" || view === "2fa" || view === "signup",
+      showLogin: view === "login", show2fa: view === "2fa", showSignup: view === "signup",
+      showOnboarding: view === "onboarding",
+    };
+  }
+}
+</script>
+</body>
+</html>

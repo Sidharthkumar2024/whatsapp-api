@@ -17,7 +17,7 @@ export default function RootLayout({
   return (
     <html lang="en" dir="ltr" className="h-full bg-[#f4f1e9]">
       <head>
-        {/* Adgrowly editorial type system */}
+        {/* NexaFlow editorial type system */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"

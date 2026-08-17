@@ -58,7 +58,7 @@ describe("toSafePackage", () => {
     });
     expect(pkg.key).toBe("whatsapp-management");
     expect(pkg.priceCents).toBe(9900);
-    expect(pkg.deliverables).toEqual(["4 posts", "review replies"]);
+    expect(pkg.deliverables).toEqual(["4 broadcasts", "auto-replies"]);
   });
 });
 

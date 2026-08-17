@@ -1,5 +1,5 @@
 import { Worker } from "bullmq";
-import { prisma } from "@nexaflow/db";
+import { CampaignStatus, CampaignType, prisma } from "@nexaflow/db";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { sendWhatsAppText } from "./whatsapp.service";
 import { canSendNow, recordSend } from "./sendThrottle.service";
@@ -13,6 +13,13 @@ import {
   type AppointmentJobData,
 } from "../lib/queue";
 import { normalizeReceptionist } from "./receptionist.service";
+import {
+  REVIEW_REQUEST_DESCRIPTION_PREFIX,
+  buildReviewTemplateParams,
+  getReviewTemplateVariableCount,
+  listAvailableReviewTemplates,
+} from "./reviewRequest.service";
+import { enqueueCampaign } from "./campaign.service";
 
 /**
  * Background worker for appointment confirmations + reminders.
@@ -38,31 +45,9 @@ function formatDateTime(d: Date): string {
   });
 }
 
-/**
- * Post-visit message body. When the AI Receptionist's review-request is
- * on AND a Google review link is configured, append the review CTA (the
- * review-to-revenue loop); otherwise keep the neutral rating ask so we
- * never dump an unprompted link. Pure — exported for tests.
- */
-export function buildPostVisitBody(args: {
-  contactName: string;
-  tenantName: string;
-  serviceName: string;
-  receptionistConfig: unknown;
-}): string {
-  const receptionist = normalizeReceptionist(args.receptionistConfig);
-  let body = `Hi ${args.contactName}, thanks for visiting ${args.tenantName} today! Hope you enjoyed your ${args.serviceName}.`;
-  if (receptionist.enabled && receptionist.reviewRequest && receptionist.reviewLink) {
-    body += ` If you have 30 seconds, a Google review would mean the world to us: ${receptionist.reviewLink}`;
-  } else {
-    body += ` How was it? Reply with a quick rating 1-5 ⭐ or tell us how we did.`;
-  }
-  return body;
-}
-
 async function sendAppointmentMessage(
   appointmentId: string,
-  kind: "confirmation" | "reminder" | "post_visit",
+  kind: "confirmation" | "reminder",
 ): Promise<boolean> {
   const appt = await prisma.appointment.findUnique({
     where: { id: appointmentId },
@@ -94,14 +79,6 @@ async function sendAppointmentMessage(
       break;
     case "reminder":
       body = `Reminder: your ${appt.service.name} at ${appt.tenant.name} is coming up on ${when}. See you soon! Reply CANCEL to reschedule.`;
-      break;
-    case "post_visit":
-      body = buildPostVisitBody({
-        contactName: appt.contact.name,
-        tenantName: appt.tenant.name,
-        serviceName: appt.service.name,
-        receptionistConfig: appt.tenant.receptionistConfig,
-      });
       break;
   }
 
@@ -150,6 +127,112 @@ async function sendAppointmentMessage(
     console.error(`[appointments] ${kind} send failed`, appt.id, err);
     return false;
   }
+}
+
+/**
+ * Queue one Meta-approved review template after a completed, opted-in visit.
+ * postVisitSentAt is transactionally claimed so duplicate scheduler ticks
+ * cannot create duplicate campaigns.
+ */
+export async function queueAppointmentReviewRequest(
+  appointmentId: string,
+): Promise<string | null> {
+  const appointment = await prisma.appointment.findUnique({
+    where: { id: appointmentId },
+    include: {
+      contact: {
+        select: {
+          id: true,
+          optedOut: true,
+          whatsappReachable: true,
+          channel: true,
+        },
+      },
+      tenant: { select: { id: true, name: true, receptionistConfig: true } },
+    },
+  });
+  if (
+    !appointment ||
+    appointment.status !== "COMPLETED" ||
+    !appointment.completedAt ||
+    !appointment.reviewRequestOptInAt ||
+    appointment.reviewRequestCampaignId ||
+    appointment.postVisitSentAt ||
+    appointment.contact.optedOut ||
+    !appointment.contact.whatsappReachable ||
+    appointment.contact.channel !== "WHATSAPP"
+  ) return null;
+
+  const receptionist = normalizeReceptionist(appointment.tenant.receptionistConfig);
+  if (!receptionist.enabled || !receptionist.reviewRequest || !receptionist.reviewLink) {
+    return null;
+  }
+  const templates = await listAvailableReviewTemplates(appointment.tenantId);
+  const template = templates.find(
+    (item) => getReviewTemplateVariableCount(item.bodyText) === 2,
+  );
+  if (!template) return null;
+
+  const scheduledFor = new Date(
+    appointment.completedAt.getTime() + receptionist.reviewDelayHours * 60 * 60 * 1000,
+  );
+  const sendNow = scheduledFor.getTime() <= Date.now();
+  const bodyParams = buildReviewTemplateParams(
+    2,
+    appointment.tenant.name,
+    receptionist.reviewLink,
+  );
+  const metadata = {
+    appointmentId: appointment.id,
+    reviewUrl: receptionist.reviewLink,
+    businessName: appointment.tenant.name,
+    consentConfirmed: true,
+    consentAt: appointment.reviewRequestOptInAt.toISOString(),
+    consentSource: appointment.reviewRequestOptInSource,
+    automation: "POST_VISIT",
+  };
+
+  const campaign = await prisma.$transaction(async (tx) => {
+    const claim = await tx.appointment.updateMany({
+      where: {
+        id: appointment.id,
+        status: "COMPLETED",
+        postVisitSentAt: null,
+        reviewRequestCampaignId: null,
+        reviewRequestOptInAt: { not: null },
+      },
+      data: { postVisitSentAt: new Date() },
+    });
+    if (claim.count !== 1) return null;
+    const created = await tx.campaign.create({
+      data: {
+        tenantId: appointment.tenantId,
+        name: `Post-visit review · ${appointment.tenant.name}`,
+        description: `${REVIEW_REQUEST_DESCRIPTION_PREFIX}${JSON.stringify(metadata)}`,
+        type: CampaignType.REVIEW_REQUEST,
+        // Keep even immediately-due automation SCHEDULED so the campaign
+        // scanner recovers it if Redis enqueue fails after this transaction.
+        status: CampaignStatus.SCHEDULED,
+        templateId: template.id,
+        targetContacts: JSON.stringify({
+          contactIds: [appointment.contact.id],
+          bodyParams,
+          reviewUrl: receptionist.reviewLink,
+          businessName: appointment.tenant.name,
+        }),
+        totalContacts: 1,
+        scheduledFor,
+      },
+    });
+    await tx.appointment.update({
+      where: { id: appointment.id },
+      data: { reviewRequestCampaignId: created.id },
+    });
+    return created;
+  });
+  if (!campaign) return null;
+  if (sendNow) await enqueueCampaign(campaign.id);
+  return campaign.id;
 }
 
 async function dispatchConfirmations(): Promise<void> {
@@ -219,25 +302,22 @@ async function dispatchPostVisitFollowUps(): Promise<void> {
     where: {
       status: "COMPLETED",
       postVisitSentAt: null,
+      reviewRequestCampaignId: null,
+      reviewRequestOptInAt: { not: null },
       completedAt: {
-        // Only ask for feedback for visits that completed in the last
-        // 24h; older completions are stale and an unexpected ping
-        // would be jarring.
-        gte: new Date(now - 24 * 60 * 60 * 1000),
-        lte: new Date(now - 60 * 60 * 1000),
+        // A seven-day bounded window lets a temporarily unavailable provider
+        // recover without surprising customers weeks later.
+        gte: new Date(now - 7 * 24 * 60 * 60 * 1000),
+        lte: new Date(now),
       },
     },
     select: { id: true },
     take: 50,
   });
   for (const a of candidates) {
-    const ok = await sendAppointmentMessage(a.id, "post_visit");
-    if (ok) {
-      await prisma.appointment.update({
-        where: { id: a.id },
-        data: { postVisitSentAt: new Date() },
-      });
-    }
+    await queueAppointmentReviewRequest(a.id).catch((error) => {
+      console.error("[appointments] post-visit review queue failed", a.id, error);
+    });
   }
 }
 

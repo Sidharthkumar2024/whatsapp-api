@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NexaFlow — Design Reference</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #16141f; color: #edecf4; font-family: Geist, sans-serif; }
+  a { color: inherit; text-decoration: none; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 64px 24px; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .logo { width: 34px; height: 34px; border-radius: 10px; background: #7dd8a0; color: #16141f; display: flex; align-items: center; justify-content: center; font-family: Newsreader, serif; font-size: 19px; font-weight: 600; }
+  h1 { font-family: Newsreader, serif; font-weight: 500; font-size: 26px; margin: 0; }
+  .sub { color: #9894a8; font-size: 14px; margin: 4px 0 40px 46px; }
+  .group { color: #6b6880; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; margin: 28px 0 10px; }
+  .card { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; background: #1d1a29; border: 1px solid #2c2839; border-radius: 12px; margin-bottom: 10px; transition: border-color .15s, background .15s; }
+  .card:hover { border-color: #7dd8a0; background: #211d30; }
+  .card .name { font-size: 15px; font-weight: 500; }
+  .card .path { color: #6b6880; font-family: 'Geist Mono', monospace; font-size: 12px; }
+  .arrow { color: #7dd8a0; font-size: 16px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <div class="logo">a</div>
+      <h1>NexaFlow</h1>
+    </div>
+    <div class="sub">Design reference — exact copies of the source comps, rendered with their runtime.</div>
+
+    <div class="group">Portals</div>
+    <a class="card" href="./partner-portal.html"><span class="name">Partner Portal</span><span class="path">/designs/partner-portal.html <span class="arrow">→</span></span></a>
+    <a class="card" href="./superadmin.html"><span class="name">SuperAdmin</span><span class="path">/designs/superadmin.html <span class="arrow">→</span></span></a>
+    <a class="card" href="./agent-portal.html"><span class="name">Agent Portal</span><span class="path">/designs/agent-portal.html <span class="arrow">→</span></span></a>
+
+    <div class="group">Other</div>
+    <a class="card" href="./business-panel-reskin.html"><span class="name">Business Panel (reskin)</span><span class="path">/designs/business-panel-reskin.html <span class="arrow">→</span></span></a>
+    <a class="card" href="./start-screens.html"><span class="name">Start Screens</span><span class="path">/designs/start-screens.html <span class="arrow">→</span></span></a>
+  </div>
+</body>
+</html>

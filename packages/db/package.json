@@ -24,10 +24,10 @@
     "studio": "prisma studio --schema prisma/schema.prisma"
   },
   "dependencies": {
-    "@prisma/client": "^5.1.0"
+    "@prisma/client": "^5.1.0",
+    "prisma": "^5.1.0"
   },
   "devDependencies": {
-    "prisma": "^5.1.0",
     "typescript": "^5.2.0",
     "@types/node": "^20.5.0",
     "tsx": "^4.0.0"

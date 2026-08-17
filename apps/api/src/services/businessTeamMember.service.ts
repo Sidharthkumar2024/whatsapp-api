@@ -1,0 +1,361 @@
+import crypto from "node:crypto";
+import { prisma, type Prisma } from "@nexaflow/db";
+import {
+  ApiError,
+  ErrorCodes,
+  UserRole,
+  UserStatus,
+} from "@nexaflow/shared";
+import { invalidateAuthContext } from "../lib/redis";
+import { authService } from "./auth.service";
+import { sendEmail } from "./email.service";
+
+const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
+
+export const BUSINESS_MEMBER_ROLES = [
+  UserRole.TEAM_LEAD,
+  UserRole.AGENT,
+] as const;
+export const BUSINESS_MEMBER_STATUSES = [
+  UserStatus.ACTIVE,
+  UserStatus.SUSPENDED,
+] as const;
+
+const memberSelect = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  status: true,
+  emailVerified: true,
+  lastLoginAt: true,
+  createdAt: true,
+  assignedTeamId: true,
+  assignedTeam: { select: { id: true, name: true } },
+} satisfies Prisma.UserSelect;
+
+type MemberRow = Prisma.UserGetPayload<{ select: typeof memberSelect }>;
+
+export interface BusinessTeamMemberPublic {
+  id: string;
+  email: string;
+  name: string;
+  role: "TEAM_LEAD" | "AGENT";
+  status: string;
+  emailVerifiedAt: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+  assignedTeamId: string | null;
+  assignedTeam: { id: string; name: string } | null;
+}
+
+export interface InvitedBusinessTeamMemberPublic
+  extends BusinessTeamMemberPublic {
+  invitationSent: boolean;
+}
+
+export interface BusinessTeamRoster {
+  members: BusinessTeamMemberPublic[];
+  seats: { used: number; limit: number; unlimited: boolean };
+}
+
+export function toBusinessTeamMemberPublic(
+  row: MemberRow,
+): BusinessTeamMemberPublic {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    role: row.role as "TEAM_LEAD" | "AGENT",
+    status: row.status,
+    emailVerifiedAt: row.emailVerified?.toISOString() ?? null,
+    lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    assignedTeamId: row.assignedTeamId,
+    assignedTeam: row.assignedTeam,
+  };
+}
+
+export function canManageBusinessMember(
+  actorRole: UserRole,
+  targetRole: UserRole,
+): boolean {
+  if (actorRole === UserRole.BUSINESS_ADMIN) {
+    return BUSINESS_MEMBER_ROLES.includes(
+      targetRole as (typeof BUSINESS_MEMBER_ROLES)[number],
+    );
+  }
+  return actorRole === UserRole.TEAM_LEAD && targetRole === UserRole.AGENT;
+}
+
+async function assertTeam(tenantId: string, teamId: string | null | undefined) {
+  if (!teamId) return null;
+  const team = await prisma.team.findFirst({
+    where: { id: teamId, tenantId },
+    select: { id: true, name: true },
+  });
+  if (!team) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Selected team was not found.");
+  }
+  return team;
+}
+
+async function assertAgentSeatAvailable(tenantId: string): Promise<void> {
+  const [tenant, used] = await Promise.all([
+    prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { agentLimit: true },
+    }),
+    prisma.user.count({
+      where: {
+        tenantId,
+        role: UserRole.AGENT,
+        status: {
+          in: [UserStatus.ACTIVE, UserStatus.PENDING_EMAIL_VERIFICATION],
+        },
+      },
+    }),
+  ]);
+  if (!tenant || tenant.agentLimit <= 0 || used < tenant.agentLimit) return;
+  throw new ApiError(
+    ErrorCodes.QUOTA_EXCEEDED,
+    402,
+    `Agent seat limit reached (${used}/${tenant.agentLimit}). Upgrade the plan or suspend an unused seat.`,
+  );
+}
+
+export async function listBusinessTeamMembers(
+  tenantId: string,
+): Promise<BusinessTeamRoster> {
+  const [members, tenant, used] = await Promise.all([
+    prisma.user.findMany({
+      where: { tenantId, role: { in: [...BUSINESS_MEMBER_ROLES] } },
+      orderBy: [{ status: "asc" }, { name: "asc" }],
+      select: memberSelect,
+    }),
+    prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { agentLimit: true },
+    }),
+    prisma.user.count({
+      where: {
+        tenantId,
+        role: UserRole.AGENT,
+        status: {
+          in: [UserStatus.ACTIVE, UserStatus.PENDING_EMAIL_VERIFICATION],
+        },
+      },
+    }),
+  ]);
+  const limit = tenant?.agentLimit ?? 0;
+  return {
+    members: members.map(toBusinessTeamMemberPublic),
+    seats: { used, limit, unlimited: limit <= 0 },
+  };
+}
+
+async function issueInviteToken(userId: string, tenantId: string) {
+  const { raw, hash } = authService.generateUrlSafeToken();
+  await prisma.passwordResetToken.create({
+    data: {
+      userId,
+      tenantId,
+      tokenHash: hash,
+      expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
+    },
+  });
+  return `${WEB_URL}/reset-password?token=${raw}&invite=1`;
+}
+
+async function sendBusinessTeamInvite(args: {
+  tenantId: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  inviteUrl: string;
+}): Promise<void> {
+  const roleLabel = args.role === UserRole.TEAM_LEAD ? "Team Lead" : "Agent";
+  await sendEmail({
+    tenantId: args.tenantId,
+    to: args.email,
+    subject: `You're invited to join the team as ${roleLabel}`,
+    text:
+      `Hi ${args.name},\n\n` +
+      `You've been invited to join the workspace as ${roleLabel}.\n\n` +
+      `Set your password and activate your account (link expires in 48 hours):\n${args.inviteUrl}\n\n` +
+      "If you were not expecting this invitation, you can ignore this email.",
+  });
+}
+
+export interface InviteBusinessMemberInput {
+  email: string;
+  name: string;
+  role: "TEAM_LEAD" | "AGENT";
+  assignedTeamId?: string | null;
+}
+
+export async function inviteBusinessTeamMember(args: {
+  tenantId: string;
+  actorRole: UserRole;
+  input: InviteBusinessMemberInput;
+}): Promise<InvitedBusinessTeamMemberPublic> {
+  const role = args.input.role as UserRole;
+  if (
+    args.actorRole === UserRole.TEAM_LEAD &&
+    role !== UserRole.AGENT
+  ) {
+    throw new ApiError(
+      ErrorCodes.FORBIDDEN,
+      403,
+      "Team leads can invite agents only.",
+    );
+  }
+  await assertTeam(args.tenantId, args.input.assignedTeamId);
+  if (role === UserRole.AGENT) await assertAgentSeatAvailable(args.tenantId);
+
+  const email = args.input.email.trim().toLowerCase();
+  const existing = await prisma.user.findFirst({
+    where: { email },
+    select: { id: true },
+  });
+  if (existing) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "Email is already registered.");
+  }
+
+  const password = await authService.hashPassword(
+    crypto.randomBytes(48).toString("base64url"),
+  );
+  const member = await prisma.user.create({
+    data: {
+      tenantId: args.tenantId,
+      email,
+      name: args.input.name.trim(),
+      password,
+      role,
+      status: UserStatus.PENDING_EMAIL_VERIFICATION,
+      assignedTeamId: args.input.assignedTeamId || null,
+    },
+    select: memberSelect,
+  });
+
+  let invitationSent = false;
+  try {
+    const inviteUrl = await issueInviteToken(member.id, args.tenantId);
+    await sendBusinessTeamInvite({
+      tenantId: args.tenantId,
+      email: member.email,
+      name: member.name,
+      role,
+      inviteUrl,
+    });
+    invitationSent = true;
+  } catch (error) {
+    console.warn(
+      "[team] invitation delivery failed; member can be re-invited:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+
+  return { ...toBusinessTeamMemberPublic(member), invitationSent };
+}
+
+export interface UpdateBusinessMemberInput {
+  name?: string;
+  role?: "TEAM_LEAD" | "AGENT";
+  status?: "ACTIVE" | "SUSPENDED";
+  assignedTeamId?: string | null;
+}
+
+export async function updateBusinessTeamMember(args: {
+  tenantId: string;
+  actorUserId: string;
+  actorRole: UserRole;
+  memberId: string;
+  input: UpdateBusinessMemberInput;
+}): Promise<BusinessTeamMemberPublic> {
+  if (args.memberId === args.actorUserId) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "You cannot change your own role or status here.",
+    );
+  }
+  const member = await prisma.user.findFirst({
+    where: { id: args.memberId, tenantId: args.tenantId },
+    select: memberSelect,
+  });
+  if (
+    !member ||
+    !canManageBusinessMember(args.actorRole, member.role as UserRole)
+  ) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
+  }
+  if (args.actorRole === UserRole.TEAM_LEAD && args.input.role !== undefined) {
+    throw new ApiError(
+      ErrorCodes.FORBIDDEN,
+      403,
+      "Only a business admin can change member roles.",
+    );
+  }
+  if (args.input.assignedTeamId !== undefined) {
+    await assertTeam(args.tenantId, args.input.assignedTeamId);
+  }
+  if (args.input.role === UserRole.AGENT && member.role !== UserRole.AGENT) {
+    await assertAgentSeatAvailable(args.tenantId);
+  }
+  if (
+    member.role === UserRole.AGENT &&
+    member.status === UserStatus.SUSPENDED &&
+    args.input.status === UserStatus.ACTIVE
+  ) {
+    await assertAgentSeatAvailable(args.tenantId);
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: member.id },
+    data: {
+      name: args.input.name?.trim(),
+      role: args.input.role,
+      status: args.input.status,
+      assignedTeamId:
+        args.input.assignedTeamId === undefined
+          ? undefined
+          : args.input.assignedTeamId || null,
+    },
+    select: memberSelect,
+  });
+  await invalidateAuthContext(updated.id);
+  return toBusinessTeamMemberPublic(updated);
+}
+
+export async function resendBusinessTeamInvite(args: {
+  tenantId: string;
+  actorRole: UserRole;
+  memberId: string;
+}): Promise<void> {
+  const member = await prisma.user.findFirst({
+    where: { id: args.memberId, tenantId: args.tenantId },
+    select: memberSelect,
+  });
+  if (
+    !member ||
+    !canManageBusinessMember(args.actorRole, member.role as UserRole)
+  ) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Team member not found.");
+  }
+  if (member.status !== UserStatus.PENDING_EMAIL_VERIFICATION) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Only pending members can be re-invited.",
+    );
+  }
+  const inviteUrl = await issueInviteToken(member.id, args.tenantId);
+  await sendBusinessTeamInvite({
+    tenantId: args.tenantId,
+    email: member.email,
+    name: member.name,
+    role: member.role as UserRole,
+    inviteUrl,
+  });
+}

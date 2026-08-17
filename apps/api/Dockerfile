@@ -51,6 +51,22 @@ RUN cd packages/db && npx tsc
 RUN cd apps/api && npx tsc
 
 # -----------------------------------------------------------------------------
+# prod-deps — API-only production dependency tree
+# -----------------------------------------------------------------------------
+FROM deps AS prod-deps
+WORKDIR /app
+
+# Do not ship the web/mobile workspaces (and their build toolchains/CVEs) in
+# the API runtime image. Prisma remains a production dependency because the
+# entrypoint performs the documented schema safety check before boot.
+RUN rm -rf /app/node_modules /app/apps/*/node_modules /app/packages/*/node_modules \
+  && npm ci --omit=dev --no-audit --no-fund \
+    --workspace=@nexaflow/api \
+    --workspace=@nexaflow/db \
+    --workspace=@nexaflow/shared \
+    --include-workspace-root=false
+
+# -----------------------------------------------------------------------------
 # runtime — slim image with prod deps + compiled dist
 # -----------------------------------------------------------------------------
 FROM node:20-alpine AS runtime
@@ -66,11 +82,16 @@ ENV PORT=3001
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nexaflow
 
-# Copy node_modules from the deps stage (includes generated Prisma client).
-# In a monorepo we copy the whole node_modules tree so workspace symlinks resolve.
-COPY --from=build --chown=nexaflow:nodejs /app/node_modules ./node_modules
+# Copy the focused production tree; Expo, React Native, Next.js, linters and
+# test runners are intentionally absent from the live API image.
+COPY --from=prod-deps --chown=nexaflow:nodejs /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=nexaflow:nodejs /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=build --chown=nexaflow:nodejs /app/package.json ./package.json
-COPY --from=build --chown=nexaflow:nodejs /app/packages ./packages
+COPY --from=build --chown=nexaflow:nodejs /app/packages/db/package.json ./packages/db/package.json
+COPY --from=build --chown=nexaflow:nodejs /app/packages/db/dist ./packages/db/dist
+COPY --from=build --chown=nexaflow:nodejs /app/packages/db/prisma ./packages/db/prisma
+COPY --from=build --chown=nexaflow:nodejs /app/packages/shared/package.json ./packages/shared/package.json
+COPY --from=build --chown=nexaflow:nodejs /app/packages/shared/dist ./packages/shared/dist
 COPY --from=build --chown=nexaflow:nodejs /app/apps/api/src ./apps/api/src
 COPY --from=build --chown=nexaflow:nodejs /app/apps/api/tsconfig.json ./apps/api/tsconfig.json
 COPY --from=build --chown=nexaflow:nodejs /app/apps/api/dist ./apps/api/dist

@@ -107,7 +107,7 @@ export default function AiVisibilityPage() {
   return (
     <DashboardShell user={user} signOut={signOut}>
       <NxPageHeader
-        kicker="Local SEO"
+        kicker="AI discovery"
         title="AI Search Visibility"
         subtitle="Are you named when customers ask AI assistants for the best in your category? Tracked weekly, so you catch AI-search share before competitors do."
       />

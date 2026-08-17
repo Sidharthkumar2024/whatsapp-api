@@ -80,9 +80,11 @@ export function extractRequestMeta(req: Request): {
   ipAddress: string;
   userAgent: string;
 } {
-  const forwarded = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim();
   return {
-    ipAddress: forwarded ?? req.ip ?? req.socket.remoteAddress ?? "unknown",
+    // Do not parse X-Forwarded-For here. Express derives req.ip through the
+    // configured trust-proxy boundary; trusting the raw header would let a
+    // direct client forge audit and login-alert source addresses.
+    ipAddress: req.ip ?? req.socket.remoteAddress ?? "unknown",
     userAgent: (req.headers["user-agent"] as string | undefined) ?? "unknown",
   };
 }

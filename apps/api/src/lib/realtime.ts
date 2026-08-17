@@ -200,3 +200,7 @@ export async function closeRealtime(): Promise<void> {
 export function isRealtimeAttached(): boolean {
   return io !== null;
 }
+
+export function realtimeConnectionCount(): number {
+  return io?.engine.clientsCount ?? 0;
+}

@@ -2,7 +2,7 @@
 
 // ============================================================================
 // Nexa UI kit — the page-level building blocks of the design system
-// (Adgrowly panel style). Complements ModernUI.tsx (stat/action cards,
+// (NexaFlow editorial panel style). Complements ModernUI.tsx (stat/action cards,
 // badges, buttons, alerts, progress) with layout, forms and data display.
 //
 // Rules of the system:

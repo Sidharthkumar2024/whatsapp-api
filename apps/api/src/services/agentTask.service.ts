@@ -70,10 +70,16 @@ function toPublic(row: TaskRow, names: Map<string, string>): TaskPublic {
   };
 }
 
-async function resolveNames(rows: TaskRow[]): Promise<Map<string, string>> {
+async function resolveNames(
+  tenantId: string,
+  rows: TaskRow[],
+): Promise<Map<string, string>> {
   const ids = [...new Set(rows.map((r) => r.assigneeId).filter((x): x is string => Boolean(x)))];
   if (ids.length === 0) return new Map();
-  const users = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  const users = await prisma.user.findMany({
+    where: { tenantId, id: { in: ids } },
+    select: { id: true, name: true },
+  });
   return new Map(users.map((u) => [u.id, u.name ?? ""]));
 }
 
@@ -90,7 +96,7 @@ export async function listTasks(tenantId: string, filter: ListFilter = {}): Prom
     where,
     orderBy: [{ status: "asc" }, { dueAt: "asc" }, { createdAt: "desc" }],
   });
-  const names = await resolveNames(rows);
+  const names = await resolveNames(tenantId, rows);
   return rows.map((r) => toPublic(r, names));
 }
 
@@ -102,9 +108,39 @@ async function findScoped(tenantId: string, id: string): Promise<TaskRow> {
   return row;
 }
 
-export async function getTask(tenantId: string, id: string): Promise<TaskPublic> {
+export async function getTask(
+  tenantId: string,
+  id: string,
+  viewerId?: string,
+): Promise<TaskPublic> {
   const row = await findScoped(tenantId, id);
-  return toPublic(row, await resolveNames([row]));
+  if (viewerId && row.assigneeId !== viewerId) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Task not found.");
+  }
+  return toPublic(row, await resolveNames(tenantId, [row]));
+}
+
+async function assertAssignableMember(
+  tenantId: string,
+  assigneeId: string | null | undefined,
+): Promise<void> {
+  if (!assigneeId) return;
+  const member = await prisma.user.findFirst({
+    where: {
+      id: assigneeId,
+      tenantId,
+      role: { in: ["AGENT", "TEAM_LEAD"] },
+      status: "ACTIVE",
+    },
+    select: { id: true },
+  });
+  if (!member) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Assignee must be an active member of this workspace.",
+    );
+  }
 }
 
 export interface CreateTaskInput {
@@ -118,6 +154,7 @@ export interface CreateTaskInput {
 }
 
 export async function createTask(tenantId: string, input: CreateTaskInput): Promise<TaskPublic> {
+  await assertAssignableMember(tenantId, input.assigneeId);
   const status = normalizeStatus(input.status);
   const row = await prisma.agentTask.create({
     data: {
@@ -132,7 +169,7 @@ export async function createTask(tenantId: string, input: CreateTaskInput): Prom
       createdById: input.createdById || null,
     },
   });
-  return toPublic(row, await resolveNames([row]));
+  return toPublic(row, await resolveNames(tenantId, [row]));
 }
 
 export interface UpdateTaskInput {
@@ -150,6 +187,9 @@ export async function updateTask(
   input: UpdateTaskInput,
 ): Promise<TaskPublic> {
   await findScoped(tenantId, id);
+  if (input.assigneeId !== undefined) {
+    await assertAssignableMember(tenantId, input.assigneeId);
+  }
   const data: Record<string, unknown> = {};
   if (input.title !== undefined) data.title = input.title.trim();
   if (input.description !== undefined) data.description = input.description?.trim() || null;
@@ -162,17 +202,25 @@ export async function updateTask(
     data.completedAt = completedAtFor(status, new Date());
   }
   const row = await prisma.agentTask.update({ where: { id }, data });
-  return toPublic(row, await resolveNames([row]));
+  return toPublic(row, await resolveNames(tenantId, [row]));
 }
 
-export async function setStatus(tenantId: string, id: string, status: string): Promise<TaskPublic> {
-  await findScoped(tenantId, id);
+export async function setStatus(
+  tenantId: string,
+  id: string,
+  status: string,
+  viewerId?: string,
+): Promise<TaskPublic> {
+  const existing = await findScoped(tenantId, id);
+  if (viewerId && existing.assigneeId !== viewerId) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Task not found.");
+  }
   const norm = normalizeStatus(status);
   const row = await prisma.agentTask.update({
     where: { id },
     data: { status: norm, completedAt: completedAtFor(norm, new Date()) },
   });
-  return toPublic(row, await resolveNames([row]));
+  return toPublic(row, await resolveNames(tenantId, [row]));
 }
 
 export async function deleteTask(tenantId: string, id: string): Promise<void> {

@@ -8,7 +8,7 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // Nexa design system primary (indigo/violet, Adgrowly panel style).
+        // NexaFlow design-system primary.
         // Driven by CSS variables so white-label partners can re-theme at
         // runtime by overriding --nx-primary-* (see globals.css :root).
         primary: {

@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { permanentRedirect } from "next/navigation";
 
-export default function GmbAdminIndexPage() {
-  redirect("/gmb-admin/api-key");
+export default function RetiredProductRedirectPage() {
+  permanentRedirect("/tenants");
 }

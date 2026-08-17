@@ -35,6 +35,10 @@ function billingEnabled(): boolean {
   return (process.env.WALLET_BILLING_ENABLED ?? "false").toLowerCase() === "true";
 }
 
+export function isWalletBillingEnabled(): boolean {
+  return billingEnabled();
+}
+
 export function getMessageCostCredits(): number {
   const raw = Number(process.env.WHATSAPP_MESSAGE_COST_CREDITS ?? "1");
   return Number.isFinite(raw) && raw > 0 ? Math.ceil(raw) : 1;
@@ -54,6 +58,11 @@ export async function resolveMessageCostCredits(): Promise<number> {
     console.warn("[billing] credit-rule lookup failed; using env/default message cost:", (err as Error).message);
   }
   return getMessageCostCredits();
+}
+
+/** Paid operational notifications are never free, even if normal sends are promotional. */
+export async function resolvePaidNotificationCostCredits(): Promise<number> {
+  return Math.max(1, await resolveMessageCostCredits());
 }
 
 function aiFeatureCostEnvKey(feature?: string): string | null {
@@ -201,6 +210,75 @@ export async function debitMessage(
 }
 
 /**
+ * Atomically reserves one paid-notification charge before the provider call.
+ * Unlike the legacy afford-check-then-send path, this serializable wallet
+ * mutation prevents concurrent sends from all passing the same stale balance.
+ * The deterministic delivery id makes retries idempotent. Call
+ * releasePaidNotification when Meta rejects the provider call or later reports
+ * a terminal delivery failure.
+ */
+export async function reservePaidNotification(
+  tenantId: string,
+  deliveryId: string,
+  opts: { actorUserId?: string | null; reason?: string } = {},
+) {
+  if (!billingEnabled()) {
+    throw new ApiError(
+      ErrorCodes.FORBIDDEN,
+      503,
+      "Wallet billing must be enabled for paid WhatsApp notifications.",
+    );
+  }
+  if (!deliveryId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Notification delivery id is required.");
+  }
+  return adjustWalletIdempotent({
+    tenantId,
+    actorUserId: opts.actorUserId ?? null,
+    type: WalletTransactionType.MESSAGE_DEBIT,
+    walletType: WalletType.WHATSAPP_USAGE,
+    direction: WalletTransactionDirection.DEBIT,
+    amountCredits: await resolvePaidNotificationCostCredits(),
+    reason: opts.reason ?? "Paid WhatsApp notification credit reservation",
+    referenceType: "NotificationReservation",
+    referenceId: deliveryId,
+  });
+}
+
+/** Exact, idempotent release of a notification reservation. */
+export async function releasePaidNotification(
+  tenantId: string,
+  deliveryId: string,
+  reason = "Paid WhatsApp notification credit returned",
+): Promise<void> {
+  if (!billingEnabled() || !deliveryId) return;
+  try {
+    const originalDebit = await prisma.walletTransaction.findFirst({
+      where: {
+        tenantId,
+        referenceType: "NotificationReservation",
+        referenceId: deliveryId,
+      },
+      select: { amountCredits: true },
+    });
+    if (!originalDebit) return;
+    await adjustWalletIdempotent({
+      tenantId,
+      actorUserId: null,
+      type: WalletTransactionType.CREDIT_REVERSAL,
+      walletType: WalletType.WHATSAPP_USAGE,
+      direction: WalletTransactionDirection.CREDIT,
+      amountCredits: originalDebit.amountCredits,
+      reason,
+      referenceType: "NotificationCompensation",
+      referenceId: deliveryId,
+    });
+  } catch (err) {
+    console.error("[billing] releasePaidNotification failed:", err);
+  }
+}
+
+/**
  * Compensating credit for a message that was accepted (and debited) but
  * later hard-fails delivery per Meta's own status webhook — the tenant
  * paid for a send that never reached the recipient. Idempotent per
@@ -217,7 +295,7 @@ export async function debitMessage(
 export async function compensateFailedMessage(
   tenantId: string,
   metaMessageId: string,
-  opts: { reason?: string } = {},
+  opts: { reason?: string; referenceType?: string } = {},
 ): Promise<void> {
   if (!billingEnabled()) return;
   if (!metaMessageId) return;
@@ -237,7 +315,7 @@ export async function compensateFailedMessage(
       direction: WalletTransactionDirection.CREDIT,
       amountCredits: originalDebit.amountCredits,
       reason: opts.reason ?? "Compensating credit: message failed delivery after acceptance",
-      referenceType: "MessageCompensation",
+      referenceType: opts.referenceType ?? "MessageCompensation",
       referenceId: metaMessageId,
     });
   } catch (err) {

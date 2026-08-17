@@ -3,9 +3,10 @@
 // Agent Tasks — internal to-do board for support agents. Managers create/assign;
 // agents progress status. Reuses /api/v1/agent-performance for the assignee list.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { AgentShell } from "../../src/components/AgentShell";
 import { api, ApiClientError } from "../../src/lib/api";
 
 const STATUSES = ["TODO", "IN_PROGRESS", "DONE"];
@@ -32,8 +33,8 @@ interface Task {
   dueAt: string | null;
 }
 interface Agent {
-  agentId: string;
-  agentName: string;
+  id: string;
+  name: string;
 }
 
 export default function AgentTasksPage() {
@@ -56,7 +57,7 @@ export default function AgentTasksPage() {
   const [priority, setPriority] = useState("MEDIUM");
   const [dueAt, setDueAt] = useState("");
 
-  async function loadTasks() {
+  const loadTasks = useCallback(async () => {
     try {
       setErr(null);
       const q = filter === "ALL" ? "" : `?status=${filter}`;
@@ -64,15 +65,15 @@ export default function AgentTasksPage() {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load tasks.");
     }
-  }
+  }, [filter]);
   useEffect(() => {
     if (user) void loadTasks();
-  }, [user, filter]);
+  }, [loadTasks, user]);
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.role === "AGENT") return;
     api
-      .get<{ rows: Agent[] }>("/api/v1/agent-performance?sinceDays=30")
-      .then((s) => setAgents(s.rows ?? []))
+      .get<{ members: Agent[] }>("/api/v1/teams/members")
+      .then((s) => setAgents(s.members ?? []))
       .catch(() => setAgents([]));
   }, [user]);
 
@@ -127,8 +128,8 @@ export default function AgentTasksPage() {
 
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
-  return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+  const content = (
+    <>
       <header className="mb-6">
         <h1 className="text-2xl font-semibold text-slate-950">Agent Tasks</h1>
         <p className="text-sm text-slate-500">Assign and track internal to-dos for your support team.</p>
@@ -162,8 +163,8 @@ export default function AgentTasksPage() {
             >
               <option value="">Unassigned</option>
               {agents.map((a) => (
-                <option key={a.agentId} value={a.agentId}>
-                  {a.agentName}
+                <option key={a.id} value={a.id}>
+                  {a.name}
                 </option>
               ))}
             </select>
@@ -251,6 +252,16 @@ export default function AgentTasksPage() {
           <div className="p-8 text-center text-sm text-slate-400">No tasks here.</div>
         )}
       </div>
+    </>
+  );
+
+  return user.role === "AGENT" ? (
+    <AgentShell user={user} features={features} signOut={signOut}>
+      {content}
+    </AgentShell>
+  ) : (
+    <DashboardShell user={user} features={features} signOut={signOut}>
+      {content}
     </DashboardShell>
   );
 }

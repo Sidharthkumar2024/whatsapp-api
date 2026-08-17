@@ -3,22 +3,15 @@ const path = require("path");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  swcMinify: true,
-  // Lint runs in a separate `npm run lint` step (turbo's lint task). The
-  // production build shouldn't gate on it — externally-edited pages have
-  // been failing the build for missing-rule-definition errors unrelated
-  // to whatever's actually changing. Keep `next lint` available; just
-  // don't block builds with it.
-  eslint: { ignoreDuringBuilds: true },
+  // Next 16 no longer runs ESLint as part of `next build`; lint remains a
+  // separate repository verification step.
   // Emit a self-contained runtime bundle under .next/standalone for the
   // production Docker image. Slashes the runtime layer from ~500MB to ~150MB
   // by skipping node_modules and dev deps.
   output: "standalone",
   // The Dockerfile copies the build context relative to the monorepo root;
   // tell Next where the workspace root lives so it traces correctly.
-  experimental: {
-    outputFileTracingRoot: path.join(__dirname, "../../"),
-  },
+  outputFileTracingRoot: path.join(__dirname, "../../"),
   transpilePackages: ["@nexaflow/shared", "@nexaflow/ui"],
   webpack: (config) => {
     config.resolve = config.resolve || {};
@@ -32,7 +25,16 @@ const nextConfig = {
   // marketing root is stable enough to edge-cache with revalidation;
   // public image/text files cache for an hour. Auth-gated dashboard
   // pages intentionally stay uncached (no header → Next default).
+  //
+  // Production only: in `next dev`, chunk filenames under /_next/static are
+  // STABLE (not content-hashed), so `immutable` makes the browser pin a stale
+  // page.js for a year — surviving server restarts and `.next` wipes. That
+  // turns any transient compile error into a permanently broken route until a
+  // manual cache bust. Skip these headers in dev; they only matter behind a CDN.
   async headers() {
+    if (process.env.NODE_ENV !== "production") {
+      return [];
+    }
     return [
       {
         source: "/_next/static/:path*",

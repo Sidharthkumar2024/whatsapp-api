@@ -2,7 +2,7 @@
 
 // AI Receptionist (Phase B differentiator). One switch that turns the
 // WhatsApp number into an "AI employee": answers inbound, books
-// appointments, collects payment, and asks for a Google review after the
+// appointments, collects payment, and asks for a review after the
 // visit. Each capability already exists — this page orchestrates them.
 
 import { useEffect, useState } from "react";
@@ -46,8 +46,8 @@ const CAPABILITIES = [
   {
     key: "reviewRequest" as const,
     icon: Star,
-    title: "Ask for a Google review",
-    desc: "After the visit, request a review with your Google review link.",
+    title: "Ask for a review",
+    desc: "After the visit, request feedback using your preferred review destination.",
   },
 ];
 
@@ -194,10 +194,10 @@ export default function AiReceptionistPage() {
                       onBlur={(e) => void save({ reviewDelayHours: Number(e.target.value) })}
                     />
                   </NxField>
-                  <NxField label="Google review link" hint="From your Google Business Profile.">
+                  <NxField label="Review destination URL" hint="The public page where customers should leave feedback.">
                     <NxInput
                       type="url"
-                      placeholder="https://g.page/r/…/review"
+                      placeholder="https://example.com/review"
                       defaultValue={config.reviewLink ?? ""}
                       onBlur={(e) => void save({ reviewLink: e.target.value || null })}
                     />
@@ -226,7 +226,7 @@ export default function AiReceptionistPage() {
               <li className="flex gap-2"><span className="font-bold text-primary-600">2.</span> The AI agent answers, using your knowledge base.</li>
               <li className="flex gap-2"><span className="font-bold text-primary-600">3.</span> If they want to book, it schedules an appointment.</li>
               <li className="flex gap-2"><span className="font-bold text-primary-600">4.</span> It sends a payment link to confirm.</li>
-              <li className="flex gap-2"><span className="font-bold text-primary-600">5.</span> After the visit, it asks for a Google review.</li>
+              <li className="flex gap-2"><span className="font-bold text-primary-600">5.</span> After the visit, it asks for a review.</li>
             </ol>
             <p className="mt-4 rounded-xl bg-primary-50 p-3 text-xs text-primary-700">
               Every step runs on capabilities you already have — one switch turns them into an AI employee.

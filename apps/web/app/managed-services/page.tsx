@@ -1,6 +1,6 @@
 "use client";
 
-// AdGrowly — Managed Services (planning: agency service packages). SUPER_ADMIN
+// NexaFlow — Managed Services (planning: agency service packages). SUPER_ADMIN
 // curates the package catalog and runs customer engagements through their
 // status lifecycle. Backed by module 9: /api/v1/admin/managed-services.
 

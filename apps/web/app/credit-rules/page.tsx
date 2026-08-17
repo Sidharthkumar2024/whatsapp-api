@@ -1,6 +1,6 @@
 "use client";
 
-// AdGrowly — Credit Engine (planning PDF §4). SUPER_ADMIN sets the credit cost
+// NexaFlow — Credit Engine (planning PDF §4). SUPER_ADMIN sets the credit cost
 // of each AI/usage action; the app prices actions from active rules. Backed by
 // module 13: /api/v1/admin/credit-rules (+ /actions, /cost-map).
 

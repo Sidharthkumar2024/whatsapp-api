@@ -241,10 +241,10 @@ export const fallbackPlans = [
 ];
 
 export const proofPoints = [
-  { value: "5", label: "Portals planned for launch" },
-  { value: "70+", label: "Web routes already built" },
-  { value: "24/7", label: "Automation and worker-first architecture" },
-  { value: "Tenant-safe", label: "RBAC, feature flags, audit logs" },
+  { value: "Official", label: "Meta Cloud API onboarding" },
+  { value: "Real-time", label: "Inbox and delivery events" },
+  { value: "Role-based", label: "Admin, business, partner, agent" },
+  { value: "Audited", label: "Tenant-scoped operations" },
 ];
 
 export const platformSignals = [

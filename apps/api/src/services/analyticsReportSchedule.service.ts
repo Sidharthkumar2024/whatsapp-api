@@ -15,6 +15,7 @@ import {
 import { analyticsSummaryToPdf } from "./analyticsPdf.service";
 import { getPlatformSummary, getTenantSummary } from "./analyticsSummary.service";
 import { sendEmail } from "./email.service";
+import { notifyTenantReportReady } from "./whatsappNotification.service";
 import {
   getAnalyticsReportQueue,
   getQueueConnection,
@@ -209,7 +210,7 @@ async function sendReportSchedule(schedule: AnalyticsReportSchedule) {
       attachments: [attachment],
     });
 
-    return prisma.analyticsReportSchedule.update({
+    const updated = await prisma.analyticsReportSchedule.update({
       where: { id: schedule.id },
       data: {
         lastRunAt: now,
@@ -219,6 +220,18 @@ async function sendReportSchedule(schedule: AnalyticsReportSchedule) {
         nextRunAt: computeNextAnalyticsReportRunAt(schedule.frequency, now),
       },
     });
+    if (schedule.tenantId && schedule.format === AnalyticsReportFormat.PDF) {
+      await notifyTenantReportReady({
+        tenantId: schedule.tenantId,
+        scheduleId: schedule.id,
+        frequency: schedule.frequency,
+        format: schedule.format,
+        runId: now.toISOString(),
+      }).catch((error) =>
+        console.warn("[analytics-reports] WhatsApp notification failed:", error),
+      );
+    }
+    return updated;
   } catch (error) {
     await prisma.analyticsReportSchedule.update({
       where: { id: schedule.id },

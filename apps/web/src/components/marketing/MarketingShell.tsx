@@ -10,13 +10,13 @@ const navItems = [
 
 export function MarketingHeader() {
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-30 border-b border-[#dcd7ca] bg-[#f7f5ee]/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <Link href="/" className="flex items-center gap-3" aria-label="NexaFlow AI home">
-          <span className="flex h-9 w-9 items-center justify-center rounded-md bg-emerald-500 text-sm font-bold text-white shadow-sm">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#174b33] text-sm font-bold text-white shadow-sm">
             N
           </span>
-          <span className="text-base font-semibold tracking-tight text-slate-950">
+          <span className="text-base font-semibold tracking-tight text-[#11261a]">
             NexaFlow AI
           </span>
         </Link>
@@ -36,7 +36,7 @@ export function MarketingHeader() {
           </Link>
           <Link
             href="/signup"
-            className="inline-flex items-center gap-2 rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
+            className="inline-flex items-center gap-2 rounded-full bg-[#174b33] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#0f3826]"
           >
             Get started
             <ArrowRight className="h-4 w-4" />
@@ -110,7 +110,7 @@ export function MarketingFooter() {
 
 export function MarketingPageShell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="min-h-full bg-white text-slate-950">
+    <main className="min-h-full bg-[#f7f5ee] text-slate-950">
       <MarketingHeader />
       {children}
       <MarketingFooter />

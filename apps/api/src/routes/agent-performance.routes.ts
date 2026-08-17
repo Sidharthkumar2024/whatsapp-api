@@ -6,11 +6,40 @@
 
 import { Router, Response, NextFunction } from "express";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
-import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { getAgentPerformance } from "../services/agentPerformance.service";
+import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
+import {
+  getAgentPerformance,
+  getAgentSelfPerformance,
+} from "../services/agentPerformance.service";
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, requireTenantScope);
+
+router.get(
+  "/me",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      if (req.userRole !== "AGENT" && req.userRole !== "TEAM_LEAD") {
+        throw new ApiError(
+          ErrorCodes.FORBIDDEN,
+          403,
+          "Only agents and team leads can view personal performance.",
+        );
+      }
+      const summary = await getAgentSelfPerformance({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        sinceDays:
+          typeof req.query.sinceDays === "string"
+            ? Number.parseInt(req.query.sinceDays, 10)
+            : undefined,
+      });
+      res.json({ success: true, data: summary });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.get(
   "/",

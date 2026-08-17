@@ -13,6 +13,7 @@
 // ============================================================================
 
 import { prismaRead } from "@nexaflow/db";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 export interface AgentPerformanceRow {
   agentId: string;
@@ -35,6 +36,20 @@ export interface AgentPerformanceSummary {
   totalHandledInWindow: number;
   totalSlaBreaches: number;
   rows: AgentPerformanceRow[];
+}
+
+export interface AgentSelfPerformanceSummary {
+  windowDays: number;
+  windowStartIso: string;
+  openConversations: number;
+  handledInWindow: number;
+  resolvedInWindow: number;
+  avgFirstResponseSeconds: number | null;
+  slaBreaches: number;
+  csatAverage: number | null;
+  csatResponses: number;
+  appointmentsToday: number;
+  upcomingAppointments: number;
 }
 
 interface AgentInput {
@@ -78,8 +93,7 @@ export function summarizeAgentRows(
       agentEmail: a.email,
       openConversationCount: stat?.openConversationCount ?? 0,
       handledInWindow: stat?.handledInWindow ?? 0,
-      avgFirstResponseSeconds:
-        samples > 0 ? Math.round(sum / samples) : null,
+      avgFirstResponseSeconds: samples > 0 ? Math.round(sum / samples) : null,
       slaBreachedCount: stat?.slaBreachedCount ?? 0,
     };
   });
@@ -217,5 +231,120 @@ export async function getAgentPerformance(args: {
     totalHandledInWindow: rows.reduce((acc, r) => acc + r.handledInWindow, 0),
     totalSlaBreaches: rows.reduce((acc, r) => acc + r.slaBreachedCount, 0),
     rows,
+  };
+}
+
+/** Personal metrics only; every query is pinned to the authenticated user. */
+export async function getAgentSelfPerformance(args: {
+  tenantId: string;
+  userId: string;
+  sinceDays?: number;
+}): Promise<AgentSelfPerformanceSummary> {
+  const { windowDays, windowStart } = resolveWindow(args.sinceDays);
+  const user = await prismaRead.user.findFirst({
+    where: {
+      id: args.userId,
+      tenantId: args.tenantId,
+      status: "ACTIVE",
+      role: { in: ["AGENT", "TEAM_LEAD"] },
+    },
+    select: { id: true, name: true },
+  });
+  if (!user) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Agent profile not found.");
+  }
+
+  const now = new Date();
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const todayEnd = new Date(todayStart);
+  todayEnd.setDate(todayEnd.getDate() + 1);
+  const upcomingEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  const [
+    openConversations,
+    windowRows,
+    csatRows,
+    appointmentsToday,
+    upcomingAppointments,
+  ] = await Promise.all([
+    prismaRead.conversation.count({
+      where: { tenantId: args.tenantId, agentId: user.id, isActive: true },
+    }),
+    prismaRead.conversation.findMany({
+      where: {
+        tenantId: args.tenantId,
+        agentId: user.id,
+        OR: [
+          { createdAt: { gte: windowStart } },
+          { updatedAt: { gte: windowStart } },
+        ],
+      },
+      select: {
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+        firstResponseSeconds: true,
+        slaBreachedAt: true,
+      },
+    }),
+    prismaRead.csatResponse.findMany({
+      where: {
+        tenantId: args.tenantId,
+        createdAt: { gte: windowStart },
+        OR: [{ agentId: user.id }, { agentId: null, agentName: user.name }],
+      },
+      select: { rating: true },
+    }),
+    prismaRead.appointment.count({
+      where: {
+        tenantId: args.tenantId,
+        assignedAgentId: user.id,
+        scheduledAt: { gte: todayStart, lt: todayEnd },
+        status: { in: ["PENDING", "CONFIRMED"] },
+      },
+    }),
+    prismaRead.appointment.count({
+      where: {
+        tenantId: args.tenantId,
+        assignedAgentId: user.id,
+        scheduledAt: { gte: now, lte: upcomingEnd },
+        status: { in: ["PENDING", "CONFIRMED"] },
+      },
+    }),
+  ]);
+
+  const responseSamples = windowRows.flatMap((row) =>
+    typeof row.firstResponseSeconds === "number"
+      ? [row.firstResponseSeconds]
+      : [],
+  );
+  const csatAverage = csatRows.length
+    ? Math.round(
+        (csatRows.reduce((sum, row) => sum + row.rating, 0) / csatRows.length) *
+          10,
+      ) / 10
+    : null;
+
+  return {
+    windowDays,
+    windowStartIso: windowStart.toISOString(),
+    openConversations,
+    handledInWindow: windowRows.filter((row) => row.createdAt >= windowStart)
+      .length,
+    resolvedInWindow: windowRows.filter(
+      (row) => !row.isActive && row.updatedAt >= windowStart,
+    ).length,
+    avgFirstResponseSeconds: responseSamples.length
+      ? Math.round(
+          responseSamples.reduce((sum, seconds) => sum + seconds, 0) /
+            responseSamples.length,
+        )
+      : null,
+    slaBreaches: windowRows.filter((row) => row.slaBreachedAt !== null).length,
+    csatAverage,
+    csatResponses: csatRows.length,
+    appointmentsToday,
+    upcomingAppointments,
   };
 }

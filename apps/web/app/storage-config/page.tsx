@@ -114,8 +114,9 @@ export default function StorageConfigPage() {
             )}
           </div>
           <p className="mt-1 max-w-xl text-sm text-slate-500">
-            The public bucket used to host branded Google Business Profile post images. Works with AWS S3 or any
-            S3-compatible provider (Cloudflare R2, Backblaze B2). When disabled, the app falls back to environment vars.
+            The public bucket used for WhatsApp media, campaign assets, exports, and branded portal files. Works with
+            AWS S3 or any S3-compatible provider (Cloudflare R2, Backblaze B2). When disabled, the app falls back to
+            environment vars.
           </p>
         </div>
         <p className="max-w-xs text-sm text-slate-400">The secret key is encrypted at rest and never shown again — leave it blank to keep the stored one.</p>

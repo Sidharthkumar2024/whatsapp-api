@@ -62,7 +62,9 @@ describe("aiAgentTool.dispatchAgentTool", () => {
       { tool: "CREATE_LEAD", arguments: {} },
     );
     expect(out.ok).toBe(false);
-    expect(out.ok === false && out.error).toMatch(/not in the agent's allowlist/);
+    expect(out.ok === false && out.error).toMatch(
+      /not in the agent's allowlist/,
+    );
     expect(mocks.leadCreate).not.toHaveBeenCalled();
   });
 
@@ -183,9 +185,9 @@ describe("aiAgentTool.dispatchAgentTool", () => {
       },
     });
     expect(out.ok).toBe(true);
-    expect(mocks.appointmentCreate.mock.calls[0][0].data.scheduledAt).toBeInstanceOf(
-      Date,
-    );
+    expect(
+      mocks.appointmentCreate.mock.calls[0][0].data.scheduledAt,
+    ).toBeInstanceOf(Date);
     expect(mocks.appointmentCreate.mock.calls[0][0].data.source).toBe(
       "WHATSAPP_FLOW",
     );
@@ -212,7 +214,7 @@ describe("aiAgentTool.dispatchAgentTool", () => {
     expect(out.ok).toBe(true);
     expect(out.ok === true && out.result.assignedAgentId).toBe("user_42");
     expect(mocks.conversationUpdate).toHaveBeenCalledWith({
-      where: { id: "conv_1" },
+      where: { id: "conv_1", tenantId: "tenant_1" },
       data: { agentId: "user_42" },
     });
   });
@@ -268,7 +270,15 @@ describe("aiAgentTool.dispatchAgentTool", () => {
       note: null,
       paymentRef: null,
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
-      items: [{ id: "i1", productId: null, title: "Widget", unitPrice: 100, quantity: 1 }],
+      items: [
+        {
+          id: "i1",
+          productId: null,
+          title: "Widget",
+          unitPrice: 100,
+          quantity: 1,
+        },
+      ],
     });
     const out = await dispatchAgentTool(baseCtx, {
       tool: "LOOKUP_ORDER",
@@ -278,7 +288,9 @@ describe("aiAgentTool.dispatchAgentTool", () => {
     expect(out.ok === true && out.result.found).toBe(true);
     expect(out.ok === true && out.result.orderId).toBe("order_1");
     expect(mocks.orderFindFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "order_1", tenantId: "tenant_1" } }),
+      expect.objectContaining({
+        where: { id: "order_1", tenantId: "tenant_1" },
+      }),
     );
   });
 

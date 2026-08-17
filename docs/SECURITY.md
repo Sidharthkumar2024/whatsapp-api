@@ -16,13 +16,20 @@ enforcement story. Update it the same PR you change behaviour.
 | **Provider credential theft** | `ProviderRoute.config` / `fallbackConfig` (BSP API keys) in DB | Same envelope encryption as WABA token (ADR-019); reads return a redacted preview (masked values) only — SuperAdmin never sees, and audit logs never record, the raw secret (ADR-049) |
 | **Refresh-token replay** | Stolen refresh JWT | Per-token `jti` in Redis; logout blacklists; rotation on refresh |
 | **Unsigned outbound webhook** | Tenant's external server can't verify origin | HMAC-SHA256 with per-subscription secret, header `X-NexaFlow-Signature` |
-| **Spoofed Meta webhook** | Anyone hitting `/webhooks/whatsapp` | `WHATSAPP_WEBHOOK_TOKEN` on GET handshake; HMAC-SHA256 of raw body against `X-Hub-Signature-256` on POST; fails closed in production without a real `META_APP_SECRET` (ADR-014) |
+| **Spoofed Meta webhook** | Anyone hitting `/webhooks/whatsapp` | DB-managed or env-bootstrap verification token on GET; HMAC-SHA256 of raw body against `X-Hub-Signature-256` on POST; fails closed in production without a real Meta app secret (ADR-014/051) |
+| **Review-request abuse** | Bulk uploads to the central platform sender | Explicit opt-in attestation; E.164 validation/deduplication; 25k batch cap; tenant campaign quota; approved-template allowlist; opt-out, compliance, wallet and throttle gates |
+| **Permanent suppression from transient failure** | Provider/auth outage incorrectly marks a good recipient invalid | Only final Meta error `131026` flips `Contact.whatsappReachable=false`; all other failures remain retryable/report-only |
+| **Webhook verification token disclosure** | Admin read response or audit JSON leaks a reusable Meta verification secret | New values are envelope-encrypted, write-only in the admin API, omitted from audit field names, and legacy plaintext is read only as a transition fallback |
 | **Quota / wallet bypass** | Direct send call paths skipping the throttle gate | All send paths route through `assertCanSend` → adapter → `recordSend`; reviewed PR-by-PR |
 | **Hostile flow** | Tenant configures WEBHOOK node to scan internal network | `ssrfGuard.ts` (T-011) blocks private/RFC1918, localhost, and cloud-metadata hosts with a DNS-verify + timeout; shared with KB-ingest URLs |
 | **Brute force on login** | Public `/auth/login` | Global rate limit + per-account throttle (5 fails / 15 min, email sha256-hashed as the Redis key, checked before bcrypt so lockout can't burn CPU) — T-091 |
+| **Operational-notification credit manipulation** | Login/reply/report WhatsApp alerts and replayed Meta callbacks | Per-user event idempotency key; serializable pre-send wallet reservation; exact, separately-keyed compensation on immediate rejection or final failure; tests cover replay/concurrent credit paths |
+| **Monitoring-cardinality attack** | Attacker repeatedly trips a public limiter to grow telemetry storage | Rate-limit evidence is aggregated by hashed IP + normalized route + five-minute bucket; no raw request body or per-request row is retained |
 | **Custom-domain takeover** | Tenant uploads a domain they don't own | DNS verification (CNAME + TXT) is gating; domain not served until `LIVE` |
 | **Opt-out violation** | Code path that sends without checking `Contact.optedOut` | Check in `sendWhatsAppText`/`sendWhatsAppTemplate`; STOP keyword handler closes the loop |
 | **AI prompt injection** | User-supplied text in templates / conversations | Validate LLM output with Zod; never let LLM output execute code or escape its tool surface |
+| **Peer schedule/performance exposure** | Agent supplies another user's id or appointment filter | Agent reads and mutations are pinned to JWT `tenantId + userId`; self-performance accepts no agent id; managers use an audited separate surface |
+| **Stale agent routing** | Closed browser remains assignable forever | Optional live presence is a Redis TTL; configured profiles fail closed on stale heartbeat, while durable availability/shift/leave/capacity policy remains in PostgreSQL |
 
 ---
 
@@ -67,13 +74,31 @@ When the Partner Portal ships, partner staff get their own role split
 (Partner Owner / Admin / Staff) per blueprint §12. Until then, partners use
 `WHITE_LABEL_ADMIN`.
 
+### Workforce and appointment boundaries
+
+- `WORKFORCE_MANAGE` is granted only to `BUSINESS_ADMIN` and `TEAM_LEAD`.
+  Business admins can manage agents and team leads; team leads can manage and
+  assign agents only. Workforce policy mutations write `AuditLog` rows.
+- Agent heartbeat is ephemeral and unaudited by design; it only refreshes a
+  tenant-and-user-namespaced Redis key and never changes durable policy.
+- Agent appointment lists always overwrite any caller-supplied assignee with
+  the authenticated `userId`. The agent status endpoint requires the same
+  tenant, the same assigned agent, and refuses to reopen terminal states.
+- Manager assignment validates active status, allowed target role, and tenant
+  before writing. Appointment updates and AI/flow conversation assignments use
+  tenant-scoped unique writes as defense in depth.
+
 ---
 
 ## Secrets
 
 - **Never** commit `.env` or any file containing real tokens.
 - `.env.example` carries safe placeholders; new env vars go here in the same PR.
-- WABA tokens, Anthropic keys, payment-provider keys, webhook signing secrets, and JWT secrets are loaded from env at boot.
+- Tenant WABA tokens and provider-route credentials are encrypted at rest. The
+  platform Meta app secret and central review-sender token can be written from
+  SuperAdmin Platform Settings, are encrypted at rest, and are never returned;
+  env values remain bootstrap fallbacks where supported. Anthropic,
+  payment-provider, webhook-signing, and JWT bootstrap secrets remain env-owned.
 - Logs **must not** include tokens. The audit JSON column captures `oldValues` / `newValues`; redact secrets at the call site.
 - Envelope-encrypted columns are shipped for `Tenant.wabaAccessToken` (T-094) and `ProviderRoute.config`/`fallbackConfig` (ADR-019/049), all via the shared `tokenCrypto` module (`v1:` version prefix for a future KMS swap). Future: a managed secrets backend (AWS / Doppler / 1Password) to hold the KEK instead of `TENANT_TOKEN_ENCRYPTION_KEY` in env.
 
@@ -84,14 +109,18 @@ When the Partner Portal ships, partner staff get their own role split
 - Passwords are bcrypt-hashed with cost 12. We will not store them in any other form.
 - Reset / verify tokens are random 32-byte URL-safe strings; only their SHA-256 is stored.
 - Token TTLs: access 15min, refresh 7d, email-verify 24h, password-reset 30min.
-- Account-takeover attempts that fail password check **log to `AuditLog`** with the IP + UA. The brute-force throttle is the global rate-limiter today (300/15min/IP). Per-account lockout is on the roadmap.
+- Account-takeover attempts that fail password check **log to `AuditLog`** with
+  the trusted client IP + UA. Redis also enforces a per-account throttle (five
+  failures in 15 minutes) before bcrypt work; the email address is SHA-256
+  hashed in the limiter key and successful login clears the counter.
 
 ---
 
 ## Webhook security
 
 ### Inbound (Meta → us)
-- GET verification handshake honors `WHATSAPP_WEBHOOK_TOKEN`.
+- GET verification handshake honors the SuperAdmin-managed webhook token, with
+  `WHATSAPP_WEBHOOK_TOKEN` as the bootstrap fallback.
 - POST verification: `X-Hub-Signature-256` is HMAC-SHA256 over the raw request body, compared with `crypto.timingSafeEqual`. Without a real `META_APP_SECRET`, the verifier returns `true` in dev and **fails closed in production** (ADR-014).
 - Idempotent on the provider message id: `Message.metaMessageId` is unique. `services/whatsappWebhook.service.ts:hasProcessedMetaMessage` short-circuits before any side effect (contact upsert, flow trigger, outbound webhook emit). The create itself is wrapped in `createInboundMessageOnce` — a P2002 race returns `null` rather than retrying.
 - Handlers respond `200 EVENT_RECEIVED` immediately and process async. A bad signature returns `403 Forbidden` before any work.
@@ -109,8 +138,56 @@ When the Partner Portal ships, partner staff get their own role split
 - Outbound sends respect `Contact.optedOut`. A missed check is a P0 compliance bug.
 - `STOP`, `UNSUBSCRIBE`, `CANCEL`, `STOP ALL` (exact, case-insensitive, trimmed) flip `optedOut=true` + stamp `optedOutAt` + deactivate the conversation.
 - The send throttle enforces per-second/provider smoothing; wallet/rate rules and Meta quality controls govern WhatsApp volume.
-- Templates submitted to Meta stay in `DRAFT` until the provider returns `APPROVED`. Broadcasts on non-approved templates must be refused at dispatch time (currently only enforced at UI; harden at the worker — see TASKS).
+- Templates submitted to Meta stay in `DRAFT` until the provider returns `APPROVED`. Ask-for-Reviews campaigns re-check both Meta approval and the SuperAdmin allow-list inside the worker immediately before initial dispatch and retry. The generic broadcast worker still needs the same approval gate across every non-review campaign type (see TASKS).
 - 24-hour customer-service window: outbound sends outside the window require an approved template (provider already enforces; our worker should refuse early to avoid waste).
+- Ask for Reviews only exposes up to four approved templates. Its central
+  template contract reserves `{{1}}` for business name and `{{2}}` for an HTTPS
+  Google review link; user-supplied URLs are allowlisted to Google hosts and
+  those two values are pinned server-side even for direct API callers.
+- Automated post-visit review requests require a purpose-specific opt-in stamp
+  on the appointment. The appointment worker creates an approved-template
+  campaign with a database compare-and-swap; it never sends the review link as
+  free text and never infers marketing consent from a booking.
+- Delivery callbacks are monotonic and compare-and-swap guarded. A final failed
+  review message reverses the exact original debit under a distinct,
+  idempotent `ReviewMessageCompensation` ledger reference; callback replays
+  cannot double-credit a wallet.
+- Paid operational notifications (login, inbound reply and report-ready) are
+  explicit per-user opt-ins and use separately approved UTILITY templates.
+  They reserve at least one WhatsApp credit through the serializable wallet
+  ledger before provider handoff. This closes the concurrent overspend gap of a
+  read-only affordability check. Immediate provider rejection and final Meta
+  failure release the exact reservation under a distinct, idempotent reference.
+  The preference screen and delivery ledger never expose provider credentials.
+
+---
+
+## Server and suspicious-activity visibility
+
+`GET /api/v1/admin/server-security` is SuperAdmin-only and feeds the Server &
+Security Center inside Platform Health. It returns real measurements from the
+currently running API host/container: memory (including cgroup limits), process
+RSS/heap, persistent-volume free space, process/host uptime, CPU/load, live
+Socket.IO client count, Postgres/Redis reachability and non-secret configuration
+posture. It also aggregates two evidence sources over 24 hours:
+
+- failed/throttled login audit events grouped by source IP;
+- requests actually blocked by the API limiter, grouped by source IP + route.
+
+Signals are aggregated into five-minute buckets and retained for 30 days;
+best-effort cleanup runs at most once every six hours per API process so the
+monitoring table cannot grow without bound from ordinary traffic.
+
+The screen deliberately says "suspicious activity", not "attacker". Repeated
+requests are evidence, not attribution. Full VPS network sockets, kernel events,
+SSH authentication, malware/vulnerability scanning and multi-host metrics still
+require a host agent/node exporter plus an external SIEM; the application cannot
+truthfully infer those from an Express process.
+
+`TRUST_PROXY` is an explicit non-negative proxy-hop count. Direct/local runs
+default to `0`, so user-supplied forwarding headers are ignored. The production
+reverse proxy deployment sets the actual hop count; source-IP rate limits,
+login alerts and audit evidence all use Express's address after that boundary.
 
 ---
 
@@ -170,10 +247,32 @@ at the call site — the audit blob is queryable by SuperAdmin and partner staff
 
 ## What is NOT done yet (security debt)
 
-- **2FA**: schema exists (`User.twoFactorSecret`), flow not wired.
+- **2FA hardening**: TOTP/email enrolment, recovery codes and login gates are
+  wired. Remaining work is step-up authentication for the highest-risk
+  SuperAdmin mutations and external recovery-code security review.
 - **OAuth providers**: `OAuthAccount` exists, providers not wired.
 - **Tenant suspension at the route layer**: explicit per-tenant invalidation hook is not wired yet — relies on the 60s `AUTH_CTX_CACHE_TTL_SECONDS` expiry from T-090.
 - **Flow WEBHOOK node SSRF protection**: 15s timeout exists; no blocklist for RFC1918 / metadata IPs.
 - **Rate limiting per account + per tenant** on AI endpoints.
+- **Host/kernel security agent**: the app reports its own host/container and API
+  evidence, not SSH logs, firewall packets, CVE scans or every VPS connection.
+- **Dependency remediation**: the current production dependency audit must be
+  clean (or have a reviewed exception) before a live deploy. Do not label the
+  application production-ready merely because the admin health screen is green.
+
+### Dependency release boundary (2026-08-13)
+
+- API/database/shared production graph: no high or critical npm advisories in
+  the verified release build. The API runtime image intentionally excludes the
+  web and mobile workspaces.
+- Web production graph: no high or critical npm advisories in the verified
+  Next 16 release build. Its standalone runtime image excludes Expo and React
+  Native.
+- Mobile remains blocked from release: the legacy Expo/React Native toolchain
+  still brings high and critical transitive advisories. Upgrade Expo/React
+  Native as a dedicated compatibility project before publishing a mobile app.
+- A root-level monorepo audit therefore remains red until that mobile upgrade;
+  it does not describe the dependency contents of the isolated API/web runtime
+  images. Both focused audits and runtime-image isolation are release gates.
 
 Each of these is tracked in `TASKS.md`.

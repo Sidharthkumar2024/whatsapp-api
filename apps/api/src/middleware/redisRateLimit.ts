@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { createHash } from "node:crypto";
 import { getRedis } from "../lib/redis";
+import { recordRateLimitSignal } from "../services/securitySignal.service";
 
 interface RedisRateLimitOptions {
   name: string;
@@ -10,10 +11,39 @@ interface RedisRateLimitOptions {
 }
 
 function defaultKey(req: Request): string {
-  const forwarded = (req.headers["x-forwarded-for"] as string | undefined)
-    ?.split(",")[0]
-    ?.trim();
-  return forwarded ?? req.ip ?? req.socket.remoteAddress ?? "unknown";
+  // Express calculates req.ip using the configured trust-proxy boundary.
+  // Reading X-Forwarded-For directly would let a client rotate a spoofed
+  // header and bypass IP-based limits whenever the API is reachable directly.
+  return req.ip ?? req.socket.remoteAddress ?? "unknown";
+}
+
+function evidenceIp(req: Request): string {
+  const trustedProxyIp = req.ip ?? req.socket.remoteAddress ?? "unknown";
+  return trustedProxyIp.slice(0, 80);
+}
+
+function evidenceRoute(req: Request): string {
+  const path = req.route?.path
+    ? `${req.baseUrl}${req.route.path}`
+    : req.path || req.originalUrl.split("?")[0];
+  return path
+    .split("/")
+    .map((segment) => {
+      if (/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(segment)) return ":id";
+      // Mask opaque identifiers without hiding legitimate long route names
+      // such as `whatsapp-notifications`.
+      if (
+        segment.length >= 20
+        && /^[a-z0-9_-]+$/i.test(segment)
+        && /[a-z]/i.test(segment)
+        && /\d/.test(segment)
+      ) {
+        return ":id";
+      }
+      return segment;
+    })
+    .join("/")
+    .slice(0, 240);
 }
 
 function hashKey(input: string): string {
@@ -44,6 +74,17 @@ export function redisRateLimit(options: RedisRateLimitOptions) {
       res.setHeader("RateLimit-Reset", String(Math.max(1, resetSeconds)));
 
       if (current > options.max) {
+        void recordRateLimitSignal({
+          limiter: options.name,
+          // Never persist a custom limiter identity (it may be an email or API
+          // key). Express's req.ip already honors the configured trust-proxy
+          // boundary; route evidence is query-free and cardinality-normalized.
+          ipAddress: evidenceIp(req),
+          route: evidenceRoute(req),
+          userAgent: req.headers["user-agent"],
+        }).catch((err) =>
+          console.warn("[security-signal] rate-limit aggregate failed", err),
+        );
         res.status(429).json({
           success: false,
           error: {

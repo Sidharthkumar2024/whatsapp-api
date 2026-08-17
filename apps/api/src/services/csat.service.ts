@@ -37,7 +37,7 @@ export async function submitCsat(
     select: {
       tenantId: true,
       contact: { select: { name: true } },
-      agent: { select: { name: true } },
+      agent: { select: { id: true, name: true } },
     },
   });
   if (!convo) {
@@ -49,11 +49,17 @@ export async function submitCsat(
       tenantId: convo.tenantId,
       conversationId,
       contactName: convo.contact?.name ?? null,
+      agentId: convo.agent?.id ?? null,
       agentName: convo.agent?.name ?? null,
       rating,
       comment,
     },
-    update: { rating, comment },
+    update: {
+      rating,
+      comment,
+      agentId: convo.agent?.id ?? null,
+      agentName: convo.agent?.name ?? null,
+    },
   });
 }
 

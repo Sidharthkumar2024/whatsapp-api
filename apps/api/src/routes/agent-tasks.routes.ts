@@ -6,9 +6,9 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { Permissions } from "@nexaflow/shared";
+import { Permissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requirePermission, requireRole } from "../middleware/rbac";
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -19,6 +19,7 @@ import {
   setStatus,
   updateTask,
 } from "../services/agentTask.service";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -40,7 +41,13 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const { status, assigneeId } = req.query as { status?: string; assigneeId?: string };
-      res.json({ success: true, data: await listTasks(req.tenantId!, { status, assigneeId }) });
+      res.json({
+        success: true,
+        data: await listTasks(req.tenantId!, {
+          status,
+          assigneeId: req.userRole === "AGENT" ? req.userId : assigneeId,
+        }),
+      });
     } catch (err) {
       next(err);
     }
@@ -52,7 +59,14 @@ router.get(
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      res.json({ success: true, data: await getTask(req.tenantId!, req.params.id) });
+      res.json({
+        success: true,
+        data: await getTask(
+          req.tenantId!,
+          req.params.id,
+          req.userRole === "AGENT" ? req.userId : undefined,
+        ),
+      });
     } catch (err) {
       next(err);
     }
@@ -61,11 +75,20 @@ router.get(
 
 router.post(
   "/",
-  requirePermission(Permissions.TEAM_MANAGE),
+  requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
       const task = await createTask(req.tenantId!, { ...body, createdById: req.userId });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "AgentTask",
+        resourceId: task.id,
+        newValues: { title: task.title, assigneeId: task.assigneeId, priority: task.priority },
+        ...extractRequestMeta(req),
+      });
       res.status(201).json({ success: true, data: task });
     } catch (err) {
       next(err);
@@ -75,11 +98,21 @@ router.post(
 
 router.patch(
   "/:id",
-  requirePermission(Permissions.TEAM_MANAGE),
+  requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateSchema.parse(req.body);
-      res.json({ success: true, data: await updateTask(req.tenantId!, req.params.id, body) });
+      const task = await updateTask(req.tenantId!, req.params.id, body);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "AgentTask",
+        resourceId: task.id,
+        newValues: body,
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: task });
     } catch (err) {
       next(err);
     }
@@ -93,7 +126,22 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const { status } = statusSchema.parse(req.body);
-      res.json({ success: true, data: await setStatus(req.tenantId!, req.params.id, status) });
+      const task = await setStatus(
+        req.tenantId!,
+        req.params.id,
+        status,
+        req.userRole === "AGENT" ? req.userId : undefined,
+      );
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "AgentTask",
+        resourceId: task.id,
+        newValues: { status: task.status },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: task });
     } catch (err) {
       next(err);
     }
@@ -102,10 +150,20 @@ router.patch(
 
 router.delete(
   "/:id",
-  requirePermission(Permissions.TEAM_MANAGE),
+  requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      const task = await getTask(req.tenantId!, req.params.id);
       await deleteTask(req.tenantId!, req.params.id);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "DELETE",
+        resource: "AgentTask",
+        resourceId: task.id,
+        oldValues: { title: task.title, assigneeId: task.assigneeId },
+        ...extractRequestMeta(req),
+      });
       res.json({ success: true });
     } catch (err) {
       next(err);

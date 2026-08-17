@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   prismaCampaignFindMany: vi.fn(),
   campaignFindUnique: vi.fn(),
   campaignUpdate: vi.fn(),
+  campaignUpdateMany: vi.fn(),
   messageFindMany: vi.fn(),
   contactFindMany: vi.fn(),
   complianceEscalationFindUnique: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("@nexaflow/db", () => ({
       findMany: mocks.prismaCampaignFindMany,
       findUnique: mocks.campaignFindUnique,
       update: mocks.campaignUpdate,
+      updateMany: mocks.campaignUpdateMany,
     },
     message: {
       findMany: mocks.messageFindMany,
@@ -41,6 +43,14 @@ vi.mock("@nexaflow/db", () => ({
   },
   ConversationChannel: { WHATSAPP: "WHATSAPP", WEBCHAT: "WEBCHAT", INSTAGRAM: "INSTAGRAM", FACEBOOK: "FACEBOOK" },
   ComplianceEscalationStage: { NONE: "NONE", WARN: "WARN", THROTTLE: "THROTTLE", BLOCK: "BLOCK", SUSPEND: "SUSPEND" },
+  TemplateStatus: { APPROVED: "APPROVED" },
+  CampaignType: {
+    BROADCAST: "BROADCAST",
+    REVIEW_REQUEST: "REVIEW_REQUEST",
+    SCHEDULED: "SCHEDULED",
+    TRIGGERED: "TRIGGERED",
+    A_B_TEST: "A_B_TEST",
+  },
   // Transitive import via services/whatsapp/index.ts after T-005b — the
   // factory needs the enum names; we never invoke the actual factory in
   // these tests (the producer tests only call enqueueCampaign).
@@ -125,19 +135,78 @@ describe("campaign.service queue producer", () => {
   });
 });
 
+describe("campaign execution claims", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("claims an initial or resumed dispatch only from a sendable state", async () => {
+    mocks.campaignUpdateMany.mockResolvedValue({ count: 1 });
+    const { claimCampaignDispatch } = await import("./campaign.service");
+
+    await expect(claimCampaignDispatch("camp_abc", 42)).resolves.toBe(true);
+    expect(mocks.campaignUpdateMany).toHaveBeenCalledWith({
+      where: { id: "camp_abc", status: { in: ["SCHEDULED", "DRAFT", "PAUSED"] } },
+      data: expect.objectContaining({ status: "RUNNING", totalContacts: 42 }),
+    });
+  });
+
+  it("allows exactly one worker to claim the same retry marker", async () => {
+    const marker = new Date("2026-08-12T12:00:00.000Z");
+    mocks.campaignUpdateMany.mockResolvedValue({ count: 0 });
+    const { claimCampaignRetry } = await import("./campaign.service");
+
+    await expect(claimCampaignRetry("camp_abc", 0, marker)).resolves.toBe(false);
+    expect(mocks.campaignUpdateMany).toHaveBeenCalledWith({
+      where: { id: "camp_abc", retryCount: 0, nextRetryAt: marker },
+      data: { retryCount: { increment: 1 }, nextRetryAt: null },
+    });
+  });
+});
+
+describe("findProviderAcceptedRecipientIds", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("returns the unique contacts already accepted by Meta", async () => {
+    mocks.messageFindMany.mockResolvedValue([
+      { conversation: { contactId: "c1" } },
+      { conversation: { contactId: "c1" } },
+      { conversation: { contactId: "c2" } },
+      { conversation: null },
+    ]);
+    const { findProviderAcceptedRecipientIds } = await import("./campaign.service");
+
+    await expect(findProviderAcceptedRecipientIds("camp1")).resolves.toEqual(
+      new Set(["c1", "c2"]),
+    );
+    expect(mocks.messageFindMany).toHaveBeenCalledWith({
+      where: {
+        campaignId: "camp1",
+        direction: "OUTBOUND",
+        metaMessageId: { not: null },
+      },
+      select: { conversation: { select: { contactId: true } } },
+    });
+  });
+});
+
 describe("findFailedRecipients", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("returns contacts that FAILED and never later succeeded, de-duped", async () => {
-    // c1: only failed → retry. c2: failed then sent → skip. c3: only sent → skip.
+    // c1: local failure → retry. c2/c3: Meta accepted → skip.
+    // c4: Meta accepted and later hard-failed → never duplicate-send.
     mocks.messageFindMany.mockResolvedValue([
-      { status: "FAILED", conversation: { contactId: "c1" } },
-      { status: "FAILED", conversation: { contactId: "c1" } },
-      { status: "FAILED", conversation: { contactId: "c2" } },
-      { status: "SENT", conversation: { contactId: "c2" } },
-      { status: "SENT", conversation: { contactId: "c3" } },
+      { status: "FAILED", metaMessageId: null, conversation: { contactId: "c1" } },
+      { status: "FAILED", metaMessageId: null, conversation: { contactId: "c1" } },
+      { status: "FAILED", metaMessageId: null, conversation: { contactId: "c2" } },
+      { status: "SENT", metaMessageId: "wamid.c2", conversation: { contactId: "c2" } },
+      { status: "SENT", metaMessageId: "wamid.c3", conversation: { contactId: "c3" } },
+      { status: "FAILED", metaMessageId: "wamid.c4", conversation: { contactId: "c4" } },
     ]);
     mocks.contactFindMany.mockResolvedValue([{ id: "c1", phoneNumber: "+15550001111" }]);
 
@@ -148,12 +217,13 @@ describe("findFailedRecipients", () => {
     const where = mocks.contactFindMany.mock.calls[0][0].where;
     expect(where.id).toEqual({ in: ["c1"] });
     expect(where.optedOut).toBe(false);
+    expect(where.whatsappReachable).toBe(true);
     expect(result).toEqual([{ id: "c1", phoneNumber: "+15550001111" }]);
   });
 
   it("returns [] and skips the contact query when nothing failed", async () => {
     mocks.messageFindMany.mockResolvedValue([
-      { status: "SENT", conversation: { contactId: "c1" } },
+      { status: "SENT", metaMessageId: "wamid.c1", conversation: { contactId: "c1" } },
     ]);
     const { findFailedRecipients } = await import("./campaign.service");
     const result = await findFailedRecipients("t1", "camp1");

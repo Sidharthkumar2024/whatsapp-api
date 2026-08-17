@@ -51,6 +51,19 @@ interface FailedJobsResponse {
   jobs: FailedQueueJob[];
 }
 
+interface ServerSecurity {
+  checkedAt: string;
+  uptime: { processSeconds: number; hostSeconds: number };
+  runtime: { node: string; pid: number; platform: string; cpuCount: number; loadAverage: number[] };
+  memory: { source: string; totalBytes: number; usedBytes: number; usagePercent: number; processRssBytes: number; processHeapUsedBytes: number };
+  disk: { path: string; totalBytes: number; usedBytes: number; availableBytes: number; usagePercent: number };
+  connections: { realtimeClients: number; realtimeAttached: boolean; postgres: boolean; redis: boolean };
+  posture: Array<{ key: string; label: string; ok: boolean; detail: string }>;
+  suspicious: Array<{ kind: string; ipAddress: string; route: string; hits: number; lastSeenAt: string | null; severity: "warning" | "critical" }>;
+  alerts: Array<{ severity: "info" | "warning" | "critical"; title: string; detail: string }>;
+  note: string;
+}
+
 export default function PlatformHealthPage() {
   const { user, loading, signOut } = useAuth({
     required: true,
@@ -63,17 +76,20 @@ export default function PlatformHealthPage() {
   const [queueAction, setQueueAction] = useState<string | null>(null);
   const [failedJobs, setFailedJobs] = useState<FailedJobsResponse | null>(null);
   const [failedJobsLoading, setFailedJobsLoading] = useState(false);
+  const [serverSecurity, setServerSecurity] = useState<ServerSecurity | null>(null);
 
   async function loadHealth() {
     setRefreshing(true);
     setErr(null);
     try {
-      const [next, queues] = await Promise.all([
+      const [next, queues, security] = await Promise.all([
         api.get<PlatformHealth>("/api/v1/admin/health"),
         api.get<QueueHealth>("/api/v1/admin/queues"),
+        api.get<ServerSecurity>("/api/v1/admin/server-security"),
       ]);
       setHealth(next);
       setQueueHealth(queues);
+      setServerSecurity(security);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to load health");
     } finally {
@@ -84,6 +100,8 @@ export default function PlatformHealthPage() {
   useEffect(() => {
     if (!user) return;
     void loadHealth();
+    const refresh = window.setInterval(() => void loadHealth(), 30_000);
+    return () => window.clearInterval(refresh);
   }, [user]);
 
   async function cleanQueue(queue: QueueDepth, state: "failed" | "completed") {
@@ -208,7 +226,7 @@ export default function PlatformHealthPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Platform Health</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Live checks for the core services required to run NexaFlow.
+            Live checks for the core services required to run NexaFlow. Auto-refreshes every 30 seconds.
           </p>
         </div>
         <button
@@ -258,6 +276,42 @@ export default function PlatformHealthPage() {
             {health ? formatDateTime(health.checkedAt) : "-"}
           </div>
         </div>
+      </section>
+
+      <section className="mb-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-950">Server &amp; Security Center</h2>
+          <p className="text-sm text-slate-500">Real runtime metrics and evidence-backed suspicious activity. No IP is labelled an attacker without crossing a configured threshold.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard label={`Memory · ${serverSecurity?.memory.source ?? "host"}`} value={serverSecurity ? `${serverSecurity.memory.usagePercent}%` : "-"} hint={serverSecurity ? `${formatBytes(serverSecurity.memory.usedBytes)} / ${formatBytes(serverSecurity.memory.totalBytes)}` : "Loading"} warn={(serverSecurity?.memory.usagePercent ?? 0) >= 75} />
+          <MetricCard label={`Storage · ${serverSecurity?.disk.path ?? "/"}`} value={serverSecurity ? `${serverSecurity.disk.usagePercent}%` : "-"} hint={serverSecurity ? `${formatBytes(serverSecurity.disk.availableBytes)} available` : "Loading"} warn={(serverSecurity?.disk.usagePercent ?? 0) >= 80} />
+          <MetricCard label="API process uptime" value={serverSecurity ? formatDuration(serverSecurity.uptime.processSeconds) : "-"} hint={serverSecurity ? `Host ${formatDuration(serverSecurity.uptime.hostSeconds)}` : "Loading"} />
+          <MetricCard label="Live connections" value={String(serverSecurity?.connections.realtimeClients ?? "-")} hint={`${serverSecurity?.runtime.cpuCount ?? "-"} CPU · ${serverSecurity?.runtime.node ?? "Node"}`} />
+        </div>
+
+        {serverSecurity?.alerts.length === 0 ? (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">No server or security threshold is currently breached.</div>
+        ) : (
+          <div className="grid gap-3 lg:grid-cols-2">
+            {serverSecurity?.alerts.map((alert) => <div key={`${alert.title}-${alert.detail}`} className={`rounded-lg border p-4 text-sm ${alert.severity === "critical" ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}><strong>{alert.title}</strong><p className="mt-1">{alert.detail}</p></div>)}
+          </div>
+        )}
+
+        <div className="grid gap-4 xl:grid-cols-2">
+          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 p-4"><h3 className="font-semibold text-slate-950">Suspicious activity · last 24h</h3><p className="mt-1 text-xs text-slate-500">Failed-login and rate-limit aggregates; blocked traffic only.</p></div>
+            <div className="divide-y divide-slate-100">
+              {serverSecurity?.suspicious.map((item) => <div key={`${item.kind}-${item.ipAddress}-${item.route}`} className="grid gap-2 p-4 text-sm sm:grid-cols-[1fr_auto]"><div><p className="font-medium text-slate-900">{item.kind} · {item.ipAddress}</p><p className="break-all text-xs text-slate-500">{item.route} · {item.lastSeenAt ? formatDateTime(item.lastSeenAt) : "unknown"}</p></div><span className={`h-fit rounded-full px-2 py-1 text-xs font-semibold ${item.severity === "critical" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{item.hits} hits</span></div>)}
+              {serverSecurity?.suspicious.length === 0 && <div className="p-8 text-center text-sm text-slate-500">No pattern crossed the alert threshold.</div>}
+            </div>
+          </div>
+          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <div className="border-b border-slate-100 p-4"><h3 className="font-semibold text-slate-950">Security posture</h3><p className="mt-1 text-xs text-slate-500">Presence/configuration checks only. Secrets are never returned.</p></div>
+            <div className="divide-y divide-slate-100">{serverSecurity?.posture.map((check) => <div key={check.key} className="flex items-start justify-between gap-4 p-4"><div><p className="text-sm font-medium text-slate-900">{check.label}</p><p className="mt-1 text-xs text-slate-500">{check.detail}</p></div><span className={`rounded-full px-2 py-1 text-xs font-semibold ${check.ok ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{check.ok ? "Pass" : "Action"}</span></div>)}</div>
+          </div>
+        </div>
+        {serverSecurity && <p className="text-xs text-slate-500">{serverSecurity.note}</p>}
       </section>
 
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -502,6 +556,26 @@ export default function PlatformHealthPage() {
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString();
+}
+
+function formatBytes(value: number): string {
+  if (!Number.isFinite(value)) return "-";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let amount = value;
+  let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
+  return `${amount.toFixed(unit > 1 ? 1 : 0)} ${units[unit]}`;
+}
+
+function formatDuration(seconds: number): string {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m` : `${minutes}m`;
+}
+
+function MetricCard({ label, value, hint, warn = false }: { label: string; value: string; hint: string; warn?: boolean }) {
+  return <div className="rounded-lg border border-slate-200 bg-white p-5"><p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p><p className={`mt-2 text-2xl font-semibold ${warn ? "text-amber-700" : "text-slate-950"}`}>{value}</p><p className="mt-1 text-xs text-slate-500">{hint}</p></div>;
 }
 
 function formatQueueName(value: string): string {

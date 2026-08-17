@@ -213,77 +213,79 @@ model Tenant {
   slaMinutes Int @default(30)
 
   // Relations
-  users                     User[]
-  teams                     Team[]
-  whatsappTemplates         WhatsAppTemplate[]
-  contacts                  Contact[]
-  campaigns                 Campaign[]
-  conversations             Conversation[]
-  leads                     Lead[]
-  chatbotFlows              ChatbotFlow[]
-  subscriptions             Subscription[]
-  apiKeys                   ApiKey[]
-  apiRequestLogs            ApiRequestLog[]
-  webhooks                  Webhook[]
-  auditLogs                 AuditLog[]
-  aiUsage                   AiUsage[]
-  knowledgeBaseEntries      KnowledgeBaseEntry[]
-  aiAgents                  AiAgent[]
-  invoices                  Invoice[]
-  wallets                   Wallet[]
-  walletTransactions        WalletTransaction[]        @relation("TenantWalletTransactions")
-  domains                   Domain[]                   @relation("TenantDomains")
-  partnerDomains            Domain[]                   @relation("PartnerDomains")
-  passwordResetTokens       PasswordResetToken[]
-  emailVerificationTokens   EmailVerificationToken[]
-  cannedReplies             CannedReply[]
-  conversationNotes         ConversationNote[]
-  followUpTasks             FollowUpTask[]
-  paymentOrders             PaymentOrder[]
-  rechargeRequests          RechargeRequest[]
-  customerCurrencySetting   CustomerCurrencySetting?   @relation("CustomerCurrencySettings")
-  partnerCurrencySetting    PartnerCurrencySetting?    @relation("PartnerCurrencySettings")
-  customerLanguageSetting   CustomerLanguageSetting?   @relation("CustomerLanguageSettings")
-  partnerLanguageSetting    PartnerLanguageSetting?    @relation("PartnerLanguageSettings")
-  translationJobs           TranslationJob[]
-  walletCurrencyLedgers     WalletCurrencyLedger[]
-  invoiceCurrencySnapshots  InvoiceCurrency[]
-  creditLines               CreditLine[]
-  usageEvents               UsageEvent[]
-  numberMigrations          NumberMigration[]
-  services                  Service[]
-  appointments              Appointment[]
-  flowRuns                  FlowRun[]
-  providerRoutes            ProviderRoute[]
-  branding                  Branding?
-  demoTenant                DemoTenant?
-  createdDemos              DemoTenant[]               @relation("DemoCreatedBy")
-  supportTickets            SupportTicket[]
-  secretVaultEntries        SecretVaultEntry[]
-  aiProviderConfigs         AiProviderConfig[]
-  landingPages              LandingPage[]
-  aiVisibilityQueries       AiVisibilityQuery[]
-  aiVisibilityChecks        AiVisibilityCheck[]
-  npsResponses              NpsResponse[]
-  managedServiceEngagements ManagedServiceEngagement[]
-  integrations              Integration[]
-  callLogs                  CallLog[]
-  virtualNumbers            VirtualNumber[]
-  dripSequences             DripSequence[]
-  dripEnrollments           DripEnrollment[]
-  metaAdsConnection         MetaAdsConnection?
-  metaAdsLeadForms          MetaAdsLeadForm[]
-  metaAdsAudiences          MetaAdsAudience[]
-  googleAdsConnection       GoogleAdsConnection?
-  walletRiskAssessments     WalletRiskAssessment[]
-  providerHealthSamples     ProviderHealthSample[]
-  platformActionItems       PlatformActionItem[]
-  customerHealthScores      CustomerHealthScore[]
-  partnerProposals          Proposal[]                 @relation("PartnerProposals")
-  contactRetentionScores    ContactRetentionScore[]
-  retentionConfig           RetentionConfig?
-  analyticsReportSchedules  AnalyticsReportSchedule[]
-  wabaNumbers               WabaNumber[]
+  users                           User[]
+  teams                           Team[]
+  whatsappTemplates               WhatsAppTemplate[]
+  contacts                        Contact[]
+  campaigns                       Campaign[]
+  conversations                   Conversation[]
+  leads                           Lead[]
+  chatbotFlows                    ChatbotFlow[]
+  subscriptions                   Subscription[]
+  apiKeys                         ApiKey[]
+  apiRequestLogs                  ApiRequestLog[]
+  webhooks                        Webhook[]
+  auditLogs                       AuditLog[]
+  aiUsage                         AiUsage[]
+  knowledgeBaseEntries            KnowledgeBaseEntry[]
+  aiAgents                        AiAgent[]
+  invoices                        Invoice[]
+  wallets                         Wallet[]
+  walletTransactions              WalletTransaction[]              @relation("TenantWalletTransactions")
+  domains                         Domain[]                         @relation("TenantDomains")
+  partnerDomains                  Domain[]                         @relation("PartnerDomains")
+  passwordResetTokens             PasswordResetToken[]
+  emailVerificationTokens         EmailVerificationToken[]
+  cannedReplies                   CannedReply[]
+  conversationNotes               ConversationNote[]
+  followUpTasks                   FollowUpTask[]
+  paymentOrders                   PaymentOrder[]
+  rechargeRequests                RechargeRequest[]
+  customerCurrencySetting         CustomerCurrencySetting?         @relation("CustomerCurrencySettings")
+  partnerCurrencySetting          PartnerCurrencySetting?          @relation("PartnerCurrencySettings")
+  customerLanguageSetting         CustomerLanguageSetting?         @relation("CustomerLanguageSettings")
+  partnerLanguageSetting          PartnerLanguageSetting?          @relation("PartnerLanguageSettings")
+  translationJobs                 TranslationJob[]
+  walletCurrencyLedgers           WalletCurrencyLedger[]
+  invoiceCurrencySnapshots        InvoiceCurrency[]
+  creditLines                     CreditLine[]
+  usageEvents                     UsageEvent[]
+  numberMigrations                NumberMigration[]
+  services                        Service[]
+  appointments                    Appointment[]
+  flowRuns                        FlowRun[]
+  providerRoutes                  ProviderRoute[]
+  branding                        Branding?
+  demoTenant                      DemoTenant?
+  createdDemos                    DemoTenant[]                     @relation("DemoCreatedBy")
+  supportTickets                  SupportTicket[]
+  secretVaultEntries              SecretVaultEntry[]
+  aiProviderConfigs               AiProviderConfig[]
+  landingPages                    LandingPage[]
+  aiVisibilityQueries             AiVisibilityQuery[]
+  aiVisibilityChecks              AiVisibilityCheck[]
+  npsResponses                    NpsResponse[]
+  managedServiceEngagements       ManagedServiceEngagement[]
+  integrations                    Integration[]
+  callLogs                        CallLog[]
+  virtualNumbers                  VirtualNumber[]
+  dripSequences                   DripSequence[]
+  dripEnrollments                 DripEnrollment[]
+  metaAdsConnection               MetaAdsConnection?
+  metaAdsLeadForms                MetaAdsLeadForm[]
+  metaAdsAudiences                MetaAdsAudience[]
+  googleAdsConnection             GoogleAdsConnection?
+  walletRiskAssessments           WalletRiskAssessment[]
+  providerHealthSamples           ProviderHealthSample[]
+  platformActionItems             PlatformActionItem[]
+  customerHealthScores            CustomerHealthScore[]
+  partnerProposals                Proposal[]                       @relation("PartnerProposals")
+  contactRetentionScores          ContactRetentionScore[]
+  retentionConfig                 RetentionConfig?
+  analyticsReportSchedules        AnalyticsReportSchedule[]
+  wabaNumbers                     WabaNumber[]
+  whatsappNotificationPreferences WhatsAppNotificationPreference[]
+  whatsappNotificationDeliveries  WhatsAppNotificationDelivery[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1014,16 +1016,25 @@ model User {
   assignedTeamId String?
   assignedTeam   Team?   @relation(fields: [assignedTeamId], references: [id])
 
+  // Team workforce configuration. Validated at the service boundary; shape:
+  // { availability, acceptsNewAssignments, maxOpenConversations, timezone,
+  //   livePresenceEnabled, weeklyShifts[], timeOff[] }.
+  // Live heartbeat state stays in Redis with a short TTL so page closes and
+  // disconnected devices do not leave an agent permanently online.
+  agentWorkforceConfig Json?
+
   // Relations
-  conversations      Conversation[]        @relation("ConversationAgent")
-  leads              Lead[]                @relation("LeadAssignee")
-  apiKeys            ApiKey[]
-  auditLogs          AuditLog[]
-  walletTransactions WalletTransaction[]
-  oauthAccounts      OAuthAccount[]
-  followUpsAssigned  FollowUpTask[]        @relation("FollowUpAssignee")
-  followUpsCreated   FollowUpTask[]        @relation("FollowUpCreator")
-  featureOverrides   UserFeatureOverride[]
+  conversations                  Conversation[]                  @relation("ConversationAgent")
+  leads                          Lead[]                          @relation("LeadAssignee")
+  apiKeys                        ApiKey[]
+  auditLogs                      AuditLog[]
+  walletTransactions             WalletTransaction[]
+  oauthAccounts                  OAuthAccount[]
+  followUpsAssigned              FollowUpTask[]                  @relation("FollowUpAssignee")
+  followUpsCreated               FollowUpTask[]                  @relation("FollowUpCreator")
+  featureOverrides               UserFeatureOverride[]
+  whatsappNotificationPreference WhatsAppNotificationPreference?
+  whatsappNotificationDeliveries WhatsAppNotificationDelivery[]
 
   lastLoginAt DateTime?
   createdAt   DateTime  @default(now())
@@ -1032,6 +1043,67 @@ model User {
   @@unique([email, tenantId])
   @@index([tenantId])
   @@index([status])
+}
+
+enum WhatsAppNotificationEventType {
+  LOGIN_ALERT
+  INBOUND_REPLY
+  REPORT_READY
+}
+
+enum WhatsAppNotificationDeliveryStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+// Explicit, per-user opt-in for paid platform notifications. The platform
+// sender is configured by SuperAdmin; every accepted notification is billed to
+// the user's tenant through the existing WhatsApp wallet ledger.
+model WhatsAppNotificationPreference {
+  id       String @id @default(cuid())
+  userId   String @unique
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  phoneNumber    String
+  loginAlerts    Boolean @default(false)
+  inboundReplies Boolean @default(false)
+  reportReady    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+// One row per user + source event. The unique key is the first idempotency
+// boundary (no duplicate Meta send); Message.metaMessageId and the wallet
+// ledger unique key are the second/third boundaries after provider acceptance.
+model WhatsAppNotificationDelivery {
+  id       String @id @default(cuid())
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  eventType   WhatsAppNotificationEventType
+  referenceId String
+  status      WhatsAppNotificationDeliveryStatus @default(PENDING)
+
+  metaMessageId String?   @unique
+  failureReason String?
+  sentAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, eventType, referenceId])
+  @@index([tenantId, createdAt])
+  @@index([status, createdAt])
 }
 
 // =====================================================================
@@ -1155,21 +1227,24 @@ enum LifecycleStage {
 }
 
 model Contact {
-  id                String         @id @default(cuid())
-  tenantId          String
-  tenant            Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  phoneNumber       String
-  name              String
-  email             String?
-  avatar            String?
-  tags              String[] // JSON array
-  customFields      String? // JSON object
-  optedOut          Boolean        @default(false)
-  optedOutAt        DateTime?
-  lastInteractionAt DateTime?
-  aiScore           Float? // AI lead score (0-1)
-  lifecycleStage    LifecycleStage @default(LEAD)
-  source            String? // lead-source attribution (see LEAD_SOURCES); feeds Segments
+  id                        String         @id @default(cuid())
+  tenantId                  String
+  tenant                    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  phoneNumber               String
+  name                      String
+  email                     String?
+  avatar                    String?
+  tags                      String[] // JSON array
+  customFields              String? // JSON object
+  optedOut                  Boolean        @default(false)
+  optedOutAt                DateTime?
+  whatsappReachable         Boolean        @default(true)
+  whatsappUnreachableAt     DateTime?
+  whatsappUnreachableReason String?
+  lastInteractionAt         DateTime?
+  aiScore                   Float? // AI lead score (0-1)
+  lifecycleStage            LifecycleStage @default(LEAD)
+  source                    String? // lead-source attribution (see LEAD_SOURCES); feeds Segments
 
   // Omnichannel (T-042): the channel this contact was captured on. WhatsApp
   // by default. Non-WHATSAPP contacts (webchat/IG/FB) carry a synthetic
@@ -1204,6 +1279,7 @@ model Contact {
   updatedAt DateTime @updatedAt
 
   @@unique([tenantId, phoneNumber])
+  @@index([tenantId, whatsappReachable])
   @@index([tenantId])
   @@index([tags])
   @@index([lifecycleStage])
@@ -1605,6 +1681,7 @@ model WhatsAppTemplate {
 
 enum CampaignType {
   BROADCAST
+  REVIEW_REQUEST
   SCHEDULED
   TRIGGERED
   A_B_TEST
@@ -1658,7 +1735,8 @@ model Campaign {
   nextRetryAt DateTime?
 
   // Relations
-  messages Message[]
+  messages                 Message[]
+  reviewRequestAppointment Appointment? @relation("AppointmentReviewRequest")
 
   startedAt   DateTime?
   completedAt DateTime?
@@ -1667,6 +1745,8 @@ model Campaign {
   updatedAt DateTime @updatedAt
 
   @@index([tenantId])
+  @@index([tenantId, type, createdAt])
+  @@index([type, createdAt])
   @@index([status])
   @@index([nextRetryAt])
   @@index([createdAt])
@@ -2670,6 +2750,10 @@ model Appointment {
   serviceId String
   service   Service @relation(fields: [serviceId], references: [id])
 
+  // Relation-free staff id, matching AgentTask's assignment model. The API
+  // validates role/status/tenant before writes and pins AGENT reads to self.
+  assignedAgentId String?
+
   scheduledAt     DateTime
   durationMinutes Int // snapshot at booking time so changing the Service later doesn't break history
   status          AppointmentStatus @default(PENDING)
@@ -2677,24 +2761,33 @@ model Appointment {
 
   source String @default("PUBLIC_FORM") // PUBLIC_FORM | ADMIN | API | WHATSAPP_FLOW
 
-  confirmationSentAt DateTime?
-  reminderSentAt     DateTime?
+  confirmationSentAt       DateTime?
+  reminderSentAt           DateTime?
   // PRD §3.3.9: post-visit follow-up (review/feedback ask). Stamped
-  // by the appointment worker once we've sent it, so the next scan
-  // skips the row. Decoupled from `completedAt` so an operator who
+  // by the appointment worker once an approved template campaign is queued,
+  // so the next scan skips the row. Decoupled from `completedAt` so an operator who
   // manually back-dates a completion doesn't trigger a stale message.
-  postVisitSentAt    DateTime?
-  completedAt        DateTime?
-  cancelledAt        DateTime?
+  postVisitSentAt          DateTime?
+  // Explicit, purpose-specific consent captured at booking. Review asks are
+  // queued only when this is present; transactional booking consent alone is
+  // not treated as marketing consent.
+  reviewRequestOptInAt     DateTime?
+  reviewRequestOptInSource String?
+  reviewRequestCampaignId  String?   @unique
+  reviewRequestCampaign    Campaign? @relation("AppointmentReviewRequest", fields: [reviewRequestCampaignId], references: [id], onDelete: SetNull)
+  completedAt              DateTime?
+  cancelledAt              DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([tenantId, scheduledAt])
+  @@index([tenantId, assignedAgentId, scheduledAt])
   @@index([contactId])
   @@index([status])
   @@index([reminderSentAt])
   @@index([postVisitSentAt])
+  @@index([reviewRequestOptInAt])
 }
 
 // ============================================================================
@@ -4476,12 +4569,14 @@ model CsatResponse {
   tenantId       String
   conversationId String   @unique
   contactName    String?
+  agentId        String?
   agentName      String?
   rating         Int // 1..5
   comment        String?
   createdAt      DateTime @default(now())
 
   @@index([tenantId, createdAt])
+  @@index([tenantId, agentId, createdAt])
 }
 
 // ============================================================================
@@ -5023,12 +5118,52 @@ model PlatformSetting {
   apiUrl String?
 
   // Meta app-level credentials (WhatsApp Embedded Signup + webhooks).
-  metaAppId               String?
-  metaConfigId            String? // Embedded Signup configuration id
-  metaWebhookVerifyToken  String?
+  metaAppId                        String?
+  metaConfigId                     String? // Embedded Signup configuration id
+  // Legacy plaintext column retained for an online transition only. New writes
+  // use the ciphertext field and clear this value.
+  metaWebhookVerifyToken           String?
+  metaWebhookVerifyTokenCiphertext String?
   // App secret, envelope-encrypted (tokenCrypto). Never returned raw.
-  metaAppSecretCiphertext String?
+  metaAppSecretCiphertext          String?
+
+  // Platform-owned "Ask for Reviews" sender. Used only when a customer is
+  // provisioned with ProviderOwnership.NEXAFLOW_OWNED. The access token is
+  // write-only + envelope-encrypted; activated template ids must point at
+  // APPROVED WhatsAppTemplate rows owned by the platform operator.
+  reviewRequestEnabled            Boolean  @default(false)
+  reviewWabaId                    String?
+  reviewWabaPhoneNumberId         String?
+  reviewWabaAccessTokenCiphertext String?
+  reviewTemplateIds               String[] @default([])
+
+  // Platform-owned, paid customer notifications. These template ids are
+  // approved utility templates in the SuperAdmin workspace and deliberately
+  // separate from Ask for Reviews marketing templates.
+  whatsappNotificationsEnabled Boolean @default(false)
+  loginAlertTemplateId         String?
+  inboundReplyTemplateId       String?
+  reportReadyTemplateId        String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// Aggregated security telemetry. Repeated rate-limit blocks share a time
+// bucket so an attack cannot create an unbounded row per request.
+model SecuritySignal {
+  id          String   @id @default(cuid())
+  kind        String
+  fingerprint String
+  ipAddress   String
+  route       String
+  bucketStart DateTime
+  hitCount    Int      @default(1)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  metadata    Json?
+
+  @@unique([kind, fingerprint, route, bucketStart])
+  @@index([lastSeenAt])
+  @@index([kind, lastSeenAt])
 }

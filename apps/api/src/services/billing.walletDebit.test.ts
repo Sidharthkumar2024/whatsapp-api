@@ -36,6 +36,7 @@ const originalEnv = { ...process.env };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.adjustWalletIdempotent.mockResolvedValue(undefined);
   mocks.creditRuleFindMany.mockResolvedValue([]);
   process.env = {
     ...originalEnv,

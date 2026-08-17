@@ -1,0 +1,182 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { UserRole } from "@nexaflow/shared";
+
+const mocks = vi.hoisted(() => ({
+  teamFindFirst: vi.fn(),
+  tenantFindUnique: vi.fn(),
+  userCount: vi.fn(),
+  userFindFirst: vi.fn(),
+  userFindMany: vi.fn(),
+  userCreate: vi.fn(),
+  userUpdate: vi.fn(),
+  passwordResetCreate: vi.fn(),
+  sendEmail: vi.fn(),
+  invalidateAuthContext: vi.fn(),
+}));
+
+vi.mock("@nexaflow/db", () => ({
+  prisma: {
+    team: { findFirst: mocks.teamFindFirst },
+    tenant: { findUnique: mocks.tenantFindUnique },
+    user: {
+      count: mocks.userCount,
+      findFirst: mocks.userFindFirst,
+      findMany: mocks.userFindMany,
+      create: mocks.userCreate,
+      update: mocks.userUpdate,
+    },
+    passwordResetToken: { create: mocks.passwordResetCreate },
+  },
+}));
+vi.mock("../lib/redis", () => ({
+  invalidateAuthContext: mocks.invalidateAuthContext,
+}));
+vi.mock("./email.service", () => ({ sendEmail: mocks.sendEmail }));
+vi.mock("./auth.service", () => ({
+  authService: {
+    hashPassword: vi.fn(async () => "hashed-password"),
+    generateUrlSafeToken: vi.fn(() => ({ raw: "raw-token", hash: "token-hash" })),
+  },
+}));
+
+import {
+  canManageBusinessMember,
+  inviteBusinessTeamMember,
+  listBusinessTeamMembers,
+  toBusinessTeamMemberPublic,
+  updateBusinessTeamMember,
+} from "./businessTeamMember.service";
+
+function dbMember(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "member_1",
+    email: "agent@example.com",
+    name: "Aarav",
+    role: "AGENT",
+    status: "ACTIVE",
+    emailVerified: new Date("2026-08-01T00:00:00.000Z"),
+    lastLoginAt: null,
+    createdAt: new Date("2026-07-01T00:00:00.000Z"),
+    assignedTeamId: "team_1",
+    assignedTeam: { id: "team_1", name: "Support" },
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.teamFindFirst.mockResolvedValue({ id: "team_1", name: "Support" });
+  mocks.tenantFindUnique.mockResolvedValue({ agentLimit: 5 });
+  mocks.userCount.mockResolvedValue(1);
+  mocks.userFindFirst.mockResolvedValue(null);
+  mocks.passwordResetCreate.mockResolvedValue({});
+  mocks.sendEmail.mockResolvedValue(undefined);
+});
+
+describe("business team permissions", () => {
+  it("lets business admins manage both member roles", () => {
+    expect(canManageBusinessMember(UserRole.BUSINESS_ADMIN, UserRole.AGENT)).toBe(true);
+    expect(canManageBusinessMember(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD)).toBe(true);
+  });
+
+  it("lets team leads manage agents but not other team leads", () => {
+    expect(canManageBusinessMember(UserRole.TEAM_LEAD, UserRole.AGENT)).toBe(true);
+    expect(canManageBusinessMember(UserRole.TEAM_LEAD, UserRole.TEAM_LEAD)).toBe(false);
+  });
+});
+
+describe("team member projection and roster", () => {
+  it("serializes dates without exposing password fields", () => {
+    expect(toBusinessTeamMemberPublic(dbMember())).toEqual({
+      id: "member_1",
+      email: "agent@example.com",
+      name: "Aarav",
+      role: "AGENT",
+      status: "ACTIVE",
+      emailVerifiedAt: "2026-08-01T00:00:00.000Z",
+      lastLoginAt: null,
+      createdAt: "2026-07-01T00:00:00.000Z",
+      assignedTeamId: "team_1",
+      assignedTeam: { id: "team_1", name: "Support" },
+    });
+  });
+
+  it("returns plan seat usage with the roster", async () => {
+    mocks.userFindMany.mockResolvedValue([dbMember()]);
+    const result = await listBusinessTeamMembers("tenant_1");
+    expect(result.seats).toEqual({ used: 1, limit: 5, unlimited: false });
+    expect(result.members).toHaveLength(1);
+    expect(mocks.userFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ tenantId: "tenant_1" }),
+      }),
+    );
+  });
+});
+
+describe("inviteBusinessTeamMember", () => {
+  it("prevents a team lead from inviting another team lead", async () => {
+    await expect(
+      inviteBusinessTeamMember({
+        tenantId: "tenant_1",
+        actorRole: UserRole.TEAM_LEAD,
+        input: { email: "lead@example.com", name: "Lead", role: "TEAM_LEAD" },
+      }),
+    ).rejects.toThrow(/agents only/i);
+    expect(mocks.userCreate).not.toHaveBeenCalled();
+  });
+
+  it("enforces the agent seat limit before creating the account", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ agentLimit: 1 });
+    mocks.userCount.mockResolvedValue(1);
+    await expect(
+      inviteBusinessTeamMember({
+        tenantId: "tenant_1",
+        actorRole: UserRole.BUSINESS_ADMIN,
+        input: { email: "new@example.com", name: "New", role: "AGENT" },
+      }),
+    ).rejects.toThrow(/seat limit/i);
+    expect(mocks.userCreate).not.toHaveBeenCalled();
+  });
+
+  it("reports a delivery failure while keeping the pending member available for resend", async () => {
+    mocks.userCreate.mockResolvedValue(
+      dbMember({
+        status: "PENDING_EMAIL_VERIFICATION",
+        emailVerified: null,
+      }),
+    );
+    mocks.sendEmail.mockRejectedValue(new Error("provider unavailable"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const result = await inviteBusinessTeamMember({
+      tenantId: "tenant_1",
+      actorRole: UserRole.BUSINESS_ADMIN,
+      input: { email: "new@example.com", name: "New", role: "AGENT" },
+    });
+
+    expect(result.invitationSent).toBe(false);
+    expect(mocks.passwordResetCreate).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      "[team] invitation delivery failed; member can be re-invited:",
+      "provider unavailable",
+    );
+    warn.mockRestore();
+  });
+});
+
+describe("updateBusinessTeamMember", () => {
+  it("does not let a team lead mutate another team lead", async () => {
+    mocks.userFindFirst.mockResolvedValue(dbMember({ role: "TEAM_LEAD" }));
+    await expect(
+      updateBusinessTeamMember({
+        tenantId: "tenant_1",
+        actorUserId: "lead_actor",
+        actorRole: UserRole.TEAM_LEAD,
+        memberId: "member_1",
+        input: { status: "SUSPENDED" },
+      }),
+    ).rejects.toThrow(/not found/i);
+    expect(mocks.userUpdate).not.toHaveBeenCalled();
+  });
+});

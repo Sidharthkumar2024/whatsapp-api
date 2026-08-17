@@ -200,7 +200,7 @@ async function transferToHuman(
     return fail("TRANSFER_TO_HUMAN", "No eligible human agent available.");
   }
   await prisma.conversation.update({
-    where: { id: ctx.conversationId },
+    where: { id: ctx.conversationId, tenantId: ctx.tenantId },
     data: { agentId },
   });
   return ok("TRANSFER_TO_HUMAN", { assignedAgentId: agentId });
