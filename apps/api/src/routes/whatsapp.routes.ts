@@ -442,12 +442,17 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           const inboundContent = describeInbound(msg) ?? inboundBody;
           // If this inbound quotes one of our messages, resolve the quoted
           // provider id back to our local Message so the thread can render the
-          // reply relationship (best-effort — an unknown id just leaves it null).
+          // reply relationship. Scope the lookup to THIS conversation:
+          // metaMessageId is globally unique, so an unscoped lookup could link
+          // replyTo to another conversation's / tenant's message (which the
+          // thread include would then dereference). An unknown/foreign id — or
+          // one from an earlier, now-closed conversation with this contact —
+          // simply leaves replyTo null (best-effort quote).
           let replyToId: string | null = null;
           const quotedProviderId = msg.context?.id;
           if (quotedProviderId) {
-            const quoted = await prisma.message.findUnique({
-              where: { metaMessageId: quotedProviderId },
+            const quoted = await prisma.message.findFirst({
+              where: { metaMessageId: quotedProviderId, conversationId: conversation.id },
               select: { id: true },
             });
             replyToId = quoted?.id ?? null;

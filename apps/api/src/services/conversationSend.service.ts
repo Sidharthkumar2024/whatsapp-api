@@ -88,6 +88,19 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
   }
 
+  // Reply-to-quote: resolve the quoted message ONCE, scoped to THIS
+  // conversation. We persist replyToId only when the target is confirmed to
+  // live in this conversation — never the caller-supplied id verbatim — so a
+  // client cannot make a reply point at another conversation's / tenant's
+  // message (which GET /:id would then dereference and disclose). A foreign or
+  // unknown id simply resolves to null: no quote, no error.
+  const quoted = input.replyToMessageId
+    ? await prisma.message.findFirst({
+        where: { id: input.replyToMessageId, conversationId },
+        select: { id: true, metaMessageId: true },
+      })
+    : null;
+
   // Omnichannel (T-042): non-WhatsApp channels (webchat/IG/FB) don't go
   // through Meta and aren't wallet-billed — persist the outbound message so
   // the widget/poll surfaces it and the inbox thread updates, then return.
@@ -102,6 +115,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
         content: body,
         mediaUrl: input.mediaUrl ?? null,
         mediaType: input.mediaType ?? null,
+        replyToId: quoted?.id ?? null,
       },
     });
     await prisma.conversation.update({
@@ -169,15 +183,9 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
   const to = conversation.contact.phoneNumber.replace(/^\+/, "");
-  // Resolve the quoted message's provider id so WhatsApp threads the reply.
-  const contextMessageId = input.replyToMessageId
-    ? (
-        await prisma.message.findFirst({
-          where: { id: input.replyToMessageId, conversationId },
-          select: { metaMessageId: true },
-        })
-      )?.metaMessageId ?? undefined
-    : undefined;
+  // Quoted message's provider id (from the conversation-scoped lookup above)
+  // so WhatsApp threads the reply. undefined when there is no valid quote.
+  const contextMessageId = quoted?.metaMessageId ?? undefined;
   const metaMessageId = input.mediaUrl
     ? await sendWhatsAppMedia({
         tenantId,
@@ -211,7 +219,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       content: body,
       mediaUrl: input.mediaUrl ?? null,
       mediaType: input.mediaType ?? null,
-      replyToId: input.replyToMessageId ?? null,
+      replyToId: quoted?.id ?? null,
       metaMessageId,
     },
   });

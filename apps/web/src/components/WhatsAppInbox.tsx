@@ -349,6 +349,11 @@ export function WhatsAppInbox({
     setRoute(null);
     setNotes([]);
     setNoteDraft("");
+    // Composer state is per-conversation: carrying a half-typed draft or an
+    // open "replying to" quote across a switch would mis-send to / leak the
+    // wrong contact. Reset both when the selected conversation changes.
+    setDraft("");
+    setReplyTo(null);
     if (selectedId) {
       void loadThread(selectedId);
       void loadNotes(selectedId);

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   convFindFirst: vi.fn(),
   convUpdate: vi.fn(),
   msgCreate: vi.fn(),
+  msgFindFirst: vi.fn(),
   sendWhatsAppText: vi.fn(),
   sendWhatsAppMedia: vi.fn(),
   publishWebchatMessage: vi.fn(() => Promise.resolve()),
@@ -26,7 +27,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
         findFirst: mocks.convFindFirst,
         update: mocks.convUpdate,
       },
-      message: { create: mocks.msgCreate },
+      message: { create: mocks.msgCreate, findFirst: mocks.msgFindFirst },
     },
   };
 });
@@ -196,6 +197,70 @@ describe("sendConversationReply", () => {
     expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
     expect(mocks.debitMessage).not.toHaveBeenCalled();
     expect(mocks.assertCanSend).not.toHaveBeenCalled();
+  });
+
+  it("threads a valid reply: quotes the in-conversation message and stores replyToId", async () => {
+    happyPath();
+    // The quoted message is found IN this conversation.
+    mocks.msgFindFirst.mockResolvedValue({ id: "orig", metaMessageId: "wamid.orig" });
+    await sendConversationReply({
+      tenantId: "t1",
+      conversationId: "c1",
+      body: "quoted reply",
+      replyToMessageId: "orig",
+    });
+    // Scoped lookup is conversation-scoped, never by the bare id alone.
+    expect(mocks.msgFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "orig", conversationId: "c1" },
+      }),
+    );
+    // WhatsApp threads the reply via the resolved provider id.
+    expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(
+      expect.objectContaining({ contextMessageId: "wamid.orig" }),
+    );
+    // The stored replyToId is the RESOLVED local id.
+    expect(mocks.msgCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ replyToId: "orig" }) }),
+    );
+  });
+
+  it("never persists a foreign replyToId: an out-of-conversation quote resolves to null", async () => {
+    happyPath();
+    // The claimed quote does NOT belong to this conversation → lookup returns null.
+    mocks.msgFindFirst.mockResolvedValue(null);
+    await sendConversationReply({
+      tenantId: "t1",
+      conversationId: "c1",
+      body: "sneaky",
+      replyToMessageId: "foreign-msg-from-another-conversation",
+    });
+    // No threading (no valid provider id) and — critically — replyToId is NOT
+    // the caller-supplied id, so GET /:id can never dereference a foreign row.
+    expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(
+      expect.objectContaining({ contextMessageId: undefined }),
+    );
+    expect(mocks.msgCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ replyToId: null }) }),
+    );
+  });
+
+  it("stores replyToId on a non-WhatsApp reply only when the quote is in-conversation", async () => {
+    mocks.convFindFirst.mockResolvedValue({
+      id: "c1",
+      channel: "WEBCHAT",
+      contact: { id: "ct1", phoneNumber: "webchat:sess-9", optedOut: false },
+    });
+    mocks.msgFindFirst.mockResolvedValue(null); // foreign id
+    await sendConversationReply({
+      tenantId: "t1",
+      conversationId: "c1",
+      body: "web reply",
+      replyToMessageId: "foreign",
+    });
+    expect(mocks.msgCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ replyToId: null }) }),
+    );
   });
 
   it("rejects when WhatsApp is not configured", async () => {
