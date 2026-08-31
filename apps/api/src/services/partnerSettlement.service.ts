@@ -8,6 +8,10 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { getApiUrl } from "./platformSettings.service";
 
 const PAYOUT_CALLBACK_WINDOW_SECONDS = 300;
+// Upper bound on commissions swept into a single settlement. We fetch one more
+// than this so an overflow can be DETECTED and refused rather than silently
+// producing an understated settlement + tax document.
+const SETTLEMENT_COMMISSION_CAP = 25_000;
 
 function payoutWebhookConfig() {
   const url = process.env.PARTNER_PAYOUT_WEBHOOK_URL?.trim();
@@ -226,7 +230,7 @@ export async function createPartnerSettlement(args: {
             },
             select: { id: true, commissionAmount: true },
             orderBy: { createdAt: "asc" },
-            take: 25_000,
+            take: SETTLEMENT_COMMISSION_CAP + 1,
           }),
         ]);
         if (!partner) {
@@ -237,6 +241,15 @@ export async function createPartnerSettlement(args: {
         }
         if (commissions.length === 0) {
           throw new ApiError(ErrorCodes.CONFLICT, 409, "No eligible accrued commissions in this period.");
+        }
+        // Refuse rather than silently understate: an overflow means the tax
+        // document would omit commissions. Force a narrower settlement window.
+        if (commissions.length > SETTLEMENT_COMMISSION_CAP) {
+          throw new ApiError(
+            ErrorCodes.CONFLICT,
+            409,
+            `Too many accrued commissions (> ${SETTLEMENT_COMMISSION_CAP}) in this period; settle a narrower date range.`,
+          );
         }
         const grossAmount = commissions.reduce((sum, item) => sum + item.commissionAmount, 0);
         const amounts = calculateSettlementAmounts(grossAmount, taxProfile.withholdingRate);
