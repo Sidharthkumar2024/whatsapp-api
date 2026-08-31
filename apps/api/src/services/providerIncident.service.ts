@@ -306,18 +306,14 @@ export async function recoverProviderIncident(args: {
     if (!route?.fallbackProviderKey) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "No fallback provider is configured.");
     }
-    await prisma.$transaction([
-      prisma.providerRoute.update({
-        where: { id: route.id },
-        data: {
-          providerKey: route.fallbackProviderKey,
-          config: route.fallbackConfig,
-          fallbackProviderKey: route.providerKey,
-          fallbackConfig: route.config,
-        },
-      }),
-      prisma.providerIncident.update({
-        where: { id: incident.id },
+    const fallbackProviderKey = route.fallbackProviderKey; // non-null (checked above)
+    await prisma.$transaction(async (tx) => {
+      // Claim the incident ATOMICALLY before swapping. A concurrent second
+      // PROMOTE_FALLBACK on the same incident finds it already resolved
+      // (count 0) and rolls back — otherwise a double swap would silently
+      // revert the failover back onto the failing provider.
+      const claimed = await tx.providerIncident.updateMany({
+        where: { id: incident.id, status: { in: ACTIVE_STATUSES } },
         data: {
           openKey: null,
           status: ProviderIncidentStatus.RESOLVED,
@@ -325,8 +321,24 @@ export async function recoverProviderIncident(args: {
           recoveryNote: args.note.trim(),
           resolvedAt,
         },
-      }),
-    ]);
+      });
+      if (claimed.count !== 1) {
+        throw new ApiError(
+          ErrorCodes.CONFLICT,
+          409,
+          "Provider incident is no longer active.",
+        );
+      }
+      await tx.providerRoute.update({
+        where: { id: route.id },
+        data: {
+          providerKey: fallbackProviderKey,
+          config: route.fallbackConfig,
+          fallbackProviderKey: route.providerKey,
+          fallbackConfig: route.config,
+        },
+      });
+    });
     resetCircuitCache();
     return getIncident(incident.id).then(toPublic);
   }

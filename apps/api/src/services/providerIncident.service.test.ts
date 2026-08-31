@@ -116,7 +116,19 @@ beforeEach(() => {
   ]);
   mocks.incidentFindMany.mockResolvedValue([]);
   mocks.incidentUpdateMany.mockResolvedValue({ count: 0 });
-  mocks.transaction.mockResolvedValue([]);
+  // Support BOTH forms: the array-form $transaction([...]) (DISABLE_ROUTE) and
+  // the interactive $transaction(async tx => ...) (PROMOTE_FALLBACK claim).
+  mocks.transaction.mockImplementation((arg: unknown) =>
+    typeof arg === "function"
+      ? (arg as (tx: unknown) => unknown)({
+          providerIncident: {
+            updateMany: mocks.incidentUpdateMany,
+            update: mocks.incidentUpdate,
+          },
+          providerRoute: { update: mocks.routeUpdate },
+        })
+      : Promise.resolve([]),
+  );
 });
 
 describe("scanProviderIncidents", () => {
@@ -181,6 +193,8 @@ describe("incident controls", () => {
     });
     mocks.routeUpdate.mockReturnValue({ op: "route-update" });
     mocks.incidentUpdate.mockReturnValue({ op: "incident-update" });
+    // The atomic incident claim succeeds (exactly one active row transitioned).
+    mocks.incidentUpdateMany.mockResolvedValue({ count: 1 });
 
     const result = await recoverProviderIncident({
       id: "incident_1",
@@ -200,5 +214,29 @@ describe("incident controls", () => {
     expect(mocks.transaction).toHaveBeenCalledOnce();
     expect(mocks.resetCircuitCache).toHaveBeenCalledOnce();
     expect(result.status).toBe("RESOLVED");
+  });
+
+  it("does NOT swap the route when a concurrent promote already claimed the incident", async () => {
+    mocks.incidentFindUnique.mockResolvedValue(incident());
+    mocks.routeFindUnique.mockResolvedValue({
+      id: "route_1",
+      providerKey: "META",
+      config: "encrypted-meta",
+      fallbackProviderKey: "GUPSHUP",
+      fallbackConfig: "encrypted-gupshup",
+    });
+    // The atomic claim finds no active row (a concurrent promote won the race).
+    mocks.incidentUpdateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      recoverProviderIncident({
+        id: "incident_1",
+        actorUserId: "owner",
+        action: ProviderRecoveryAction.PROMOTE_FALLBACK,
+        note: "Second click",
+      }),
+    ).rejects.toThrow(/no longer active/i);
+    // Critical: the route must NOT be swapped a second time.
+    expect(mocks.routeUpdate).not.toHaveBeenCalled();
   });
 });
