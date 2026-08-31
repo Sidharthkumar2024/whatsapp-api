@@ -63,6 +63,29 @@ interface Explanation {
   source: "ai" | "fallback";
 }
 
+interface InfrastructureConfig {
+  id: string;
+  hasApiToken: boolean;
+  zoneId: string | null;
+  autoRemediation: boolean;
+  emailSpfInclude: string | null;
+  emailDkimSelector: string | null;
+  hasEmailDkimValue: boolean;
+  emailDmarcPolicy: "none" | "quarantine" | "reject";
+  lastTestedAt: string | null;
+  lastError: string | null;
+}
+
+interface RemediationRun {
+  id: string;
+  domain: string | null;
+  status: "RUNNING" | "SUCCEEDED" | "FAILED";
+  action: string;
+  error: string | null;
+  startedAt: string;
+  completedAt: string | null;
+}
+
 const STATUS_TONE: Record<DomainStatus, string> = {
   LIVE: "border-emerald-200 bg-emerald-50 text-emerald-800",
   SSL_ACTIVE: "border-emerald-200 bg-emerald-50 text-emerald-800",
@@ -127,6 +150,18 @@ export default function PartnerDomainsPage() {
   const [explanations, setExplanations] = useState<
     Record<string, Explanation | "loading">
   >({});
+  const [infrastructure, setInfrastructure] = useState<InfrastructureConfig | null>(null);
+  const [remediationRuns, setRemediationRuns] = useState<RemediationRun[]>([]);
+  const [infraBusy, setInfraBusy] = useState<string | null>(null);
+  const [infraDraft, setInfraDraft] = useState({
+    zoneId: "",
+    apiToken: "",
+    autoRemediation: false,
+    emailSpfInclude: "include:_spf.resend.com",
+    emailDkimSelector: "resend",
+    emailDkimValue: "",
+    emailDmarcPolicy: "none" as "none" | "quarantine" | "reject",
+  });
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -168,6 +203,87 @@ export default function PartnerDomainsPage() {
   useEffect(() => {
     if (user) void loadLastRun();
   }, [user, loadLastRun]);
+
+  const loadInfrastructure = useCallback(async () => {
+    try {
+      const [config, runs] = await Promise.all([
+        api.get<InfrastructureConfig | null>("/api/v1/domains/infrastructure-config"),
+        api.get<RemediationRun[]>("/api/v1/domains/remediation-runs"),
+      ]);
+      setInfrastructure(config);
+      setRemediationRuns(runs);
+      if (config) {
+        setInfraDraft((current) => ({
+          ...current,
+          zoneId: config.zoneId ?? "",
+          autoRemediation: config.autoRemediation,
+          emailSpfInclude: config.emailSpfInclude ?? current.emailSpfInclude,
+          emailDkimSelector: config.emailDkimSelector ?? current.emailDkimSelector,
+          emailDmarcPolicy: config.emailDmarcPolicy,
+        }));
+      }
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Failed to load infrastructure automation.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) void loadInfrastructure();
+  }, [user, loadInfrastructure]);
+
+  const saveInfrastructure = async () => {
+    setInfraBusy("save");
+    setErr(null);
+    setNotice(null);
+    try {
+      const config = await api.put<InfrastructureConfig>("/api/v1/domains/infrastructure-config", {
+        zoneId: infraDraft.zoneId,
+        apiToken: infraDraft.apiToken.trim() || undefined,
+        autoRemediation: infraDraft.autoRemediation,
+        emailSpfInclude: infraDraft.emailSpfInclude.trim() || null,
+        emailDkimSelector: infraDraft.emailDkimSelector.trim() || null,
+        emailDkimValue: infraDraft.emailDkimValue.trim() || undefined,
+        emailDmarcPolicy: infraDraft.emailDmarcPolicy,
+      });
+      setInfrastructure(config);
+      setInfraDraft((current) => ({ ...current, apiToken: "", emailDkimValue: "" }));
+      setNotice("Infrastructure automation settings saved; secrets were encrypted.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Failed to save infrastructure automation.");
+    } finally {
+      setInfraBusy(null);
+    }
+  };
+
+  const testInfrastructure = async () => {
+    setInfraBusy("test");
+    setErr(null);
+    setNotice(null);
+    try {
+      const result = await api.post<{ connected: boolean; zone: { name: string; status: string } }>("/api/v1/domains/infrastructure-config/test");
+      setNotice(`Cloudflare connected to ${result.zone.name} (${result.zone.status}).`);
+      await loadInfrastructure();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Cloudflare connection test failed.");
+    } finally {
+      setInfraBusy(null);
+    }
+  };
+
+  const remediate = async (domainId: string) => {
+    setInfraBusy(domainId);
+    setErr(null);
+    setNotice(null);
+    try {
+      await api.post(`/api/v1/domains/${domainId}/remediate`);
+      setNotice("DNS, SSL registration and email authentication remediation dispatched. DNS propagation may take time.");
+      await Promise.all([load(), loadInfrastructure()]);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Infrastructure remediation failed.");
+    } finally {
+      setInfraBusy(null);
+    }
+  };
 
   const explain = async (domainId: string) => {
     setExplanations((prev) => ({ ...prev, [domainId]: "loading" }));
@@ -291,6 +407,50 @@ export default function PartnerDomainsPage() {
         </div>
       )}
 
+      <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Cloudflare infrastructure automation</h2>
+            <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">
+              Connect a scoped Zone DNS token to create or repair portal CNAME/TXT records, register SSL, and maintain SPF, DKIM and DMARC. Without credentials the manual record instructions and health monitor continue to work.
+            </p>
+          </div>
+          <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${infrastructure?.hasApiToken && infrastructure.zoneId ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+            {infrastructure?.hasApiToken && infrastructure.zoneId ? "credentials saved" : "manual mode"}
+          </span>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="text-xs text-slate-500">Cloudflare zone ID<input value={infraDraft.zoneId} onChange={(event) => setInfraDraft((current) => ({ ...current, zoneId: event.target.value }))} placeholder="Zone ID" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+          <label className="text-xs text-slate-500">API token<input type="password" value={infraDraft.apiToken} onChange={(event) => setInfraDraft((current) => ({ ...current, apiToken: event.target.value }))} placeholder={infrastructure?.hasApiToken ? "Saved — leave blank to keep" : "Zone DNS edit token"} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+          <label className="text-xs text-slate-500">SPF include<input value={infraDraft.emailSpfInclude} onChange={(event) => setInfraDraft((current) => ({ ...current, emailSpfInclude: event.target.value }))} placeholder="include:_spf.resend.com" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+          <label className="text-xs text-slate-500">DMARC policy<select value={infraDraft.emailDmarcPolicy} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDmarcPolicy: event.target.value as typeof current.emailDmarcPolicy }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900"><option value="none">Monitor (none)</option><option value="quarantine">Quarantine</option><option value="reject">Reject</option></select></label>
+          <label className="text-xs text-slate-500">DKIM selector<input value={infraDraft.emailDkimSelector} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimSelector: event.target.value }))} placeholder="resend" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+          <label className="text-xs text-slate-500 sm:col-span-2">DKIM value<input type="password" value={infraDraft.emailDkimValue} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimValue: event.target.value }))} placeholder={infrastructure?.hasEmailDkimValue ? "Saved — leave blank to keep" : "v=DKIM1; k=rsa; p=…"} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" /></label>
+          <label className="flex items-center gap-2 self-end rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-medium text-slate-700"><input type="checkbox" checked={infraDraft.autoRemediation} onChange={(event) => setInfraDraft((current) => ({ ...current, autoRemediation: event.target.checked }))} />Enable auto-remediation</label>
+        </div>
+        {infrastructure?.lastError && <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{infrastructure.lastError}</div>}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-slate-500">Last connection test: {timeAgo(infrastructure?.lastTestedAt ?? null)}</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => void testInfrastructure()} disabled={!infrastructure?.hasApiToken || infraBusy !== null} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium hover:bg-slate-50 disabled:opacity-50">{infraBusy === "test" ? "Testing…" : "Test connection"}</button>
+            <button type="button" onClick={() => void saveInfrastructure()} disabled={infraBusy !== null} className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50">{infraBusy === "save" ? "Saving…" : "Save automation"}</button>
+          </div>
+        </div>
+        {remediationRuns.length > 0 && (
+          <div className="mt-4 border-t border-slate-100 pt-3">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Recent remediation</p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {remediationRuns.slice(0, 6).map((run) => (
+                <div key={run.id} className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2"><span className="font-medium text-slate-700">{run.domain ?? "Domain removed"}</span><span className={run.status === "SUCCEEDED" ? "text-emerald-700" : run.status === "FAILED" ? "text-rose-700" : "text-amber-700"}>{run.status.toLowerCase()}</span></div>
+                  <p className="mt-1 truncate text-slate-500">{run.error ?? timeAgo(run.startedAt)}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
       <div className="mb-6 grid gap-3 sm:grid-cols-4">
         <StatCard label="Healthy" value={totals.OK} tone="emerald" />
         <StatCard label="DNS drift" value={totals.DNS_DRIFT} tone="amber" />
@@ -323,6 +483,7 @@ export default function PartnerDomainsPage() {
                 <th className="px-4 py-3">Last probe</th>
                 <th className="px-4 py-3">Streak</th>
                 <th className="px-4 py-3">Recent history</th>
+                <th className="px-4 py-3 text-right">Automation</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -411,6 +572,20 @@ export default function PartnerDomainsPage() {
                         )}
                       </div>
                     )}
+                  </td>
+                  <td className="px-4 py-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => void remediate(row.domainId)}
+                      disabled={
+                        infraBusy !== null ||
+                        !infrastructure?.autoRemediation ||
+                        !infrastructure.hasApiToken
+                      }
+                      className="rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {infraBusy === row.domainId ? "Repairing…" : "Repair DNS & SSL"}
+                    </button>
                   </td>
                 </tr>
               ))}

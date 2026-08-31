@@ -109,6 +109,7 @@ export default function PartnerDemosPage() {
   const [blueprintJson, setBlueprintJson] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [renderedAt] = useState(Date.now);
 
   async function load() {
     try {
@@ -445,7 +446,7 @@ export default function PartnerDemosPage() {
       <div className="grid gap-5">
         {demos.map((demo) => {
           const rec = recommendations[demo.id];
-          const daysLeft = Math.ceil((new Date(demo.expiresAt).getTime() - Date.now()) / 86_400_000);
+          const daysLeft = Math.ceil((new Date(demo.expiresAt).getTime() - renderedAt) / 86_400_000);
           return (
             <div key={demo.id} className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl shadow-slate-950/20">
               <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">

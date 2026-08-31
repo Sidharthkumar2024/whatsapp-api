@@ -56,6 +56,12 @@ interface CallRow {
   recordingUrl: string | null;
   transcript: string | null;
   aiSummary: string | null;
+  provider: string | null;
+  providerCallId: string | null;
+  idempotencyKey: string | null;
+  providerError: string | null;
+  lastProviderEventAt: Date | null;
+  endedAt: Date | null;
   startedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -74,6 +80,11 @@ export function toSafeCallLog(row: CallRow) {
     recordingUrl: row.recordingUrl,
     transcript: row.transcript,
     aiSummary: row.aiSummary,
+    provider: row.provider,
+    providerCallId: row.providerCallId,
+    providerError: row.providerError,
+    lastProviderEventAt: row.lastProviderEventAt,
+    endedAt: row.endedAt,
     startedAt: row.startedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

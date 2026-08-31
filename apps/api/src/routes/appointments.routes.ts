@@ -13,6 +13,7 @@ import { emitWebhookEvent } from "../services/webhook.service";
 import { dispatchFlowTriggers } from "../services/flow/flowTrigger.service";
 import { requireFeature } from "../services/features.service";
 import { assertAssignableWorkforceMember } from "../services/agentWorkforce.service";
+import { createNotification } from "../services/notification.service";
 
 // ============================================================================
 // PUBLIC booking router — mounted at /public/booking (no auth)
@@ -401,6 +402,18 @@ router.post(
         },
       });
 
+      // Notify the assigned agent (fire-and-forget; never blocks the booking).
+      if (assignedAgent?.id) {
+        void createNotification({
+          tenantId: req.tenantId!,
+          userId: assignedAgent.id,
+          type: "APPOINTMENT_ASSIGNED",
+          title: `New appointment: ${service.name}`,
+          body: `With ${created.contact.name}`,
+          linkUrl: "/agent/appointments",
+        }).catch(() => undefined);
+      }
+
       res.status(201).json({ success: true, data: created });
     } catch (err) {
       next(err);
@@ -527,6 +540,22 @@ router.patch(
         newValues: body,
         ...extractRequestMeta(req),
       });
+
+      // Notify on a real reassignment to a new agent (fire-and-forget).
+      if (
+        body.assignedAgentId &&
+        updated.assignedAgentId &&
+        updated.assignedAgentId !== existing.assignedAgentId
+      ) {
+        void createNotification({
+          tenantId: req.tenantId!,
+          userId: updated.assignedAgentId,
+          type: "APPOINTMENT_ASSIGNED",
+          title: `Appointment assigned: ${updated.service.name}`,
+          body: `With ${updated.contact.name}`,
+          linkUrl: "/agent/appointments",
+        }).catch(() => undefined);
+      }
 
       res.json({ success: true, data: updated });
     } catch (err) {

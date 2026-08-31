@@ -19,6 +19,14 @@ export enum UserStatus {
   DELETED = "DELETED",
 }
 
+export enum PlatformRole {
+  OWNER = "OWNER",
+  OPERATIONS = "OPERATIONS",
+  FINANCE = "FINANCE",
+  SUPPORT = "SUPPORT",
+  AUDITOR = "AUDITOR",
+}
+
 export interface User {
   id: string;
   email: string;
@@ -546,6 +554,7 @@ export const ErrorCodes = {
 export const Permissions = {
   // Platform-wide (SuperAdmin only)
   PLATFORM_MANAGE: "platform:manage",
+  PLATFORM_STAFF_MANAGE: "platform_staff:manage",
   TENANT_CREATE: "tenant:create",
   TENANT_DELETE: "tenant:delete",
   TENANT_IMPERSONATE: "tenant:impersonate",
@@ -722,6 +731,18 @@ export interface AuthUserPublic {
   role: UserRole;
   status: UserStatus;
   tenantId: string | null;
+  /** Partner-org sub-role. Null outside a WHITE_LABEL tenant; legacy null
+   * partner members are interpreted as OWNER by the API. */
+  partnerRole?: "OWNER" | "ADMIN" | "STAFF" | null;
+  /** Least-privilege platform-operator role. Null outside SUPER_ADMIN;
+   * pre-migration null SUPER_ADMIN rows are interpreted as OWNER. */
+  platformRole?:
+    | "OWNER"
+    | "OPERATIONS"
+    | "FINANCE"
+    | "SUPPORT"
+    | "AUDITOR"
+    | null;
   emailVerified: boolean;
 }
 
@@ -803,11 +824,18 @@ export interface MetaWebhookBody {
 // AI COPY GENERATION
 // ============================================================================
 
-export type AiTone = "professional" | "friendly" | "casual" | "urgent" | "playful";
+export type AiTone =
+  "professional" | "friendly" | "casual" | "urgent" | "playful";
 
 export interface GenerateCopyPayload {
   prompt: string;
-  channel: "whatsapp" | "facebook_ad" | "google_ad" | "email" | "sms" | "instagram_caption";
+  channel:
+    | "whatsapp"
+    | "facebook_ad"
+    | "google_ad"
+    | "email"
+    | "sms"
+    | "instagram_caption";
   tone?: AiTone;
   variantCount?: number;
   brandName?: string;

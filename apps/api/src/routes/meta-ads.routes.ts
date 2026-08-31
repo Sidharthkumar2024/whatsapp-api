@@ -61,6 +61,9 @@ router.get(
           timeZoneName: conn.timeZoneName,
           lastSyncedAt: conn.lastSyncedAt,
           lastSyncError: conn.lastSyncError,
+          authMethod: conn.authMethod,
+          tokenExpiresAt: conn.tokenExpiresAt,
+          lastAuthenticatedAt: conn.lastAuthenticatedAt,
           createdAt: conn.createdAt,
           updatedAt: conn.updatedAt,
         },
@@ -108,6 +111,8 @@ router.post(
           currency: conn.currency,
           timeZoneName: conn.timeZoneName,
           lastSyncedAt: conn.lastSyncedAt,
+          authMethod: conn.authMethod,
+          tokenExpiresAt: conn.tokenExpiresAt,
         },
       });
     } catch (err) {

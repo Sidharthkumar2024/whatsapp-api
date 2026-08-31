@@ -167,6 +167,8 @@ export async function saveMetaAdsConnection(args: {
   tenantId: string;
   accessToken: string;
   adAccountId: string;
+  authMethod?: "MANUAL" | "OAUTH";
+  tokenExpiresAt?: Date | null;
 }): Promise<MetaAdsConnection> {
   const summary = await validateMetaAdsToken({
     accessToken: args.accessToken,
@@ -187,6 +189,9 @@ export async function saveMetaAdsConnection(args: {
       timeZoneName: summary.timezone_name ?? null,
       lastSyncedAt: new Date(),
       lastSyncError: null,
+      authMethod: args.authMethod ?? "MANUAL",
+      tokenExpiresAt: args.tokenExpiresAt ?? null,
+      lastAuthenticatedAt: new Date(),
     },
     update: {
       accessToken: encrypted,
@@ -197,6 +202,9 @@ export async function saveMetaAdsConnection(args: {
       timeZoneName: summary.timezone_name ?? null,
       lastSyncedAt: new Date(),
       lastSyncError: null,
+      authMethod: args.authMethod ?? "MANUAL",
+      tokenExpiresAt: args.tokenExpiresAt ?? null,
+      lastAuthenticatedAt: new Date(),
     },
   });
 }

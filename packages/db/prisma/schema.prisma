@@ -214,6 +214,10 @@ model Tenant {
 
   // Relations
   users                           User[]
+  platformStaffPolicy             PlatformStaffPolicy?
+  platformOperationRuns           PlatformOperationRun[]
+  whiteLabelInfrastructureConfig  WhiteLabelInfrastructureConfig?
+  whiteLabelRemediationRuns       WhiteLabelRemediationRun[]
   teams                           Team[]
   whatsappTemplates               WhatsAppTemplate[]
   contacts                        Contact[]
@@ -234,6 +238,9 @@ model Tenant {
   walletTransactions              WalletTransaction[]              @relation("TenantWalletTransactions")
   domains                         Domain[]                         @relation("TenantDomains")
   partnerDomains                  Domain[]                         @relation("PartnerDomains")
+  partnerCoupons                  PartnerCoupon[]
+  partnerTaxProfile               PartnerTaxProfile?
+  partnerSettlements              PartnerSettlement[]
   passwordResetTokens             PasswordResetToken[]
   emailVerificationTokens         EmailVerificationToken[]
   cannedReplies                   CannedReply[]
@@ -267,6 +274,9 @@ model Tenant {
   npsResponses                    NpsResponse[]
   managedServiceEngagements       ManagedServiceEngagement[]
   integrations                    Integration[]
+  integrationOAuthStates          IntegrationOAuthState[]
+  integrationSyncRuns             IntegrationSyncRun[]
+  integrationObjectLinks          IntegrationObjectLink[]
   callLogs                        CallLog[]
   virtualNumbers                  VirtualNumber[]
   dripSequences                   DripSequence[]
@@ -275,8 +285,10 @@ model Tenant {
   metaAdsLeadForms                MetaAdsLeadForm[]
   metaAdsAudiences                MetaAdsAudience[]
   googleAdsConnection             GoogleAdsConnection?
+  adsOAuthStates                  AdsOAuthState[]
   walletRiskAssessments           WalletRiskAssessment[]
   providerHealthSamples           ProviderHealthSample[]
+  providerIncidents               ProviderIncident[]
   platformActionItems             PlatformActionItem[]
   customerHealthScores            CustomerHealthScore[]
   partnerProposals                Proposal[]                       @relation("PartnerProposals")
@@ -524,6 +536,61 @@ model ProviderHealthSample {
   @@index([providerKey, createdAt])
 }
 
+enum ProviderIncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  RECOVERING
+  RESOLVED
+}
+
+enum ProviderIncidentSeverity {
+  WARNING
+  CRITICAL
+}
+
+enum ProviderRecoveryAction {
+  RECHECK
+  PROMOTE_FALLBACK
+  DISABLE_ROUTE
+  MANUAL_RESOLVE
+  AUTO_RECOVERY
+}
+
+// Persisted provider incident timeline. Health telemetry opens an incident;
+// operators acknowledge it and run one of the governed recovery actions.
+// Resolution never erases the timeline, so audits can reconstruct both the
+// provider symptoms and the human response.
+model ProviderIncident {
+  id          String              @id @default(cuid())
+  // Non-null only while an incident is active. Unique prevents concurrent
+  // health scans from opening duplicate incidents for the same route.
+  openKey     String?             @unique
+  tenantId    String
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  routeId     String?
+  route       ProviderRoute?      @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  providerKey WhatsAppProviderKey
+
+  status   ProviderIncidentStatus   @default(OPEN)
+  severity ProviderIncidentSeverity @default(WARNING)
+  summary  String
+  snapshot Json?
+
+  acknowledgedAt   DateTime?
+  acknowledgedById String?
+  acknowledgment   String?
+  recoveryAction   ProviderRecoveryAction?
+  recoveryNote     String?
+  lastObservedAt   DateTime                @default(now())
+  resolvedAt       DateTime?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  @@index([status, severity, createdAt])
+  @@index([tenantId, providerKey, status])
+  @@index([routeId, status])
+}
+
 model ProviderRoute {
   id       String @id @default(cuid())
   tenantId String
@@ -549,6 +616,8 @@ model ProviderRoute {
   // envelope-encrypted on write exactly like `config`.
   fallbackProviderKey WhatsAppProviderKey?
   fallbackConfig      String?
+
+  incidents ProviderIncident[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -929,7 +998,8 @@ model Domain {
   lastCheckedAt DateTime?
   lastError     String?
 
-  healthSamples DomainHealthSample[]
+  healthSamples   DomainHealthSample[]
+  remediationRuns WhiteLabelRemediationRun[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -938,6 +1008,59 @@ model Domain {
   @@index([partnerTenantId])
   @@index([portalType])
   @@index([status])
+}
+
+// Optional registrar automation owned by a white-label partner. Tokens are
+// envelope-encrypted by the API; only presence and connection health are ever
+// returned. Manual DNS instructions remain available when this is absent.
+model WhiteLabelInfrastructureConfig {
+  id              String @id @default(cuid())
+  partnerTenantId String @unique
+  partnerTenant   Tenant @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
+
+  dnsProvider       String  @default("CLOUDFLARE")
+  apiTokenEncrypted String?
+  zoneId            String?
+  autoRemediation   Boolean @default(false)
+
+  emailSpfInclude   String?
+  emailDkimSelector String?
+  emailDkimValue    String?
+  emailDmarcPolicy  String  @default("none")
+
+  lastTestedAt DateTime?
+  lastError    String?
+  updatedById  String?
+  runs         WhiteLabelRemediationRun[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum WhiteLabelRemediationStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model WhiteLabelRemediationRun {
+  id              String                         @id @default(cuid())
+  configId        String
+  config          WhiteLabelInfrastructureConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  partnerTenantId String
+  partnerTenant   Tenant                         @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
+  domainId        String?
+  domain          Domain?                        @relation(fields: [domainId], references: [id], onDelete: SetNull)
+
+  status      WhiteLabelRemediationStatus @default(RUNNING)
+  action      String
+  steps       Json                        @default("[]")
+  error       String?
+  startedAt   DateTime                    @default(now())
+  completedAt DateTime?
+
+  @@index([partnerTenantId, startedAt])
+  @@index([domainId, startedAt])
 }
 
 // ============================================================================
@@ -957,6 +1080,19 @@ enum PartnerRole {
   OWNER // full access incl. wallet, commissions, branding, domains, team
   ADMIN // day-to-day: customers, demos, proposals, products, tickets
   STAFF // view + handle support tickets
+}
+
+// Least-privilege role inside the platform/SuperAdmin tenant. `role` remains
+// SUPER_ADMIN so the existing control-plane routing stays stable; this
+// orthogonal role narrows which platform mutations the operator can perform.
+// Null is interpreted as OWNER for backwards compatibility with the original
+// platform account and pre-migration sessions.
+enum PlatformRole {
+  OWNER
+  OPERATIONS
+  FINANCE
+  SUPPORT
+  AUDITOR
 }
 
 enum UserStatus {
@@ -997,6 +1133,7 @@ model User {
   // all partner members). Null on non-partner users; a null value on a
   // partner member is treated as OWNER for back-compat.
   partnerRole            PartnerRole?
+  platformRole           PlatformRole?
   status                 UserStatus              @default(PENDING_EMAIL_VERIFICATION)
   emailVerified          DateTime?
   twoFactorEnabled       Boolean                 @default(false)
@@ -1078,6 +1215,78 @@ model WhatsAppNotificationPreference {
   updatedAt DateTime @updatedAt
 
   @@index([tenantId])
+}
+
+// Governed seat policy for the platform tenant. ACTIVE and pending invited
+// SUPER_ADMIN users consume a seat; SUSPENDED users do not. The service
+// enforces this row in serializable transactions so concurrent invitations or
+// reactivations cannot exceed the limit.
+model PlatformStaffPolicy {
+  tenantId  String   @id
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  maxSeats  Int      @default(10)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Governed platform production operation. The API only validates, approves,
+// and signs dispatches to an external deployment/backup orchestrator; it never
+// receives shell credentials or executes infrastructure commands itself.
+enum PlatformOperationType {
+  BACKUP
+  RESTORE
+  DR_DRILL
+  DEPLOY
+}
+
+enum PlatformOperationMode {
+  DRY_RUN
+  LIVE
+}
+
+enum PlatformOperationStatus {
+  PENDING_APPROVAL
+  APPROVED
+  DISPATCHING
+  DISPATCHED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+model PlatformOperationRun {
+  id             String @id @default(cuid())
+  tenantId       String
+  tenant         Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+
+  type          PlatformOperationType
+  mode          PlatformOperationMode @default(DRY_RUN)
+  environment   String
+  reason        String
+  targetVersion String?
+  backupRef     String?
+  plan          Json
+  result        Json?
+
+  status PlatformOperationStatus @default(PENDING_APPROVAL)
+
+  requestedByUserId String
+  approvedByUserId  String?
+  approvedAt        DateTime?
+  dispatchedAt      DateTime?
+  externalRunId     String?
+  completedAt       DateTime?
+  error             String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status, createdAt])
+  @@index([type, environment, createdAt])
+  @@index([externalRunId])
 }
 
 // One row per user + source event. The unique key is the first idempotency
@@ -1547,6 +1756,10 @@ model Conversation {
   // V2 §3.3.5: tag conversations (Urgent, Follow-up, Closed, …)
   labels String[] @default([])
 
+  // Tenant-defined conversation attributes. Stored as a JSON object string to
+  // match Contact.customFields and keep the public/API representation stable.
+  customFields String?
+
   // SLA tracking (V2 §6.1 "Multi-Agent WhatsApp Inbox — SLA timers")
   slaBreachedAt        DateTime? // stamped when last-inbound exceeds slaMinutes without an agent reply
   firstResponseSeconds Int? // seconds from first inbound → first outbound (after the conversation existed)
@@ -1726,7 +1939,12 @@ model Campaign {
   runEvery     String? // Cron expression for recurring
 
   // A/B Testing
-  variantId String? // If this is a variant
+  variantId           String? // Human-facing variant key (A / B)
+  abTestGroupId       String? // Shared immutable experiment id
+  abAllocationPercent Int? // Audience allocation captured at creation
+  abWinner            Boolean   @default(false)
+  abWinnerMetric      String? // DELIVERY_RATE | READ_RATE | CLICK_RATE | CONVERSION_RATE
+  abWinnerSelectedAt  DateTime?
 
   // Analytics
   totalContacts   Int @default(0)
@@ -1753,6 +1971,7 @@ model Campaign {
   updatedAt DateTime @updatedAt
 
   @@index([tenantId])
+  @@index([tenantId, abTestGroupId])
   @@index([tenantId, type, createdAt])
   @@index([type, createdAt])
   @@index([status])
@@ -2040,11 +2259,20 @@ model PaymentOrder {
   wallet     Wallet     @relation(fields: [walletId], references: [id], onDelete: Cascade)
   walletType WalletType @default(WHATSAPP_USAGE)
 
-  gateway  PaymentGateway
+  gateway            PaymentGateway
   /// Smallest currency unit (paise / cents). Always store integers.
-  amount   Int
-  currency String             @default("INR")
-  status   PaymentOrderStatus @default(CREATED)
+  amount             Int
+  /// Credits granted to the destination wallet after verified capture.
+  /// Null on legacy rows, where `amount` is the wallet credit amount.
+  walletCreditAmount Int?
+  /// Immutable checkout discount snapshot in the smallest currency unit.
+  discountAmount     Int                @default(0)
+  /// Soft coupon reference + code snapshot. The coupon may later be deleted,
+  /// while the payment order remains an immutable accounting record.
+  couponId           String?
+  couponCode         String?
+  currency           String             @default("INR")
+  status             PaymentOrderStatus @default(CREATED)
 
   /// Gateway's order/intent id — never null after a successful create.
   gatewayOrderId String?
@@ -2065,13 +2293,15 @@ model PaymentOrder {
   updatedAt DateTime  @updatedAt
   paidAt    DateTime?
 
-  webhookLogs PaymentWebhookLog[]
+  webhookLogs      PaymentWebhookLog[]
+  couponRedemption PartnerCouponRedemption?
 
   @@unique([tenantId, idempotencyKey])
   @@unique([gateway, gatewayOrderId])
   @@index([tenantId])
   @@index([walletId])
   @@index([status, createdAt])
+  @@index([couponId])
 }
 
 model PaymentWebhookLog {
@@ -2658,9 +2888,12 @@ model AiAgent {
 // ============================================================================
 
 model AuditLog {
-  id       String @id @default(cuid())
-  tenantId String
-  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id       String  @id @default(cuid())
+  // Nullable so PLATFORM-level actions (actor with tenantId = null, e.g.
+  // SuperAdmin managing platform staff) can be audited — a tenant-scoped row
+  // still sets this. Backward compatible: existing rows keep their tenantId.
+  tenantId String?
+  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   userId String
   user   User   @relation(fields: [userId], references: [id])
@@ -3314,8 +3547,11 @@ model MetaAdsConnection {
   currency     String? // 3-letter ISO, e.g. "INR"
   timeZoneName String? // IANA tz, e.g. "Asia/Kolkata"
 
-  lastSyncedAt  DateTime?
-  lastSyncError String?
+  lastSyncedAt        DateTime?
+  lastSyncError       String?
+  authMethod          String    @default("MANUAL")
+  tokenExpiresAt      DateTime?
+  lastAuthenticatedAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3429,11 +3665,39 @@ model GoogleAdsConnection {
   currency     String? // 3-letter ISO, e.g. "INR"
   timeZoneName String? // IANA tz, e.g. "Asia/Kolkata"
 
-  lastSyncedAt  DateTime?
-  lastSyncError String?
+  lastSyncedAt        DateTime?
+  lastSyncError       String?
+  authMethod          String    @default("MANUAL")
+  lastAuthenticatedAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+enum AdsOAuthProvider {
+  META_ADS
+  GOOGLE_ADS
+}
+
+// One-time tenant-bound OAuth transaction. Only a SHA-256 hash of the state
+// token is stored; Google PKCE verifier is envelope-encrypted. Callback state
+// is atomically consumed before token exchange to reject replay.
+model AdsOAuthState {
+  id        String           @id @default(cuid())
+  tenantId  String
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String
+  provider  AdsOAuthProvider
+  stateHash String           @unique
+
+  codeVerifierEncrypted String?
+  metadata              Json
+  expiresAt             DateTime
+  consumedAt            DateTime?
+  createdAt             DateTime  @default(now())
+
+  @@index([tenantId, provider, createdAt])
+  @@index([expiresAt, consumedAt])
 }
 
 // ============================================================================
@@ -3981,6 +4245,7 @@ model BrandKit {
 enum IntegrationProvider {
   SHOPIFY
   WOOCOMMERCE
+  SHIPROCKET
   GOOGLE_SHEETS
   GOOGLE_CALENDAR
   ZAPIER
@@ -4017,6 +4282,16 @@ model Integration {
   lastSyncedAt DateTime?
   error        String?
 
+  authMethod          String    @default("MANUAL")
+  syncMode            String    @default("IMPORT")
+  tokenExpiresAt      DateTime?
+  lastAuthenticatedAt DateTime?
+  nextSyncAt          DateTime?
+  consecutiveFailures Int       @default(0)
+
+  syncRuns    IntegrationSyncRun[]
+  objectLinks IntegrationObjectLink[]
+
   createdByUserId String?
 
   createdAt DateTime @default(now())
@@ -4024,6 +4299,74 @@ model Integration {
 
   @@index([tenantId, status])
   @@index([tenantId, provider])
+}
+
+model IntegrationOAuthState {
+  id        String              @id @default(cuid())
+  tenantId  String
+  tenant    Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String
+  provider  IntegrationProvider
+  stateHash String              @unique
+
+  codeVerifierEncrypted String?
+  metadata              Json
+  expiresAt             DateTime
+  consumedAt            DateTime?
+  createdAt             DateTime  @default(now())
+
+  @@index([tenantId, provider, createdAt])
+  @@index([expiresAt, consumedAt])
+}
+
+enum IntegrationSyncRunStatus {
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+}
+
+model IntegrationSyncRun {
+  id            String      @id @default(cuid())
+  tenantId      String
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  integrationId String
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  direction   String
+  status      IntegrationSyncRunStatus @default(RUNNING)
+  summary     Json?
+  error       String?
+  startedAt   DateTime                 @default(now())
+  completedAt DateTime?
+
+  @@index([tenantId, startedAt])
+  @@index([integrationId, startedAt])
+  @@index([status, startedAt])
+}
+
+// Stable local↔remote identity map used by bidirectional connectors. It keeps
+// provider IDs out of core CRM/appointment/order models and makes repeated
+// imports/exports idempotent.
+model IntegrationObjectLink {
+  id            String      @id @default(cuid())
+  tenantId      String
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  integrationId String
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  objectType      String
+  localId         String
+  remoteId        String
+  remoteUpdatedAt DateTime?
+  contentHash     String?
+  metadata        Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([integrationId, objectType, localId])
+  @@unique([integrationId, objectType, remoteId])
+  @@index([tenantId, objectType, updatedAt])
 }
 
 // =====================================================================
@@ -4040,12 +4383,16 @@ enum CallDirection {
 }
 
 enum CallStatus {
+  QUEUED
+  RINGING
+  IN_PROGRESS
   COMPLETED
   MISSED
   FAILED
   BUSY
   NO_ANSWER
   VOICEMAIL
+  CANCELLED
 }
 
 model CallLog {
@@ -4067,6 +4414,13 @@ model CallLog {
   transcript      String?
   aiSummary       String?
 
+  provider            String?
+  providerCallId      String?   @unique
+  idempotencyKey      String?
+  providerError       String?
+  lastProviderEventAt DateTime?
+  endedAt             DateTime?
+
   startedAt DateTime?
 
   createdByUserId String?
@@ -4074,9 +4428,11 @@ model CallLog {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([tenantId, idempotencyKey])
   @@index([tenantId, startedAt])
   @@index([tenantId, contactId])
   @@index([tenantId, direction])
+  @@index([tenantId, status, createdAt])
 }
 
 // =====================================================================
@@ -4308,24 +4664,6 @@ model PlanPricingDefault {
   @@unique([scope, planName])
 }
 
-// SuperAdmin "Google — API Configuration": the platform's Google OAuth app
-// credentials. Single row (id "default"). The client secret is envelope-
-// encrypted at rest and never returned raw. Callers prefer this (when enabled)
-// and fall back to env vars.
-model GoogleOAuthConfig {
-  id                 String  @id @default(cuid())
-  clientId           String  @default("")
-  clientSecretCipher String?
-  clientSecretLast4  String?
-  redirectUri        String  @default("")
-  scope              String  @default("https://www.googleapis.com/auth/business.manage")
-  enabled            Boolean @default(false)
-
-  updatedByUserId String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-}
-
 // SuperAdmin "Object Storage — S3/R2 Configuration". Single platform-level row
 // for the public asset bucket used to host public media/images (and any
 // future channel media). The secret access key is envelope-encrypted at rest
@@ -4348,9 +4686,10 @@ model ObjectStorageConfig {
   updatedAt       DateTime @updatedAt
 }
 
-// SuperAdmin "Sign in with Google" (SSO login) credentials — independent of
-// the GoogleOAuthConfig above. The client secret is envelope-encrypted at
-// rest; allowedDomains (optional CSV) restricts which email domains may sign in.
+// SuperAdmin "Sign in with Google" (SSO login) credentials. This is an auth
+// integration, not a Google Business Profile product surface. The client secret
+// is envelope-encrypted at rest; allowedDomains (optional CSV) restricts which
+// email domains may sign in.
 model GoogleLoginConfig {
   id                 String   @id @default(cuid())
   clientId           String   @default("")
@@ -4505,12 +4844,162 @@ model PartnerCommission {
   paidAt    DateTime?
   payoutRef String?
 
+  settlementId String?
+  settlement   PartnerSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([sourceType, sourceId])
   @@index([partnerTenantId, status])
   @@index([customerTenantId])
+  @@index([settlementId])
+}
+
+enum PartnerSettlementStatus {
+  DRAFT
+  APPROVED
+  PROCESSING
+  PAID
+  RECONCILED
+  FAILED
+  CANCELLED
+}
+
+// Partner-controlled statutory identity and platform-controlled verification.
+// Sensitive tax identifiers are returned masked outside the partner owner and
+// SuperAdmin finance workspace.
+model PartnerTaxProfile {
+  id              String @id @default(cuid())
+  partnerTenantId String @unique
+  partnerTenant   Tenant @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
+
+  legalName       String
+  country         String    @default("IN")
+  taxId           String?
+  gstin           String?
+  pan             String?
+  billingAddress  Json?
+  withholdingRate Float     @default(0)
+  status          String    @default("PENDING") // PENDING | VERIFIED | REJECTED
+  verifiedAt      DateTime?
+  verifiedById    String?
+  rejectionReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Immutable financial snapshot for a payout period. Commission rows are
+// reserved into a DRAFT batch, then progress through approval, dispatch,
+// payment and reconciliation. Amounts use the currency's smallest unit.
+model PartnerSettlement {
+  id              String @id @default(cuid())
+  partnerTenantId String
+  partnerTenant   Tenant @relation(fields: [partnerTenantId], references: [id], onDelete: Cascade)
+  idempotencyKey  String @unique
+
+  periodStart       DateTime
+  periodEnd         DateTime
+  currency          String
+  grossAmount       Int
+  withholdingRate   Float
+  taxWithheldAmount Int
+  netAmount         Int
+  commissionCount   Int
+
+  status             PartnerSettlementStatus @default(DRAFT)
+  payoutProvider     String                  @default("MANUAL")
+  payoutRef          String?
+  paidAmount         Int?
+  discrepancyAmount  Int?
+  failureReason      String?
+  reconciliationNote String?
+
+  taxDocumentNumber String @unique
+  taxDocument       Json
+
+  createdById    String?
+  approvedById   String?
+  approvedAt     DateTime?
+  processingAt   DateTime?
+  paidAt         DateTime?
+  reconciledById String?
+  reconciledAt   DateTime?
+  cancelledAt    DateTime?
+
+  commissions PartnerCommission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([partnerTenantId, status, periodEnd])
+  @@index([status, periodEnd])
+}
+
+// Partner-owned promotional coupons for reseller/customer subscription offers.
+// Values are stored in integer minor units for fixed discounts; percentage
+// discounts use whole percentages (1-100). Redemption wiring is deliberately
+// separate from management so payment creation can consume a validated quote
+// inside its own idempotent transaction.
+model PartnerCoupon {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name              String
+  code              String
+  usageType         String    @default("MULTI_USE") // SINGLE_USE | MULTI_USE
+  discountType      String // PERCENTAGE | FIXED_AMOUNT
+  discountValue     Int
+  currency          String    @default("INR")
+  minimumAmount     Int       @default(0)
+  maxDiscountAmount Int?
+  maxRedemptions    Int?
+  redeemedCount     Int       @default(0)
+  status            String    @default("ACTIVE") // ACTIVE | DISABLED
+  startsAt          DateTime?
+  expiresAt         DateTime?
+  createdByUserId   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status, createdAt])
+}
+
+// A checkout reserves a coupon before payment capture. PENDING reservations
+// count against maxRedemptions and SINGLE_USE eligibility, so concurrent
+// checkouts cannot oversubscribe a coupon. Only a verified gateway webhook
+// changes PENDING -> REDEEMED and increments PartnerCoupon.redeemedCount.
+// Failed, cancelled and stale orders release their reservation.
+model PartnerCouponRedemption {
+  id String @id @default(cuid())
+
+  couponId         String
+  partnerTenantId  String
+  customerTenantId String
+  paymentOrderId   String       @unique
+  paymentOrder     PaymentOrder @relation(fields: [paymentOrderId], references: [id], onDelete: Cascade)
+
+  code           String
+  usageType      String
+  originalAmount Int
+  discountAmount Int
+  finalAmount    Int
+  currency       String
+  status         String    @default("PENDING") // PENDING | REDEEMED | RELEASED
+  redeemedAt     DateTime?
+  releasedAt     DateTime?
+  releaseReason  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([couponId, status])
+  @@index([customerTenantId, couponId, status])
+  @@index([partnerTenantId, createdAt])
 }
 
 // AI Search Visibility (Phase C — LocalFalcon "SAIV" parity, rides the
@@ -4651,16 +5140,19 @@ model Label {
 // for conversations or contacts. Stored as definitions; values live on the
 // target record. type ∈ TEXT|NUMBER|LINK|DATE|LIST|CHECKBOX.
 model CustomAttribute {
-  id          String   @id @default(cuid())
-  tenantId    String
-  appliesTo   String // CONVERSATION | CONTACT
-  key         String
-  label       String
-  type        String   @default("TEXT")
-  description String?
-  options     String[] @default([])
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(cuid())
+  tenantId     String
+  appliesTo    String // CONVERSATION | CONTACT
+  key          String
+  label        String
+  type         String   @default("TEXT")
+  description  String?
+  options      String[] @default([])
+  // Typed JSON scalar applied only when a new target record does not provide
+  // an explicit value for this key. Existing records are never backfilled.
+  defaultValue Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   @@unique([tenantId, appliesTo, key])
   @@index([tenantId, appliesTo])
@@ -5174,4 +5666,26 @@ model SecuritySignal {
   @@unique([kind, fingerprint, route, bucketStart])
   @@index([lastSeenAt])
   @@index([kind, lastSeenAt])
+}
+
+// In-app notification for a single user. tenantId/userId are LOOSE (no FK
+// relation) so this model is fully self-contained and never forces a change to
+// the User/Tenant models — mirroring the existing "loose user id" convention
+// (e.g. SupportTicket.createdByUserId). Delivered/read state is per-row.
+model Notification {
+  id       String @id @default(cuid())
+  tenantId String // scope (User.tenantId), loose — no FK
+  userId   String // recipient (User.id), loose — no FK
+
+  type    String // e.g. "SUPPORT_REPLY", "SYSTEM"
+  title   String
+  body    String?
+  linkUrl String? // optional in-app deep link
+
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+  @@index([tenantId])
+  @@index([createdAt])
 }

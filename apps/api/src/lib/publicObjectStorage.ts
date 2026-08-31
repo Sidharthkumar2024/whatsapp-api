@@ -1,7 +1,7 @@
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 // Stable, unauthenticated object hosting for assets fetched asynchronously by
-// third parties (Google Business Profile today; other channels can reuse it).
+// public channel, campaign, and tenant-branding surfaces.
 // AWS S3 and Cloudflare R2 expose the same S3-compatible PutObject API. The
 // public URL is deliberately supplied separately because an R2 API endpoint is
 // not a public delivery URL and presigned URLs expire.

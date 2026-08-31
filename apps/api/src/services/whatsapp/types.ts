@@ -31,9 +31,9 @@ export interface SendTemplateArgs {
   bodyParams?: string[];
 }
 
-/** image | video | document — the link-based media kinds the flow builder
- *  can send. (Audio/sticker are intentionally out of scope here.) */
-export type WhatsAppMediaKind = "image" | "video" | "document";
+/** image | video | audio | document — the link-based media kinds we can send.
+ *  (Sticker is intentionally out of scope here.) */
+export type WhatsAppMediaKind = "image" | "video" | "audio" | "document";
 
 export interface SendMediaArgs {
   phoneNumberId: string;

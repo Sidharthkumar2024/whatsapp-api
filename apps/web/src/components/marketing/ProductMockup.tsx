@@ -41,19 +41,19 @@ const flowNodes = [
 export function HeroProductMockup() {
   return (
     <div className="relative mx-auto max-w-3xl lg:max-w-none">
-      <div className="rounded-lg border border-slate-200 bg-white shadow-2xl shadow-slate-200/80">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+      <div className="overflow-hidden rounded-[22px] border border-white/80 bg-white shadow-[0_38px_90px_rgba(31,29,73,.18)]">
+        <div className="flex items-center justify-between border-b border-[#e8e8ee] bg-[#fbfbfd] px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="h-3 w-3 rounded-full bg-rose-400" />
             <span className="h-3 w-3 rounded-full bg-amber-400" />
             <span className="h-3 w-3 rounded-full bg-emerald-400" />
           </div>
-          <span className="text-xs font-medium text-slate-500">NexaFlow workspace</span>
+          <span className="nx-mono text-[9px] font-semibold text-[#8b8b97]">NexaFlow live workspace</span>
         </div>
 
-        <div className="grid min-h-[520px] bg-slate-50 md:grid-cols-[240px_1fr]">
-          <aside className="hidden border-r border-slate-200 bg-white p-4 md:block">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <div className="grid min-h-[520px] bg-[#f7f7fa] md:grid-cols-[210px_1fr]">
+          <aside className="hidden border-r border-[#2b2b36] bg-[#15151e] p-4 md:block">
+            <div className="nx-mono text-[9px] font-semibold text-[#777783]">
               Modules
             </div>
             <div className="mt-4 space-y-1">
@@ -68,8 +68,8 @@ export function HeroProductMockup() {
                   key={label as string}
                   className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm ${
                     label === "Inbox"
-                      ? "bg-emerald-50 font-semibold text-emerald-700"
-                      : "text-slate-600"
+                      ? "bg-[#5c52d6] font-semibold text-white shadow-[0_8px_24px_rgba(92,82,214,.25)]"
+                      : "text-[#aaaab6] hover:bg-white/[0.05] hover:text-white"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -77,12 +77,12 @@ export function HeroProductMockup() {
                 </div>
               ))}
             </div>
-            <div className="mt-8 rounded-lg border border-emerald-100 bg-emerald-50 p-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800">
+            <div className="mt-8 rounded-xl border border-white/10 bg-white/[0.05] p-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#aaa4ff]">
                 <Sparkles className="h-4 w-4" />
                 AI suggestion
               </div>
-              <p className="mt-2 text-xs leading-5 text-emerald-900">
+              <p className="mt-2 text-xs leading-5 text-[#c8c8d1]">
                 Ask for preferred slot, then offer package upgrade if available.
               </p>
             </div>
@@ -90,8 +90,8 @@ export function HeroProductMockup() {
 
           <div className="p-4 sm:p-5">
             <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-              <section className="rounded-lg border border-slate-200 bg-white">
-                <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <section className="rounded-2xl border border-[#e4e4eb] bg-white shadow-[0_1px_2px_rgba(18,18,26,.03)]">
+                <div className="flex items-center justify-between border-b border-[#ececf1] px-4 py-3">
                   <div>
                     <div className="text-sm font-semibold text-slate-950">
                       Priority conversations
@@ -107,13 +107,13 @@ export function HeroProductMockup() {
                     <div key={item.name} className="p-4">
                       <div className="flex items-center justify-between gap-3">
                         <div className="font-medium text-slate-950">{item.name}</div>
-                        <span className="rounded-md bg-cyan-50 px-2 py-1 text-xs font-medium text-cyan-700">
+                        <span className="rounded-md bg-[#eeedff] px-2 py-1 text-xs font-medium text-[#5449c9]">
                           {item.tag}
                         </span>
                       </div>
                       <p className="mt-1 text-sm text-slate-600">{item.message}</p>
                       <div className="mt-3 flex items-center gap-2 text-xs text-slate-500">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                        <CheckCircle2 className="h-4 w-4 text-[#159669]" />
                         Sentiment: {item.tone}
                       </div>
                     </div>
@@ -122,11 +122,11 @@ export function HeroProductMockup() {
               </section>
 
               <section className="space-y-4">
-                <div className="rounded-lg border border-slate-200 bg-white p-4">
+                <div className="rounded-2xl border border-[#e4e4eb] bg-white p-4">
                   <div className="text-sm font-semibold text-slate-950">
                     AI Agent test run
                   </div>
-                  <div className="mt-3 rounded-md bg-slate-950 p-3 text-sm leading-6 text-white">
+                  <div className="mt-3 rounded-xl bg-[#17171f] p-3 text-sm leading-6 text-white">
                     "Sure, we have 11:30 AM and 4:00 PM open. Would you like me to
                     reserve one?"
                   </div>
@@ -140,7 +140,7 @@ export function HeroProductMockup() {
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-slate-200 bg-white p-4">
+                <div className="rounded-2xl border border-[#e4e4eb] bg-white p-4">
                   <div className="text-sm font-semibold text-slate-950">
                     Active workflow
                   </div>
@@ -167,10 +167,10 @@ export function HeroProductMockup() {
               {platformSignals.map((signal) => (
                 <div
                   key={signal.label}
-                  className="rounded-lg border border-slate-200 bg-white p-3"
+                  className="rounded-xl border border-[#e4e4eb] bg-white p-3"
                 >
                   <div className="flex items-center gap-2 text-xs text-slate-500">
-                    <signal.icon className="h-4 w-4 text-emerald-500" />
+                    <signal.icon className="h-4 w-4 text-[#5c52d6]" />
                     {signal.label}
                   </div>
                   <div className="mt-1 text-lg font-semibold text-slate-950">
@@ -188,7 +188,7 @@ export function HeroProductMockup() {
 
 export function CompactProductPreview() {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-xl shadow-slate-200/70">
+    <div className="rounded-[20px] border border-[#e4e4eb] bg-white p-4 shadow-[0_24px_64px_rgba(25,25,45,.10)]">
       <div className="grid gap-3 sm:grid-cols-3">
         {flowNodes.slice(1).map((node) => (
           <div key={node.label} className="rounded-lg border border-slate-200 p-4">

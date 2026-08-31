@@ -32,6 +32,7 @@ import csatRoutes from "./routes/csat.routes";
 import publicHelpRoutes from "./routes/public-help.routes";
 import adminRoutes from "./routes/admin.routes";
 import impersonationRoutes from "./routes/impersonation.routes";
+import supportAccessRoutes from "./routes/support-access.routes";
 import whatsappRoutes, { webhookRouter } from "./routes/whatsapp.routes";
 import cannedRepliesRoutes from "./routes/canned-replies.routes";
 import supportTicketsRoutes from "./routes/support-tickets.routes";
@@ -79,6 +80,13 @@ import whitelabelRoutes from "./routes/whitelabel.routes";
 import knowledgeBaseRoutes from "./routes/knowledge-base.routes";
 import helpCenterRoutes from "./routes/help-center.routes";
 import teamsRoutes from "./routes/teams.routes";
+import platformStaffRoutes from "./routes/platform-staff.routes";
+import platformOperationsRoutes, {
+  platformOperationsWebhookRouter,
+} from "./routes/platform-operations.routes";
+import partnerPayoutWebhookRoutes from "./routes/partner-payout-webhook.routes";
+import adminSupportTicketsRoutes from "./routes/admin-support-tickets.routes";
+import notificationsRoutes from "./routes/notifications.routes";
 import labelsRoutes from "./routes/labels.routes";
 import customAttributesRoutes from "./routes/custom-attributes.routes";
 import macrosRoutes from "./routes/macros.routes";
@@ -103,6 +111,7 @@ import onboardingRoutes from "./routes/onboarding.routes";
 import dripSequencesRoutes from "./routes/drip-sequences.routes";
 import metaAdsRoutes from "./routes/meta-ads.routes";
 import googleAdsRoutes from "./routes/google-ads.routes";
+import adsOAuthRoutes from "./routes/ads-oauth.routes";
 import devicesRoutes from "./routes/devices.routes";
 import complianceRoutes from "./routes/compliance.routes";
 import complianceEscalationsRoutes from "./routes/compliance-escalations.routes";
@@ -127,7 +136,6 @@ import adminAiPromptsRoutes from "./routes/admin-ai-prompts.routes";
 import adminLanguagesRoutes from "./routes/admin-languages.routes";
 import adminPartnerOverviewRoutes from "./routes/admin-partner-overview.routes";
 import adminPlanPricingRoutes from "./routes/admin-plan-pricing.routes";
-import adminGoogleConfigRoutes from "./routes/admin-google-config.routes";
 import adminStorageConfigRoutes from "./routes/admin-storage-config.routes";
 import adminGoogleLoginRoutes from "./routes/admin-google-login.routes";
 import googleAuthRoutes from "./routes/google-auth.routes";
@@ -136,7 +144,6 @@ import loginActivityRoutes from "./routes/login-activity.routes";
 import adminSmtpRoutes from "./routes/admin-smtp.routes";
 import adminAiTemplateCategoriesRoutes from "./routes/admin-ai-template-categories.routes";
 import adminAiRoutingRoutes from "./routes/admin-ai-routing.routes";
-import { primeGoogleOAuthCache } from "./services/googleOAuthConfig.service";
 import {
   primeObjectStorageCache,
   registerObjectStorageResolver,
@@ -149,7 +156,9 @@ import aiProvidersRoutes from "./routes/ai-providers.routes";
 import twoFactorRoutes from "./routes/two-factor.routes";
 import landingPagesRoutes from "./routes/landing-pages.routes";
 import integrationsRoutes from "./routes/integrations.routes";
-import callingRoutes from "./routes/calling.routes";
+import callingRoutes, {
+  telephonyWebhookRouter,
+} from "./routes/calling.routes";
 import cdpRoutes from "./routes/cdp.routes";
 import {
   startCampaignWorker,
@@ -262,7 +271,9 @@ function parseAppMode(value: string | undefined): AppMode {
   const fallback = process.env.NODE_ENV === "production" ? "api" : "all";
   if (!value) return fallback;
   if (value === "api" || value === "worker" || value === "all") return value;
-  console.warn(`[startup] invalid APP_MODE=${value}; falling back to ${fallback}`);
+  console.warn(
+    `[startup] invalid APP_MODE=${value}; falling back to ${fallback}`,
+  );
   return fallback;
 }
 
@@ -279,7 +290,9 @@ function getAllowedWebOrigins(): string[] {
     process.env.WEB_URL ?? "http://localhost:3000",
     ...(process.env.WEB_ORIGINS ?? "").split(","),
   ];
-  return Array.from(new Set(origins.map((origin) => origin.trim()).filter(Boolean)));
+  return Array.from(
+    new Set(origins.map((origin) => origin.trim()).filter(Boolean)),
+  );
 }
 
 /**
@@ -312,7 +325,9 @@ function configuredTrustProxy(): number | false {
   const raw = process.env.TRUST_PROXY?.trim();
   if (!raw || raw === "0" || raw.toLowerCase() === "false") return false;
   if (!/^\d+$/.test(raw)) {
-    throw new Error("TRUST_PROXY must be a non-negative integer proxy-hop count.");
+    throw new Error(
+      "TRUST_PROXY must be a non-negative integer proxy-hop count.",
+    );
   }
   return Number(raw);
 }
@@ -372,6 +387,9 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true }));
 app.use("/webhooks/whatsapp", webhookRouter);
+app.use("/webhooks/platform-operations", platformOperationsWebhookRouter);
+app.use("/webhooks/calling", telephonyWebhookRouter);
+app.use("/webhooks/partner-payout", partnerPayoutWebhookRoutes);
 
 // Public booking endpoints — no auth, so they need their own rate limit.
 // 20 requests per IP per 15 minutes is plenty for legitimate bookings while
@@ -415,7 +433,11 @@ app.get("/health", (_req: Request, res: Response) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
 });
 app.get("/api/v1/health", (_req: Request, res: Response) => {
-  res.json({ status: "ok", api: "NexaFlow AI v0.1.0", timestamp: new Date().toISOString() });
+  res.json({
+    status: "ok",
+    api: "NexaFlow AI v0.1.0",
+    timestamp: new Date().toISOString(),
+  });
 });
 app.get(["/ready", "/api/v1/ready"], async (_req: Request, res: Response) => {
   const startedAt = Date.now();
@@ -460,6 +482,7 @@ app.use("/api/v1/reports", reportsRoutes);
 app.use("/api/v1/csat", csatRoutes);
 app.use("/api/v1/public/help-center", publicHelpRoutes);
 app.use("/api/v1/admin/impersonate", impersonationRoutes);
+app.use("/api/v1/support-access", supportAccessRoutes);
 app.use("/api/v1/admin/products", adminProductsRoutes);
 app.use("/api/v1/admin/platform-settings", adminPlatformSettingsRoutes);
 app.use("/api/v1/admin/review-requests", adminReviewRequestsRoutes);
@@ -490,15 +513,14 @@ app.use("/api/v1/admin/currency-rates", adminCurrencyRatesRoutes);
 app.use("/api/v1/admin/ai-prompts", adminAiPromptsRoutes);
 app.use("/api/v1/admin/partner-overview", adminPartnerOverviewRoutes);
 app.use("/api/v1/admin/plan-pricing", adminPlanPricingRoutes);
-app.use("/api/v1/admin/google-config", adminGoogleConfigRoutes);
 app.use("/api/v1/admin/storage-config", adminStorageConfigRoutes);
 app.use("/api/v1/admin/google-login-config", adminGoogleLoginRoutes);
 app.use("/api/v1/admin/smtp-config", adminSmtpRoutes);
-app.use("/api/v1/admin/ai-template-categories", adminAiTemplateCategoriesRoutes);
+app.use(
+  "/api/v1/admin/ai-template-categories",
+  adminAiTemplateCategoriesRoutes,
+);
 app.use("/api/v1/admin/ai-routing", adminAiRoutingRoutes);
-// Best-effort: warm the Google OAuth config cache so Google integrations prefer
-// stored creds over env. Never blocks startup (falls back to env on failure).
-void primeGoogleOAuthCache();
 // Register the storage resolver first (so uploads prefer DB config even before
 // the async prime finishes), then warm the cache from the DB.
 registerObjectStorageResolver();
@@ -541,6 +563,10 @@ app.use("/api/v1/audit-logs", auditLogsRoutes);
 app.use("/api/v1/knowledge-base", knowledgeBaseRoutes);
 app.use("/api/v1/help-center", helpCenterRoutes);
 app.use("/api/v1/teams", teamsRoutes);
+app.use("/api/v1/platform-staff", platformStaffRoutes);
+app.use("/api/v1/admin/platform-operations", platformOperationsRoutes);
+app.use("/api/v1/admin/support-tickets", adminSupportTicketsRoutes);
+app.use("/api/v1/notifications", notificationsRoutes);
 app.use("/api/v1/user-features", userFeaturesRoutes);
 app.use("/api/v1/search", searchRoutes);
 app.use("/api/v1/partner-commissions", partnerCommissionsRoutes);
@@ -571,6 +597,7 @@ app.use("/api/v1/onboarding", onboardingRoutes);
 app.use("/api/v1/drip-sequences", dripSequencesRoutes);
 app.use("/api/v1/meta-ads", metaAdsRoutes);
 app.use("/api/v1/google-ads", googleAdsRoutes);
+app.use("/api/v1/ads-oauth", adsOAuthRoutes);
 app.use("/api/v1/devices", devicesRoutes);
 app.use("/api/v1/compliance", complianceRoutes);
 app.use("/api/v1/admin/compliance-escalations", complianceEscalationsRoutes);
@@ -658,21 +685,39 @@ function stopWorkers(): void {
 
 if (START_HTTP) {
   server = app.listen(PORT, () => {
-    logger.info({
-      port: PORT,
-      mode: APP_MODE,
-      nodeEnv: process.env.NODE_ENV,
-    }, "🚀 NexaFlow API started");
-    
-    logger.info({ url: `http://localhost:${PORT}/api/v1/health` }, "Health endpoint");
-    logger.info({ url: `http://localhost:${PORT}/api/v1/ready` }, "Readiness endpoint");
-    logger.info({ url: `http://localhost:${PORT}/webhooks/whatsapp` }, "Webhook endpoint");
-    logger.info({ routes: "/api/v1/auth/{signup,login,refresh,logout,me}" }, "Auth routes");
+    logger.info(
+      {
+        port: PORT,
+        mode: APP_MODE,
+        nodeEnv: process.env.NODE_ENV,
+      },
+      "🚀 NexaFlow API started",
+    );
+
+    logger.info(
+      { url: `http://localhost:${PORT}/api/v1/health` },
+      "Health endpoint",
+    );
+    logger.info(
+      { url: `http://localhost:${PORT}/api/v1/ready` },
+      "Readiness endpoint",
+    );
+    logger.info(
+      { url: `http://localhost:${PORT}/webhooks/whatsapp` },
+      "Webhook endpoint",
+    );
+    logger.info(
+      { routes: "/api/v1/auth/{signup,login,refresh,logout,me}" },
+      "Auth routes",
+    );
     logger.info({ routes: "/api/v1/tenants (SuperAdmin)" }, "Tenant routes");
     logger.info({ routes: "/api/v1/contacts" }, "Contact routes");
     logger.info({ routes: "/api/v1/campaigns" }, "Campaign routes");
     logger.info({ routes: "/api/v1/ai/copy" }, "AI routes");
-    logger.info({ url: `ws://localhost:${PORT}/realtime` }, "Realtime WebSocket");
+    logger.info(
+      { url: `ws://localhost:${PORT}/realtime` },
+      "Realtime WebSocket",
+    );
   });
   // Attach Socket.io once the HTTP server is bound. attachRealtime is
   // idempotent — calling it again is a no-op.
@@ -705,9 +750,12 @@ async function shutdown(signal: string): Promise<void> {
 
 process.on("unhandledRejection", (reason) => {
   logger.error({ reason }, "Unhandled Rejection");
-  captureException(reason instanceof Error ? reason : new Error(String(reason)), {
-    source: "unhandledRejection",
-  });
+  captureException(
+    reason instanceof Error ? reason : new Error(String(reason)),
+    {
+      source: "unhandledRejection",
+    },
+  );
 });
 process.on("uncaughtException", (error) => {
   logger.error({ error }, "Uncaught Exception");

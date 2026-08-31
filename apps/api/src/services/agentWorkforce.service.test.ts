@@ -18,6 +18,7 @@ import {
   evaluateWorkforceEligibility,
   mergeAgentWorkforceConfig,
   normalizeAgentWorkforceConfig,
+  toAgentDirectoryMember,
 } from "./agentWorkforce.service";
 
 beforeEach(() => {
@@ -125,6 +126,56 @@ describe("workforce eligibility", () => {
       "TIME_OFF",
       "AT_CAPACITY",
     ]);
+  });
+});
+
+describe("mobile team directory", () => {
+  it("exposes operational presence without leaking shift or leave configuration", () => {
+    const directory = toAgentDirectoryMember({
+      id: "agent-1",
+      name: "Asha Singh",
+      email: "asha@example.com",
+      role: "AGENT",
+      status: "ACTIVE",
+      assignedTeam: { id: "team-1", name: "Sales" },
+      configured: true,
+      liveOnline: true,
+      openConversationCount: 3,
+      config: normalizeAgentWorkforceConfig({
+        availability: "AVAILABLE",
+        weeklyShifts: [
+          { id: "shift-1", dayOfWeek: 1, startMinute: 540, endMinute: 1020 },
+        ],
+        timeOff: [
+          {
+            id: "leave-1",
+            startsAt: "2026-08-21T09:00:00.000Z",
+            endsAt: "2026-08-21T17:00:00.000Z",
+            reason: "Private appointment",
+          },
+        ],
+      }),
+      eligibility: {
+        eligible: true,
+        reasons: [],
+        onShift: true,
+        onTimeOff: false,
+        remainingCapacity: 7,
+      },
+    });
+
+    expect(directory).toEqual({
+      id: "agent-1",
+      name: "Asha Singh",
+      email: "asha@example.com",
+      role: "AGENT",
+      assignedTeam: { id: "team-1", name: "Sales" },
+      availability: "AVAILABLE",
+      liveOnline: true,
+      eligibleForRouting: true,
+      openConversationCount: 3,
+    });
+    expect(directory).not.toHaveProperty("config");
   });
 });
 

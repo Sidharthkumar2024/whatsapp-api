@@ -45,10 +45,23 @@ export const CUSTOMER_SETTINGS_NAV: SettingsNavItem[] = [
   { key: "billing", label: "Plan & billing", href: "/dashboard/billing" },
   { key: "wallet", label: "Wallet & payments", href: "/dashboard/wallet" },
   { key: "whatsapp", label: "WhatsApp settings", href: "/whatsapp-settings" },
-  { key: "notifications", label: "WhatsApp notifications", href: "/settings/whatsapp-notifications" },
+  {
+    key: "notifications",
+    label: "WhatsApp notifications",
+    href: "/settings/whatsapp-notifications",
+  },
   { key: "ai", label: "AI workspace", href: "/ai-agents" },
-  { key: "integrations", label: "Integrations", href: "/dashboard/integrations" },
+  {
+    key: "integrations",
+    label: "Integrations",
+    href: "/dashboard/integrations",
+  },
   { key: "security", label: "Security", href: "/security" },
+  {
+    key: "support-access",
+    label: "Customer support access",
+    href: "/settings/support-access",
+  },
   { key: "support", label: "Support", href: "/dashboard/support" },
 ];
 

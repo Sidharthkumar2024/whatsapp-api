@@ -6,7 +6,11 @@ import {
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import {
+  PartnerCapabilities,
+  requirePartnerCapability,
+  requirePermission,
+} from "../middleware/rbac";
 import { requireFeature } from "../services/features.service";
 import {
   createApiKey,
@@ -26,6 +30,7 @@ router.use(
   requireTenantScope,
   requireFeature("developerPortal"),
   requirePermission(Permissions.API_KEYS_MANAGE),
+  requirePartnerCapability(PartnerCapabilities.DEVELOPER_MANAGE),
 );
 
 const createSchema = z.object({

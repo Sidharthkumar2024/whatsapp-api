@@ -3,6 +3,7 @@
 //
 //   POST /webhooks/integrations/shopify/:integrationId
 //   POST /webhooks/integrations/woocommerce/:integrationId
+//   POST /webhooks/integrations/shiprocket/:integrationId
 //
 // No Bearer auth — the per-integration HMAC signature over the raw body
 // is the authentication surface (same posture as the Meta and payment
@@ -17,10 +18,12 @@
 
 import { Router, Request, Response } from "express";
 import {
+  handleShiprocketTrackingEvent,
   handleShopifyEvent,
   handleWooEvent,
   resolveIntegrationForEvent,
   verifyBase64Hmac,
+  verifyWebhookToken,
 } from "../services/integrationEvents.service";
 
 const router = Router();
@@ -115,6 +118,46 @@ router.post(
       res.status(200).json({ success: true, data: result });
     } catch (err) {
       console.error("[integration-events] woocommerce handler failed:", err);
+      res
+        .status(200)
+        .json({ success: true, data: { outcome: "handler_error" } });
+    }
+  },
+);
+
+router.post(
+  "/shiprocket/:integrationId",
+  async (req: Request, res: Response) => {
+    try {
+      const integration = await resolveIntegrationForEvent(
+        req.params.integrationId,
+        "SHIPROCKET",
+      );
+      if (!integration) {
+        res.status(404).json({ success: false, error: "Unknown integration." });
+        return;
+      }
+
+      const tokenHeader = req.headers["x-api-key"] as string | undefined;
+      const tokenAccepted = integration.webhookSecret
+        ? verifyWebhookToken({
+            tokenHeader,
+            secret: integration.webhookSecret,
+          })
+        : process.env.NODE_ENV !== "production";
+      if (!tokenAccepted) {
+        res.status(401).json({ success: false, error: "Invalid security token." });
+        return;
+      }
+
+      const result = await handleShiprocketTrackingEvent({
+        tenantId: integration.tenantId,
+        integrationId: integration.id,
+        payload: req.body ?? {},
+      });
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      console.error("[integration-events] shiprocket handler failed:", err);
       res
         .status(200)
         .json({ success: true, data: { outcome: "handler_error" } });

@@ -1,9 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowUpRight,
+  Copy,
+  Download,
+  KeyRound,
+  PauseCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
+import {
+  SupportAccessDialog,
+  type SupportAccessCustomer,
+} from "../../../src/components/SupportAccessDialog";
 
 interface PlanOption {
   id: string;
@@ -170,22 +185,24 @@ export default function PartnerCustomersPage() {
   const [usageFilter, setUsageFilter] = useState("ALL");
   const [adminHealthFilter, setAdminHealthFilter] = useState("ALL");
   const [customersLoading, setCustomersLoading] = useState(false);
-  const [changingPlanCustomerId, setChangingPlanCustomerId] = useState<string | null>(
-    null,
-  );
+  const [changingPlanCustomerId, setChangingPlanCustomerId] = useState<
+    string | null
+  >(null);
   const [changingStatusCustomerId, setChangingStatusCustomerId] = useState<
     string | null
   >(null);
   const [resettingAdminCustomerId, setResettingAdminCustomerId] = useState<
     string | null
   >(null);
-  const [copiedAdminCustomerId, setCopiedAdminCustomerId] = useState<string | null>(
-    null,
-  );
+  const [copiedAdminCustomerId, setCopiedAdminCustomerId] = useState<
+    string | null
+  >(null);
   const [adminResetResult, setAdminResetResult] =
     useState<AdminResetResult | null>(null);
+  const [supportCustomer, setSupportCustomer] =
+    useState<SupportAccessCustomer | null>(null);
 
-  async function refresh(nextSearch = search) {
+  const refresh = useCallback(async (nextSearch: string) => {
     setCustomersLoading(true);
     try {
       const params = new URLSearchParams({ limit: "50" });
@@ -201,9 +218,9 @@ export default function PartnerCustomersPage() {
     } finally {
       setCustomersLoading(false);
     }
-  }
+  }, []);
 
-  async function loadPlans() {
+  const loadPlans = useCallback(async () => {
     try {
       const res = await api.get<PlanOption[]>("/api/v1/partner/plans");
       setPlans(res);
@@ -214,14 +231,14 @@ export default function PartnerCustomersPage() {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to load plans");
     }
-  }
+  }, []);
 
   useEffect(() => {
     if (user) {
-      void refresh();
+      void refresh("");
       void loadPlans();
     }
-  }, [user]);
+  }, [loadPlans, refresh, user]);
 
   async function createCustomer(e: React.FormEvent) {
     e.preventDefault();
@@ -234,7 +251,7 @@ export default function PartnerCustomersPage() {
       });
       setShowForm(false);
       setForm({ ...blankCustomerForm, planId: plans[0]?.id || "" });
-      await refresh();
+      await refresh(search);
     } catch (ex) {
       setErr(ex instanceof ApiClientError ? ex.message : "Create failed");
     } finally {
@@ -301,7 +318,9 @@ export default function PartnerCustomersPage() {
       );
       setErr(null);
     } catch (ex) {
-      setErr(ex instanceof ApiClientError ? ex.message : "Status change failed");
+      setErr(
+        ex instanceof ApiClientError ? ex.message : "Status change failed",
+      );
     } finally {
       setChangingStatusCustomerId(null);
     }
@@ -348,7 +367,9 @@ export default function PartnerCustomersPage() {
   async function copyAdminDetails(customer: CustomerTenant) {
     if (!customer.primaryAdmin) return;
     const loginUrl =
-      typeof window === "undefined" ? "/login" : `${window.location.origin}/login`;
+      typeof window === "undefined"
+        ? "/login"
+        : `${window.location.origin}/login`;
     const text = [
       `Customer: ${customer.name}`,
       `Admin: ${customer.primaryAdmin.name}`,
@@ -432,35 +453,32 @@ export default function PartnerCustomersPage() {
 
   const selectedPlan = plans.find((plan) => plan.id === form.planId);
   const statusOptions = useMemo(
-    () => Array.from(new Set(customers.map((customer) => customer.status))).sort(),
+    () =>
+      Array.from(new Set(customers.map((customer) => customer.status))).sort(),
     [customers],
   );
-  const filteredCustomers = useMemo(
-    () =>
-      customers.filter((customer) => {
-        const activePlanId = customer.subscriptions?.[0]?.plan.id ?? "NO_PLAN";
-        const matchesStatus =
-          statusFilter === "ALL" || customer.status === statusFilter;
-        const matchesPlan = planFilter === "ALL" || activePlanId === planFilter;
-        const maxUsage = maxUsagePercent(customer);
-        const matchesUsage =
-          usageFilter === "ALL" ||
-          (usageFilter === "AT_RISK" && maxUsage >= 70) ||
-          (usageFilter === "OVER_LIMIT" && maxUsage >= 100);
-        const matchesAdminHealth =
-          adminHealthFilter === "ALL" ||
-          (adminHealthFilter === "ATTENTION" && needsAdminAttention(customer)) ||
-          (adminHealthFilter === "NO_ADMIN" && !customer.primaryAdmin) ||
-          (adminHealthFilter === "UNVERIFIED" &&
-            !!customer.primaryAdmin &&
-            !customer.primaryAdmin.emailVerified) ||
-          (adminHealthFilter === "NEVER_LOGIN" &&
-            !!customer.primaryAdmin &&
-            !customer.primaryAdmin.lastLoginAt);
-        return matchesStatus && matchesPlan && matchesUsage && matchesAdminHealth;
-      }),
-    [adminHealthFilter, customers, planFilter, statusFilter, usageFilter],
-  );
+  const filteredCustomers = customers.filter((customer) => {
+    const activePlanId = customer.subscriptions?.[0]?.plan.id ?? "NO_PLAN";
+    const matchesStatus =
+      statusFilter === "ALL" || customer.status === statusFilter;
+    const matchesPlan = planFilter === "ALL" || activePlanId === planFilter;
+    const maxUsage = maxUsagePercent(customer);
+    const matchesUsage =
+      usageFilter === "ALL" ||
+      (usageFilter === "AT_RISK" && maxUsage >= 70) ||
+      (usageFilter === "OVER_LIMIT" && maxUsage >= 100);
+    const matchesAdminHealth =
+      adminHealthFilter === "ALL" ||
+      (adminHealthFilter === "ATTENTION" && needsAdminAttention(customer)) ||
+      (adminHealthFilter === "NO_ADMIN" && !customer.primaryAdmin) ||
+      (adminHealthFilter === "UNVERIFIED" &&
+        !!customer.primaryAdmin &&
+        !customer.primaryAdmin.emailVerified) ||
+      (adminHealthFilter === "NEVER_LOGIN" &&
+        !!customer.primaryAdmin &&
+        !customer.primaryAdmin.lastLoginAt);
+    return matchesStatus && matchesPlan && matchesUsage && matchesAdminHealth;
+  });
   const portfolioSummary = useMemo(() => {
     const activeCustomers = customers.filter(
       (customer) => customer.status === "ACTIVE",
@@ -477,8 +495,14 @@ export default function PartnerCustomersPage() {
       );
     }, 0);
     const quotaRiskCustomers = customers.filter((customer) => {
-      const contactPercent = usagePercent(customer._count.contacts, customer.contactLimit);
-      const agentPercent = usagePercent(customer._count.users, customer.agentLimit);
+      const contactPercent = usagePercent(
+        customer._count.contacts,
+        customer.contactLimit,
+      );
+      const agentPercent = usagePercent(
+        customer._count.users,
+        customer.agentLimit,
+      );
       const campaignPercent = usagePercent(
         customer._count.campaigns,
         customer.campaignLimit,
@@ -488,7 +512,8 @@ export default function PartnerCustomersPage() {
     const unplannedCustomers = customers.filter(
       (customer) => !customer.subscriptions?.[0],
     ).length;
-    const adminAttentionCustomers = customers.filter(needsAdminAttention).length;
+    const adminAttentionCustomers =
+      customers.filter(needsAdminAttention).length;
     return {
       totalCustomers: customers.length,
       activeCustomers,
@@ -505,11 +530,12 @@ export default function PartnerCustomersPage() {
 
   return (
     <PartnerShell user={user} signOut={signOut}>
-      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="nx-surface mb-6 flex flex-col gap-4 bg-gradient-to-br from-white to-[#f8f7ff] p-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="text-2xl font-semibold">Customers</h1>
           <p className="text-sm text-slate-500">
-            Business accounts under your agency, provisioned from the live plan catalog.
+            Business accounts under your agency, provisioned from the live plan
+            catalog.
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -521,7 +547,7 @@ export default function PartnerCustomersPage() {
             }}
           >
             <input
-              className="w-full min-w-0 rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 sm:w-64"
+              className="nx-input h-10 w-full min-w-0 sm:w-64"
               placeholder="Search customer or admin"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -529,8 +555,9 @@ export default function PartnerCustomersPage() {
             <button
               type="submit"
               disabled={customersLoading}
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="nx-button nx-button-secondary"
             >
+              <Search className="h-4 w-4" />
               Search
             </button>
           </form>
@@ -538,15 +565,19 @@ export default function PartnerCustomersPage() {
             type="button"
             onClick={() => void refresh(search)}
             disabled={customersLoading}
-            className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="nx-button nx-button-secondary"
           >
+            <RefreshCw
+              className={`h-4 w-4 ${customersLoading ? "animate-spin" : ""}`}
+            />
             {customersLoading ? "Refreshing…" : "Refresh"}
           </button>
           <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
-            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            className="nx-button nx-button-primary"
           >
+            <Plus className="h-4 w-4" />
             Add customer
           </button>
         </div>
@@ -590,9 +621,9 @@ export default function PartnerCustomersPage() {
                 Temporary admin password generated
               </p>
               <p className="mt-1 text-sm text-amber-800">
-                {adminResetResult.admin.name} ({adminResetResult.admin.email}) can
-                sign in to {adminResetResult.customerName}. Show this password once
-                and ask them to change it immediately.
+                {adminResetResult.admin.name} ({adminResetResult.admin.email})
+                can sign in to {adminResetResult.customerName}. Show this
+                password once and ask them to change it immediately.
               </p>
               <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                 <div className="rounded-md bg-white px-3 py-2">
@@ -621,15 +652,17 @@ export default function PartnerCustomersPage() {
                     `${adminResetResult.loginUrl}\n${adminResetResult.admin.email}\n${adminResetResult.temporaryPassword}`,
                   )
                 }
-                className="rounded-md bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700"
+                className="nx-button min-h-9 border-amber-700 bg-amber-700 px-3 py-1.5 text-xs text-white hover:bg-amber-800"
               >
+                <Copy className="h-3.5 w-3.5" />
                 Copy access
               </button>
               <button
                 type="button"
                 onClick={() => setAdminResetResult(null)}
-                className="rounded-md border border-amber-300 px-3 py-2 text-sm font-medium text-amber-800 hover:bg-amber-100"
+                className="nx-button min-h-9 border-amber-300 bg-white px-3 py-1.5 text-xs text-amber-800 hover:bg-amber-100"
               >
+                <X className="h-3.5 w-3.5" />
                 Dismiss
               </button>
             </div>
@@ -640,13 +673,13 @@ export default function PartnerCustomersPage() {
       {showForm && (
         <form
           onSubmit={createCustomer}
-          className="mb-6 rounded-lg border border-slate-200 bg-white p-4 space-y-3"
+          className="nx-surface mb-6 space-y-4 p-5"
         >
           <div className="grid gap-3 md:grid-cols-2">
             <label className="text-xs font-medium text-slate-600">
               Business name
               <input
-                className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="nx-input mt-1 h-10"
                 placeholder="Cutz & Bangs"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -656,7 +689,7 @@ export default function PartnerCustomersPage() {
             <label className="text-xs font-medium text-slate-600">
               Industry pack
               <input
-                className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="nx-input mt-1 h-10"
                 placeholder="salon, clinic, real estate..."
                 value={form.industry}
                 onChange={(e) => setForm({ ...form, industry: e.target.value })}
@@ -665,32 +698,38 @@ export default function PartnerCustomersPage() {
             <label className="text-xs font-medium text-slate-600">
               Admin name
               <input
-                className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="nx-input mt-1 h-10"
                 placeholder="Workspace owner"
                 value={form.adminName}
-                onChange={(e) => setForm({ ...form, adminName: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, adminName: e.target.value })
+                }
                 required
               />
             </label>
             <label className="text-xs font-medium text-slate-600">
               Admin email
               <input
-                className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="nx-input mt-1 h-10"
                 type="email"
                 placeholder="owner@example.com"
                 value={form.adminEmail}
-                onChange={(e) => setForm({ ...form, adminEmail: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, adminEmail: e.target.value })
+                }
                 required
               />
             </label>
             <label className="text-xs font-medium text-slate-600">
               Temporary password
               <input
-                className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="nx-input mt-1 h-10"
                 type="password"
                 placeholder="Minimum 8 characters"
                 value={form.adminPassword}
-                onChange={(e) => setForm({ ...form, adminPassword: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, adminPassword: e.target.value })
+                }
                 required
                 minLength={8}
               />
@@ -698,7 +737,7 @@ export default function PartnerCustomersPage() {
             <label className="text-xs font-medium text-slate-600">
               Plan
               <select
-                className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="nx-input mt-1 h-10"
                 value={form.planId}
                 onChange={(e) => setForm({ ...form, planId: e.target.value })}
               >
@@ -726,7 +765,10 @@ export default function PartnerCustomersPage() {
                   </p>
                   <div className="mt-3 grid gap-2 text-xs text-slate-600 sm:grid-cols-2">
                     {selectedPlan.features.slice(0, 6).map((feature) => (
-                      <span key={feature} className="rounded-md bg-white px-2 py-1">
+                      <span
+                        key={feature}
+                        className="rounded-md bg-white px-2 py-1"
+                      >
                         {feature}
                       </span>
                     ))}
@@ -761,7 +803,8 @@ export default function PartnerCustomersPage() {
               </div>
             ) : (
               <p className="text-sm text-slate-600">
-                No plan selected. The customer will use the partner default limits.
+                No plan selected. The customer will use the partner default
+                limits.
               </p>
             )}
           </div>
@@ -771,7 +814,9 @@ export default function PartnerCustomersPage() {
               type="checkbox"
               className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
               checked={form.seedStarterPack}
-              onChange={(e) => setForm({ ...form, seedStarterPack: e.target.checked })}
+              onChange={(e) =>
+                setForm({ ...form, seedStarterPack: e.target.checked })
+              }
             />
             Seed starter templates, first campaign, and demo chatbot flow
           </label>
@@ -780,14 +825,15 @@ export default function PartnerCustomersPage() {
             <button
               type="submit"
               disabled={busy}
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              className="nx-button nx-button-primary"
             >
+              <Plus className="h-4 w-4" />
               {busy ? "Creating…" : "Create customer"}
             </button>
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50"
+              className="nx-button nx-button-secondary"
             >
               Cancel
             </button>
@@ -795,14 +841,14 @@ export default function PartnerCustomersPage() {
         </form>
       )}
 
-      <div className="mb-3 flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="nx-surface mb-3 flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-slate-600">
           Showing {formatNumber(filteredCustomers.length)} of{" "}
           {formatNumber(customers.length)} customers
         </p>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
           <select
-            className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="nx-input h-10"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
             aria-label="Filter customers by status"
@@ -815,7 +861,7 @@ export default function PartnerCustomersPage() {
             ))}
           </select>
           <select
-            className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="nx-input h-10"
             value={planFilter}
             onChange={(event) => setPlanFilter(event.target.value)}
             aria-label="Filter customers by plan"
@@ -829,7 +875,7 @@ export default function PartnerCustomersPage() {
             ))}
           </select>
           <select
-            className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="nx-input h-10"
             value={usageFilter}
             onChange={(event) => setUsageFilter(event.target.value)}
             aria-label="Filter customers by quota usage"
@@ -839,7 +885,7 @@ export default function PartnerCustomersPage() {
             <option value="OVER_LIMIT">Over limit (100%+)</option>
           </select>
           <select
-            className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            className="nx-input h-10"
             value={adminHealthFilter}
             onChange={(event) => setAdminHealthFilter(event.target.value)}
             aria-label="Filter customers by admin health"
@@ -854,14 +900,15 @@ export default function PartnerCustomersPage() {
             type="button"
             onClick={exportFilteredCustomers}
             disabled={filteredCustomers.length === 0}
-            className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="nx-button nx-button-secondary"
           >
+            <Download className="h-4 w-4" />
             Export CSV
           </button>
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="nx-table-shell overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500">
             <tr>
@@ -875,15 +922,22 @@ export default function PartnerCustomersPage() {
           <tbody>
             {filteredCustomers.map((c) => {
               const activeSubscription = c.subscriptions?.[0];
-              const contactPercent = usagePercent(c._count.contacts, c.contactLimit);
+              const contactPercent = usagePercent(
+                c._count.contacts,
+                c.contactLimit,
+              );
               const agentPercent = usagePercent(c._count.users, c.agentLimit);
-              const campaignPercent = usagePercent(c._count.campaigns, c.campaignLimit);
+              const campaignPercent = usagePercent(
+                c._count.campaigns,
+                c.campaignLimit,
+              );
               return (
                 <tr key={c.id} className="border-t border-slate-100">
                   <td className="px-4 py-3">
                     <p className="font-medium text-slate-900">{c.name}</p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Created {new Date(c.createdAt).toLocaleDateString("en-IN")}
+                      Created{" "}
+                      {new Date(c.createdAt).toLocaleDateString("en-IN")}
                     </p>
                   </td>
                   <td className="px-4 py-3">
@@ -915,17 +969,21 @@ export default function PartnerCustomersPage() {
                                 : "bg-amber-50 text-amber-700 ring-amber-200"
                             }`}
                           >
-                            {c.primaryAdmin.emailVerified ? "Verified" : "Unverified"}
+                            {c.primaryAdmin.emailVerified
+                              ? "Verified"
+                              : "Unverified"}
                           </span>
                         </div>
                         <p className="text-xs text-slate-500">
-                          Last login: {formatDateTime(c.primaryAdmin.lastLoginAt)}
+                          Last login:{" "}
+                          {formatDateTime(c.primaryAdmin.lastLoginAt)}
                         </p>
                         <button
                           type="button"
                           onClick={() => void copyAdminDetails(c)}
-                          className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          className="nx-button nx-button-secondary min-h-8 px-2.5 py-1.5 text-xs"
                         >
+                          <Copy className="h-3.5 w-3.5" />
                           {copiedAdminCustomerId === c.id
                             ? "Copied"
                             : "Copy admin details"}
@@ -946,9 +1004,9 @@ export default function PartnerCustomersPage() {
                           </p>
                           <p className="text-xs text-slate-500">
                             Renews{" "}
-                            {new Date(activeSubscription.currentPeriodEnd).toLocaleDateString(
-                              "en-IN",
-                            )}
+                            {new Date(
+                              activeSubscription.currentPeriodEnd,
+                            ).toLocaleDateString("en-IN")}
                           </p>
                         </div>
                       ) : (
@@ -957,10 +1015,14 @@ export default function PartnerCustomersPage() {
                         </span>
                       )}
                       <select
-                        className="w-full min-w-40 rounded border border-slate-300 px-2 py-1.5 text-xs text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                        className="nx-input h-9 min-w-40 px-2 py-1.5 text-xs disabled:bg-slate-50 disabled:text-slate-400"
                         value={activeSubscription?.plan.id ?? ""}
-                        disabled={plans.length === 0 || changingPlanCustomerId === c.id}
-                        onChange={(e) => void changeCustomerPlan(c.id, e.target.value)}
+                        disabled={
+                          plans.length === 0 || changingPlanCustomerId === c.id
+                        }
+                        onChange={(e) =>
+                          void changeCustomerPlan(c.id, e.target.value)
+                        }
                         aria-label={`Change plan for ${c.name}`}
                       >
                         <option value="" disabled>
@@ -968,13 +1030,16 @@ export default function PartnerCustomersPage() {
                         </option>
                         {plans.map((plan) => (
                           <option key={plan.id} value={plan.id}>
-                            {plan.displayName} · {formatMoney(plan.priceInPaisa)}/
+                            {plan.displayName} ·{" "}
+                            {formatMoney(plan.priceInPaisa)}/
                             {billingLabel(plan.billingCycle)}
                           </option>
                         ))}
                       </select>
                       {changingPlanCustomerId === c.id && (
-                        <p className="text-xs text-indigo-600">Applying plan…</p>
+                        <p className="text-xs text-indigo-600">
+                          Applying plan…
+                        </p>
                       )}
                     </div>
                   </td>
@@ -1013,6 +1078,28 @@ export default function PartnerCustomersPage() {
                         <div className="space-y-1.5">
                           <button
                             type="button"
+                            disabled={c.status !== "ACTIVE" || !c.primaryAdmin}
+                            onClick={() =>
+                              setSupportCustomer({
+                                id: c.id,
+                                name: c.name,
+                                adminEmail: c.primaryAdmin?.email,
+                              })
+                            }
+                            className="nx-button nx-button-brand min-h-8 w-full px-2.5 py-1.5 text-xs"
+                            title={
+                              c.status !== "ACTIVE"
+                                ? "Reactivate this customer before opening the workspace."
+                                : !c.primaryAdmin
+                                  ? "Create a business admin before opening the workspace."
+                                  : "Enter the one-time PIN supplied by this customer."
+                            }
+                          >
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                            Open workspace
+                          </button>
+                          <button
+                            type="button"
                             disabled={changingStatusCustomerId === c.id}
                             onClick={() =>
                               void changeCustomerStatus(
@@ -1020,8 +1107,13 @@ export default function PartnerCustomersPage() {
                                 c.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE",
                               )
                             }
-                            className="block rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="nx-button nx-button-secondary min-h-8 w-full px-2.5 py-1.5 text-xs"
                           >
+                            {c.status === "ACTIVE" ? (
+                              <PauseCircle className="h-3.5 w-3.5" />
+                            ) : (
+                              <RefreshCw className="h-3.5 w-3.5" />
+                            )}
                             {changingStatusCustomerId === c.id
                               ? "Updating…"
                               : c.status === "ACTIVE"
@@ -1032,8 +1124,9 @@ export default function PartnerCustomersPage() {
                             type="button"
                             disabled={resettingAdminCustomerId === c.id}
                             onClick={() => void resetCustomerAdminAccess(c)}
-                            className="block rounded-md border border-amber-300 px-2.5 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="nx-button min-h-8 w-full border-amber-300 bg-white px-2.5 py-1.5 text-xs text-amber-700 hover:bg-amber-50"
                           >
+                            <KeyRound className="h-3.5 w-3.5" />
                             {resettingAdminCustomerId === c.id
                               ? "Resetting…"
                               : "Reset admin pwd"}
@@ -1047,7 +1140,10 @@ export default function PartnerCustomersPage() {
             })}
             {filteredCustomers.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                <td
+                  colSpan={5}
+                  className="px-4 py-8 text-center text-slate-500"
+                >
                   {customers.length === 0
                     ? "No customers yet."
                     : "No customers match the selected filters."}
@@ -1057,6 +1153,10 @@ export default function PartnerCustomersPage() {
           </tbody>
         </table>
       </div>
+      <SupportAccessDialog
+        customer={supportCustomer}
+        onClose={() => setSupportCustomer(null)}
+      />
     </PartnerShell>
   );
 }
@@ -1071,10 +1171,8 @@ function SummaryCard({
   detail: string;
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <p className="text-xs font-medium uppercase text-slate-500">
-        {label}
-      </p>
+    <div className="nx-surface p-4">
+      <p className="text-xs font-medium uppercase text-slate-500">{label}</p>
       <p className="mt-2 text-2xl font-semibold text-slate-900">{value}</p>
       <p className="mt-1 text-xs text-slate-500">{detail}</p>
     </div>

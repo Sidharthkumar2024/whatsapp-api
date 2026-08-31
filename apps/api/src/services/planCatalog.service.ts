@@ -26,11 +26,11 @@ export function defaultPlanDescription(name: string): string {
     case "STARTER":
       return "Free forever workspace for testing NexaFlow with basic CRM, inbox, landing page, and trial AI credits.";
     case "GROWTH":
-      return "Basic launch plan for small businesses starting WhatsApp CRM, campaigns, opt-in management, and simple AI content.";
+      return "For businesses ready to scale customer engagement with campaigns, flows, and a shared team inbox.";
     case "PRO":
-      return "Standard growth plan for teams that need advanced CRM, scheduling, chatbot flows, integrations, and more AI usage.";
+      return "For high-volume teams that need drip campaigns, advanced automation, developer APIs, and priority support.";
     case "ENTERPRISE":
-      return "Premium automation plan with AI agents, ads assistants, developer connectors, priority support, and higher limits.";
+      return "Campaign planning, template operations, broadcast management, creative support, and reporting by our specialists.";
     case "CUSTOM":
       return "Enterprise and large partner plan with custom users, WhatsApp numbers, rates, onboarding, SLA, and white-label options.";
     default:
@@ -42,50 +42,48 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
   switch (plan.name) {
     case "STARTER":
       return [
-        `${plan.agentLimit.toLocaleString("en-IN")} user`,
+        "Guided onboarding checklist",
+        `${plan.agentLimit.toLocaleString("en-IN")} team inbox seat`,
+        "WhatsApp shared inbox",
+        "3 chatbot workspaces",
         `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
-        "Pay-as-you-go WhatsApp usage via wallet",
-        "Basic CRM and shared inbox",
-        "1 landing page on a NexaFlow subdomain",
-        "Basic chatbot template and campaign tool",
-        "Limited AI trial credits",
+        "Trial wallet and AI credits",
         "NexaFlow branding",
       ];
     case "GROWTH":
       return [
         `${plan.agentLimit.toLocaleString("en-IN")} users`,
-        "1 WhatsApp number",
+        "1 WhatsApp number and shared team inbox",
         `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
         "CRM pipeline, inbox, campaigns, templates",
         "Opt-in management and basic analytics",
         "3 landing pages and 1 AI single-page website",
-        "Basic chatbot builder",
+        "10 chatbot workspaces and WhatsApp Flows",
+        "Broadcast scheduling and retargeting",
+        "Click-to-WhatsApp Ads workspace",
         "25 AI replies, 10 captions, 5 images / month",
         "Customer self-recharge wallet",
       ];
     case "PRO":
       return [
         `${plan.agentLimit.toLocaleString("en-IN")} users`,
-        "2 WhatsApp numbers",
+        "Multiple WhatsApp workspaces",
         `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
         "Advanced CRM and team assignment inbox",
         "Campaign scheduling and template manager",
-        "No-code chatbot builder and basic workflows",
+        "Unlimited chatbot sessions, drip campaigns, and advanced workflows",
         "10 landing pages with custom domain",
         "200 AI replies, 30 content generations, 20 images / month",
-        "Shopify/WooCommerce basic and Google Sheets integration",
+        "Developer APIs plus Shopify, Shiprocket, Zapier, and webhooks",
       ];
     case "ENTERPRISE":
       return [
-        `${plan.agentLimit.toLocaleString("en-IN")} users`,
-        "5 WhatsApp numbers",
-        `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
-        "Advanced CRM, inbox, chatbot, workflow, and landing builders",
-        "25 landing pages with custom domain",
-        "AI agents and AI website edit option",
-        "1,000 AI replies, 100 content generations, 50 images / month",
-        "AI review replies, Meta Ads and Google Ads assistants",
-        "API/webhook connector, Developer Hub basic, and priority support",
+        "Campaign planning and execution",
+        "Meta template operations",
+        "Broadcast management",
+        "Creative and content support",
+        "Reporting and optimisation",
+        "Dedicated operating team",
       ];
     case "CUSTOM":
       return [

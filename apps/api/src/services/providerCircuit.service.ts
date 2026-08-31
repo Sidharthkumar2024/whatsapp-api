@@ -84,7 +84,7 @@ export function classifyCircuit(
 }
 
 interface CacheEntry {
-  state: CircuitState;
+  snapshot: ProviderCircuitSnapshot;
   at: number;
 }
 // keyed by `${tenantId}:${providerKey}`
@@ -101,18 +101,35 @@ function cacheKey(tenantId: string, providerKey: WhatsAppProviderKey): string {
  *
  * `now` is injectable for tests; production passes nothing and uses the clock.
  */
-export async function isCircuitOpen(
+export interface ProviderCircuitSnapshot {
+  state: CircuitState;
+  totalSamples: number;
+  successCount: number;
+  failureCount: number;
+  failureRate: number;
+  windowMinutes: number;
+  minSamples: number;
+  failureThreshold: number;
+  evaluatedAt: string;
+  telemetryAvailable: boolean;
+}
+
+export async function getProviderCircuitSnapshot(
   tenantId: string,
   providerKey: WhatsAppProviderKey,
   now: number = Date.now(),
-): Promise<boolean> {
+  bypassCache = false,
+): Promise<ProviderCircuitSnapshot> {
   const key = cacheKey(tenantId, providerKey);
   const cached = verdictCache.get(key);
-  if (cached && now - cached.at < cacheTtlMs()) {
-    return cached.state === "open";
+  if (!bypassCache && cached && now - cached.at < cacheTtlMs()) {
+    return cached.snapshot;
   }
 
   let state: CircuitState = "closed";
+  let success = 0;
+  let failure = 0;
+  let telemetryAvailable = true;
   try {
     const from = new Date(now - windowMinutes() * 60 * 1000);
     const grouped = await prisma.providerHealthSample.groupBy({
@@ -125,8 +142,6 @@ export async function isCircuitOpen(
       _count: { _all: true },
     });
 
-    let success = 0;
-    let failure = 0;
     for (const row of grouped) {
       if (row.success) success = row._count._all;
       else failure = row._count._all;
@@ -143,10 +158,34 @@ export async function isCircuitOpen(
       (err as Error).message,
     );
     state = "closed";
+    telemetryAvailable = false;
   }
 
-  verdictCache.set(key, { state, at: now });
-  return state === "open";
+  const totalSamples = success + failure;
+  const snapshot: ProviderCircuitSnapshot = {
+    state,
+    totalSamples,
+    successCount: success,
+    failureCount: failure,
+    failureRate: totalSamples > 0 ? failure / totalSamples : 0,
+    windowMinutes: windowMinutes(),
+    minSamples: minSamples(),
+    failureThreshold: failureThreshold(),
+    evaluatedAt: new Date(now).toISOString(),
+    telemetryAvailable,
+  };
+  verdictCache.set(key, { snapshot, at: now });
+  return snapshot;
+}
+
+export async function isCircuitOpen(
+  tenantId: string,
+  providerKey: WhatsAppProviderKey,
+  now: number = Date.now(),
+): Promise<boolean> {
+  return (
+    await getProviderCircuitSnapshot(tenantId, providerKey, now)
+  ).state === "open";
 }
 
 /** Test/ops hook — drop the cached verdicts so the next call recomputes. */

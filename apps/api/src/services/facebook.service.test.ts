@@ -101,9 +101,10 @@ describe("outbound", () => {
   });
 
   it("sendFacebookMessage POSTs with a Bearer token", async () => {
-    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    fetchMock.mockResolvedValue(new Response('{"message_id":"fb.123"}', { status: 200 }));
     const r = await sendFacebookMessage("tok", "U", "hi");
     expect(r.ok).toBe(true);
+    expect(r.messageId).toBe("fb.123");
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain("/me/messages");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok");

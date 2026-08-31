@@ -56,7 +56,10 @@ const STEPS = [
 
 /** Parse a CSV/pasted blob into normalized recipient numbers (client preview). */
 function parseNumbers(blob: string, allowDuplicates: boolean): string[] {
-  const tokens = blob.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean);
+  const tokens = blob
+    .split(/[\r\n,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   const out: string[] = [];
   const seen = new Set<string>();
   for (const t of tokens) {
@@ -77,7 +80,10 @@ function escapeHtml(s: string): string {
 }
 function renderBody(text: string): string {
   return escapeHtml(text)
-    .replace(/\{\{(\d+)\}\}/g, '<span class="rounded bg-amber-100 px-1 text-amber-800">{{$1}}</span>')
+    .replace(
+      /\{\{(\d+)\}\}/g,
+      '<span class="rounded bg-amber-100 px-1 text-amber-800">{{$1}}</span>',
+    )
     .replace(/\n/g, "<br/>");
 }
 
@@ -96,6 +102,10 @@ export default function CreateBroadcastPage() {
   const [labels, setLabels] = useState("");
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
   const [templateId, setTemplateId] = useState("");
+  const [abEnabled, setAbEnabled] = useState(false);
+  const [templateBId, setTemplateBId] = useState("");
+  const [allocationA, setAllocationA] = useState(50);
+  const [previewVariant, setPreviewVariant] = useState<"A" | "B">("A");
   const [picking, setPicking] = useState(false);
   const [sendMode, setSendMode] = useState<"now" | "schedule">("now");
   const [scheduleAt, setScheduleAt] = useState("");
@@ -122,6 +132,12 @@ export default function CreateBroadcastPage() {
     () => templates.find((t) => t.id === templateId) ?? null,
     [templates, templateId],
   );
+  const selectedTemplateB = useMemo(
+    () => templates.find((template) => template.id === templateBId) ?? null,
+    [templates, templateBId],
+  );
+  const previewTemplate =
+    previewVariant === "B" && abEnabled ? selectedTemplateB : selectedTemplate;
 
   function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -138,7 +154,10 @@ export default function CreateBroadcastPage() {
     name.trim().length > 0,
     numbers.length > 0,
     Boolean(templateId),
-    true,
+    !abEnabled ||
+      (numbers.length >= 2 &&
+        Boolean(templateBId) &&
+        templateBId !== templateId),
     sendMode === "now" || Boolean(scheduleAt),
   ];
   const canContinue = stepValid[step];
@@ -146,30 +165,65 @@ export default function CreateBroadcastPage() {
   async function submit() {
     setErr(null);
     if (!name.trim()) return setErr("Broadcast name is required.");
-    if (numbers.length === 0) return setErr("Upload at least one valid recipient number.");
+    if (numbers.length === 0)
+      return setErr("Upload at least one valid recipient number.");
     if (!templateId) return setErr("Choose a message template.");
-    if (sendMode === "schedule" && !scheduleAt) return setErr("Pick a schedule date/time.");
+    if (abEnabled && numbers.length < 2)
+      return setErr("An A/B test needs at least two valid recipients.");
+    if (abEnabled && (!templateBId || templateBId === templateId))
+      return setErr("Choose a different approved template for Variant B.");
+    if (sendMode === "schedule" && !scheduleAt)
+      return setErr("Pick a schedule date/time.");
 
     setBusy(true);
     try {
       const audience = {
         numbers,
         allowDuplicates: allowDuplicates === "Yes",
-        labels: labels.split(",").map((s) => s.trim()).filter(Boolean),
+        labels: labels
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
       };
-      const created = await api.post<{ id: string }>("/api/v1/campaigns", {
-        name: name.trim(),
-        type: "BROADCAST",
-        templateId,
-        audience,
-        ...(sendMode === "schedule" ? { scheduledFor: new Date(scheduleAt).toISOString() } : {}),
-      });
-      if (sendMode === "now") {
-        await api.post(`/api/v1/campaigns/${created.id}/send`, {});
+      if (abEnabled) {
+        const experiment = await api.post<{
+          groupId: string;
+          variants: Array<{ id: string }>;
+        }>("/api/v1/campaigns/experiments", {
+          name: name.trim(),
+          templateAId: templateId,
+          templateBId,
+          allocationA,
+          audience,
+          ...(sendMode === "schedule"
+            ? { scheduledFor: new Date(scheduleAt).toISOString() }
+            : {}),
+        });
+        if (sendMode === "now" && experiment.variants[0]) {
+          await api.post(
+            `/api/v1/campaigns/${experiment.variants[0].id}/experiment/send`,
+            {},
+          );
+        }
+      } else {
+        const created = await api.post<{ id: string }>("/api/v1/campaigns", {
+          name: name.trim(),
+          type: "BROADCAST",
+          templateId,
+          audience,
+          ...(sendMode === "schedule"
+            ? { scheduledFor: new Date(scheduleAt).toISOString() }
+            : {}),
+        });
+        if (sendMode === "now") {
+          await api.post(`/api/v1/campaigns/${created.id}/send`, {});
+        }
       }
       router.push("/campaigns");
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to create broadcast.");
+      setErr(
+        e instanceof ApiClientError ? e.message : "Failed to create broadcast.",
+      );
       setBusy(false);
     }
   }
@@ -187,11 +241,15 @@ export default function CreateBroadcastPage() {
           </Link>{" "}
           / <span className="text-slate-600">Create Broadcast</span>
         </nav>
-        <h1 className="text-2xl font-semibold tracking-tight">WhatsApp Create Broadcast</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          WhatsApp Create Broadcast
+        </h1>
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>
+        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {err}
+        </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[220px,1fr,300px]">
@@ -218,7 +276,9 @@ export default function CreateBroadcastPage() {
                   >
                     {done ? "✓" : i + 1}
                   </span>
-                  <span className={`text-xs ${active ? "font-semibold text-slate-800" : "text-slate-500"}`}>
+                  <span
+                    className={`text-xs ${active ? "font-semibold text-slate-800" : "text-slate-500"}`}
+                  >
                     {s.label}
                   </span>
                 </button>
@@ -231,7 +291,9 @@ export default function CreateBroadcastPage() {
         <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
           {step === 0 && (
             <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">Broadcast Name</h2>
+              <h2 className="text-lg font-semibold text-slate-800">
+                Broadcast Name
+              </h2>
               <input
                 value={name}
                 maxLength={120}
@@ -244,14 +306,25 @@ export default function CreateBroadcastPage() {
 
           {step === 1 && (
             <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">Upload Your Recipient Numbers</h2>
+              <h2 className="text-lg font-semibold text-slate-800">
+                Upload Your Recipient Numbers
+              </h2>
               <label className="mt-4 block cursor-pointer rounded-md border border-dashed border-emerald-400 bg-emerald-50 px-3 py-3 text-sm font-medium text-emerald-700 hover:bg-emerald-100">
                 ⬆ Upload CSV
-                <input type="file" accept=".csv,text/csv,text/plain" onChange={onFile} className="hidden" />
+                <input
+                  type="file"
+                  accept=".csv,text/csv,text/plain"
+                  onChange={onFile}
+                  className="hidden"
+                />
               </label>
-              {fileName && <p className="mt-1 text-[11px] text-slate-400">{fileName}</p>}
+              {fileName && (
+                <p className="mt-1 text-[11px] text-slate-400">{fileName}</p>
+              )}
               <div className="mt-3 text-left">
-                <span className="text-[11px] font-medium text-slate-500">Or paste numbers (one per line)</span>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Or paste numbers (one per line)
+                </span>
                 <textarea
                   rows={4}
                   value={rawNumbers}
@@ -264,14 +337,17 @@ export default function CreateBroadcastPage() {
                 />
               </div>
               <p className="mt-2 text-xs font-medium text-slate-600">
-                {numbers.length.toLocaleString()} valid recipient{numbers.length === 1 ? "" : "s"}
+                {numbers.length.toLocaleString()} valid recipient
+                {numbers.length === 1 ? "" : "s"}
               </p>
             </div>
           )}
 
           {step === 2 && (
             <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">Choose Your Message Template</h2>
+              <h2 className="text-lg font-semibold text-slate-800">
+                Choose Your Message Template
+              </h2>
               {!picking && !selectedTemplate && (
                 <button
                   type="button"
@@ -287,6 +363,9 @@ export default function CreateBroadcastPage() {
                     value={templateId}
                     onChange={(e) => {
                       setTemplateId(e.target.value);
+                      setTemplateBId((current) =>
+                        current === e.target.value ? "" : current,
+                      );
                       setPicking(false);
                     }}
                     className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
@@ -314,7 +393,9 @@ export default function CreateBroadcastPage() {
 
           {step === 3 && (
             <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">Advanced Config</h2>
+              <h2 className="text-lg font-semibold text-slate-800">
+                Advanced Config
+              </h2>
               <div className="mt-4 space-y-3 text-left">
                 <label className="block text-xs font-medium text-slate-600">
                   Labels (comma-separated)
@@ -329,7 +410,9 @@ export default function CreateBroadcastPage() {
                   Allow Duplicates
                   <select
                     value={allowDuplicates}
-                    onChange={(e) => setAllowDuplicates(e.target.value as "Yes" | "No")}
+                    onChange={(e) =>
+                      setAllowDuplicates(e.target.value as "Yes" | "No")
+                    }
                     className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   >
                     <option value="No">No</option>
@@ -341,20 +424,101 @@ export default function CreateBroadcastPage() {
                     ? "Duplicate numbers will be collapsed to one message each."
                     : "Duplicate numbers will each receive the message."}
                 </p>
+                <div className="rounded-2xl border border-[#dedbea] bg-[#f8f7ff] p-4">
+                  <label className="flex cursor-pointer items-start justify-between gap-4">
+                    <span>
+                      <span className="block text-sm font-semibold text-[#1f1d49]">
+                        A/B experiment
+                      </span>
+                      <span className="mt-1 block text-xs leading-5 text-[#777783]">
+                        Split recipients without overlap, compare performance,
+                        and select a statistically supported winner.
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={abEnabled}
+                      onChange={(event) => {
+                        setAbEnabled(event.target.checked);
+                        setPreviewVariant("A");
+                      }}
+                      className="mt-1 h-5 w-5 rounded border-[#c9c5dd] text-[#5c52d6]"
+                    />
+                  </label>
+
+                  {abEnabled ? (
+                    <div className="mt-4 space-y-4 border-t border-[#e6e3f2] pt-4">
+                      <label className="block text-xs font-semibold text-[#656273]">
+                        Variant B template
+                        <select
+                          value={templateBId}
+                          onChange={(event) =>
+                            setTemplateBId(event.target.value)
+                          }
+                          className="nx-input mt-1"
+                        >
+                          <option value="">
+                            Select a different approved template…
+                          </option>
+                          {templates
+                            .filter((template) => template.id !== templateId)
+                            .map((template) => (
+                              <option key={template.id} value={template.id}>
+                                {template.name} ({template.language})
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label className="block text-xs font-semibold text-[#656273]">
+                        Audience allocation
+                        <input
+                          type="range"
+                          min={10}
+                          max={90}
+                          step={5}
+                          value={allocationA}
+                          onChange={(event) =>
+                            setAllocationA(Number(event.target.value))
+                          }
+                          className="mt-3 w-full accent-[#5c52d6]"
+                        />
+                        <span className="mt-2 flex justify-between text-xs font-medium text-[#777783]">
+                          <span>Variant A · {allocationA}%</span>
+                          <span>Variant B · {100 - allocationA}%</span>
+                        </span>
+                      </label>
+                      {numbers.length < 2 ? (
+                        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                          Add at least two recipients to run an experiment.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
           )}
 
           {step === 4 && (
             <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">Send Broadcast</h2>
+              <h2 className="text-lg font-semibold text-slate-800">
+                Send Broadcast
+              </h2>
               <div className="mt-4 flex items-center justify-center gap-6 text-sm">
                 <label className="flex items-center gap-2">
-                  <input type="radio" checked={sendMode === "now"} onChange={() => setSendMode("now")} />
+                  <input
+                    type="radio"
+                    checked={sendMode === "now"}
+                    onChange={() => setSendMode("now")}
+                  />
                   Send now
                 </label>
                 <label className="flex items-center gap-2">
-                  <input type="radio" checked={sendMode === "schedule"} onChange={() => setSendMode("schedule")} />
+                  <input
+                    type="radio"
+                    checked={sendMode === "schedule"}
+                    onChange={() => setSendMode("schedule")}
+                  />
                   Schedule broadcast
                 </label>
               </div>
@@ -367,9 +531,29 @@ export default function CreateBroadcastPage() {
                 />
               )}
               <div className="mt-5 rounded-md bg-slate-50 p-3 text-left text-xs text-slate-600">
-                <div><span className="font-medium">Name:</span> {name || "—"}</div>
-                <div><span className="font-medium">Recipients:</span> {numbers.length.toLocaleString()}</div>
-                <div><span className="font-medium">Template:</span> {selectedTemplate?.name ?? "—"}</div>
+                <div>
+                  <span className="font-medium">Name:</span> {name || "—"}
+                </div>
+                <div>
+                  <span className="font-medium">Recipients:</span>{" "}
+                  {numbers.length.toLocaleString()}
+                </div>
+                <div>
+                  <span className="font-medium">Template A:</span>{" "}
+                  {selectedTemplate?.name ?? "—"}
+                </div>
+                {abEnabled ? (
+                  <>
+                    <div>
+                      <span className="font-medium">Template B:</span>{" "}
+                      {selectedTemplateB?.name ?? "—"}
+                    </div>
+                    <div>
+                      <span className="font-medium">Split:</span> {allocationA}%
+                      / {100 - allocationA}%
+                    </div>
+                  </>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -377,7 +561,11 @@ export default function CreateBroadcastPage() {
                 disabled={busy}
                 className="mt-5 rounded-md bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                {busy ? "Sending…" : sendMode === "now" ? "Send Broadcast" : "Schedule Broadcast"}
+                {busy
+                  ? "Sending…"
+                  : sendMode === "now"
+                    ? "Send Broadcast"
+                    : "Schedule Broadcast"}
               </button>
             </div>
           )}
@@ -411,45 +599,76 @@ export default function CreateBroadcastPage() {
         <aside className="lg:sticky lg:top-4 lg:self-start">
           <div className="rounded-xl border border-slate-200 bg-slate-100 p-4 shadow-sm">
             <div className="mb-2 text-center text-[10px] font-medium uppercase tracking-wide text-slate-400">
-              Preview
+              {abEnabled ? (
+                <span className="inline-flex rounded-lg border border-slate-200 bg-white p-1 normal-case tracking-normal">
+                  {(["A", "B"] as const).map((variant) => (
+                    <button
+                      key={variant}
+                      type="button"
+                      onClick={() => setPreviewVariant(variant)}
+                      className={`rounded-md px-3 py-1 text-[10px] font-bold ${
+                        previewVariant === variant
+                          ? "bg-[#5c52d6] text-white"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      Variant {variant}
+                    </button>
+                  ))}
+                </span>
+              ) : (
+                "Preview"
+              )}
             </div>
             <div className="mx-auto min-h-[180px] max-w-xs rounded-2xl bg-[#e5ddd5] p-3">
-              {selectedTemplate ? (
+              {previewTemplate ? (
                 <>
                   <div className="rounded-lg rounded-tl-none bg-white p-2.5 text-[13px] leading-snug text-slate-800 shadow-sm">
-                    {selectedTemplate.headerType === "TEXT" && selectedTemplate.headerText && (
-                      <div className="mb-1 font-semibold text-slate-900">{selectedTemplate.headerText}</div>
-                    )}
-                    {selectedTemplate.headerType &&
-                      selectedTemplate.headerType !== "NONE" &&
-                      selectedTemplate.headerType !== "TEXT" && (
+                    {previewTemplate.headerType === "TEXT" &&
+                      previewTemplate.headerText && (
+                        <div className="mb-1 font-semibold text-slate-900">
+                          {previewTemplate.headerText}
+                        </div>
+                      )}
+                    {previewTemplate.headerType &&
+                      previewTemplate.headerType !== "NONE" &&
+                      previewTemplate.headerType !== "TEXT" && (
                         <div className="mb-1.5 grid h-20 place-items-center rounded-md bg-slate-100 text-[10px] text-slate-400">
-                          {selectedTemplate.headerType === "IMAGE"
+                          {previewTemplate.headerType === "IMAGE"
                             ? "🖼️  Image"
-                            : selectedTemplate.headerType === "VIDEO"
+                            : previewTemplate.headerType === "VIDEO"
                               ? "🎬  Video"
                               : "📄  Document"}
                         </div>
                       )}
-                    <div dangerouslySetInnerHTML={{ __html: renderBody(selectedTemplate.bodyText) }} />
-                    {selectedTemplate.footerText && (
-                      <div className="mt-1 text-[11px] text-slate-400">{selectedTemplate.footerText}</div>
+                    <div
+                      dangerouslySetInnerHTML={{
+                        __html: renderBody(previewTemplate.bodyText),
+                      }}
+                    />
+                    {previewTemplate.footerText && (
+                      <div className="mt-1 text-[11px] text-slate-400">
+                        {previewTemplate.footerText}
+                      </div>
                     )}
-                    <div className="mt-1 text-right text-[9px] text-slate-400">12:30 PM</div>
-                  </div>
-                  {selectedTemplate.buttons && selectedTemplate.buttons.length > 0 && (
-                    <div className="mt-1.5 space-y-1">
-                      {selectedTemplate.buttons.map((b, i) => (
-                        <div
-                          key={i}
-                          className="rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-[#1f8aff] shadow-sm"
-                        >
-                          {BTN_ICON[b.type] ?? ""}
-                          {b.text || "Button"}
-                        </div>
-                      ))}
+                    <div className="mt-1 text-right text-[9px] text-slate-400">
+                      12:30 PM
                     </div>
-                  )}
+                  </div>
+                  {previewTemplate.buttons &&
+                    previewTemplate.buttons.length > 0 && (
+                      <div className="mt-1.5 space-y-1">
+                        {previewTemplate.buttons.map((b, i) => (
+                          <div
+                            key={i}
+                            className="rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-[#1f8aff] shadow-sm"
+                          >
+                            {BTN_ICON[b.type] ?? ""}
+                            {b.text || "Button"}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                 </>
               ) : (
                 <p className="mt-12 text-center text-[11px] text-slate-400">

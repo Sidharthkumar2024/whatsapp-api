@@ -34,7 +34,7 @@ import {
   type CampaignJobData,
 } from "../lib/queue";
 
-interface CampaignAudience {
+export interface CampaignAudience {
   contactIds?: string[];
   tags?: string[];
   groupIds?: string[]; // saved ContactGroups to broadcast to
@@ -52,7 +52,7 @@ function parseAudience(json: string): CampaignAudience {
   }
 }
 
-async function resolveAudience(
+export async function resolveAudience(
   tenantId: string,
   audience: CampaignAudience,
 ): Promise<Array<{ id: string; phoneNumber: string }>> {
@@ -80,7 +80,14 @@ async function resolveAudience(
   // opted-out numbers are skipped by the read-back query.
   if (audience.numbers?.length) {
     const resolved: Array<{ id: string; phoneNumber: string }> = [];
-    const numbers = [...new Set(audience.numbers.map(String).map((value) => value.trim()).filter(Boolean))];
+    const numbers = [
+      ...new Set(
+        audience.numbers
+          .map(String)
+          .map((value) => value.trim())
+          .filter(Boolean),
+      ),
+    ];
     const chunkSize = 1_000;
     for (let offset = 0; offset < numbers.length; offset += chunkSize) {
       const chunk = numbers.slice(offset, offset + chunkSize);
@@ -94,7 +101,12 @@ async function resolveAudience(
         skipDuplicates: true,
       });
       const contacts = await prisma.contact.findMany({
-        where: { tenantId, phoneNumber: { in: chunk }, optedOut: false, whatsappReachable: true },
+        where: {
+          tenantId,
+          phoneNumber: { in: chunk },
+          optedOut: false,
+          whatsappReachable: true,
+        },
         select: { id: true, phoneNumber: true },
       });
       resolved.push(...contacts);
@@ -149,22 +161,35 @@ interface CampaignForRecord {
 async function recordCampaignMessage(
   campaign: CampaignForRecord,
   contactId: string,
-  opts: { status: MessageStatus; metaMessageId?: string; failureReason?: string },
+  opts: {
+    status: MessageStatus;
+    metaMessageId?: string;
+    failureReason?: string;
+  },
 ): Promise<void> {
   const existing = await prisma.conversation.findFirst({
     where: { tenantId: campaign.tenantId, contactId, isActive: true },
     select: { id: true },
   });
   const convoId = existing
-    ? (await prisma.conversation.update({
-        where: { id: existing.id },
-        data: { lastMessageAt: new Date() },
-        select: { id: true },
-      })).id
-    : (await prisma.conversation.create({
-        data: { tenantId: campaign.tenantId, contactId, isActive: true, lastMessageAt: new Date() },
-        select: { id: true },
-      })).id;
+    ? (
+        await prisma.conversation.update({
+          where: { id: existing.id },
+          data: { lastMessageAt: new Date() },
+          select: { id: true },
+        })
+      ).id
+    : (
+        await prisma.conversation.create({
+          data: {
+            tenantId: campaign.tenantId,
+            contactId,
+            isActive: true,
+            lastMessageAt: new Date(),
+          },
+          select: { id: true },
+        })
+      ).id;
   await prisma.message.create({
     data: {
       conversationId: convoId,
@@ -205,7 +230,13 @@ export async function findFailedRecipients(
   const retryIds = [...failed].filter((id) => !providerAccepted.has(id));
   if (retryIds.length === 0) return [];
   const contacts = await prisma.contact.findMany({
-    where: { tenantId, id: { in: retryIds }, optedOut: false, whatsappReachable: true, channel: ConversationChannel.WHATSAPP },
+    where: {
+      tenantId,
+      id: { in: retryIds },
+      optedOut: false,
+      whatsappReachable: true,
+      channel: ConversationChannel.WHATSAPP,
+    },
     select: { id: true, phoneNumber: true },
   });
   return contacts;
@@ -241,7 +272,11 @@ export async function claimCampaignDispatch(
     where: {
       id: campaignId,
       status: {
-        in: [CampaignStatus.SCHEDULED, CampaignStatus.DRAFT, CampaignStatus.PAUSED],
+        in: [
+          CampaignStatus.SCHEDULED,
+          CampaignStatus.DRAFT,
+          CampaignStatus.PAUSED,
+        ],
       },
     },
     data: {
@@ -313,13 +348,19 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
         where: { id: campaign.id },
         data: { status: CampaignStatus.FAILED },
       });
-      console.error(`[campaign:${campaign.id}] review sender unavailable`, error);
+      console.error(
+        `[campaign:${campaign.id}] review sender unavailable`,
+        error,
+      );
       return;
     }
     const centrallyAllowed =
       reviewConfig.allowedTemplateIds === null ||
       reviewConfig.allowedTemplateIds.includes(campaign.templateId ?? "");
-    if (campaign.template.status !== TemplateStatus.APPROVED || !centrallyAllowed) {
+    if (
+      campaign.template.status !== TemplateStatus.APPROVED ||
+      !centrallyAllowed
+    ) {
       await prisma.campaign.update({
         where: { id: campaign.id },
         data: { status: CampaignStatus.FAILED },
@@ -330,8 +371,10 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       return;
     }
   }
-  const phoneNumberId = reviewConfig?.phoneNumberId ?? campaign.tenant.wabaPhoneNumber;
-  const accessToken = reviewConfig?.accessToken ??
+  const phoneNumberId =
+    reviewConfig?.phoneNumberId ?? campaign.tenant.wabaPhoneNumber;
+  const accessToken =
+    reviewConfig?.accessToken ??
     (campaign.tenant.wabaAccessToken
       ? decryptTokenIfNeeded(campaign.tenant.wabaAccessToken)
       : null);
@@ -367,15 +410,20 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
 
   const audience = parseAudience(campaign.targetContacts);
   const resolvedContacts = await resolveAudience(campaign.tenantId, audience);
-  const acceptedContactIds = await findProviderAcceptedRecipientIds(campaign.id);
-  const contacts = resolvedContacts.filter((contact) => !acceptedContactIds.has(contact.id));
+  const acceptedContactIds = await findProviderAcceptedRecipientIds(
+    campaign.id,
+  );
+  const contacts = resolvedContacts.filter(
+    (contact) => !acceptedContactIds.has(contact.id),
+  );
 
   // Atomically claim the campaign. Queue job-id de-duplication is the first
   // guard; this compare-and-swap is the database guard when multiple worker
   // replicas receive the same job or a user double-clicks Send.
-  const totalContacts = campaign.status === CampaignStatus.PAUSED
-    ? campaign.totalContacts
-    : contacts.length;
+  const totalContacts =
+    campaign.status === CampaignStatus.PAUSED
+      ? campaign.totalContacts
+      : contacts.length;
   if (!(await claimCampaignDispatch(campaign.id, totalContacts))) return;
 
   let sent = 0;
@@ -397,9 +445,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
         // Provider smoothing or an explicitly enabled safety cap is exhausted:
         // stop the campaign so the rest doesn't fail.
         throttled = contacts.length - (sent + failed);
-        console.warn(
-          `[campaign:${campaign.id}] halted: ${gate.reason}`,
-        );
+        console.warn(`[campaign:${campaign.id}] halted: ${gate.reason}`);
         break;
       }
 
@@ -411,16 +457,17 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       } catch (err) {
         if (err instanceof ApiError && err.statusCode === 402) {
           throttled = contacts.length - (sent + failed);
-          console.warn(
-            `[campaign:${campaign.id}] halted: ${err.message}`,
-          );
+          console.warn(`[campaign:${campaign.id}] halted: ${err.message}`);
           break;
         }
         throw err;
       }
 
       const metaMessageId = await sendWhatsAppTemplate({
-        tenantId: reviewConfig?.ownership === "NEXAFLOW_OWNED" ? undefined : campaign.tenantId,
+        tenantId:
+          reviewConfig?.ownership === "NEXAFLOW_OWNED"
+            ? undefined
+            : campaign.tenantId,
         phoneNumberId,
         accessToken,
         to: contact.phoneNumber.replace(/^\+/, ""),
@@ -444,7 +491,8 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       failed += 1;
       // Record a FAILED message so the auto-retry knows exactly who to re-send
       // to. Best-effort: a recording hiccup must not abort the whole batch.
-      const reason = err instanceof Error ? err.message.slice(0, 500) : "send failed";
+      const reason =
+        err instanceof Error ? err.message.slice(0, 500) : "send failed";
       await recordCampaignMessage(campaign, contact.id, {
         status: MessageStatus.FAILED,
         metaMessageId: acceptedMessageId,
@@ -458,13 +506,15 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
     throttled > 0
       ? CampaignStatus.PAUSED
       : sent === 0 && failed > 0
-      ? CampaignStatus.FAILED
-      : CampaignStatus.COMPLETED;
+        ? CampaignStatus.FAILED
+        : CampaignStatus.COMPLETED;
 
   // Schedule one automatic retry pass when some sends failed and we haven't
   // already retried. The retry scan re-dispatches only the failed recipients.
   const shouldRetry = failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
-  const nextRetryAt = shouldRetry ? new Date(Date.now() + RETRY_DELAY_MS) : null;
+  const nextRetryAt = shouldRetry
+    ? new Date(Date.now() + RETRY_DELAY_MS)
+    : null;
 
   await prisma.campaign.update({
     where: { id: campaign.id },
@@ -493,7 +543,11 @@ export async function retryCampaign(campaignId: string): Promise<void> {
 
   // Clear the retry marker up-front for the guard cases so a bad campaign
   // can't be re-scanned forever.
-  const clear = () => prisma.campaign.update({ where: { id: campaign.id }, data: { nextRetryAt: null } });
+  const clear = () =>
+    prisma.campaign.update({
+      where: { id: campaign.id },
+      data: { nextRetryAt: null },
+    });
   if (campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
   const reviewCampaign = isReviewCampaign(campaign);
   let reviewConfig = null;
@@ -501,21 +555,29 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     try {
       reviewConfig = await resolveReviewSendConfig(campaign.tenantId);
     } catch (error) {
-      console.error(`[campaign:${campaign.id}] review retry sender unavailable`, error);
+      console.error(
+        `[campaign:${campaign.id}] review retry sender unavailable`,
+        error,
+      );
       return void (await clear());
     }
     const centrallyAllowed =
       reviewConfig.allowedTemplateIds === null ||
       reviewConfig.allowedTemplateIds.includes(campaign.templateId ?? "");
-    if (campaign.template.status !== TemplateStatus.APPROVED || !centrallyAllowed) {
+    if (
+      campaign.template.status !== TemplateStatus.APPROVED ||
+      !centrallyAllowed
+    ) {
       console.error(
         `[campaign:${campaign.id}] review retry template is no longer approved or enabled`,
       );
       return void (await clear());
     }
   }
-  const phoneNumberId = reviewConfig?.phoneNumberId ?? campaign.tenant.wabaPhoneNumber;
-  const accessToken = reviewConfig?.accessToken ??
+  const phoneNumberId =
+    reviewConfig?.phoneNumberId ?? campaign.tenant.wabaPhoneNumber;
+  const accessToken =
+    reviewConfig?.accessToken ??
     (campaign.tenant.wabaAccessToken
       ? decryptTokenIfNeeded(campaign.tenant.wabaAccessToken)
       : null);
@@ -524,11 +586,14 @@ export async function retryCampaign(campaignId: string): Promise<void> {
   // Claim the one allowed retry before reading recipients. Losing a retry on
   // a process crash is safer than sending duplicate review requests; an
   // operator can inspect the preserved FAILED rows and launch a new batch.
-  if (!(await claimCampaignRetry(
-    campaign.id,
-    campaign.retryCount,
-    campaign.nextRetryAt,
-  ))) return;
+  if (
+    !(await claimCampaignRetry(
+      campaign.id,
+      campaign.retryCount,
+      campaign.nextRetryAt,
+    ))
+  )
+    return;
 
   const recipients = await findFailedRecipients(campaign.tenantId, campaign.id);
   const throttleOpts = { phoneNumberId };
@@ -551,7 +616,10 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     }
     try {
       const metaMessageId = await sendWhatsAppTemplate({
-        tenantId: reviewConfig?.ownership === "NEXAFLOW_OWNED" ? undefined : campaign.tenantId,
+        tenantId:
+          reviewConfig?.ownership === "NEXAFLOW_OWNED"
+            ? undefined
+            : campaign.tenantId,
         phoneNumberId,
         accessToken,
         to: contact.phoneNumber.replace(/^\+/, ""),
@@ -561,11 +629,17 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       });
       acceptedMessageId = metaMessageId;
       await recordSend(campaign.tenantId, throttleOpts);
-      await debitMessage(campaign.tenantId, metaMessageId, { reason: `Campaign ${campaign.id} retry` });
-      await recordCampaignMessage(campaign, contact.id, { status: MessageStatus.SENT, metaMessageId });
+      await debitMessage(campaign.tenantId, metaMessageId, {
+        reason: `Campaign ${campaign.id} retry`,
+      });
+      await recordCampaignMessage(campaign, contact.id, {
+        status: MessageStatus.SENT,
+        metaMessageId,
+      });
       recovered += 1;
     } catch (err) {
-      const reason = err instanceof Error ? err.message.slice(0, 500) : "retry failed";
+      const reason =
+        err instanceof Error ? err.message.slice(0, 500) : "retry failed";
       await recordCampaignMessage(campaign, contact.id, {
         status: MessageStatus.FAILED,
         metaMessageId: acceptedMessageId,

@@ -5,7 +5,22 @@
 // hardcoded env. Backed by GET/PUT /api/v1/admin/platform-settings.
 // The Meta app secret is write-only (never returned).
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Activity,
+  ArrowUpRight,
+  CheckCircle2,
+  AlertCircle,
+  KeyRound,
+  Network,
+  RadioTower,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+  Users,
+  Webhook,
+} from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -51,6 +66,40 @@ interface ReviewConnectionResult {
   enabledTemplates: number;
 }
 
+interface WhatsAppApiOverview {
+  readiness: {
+    status: "READY" | "ACTION_REQUIRED";
+    missing: string[];
+    appIdConfigured: boolean;
+    appSecretConfigured: boolean;
+    embeddedSignupConfigured: boolean;
+    webhookVerifyTokenConfigured: boolean;
+    webhookHttpsReady: boolean;
+  };
+  endpoints: {
+    graphApiBase: string;
+    webhookCallbackUrl: string;
+    customerSetupUrl: string;
+  };
+  permissions: Array<{ key: string; required: boolean; purpose: string }>;
+  workspaces: {
+    total: number;
+    connected: number;
+    pending: number;
+    needsAttention: number;
+    tokenExpiring: number;
+    qualityAtRisk: number;
+  };
+  routing: { configured: number; active: number; openIncidents: number };
+}
+
+interface MetaAppConnectionResult {
+  connected: true;
+  appId: string;
+  appName: string | null;
+  graphApiBase: string;
+}
+
 function templateVariableCount(bodyText: string): number {
   let max = 0;
   for (const match of bodyText.matchAll(/\{\{(\d+)\}\}/g)) max = Math.max(max, Number(match[1]));
@@ -63,6 +112,7 @@ export default function PlatformSettingsPage() {
     roles: ["SUPER_ADMIN"],
   });
   const [data, setData] = useState<SettingsView | null>(null);
+  const [overview, setOverview] = useState<WhatsAppApiOverview | null>(null);
   const [form, setForm] = useState({
     webUrl: "",
     apiUrl: "",
@@ -85,12 +135,23 @@ export default function PlatformSettingsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
+  const [appTestBusy, setAppTestBusy] = useState(false);
   const [connection, setConnection] = useState<ReviewConnectionResult | null>(null);
+  const [appConnection, setAppConnection] =
+    useState<MetaAppConnectionResult | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     try {
-      const d = await api.get<SettingsView>("/api/v1/admin/platform-settings");
+      const [d, rows, whatsappOverview] = await Promise.all([
+        api.get<SettingsView>("/api/v1/admin/platform-settings"),
+        api.get<TemplateLite[]>("/api/v1/templates"),
+        api.get<WhatsAppApiOverview>(
+          "/api/v1/admin/platform-settings/whatsapp-overview",
+        ),
+      ]);
       setData(d);
+      setOverview(whatsappOverview);
+      setErr(null);
       setForm({
         webUrl: d.webUrl ?? "",
         apiUrl: d.apiUrl ?? "",
@@ -108,17 +169,15 @@ export default function PlatformSettingsPage() {
         inboundReplyTemplateId: d.whatsappNotifications.inboundReplyTemplateId ?? "",
         reportReadyTemplateId: d.whatsappNotifications.reportReadyTemplateId ?? "",
       });
-      const rows = await api.get<TemplateLite[]>("/api/v1/templates");
       setTemplates(rows.filter((item) => item.status === "APPROVED"));
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to load settings.");
     }
-  }
+  }, []);
 
   useEffect(() => {
     if (user) void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user, load]);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -155,7 +214,13 @@ export default function PlatformSettingsPage() {
         metaWebhookVerifyToken: "",
         reviewWabaAccessToken: "",
       }));
-      setNotice("Platform settings saved.");
+      setOverview(
+        await api.get<WhatsAppApiOverview>(
+          "/api/v1/admin/platform-settings/whatsapp-overview",
+        ),
+      );
+      setAppConnection(null);
+      setNotice("WhatsApp API settings saved.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Save failed.");
     } finally {
@@ -179,6 +244,24 @@ export default function PlatformSettingsPage() {
     }
   }
 
+  async function testMetaApp() {
+    setErr(null);
+    setAppConnection(null);
+    setAppTestBusy(true);
+    try {
+      setAppConnection(
+        await api.post<MetaAppConnectionResult>(
+          "/api/v1/admin/platform-settings/meta/test",
+          {},
+        ),
+      );
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Meta app test failed.");
+    } finally {
+      setAppTestBusy(false);
+    }
+  }
+
   if (loading || !user) return null;
 
   const input =
@@ -186,15 +269,115 @@ export default function PlatformSettingsPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <div className="mb-6">
-        <p className="text-sm font-medium text-indigo-600">Platform</p>
-        <h1 className="text-2xl font-semibold text-slate-950">Platform settings</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          Configure this install&apos;s domain and Meta credentials here — no
-          need to hardcode them. Values set here override environment variables;
-          leave a field blank to fall back to the server env.
-        </p>
-      </div>
+      <div className="mx-auto max-w-7xl space-y-6">
+        <header className="overflow-hidden rounded-3xl bg-slate-950 p-6 text-white shadow-xl shadow-slate-200 sm:p-8">
+          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+            <div>
+              <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.16em] text-[#25D366]">
+                <RadioTower className="h-4 w-4" /> WhatsApp operations
+              </p>
+              <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
+                WhatsApp Business API
+              </h1>
+              <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">
+                Configure the Meta app once, monitor every customer connection,
+                and operate provider routing without exposing tenant credentials.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <span
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${
+                  overview?.readiness.status === "READY"
+                    ? "bg-emerald-400/15 text-emerald-300"
+                    : "bg-amber-400/15 text-amber-200"
+                }`}
+              >
+                {overview?.readiness.status === "READY" ? (
+                  <CheckCircle2 className="h-4 w-4" />
+                ) : (
+                  <AlertCircle className="h-4 w-4" />
+                )}
+                {!overview
+                  ? "Checking configuration"
+                  : overview.readiness.status === "READY"
+                    ? "Configuration complete"
+                    : "Setup required"}
+              </span>
+              <button
+                type="button"
+                onClick={() => void load()}
+                className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-sm font-semibold hover:bg-white/10"
+              >
+                <RefreshCw className="h-4 w-4" /> Refresh
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <OverviewCard
+            icon={Users}
+            label="Customer workspaces"
+            value={overview?.workspaces.total ?? 0}
+            detail={`${overview?.workspaces.connected ?? 0} connected · ${overview?.workspaces.pending ?? 0} pending`}
+          />
+          <OverviewCard
+            icon={Smartphone}
+            label="Connected numbers"
+            value={overview?.workspaces.connected ?? 0}
+            detail={`${overview?.workspaces.needsAttention ?? 0} need attention`}
+          />
+          <OverviewCard
+            icon={Network}
+            label="Provider routes"
+            value={overview?.routing.active ?? 0}
+            detail={`${overview?.routing.configured ?? 0} configured · ${overview?.routing.openIncidents ?? 0} incidents`}
+          />
+          <OverviewCard
+            icon={Activity}
+            label="Credential alerts"
+            value={(overview?.workspaces.tokenExpiring ?? 0) + (overview?.workspaces.qualityAtRisk ?? 0)}
+            detail={`${overview?.workspaces.tokenExpiring ?? 0} tokens · ${overview?.workspaces.qualityAtRisk ?? 0} quality`}
+          />
+        </div>
+
+        <div className="grid gap-6 xl:grid-cols-[1.15fr_.85fr]">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 className="font-semibold text-slate-950">Platform readiness</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Required before customers can use Embedded Signup.
+                </p>
+              </div>
+              <ShieldCheck className="h-6 w-6 text-emerald-600" />
+            </div>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <ReadinessItem label="Meta App ID" ready={overview?.readiness.appIdConfigured} />
+              <ReadinessItem label="Meta App Secret" ready={overview?.readiness.appSecretConfigured} />
+              <ReadinessItem label="Embedded Signup config" ready={overview?.readiness.embeddedSignupConfigured} />
+              <ReadinessItem label="Webhook verify token" ready={overview?.readiness.webhookVerifyTokenConfigured} />
+              <ReadinessItem label="Public webhook URL" ready={overview?.readiness.webhookHttpsReady} />
+            </div>
+            {overview?.readiness.missing.length ? (
+              <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                Missing: {overview.readiness.missing.join(", ")}
+              </p>
+            ) : null}
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <h2 className="font-semibold text-slate-950">Operations</h2>
+            <p className="mt-1 text-sm text-slate-500">Shortcuts for platform-wide WhatsApp work.</p>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <QuickLink href="/tenants" label="Customer connections" />
+              <QuickLink href="/display-name-status" label="Display name status" />
+              <QuickLink href="/provider-routes" label="Provider routing" />
+              <QuickLink href="/number-migrations" label="Number migrations" />
+              <QuickLink href="/admin-review-requests" label="Review messages" />
+            </div>
+          </section>
+        </div>
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>
@@ -203,7 +386,7 @@ export default function PlatformSettingsPage() {
         <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>
       )}
 
-      <form onSubmit={save} className="max-w-2xl space-y-6">
+      <form onSubmit={save} className="max-w-5xl space-y-6">
         <section className="rounded-lg border border-slate-200 bg-white p-5">
           <h2 className="text-sm font-semibold text-slate-900">Domain</h2>
           <p className="mt-1 text-xs text-slate-500">
@@ -309,12 +492,38 @@ export default function PlatformSettingsPage() {
         </section>
 
         <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <h2 className="text-sm font-semibold text-slate-900">Meta app credentials</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            App-level credentials for WhatsApp Embedded Signup + IG/FB webhook
-            verification. (Per-tenant WhatsApp numbers are connected in each
-            tenant&apos;s WhatsApp settings.)
-          </p>
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Meta app credentials</h2>
+              <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
+                Platform credentials for WhatsApp Embedded Signup and webhook
+                verification. Customer phone numbers remain isolated inside their
+                own workspaces.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void testMetaApp()}
+              disabled={
+                appTestBusy ||
+                !overview?.readiness.appSecretConfigured ||
+                !overview?.readiness.appIdConfigured
+              }
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <KeyRound className="h-4 w-4" />
+              {appTestBusy ? "Testing…" : "Test saved app"}
+            </button>
+          </div>
+          {appConnection ? (
+            <div className="mt-4 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+              <CheckCircle2 className="h-5 w-5 shrink-0" />
+              <span>
+                <strong>{appConnection.appName || "Meta app connected"}</strong>
+                <br />App ID {appConnection.appId} validated against Meta Graph API.
+              </span>
+            </div>
+          ) : null}
           <label className="mt-3 block text-xs font-medium text-slate-600">
             App ID
             <input
@@ -350,6 +559,50 @@ export default function PlatformSettingsPage() {
               className={input}
             />
           </label>
+          <div className="mt-5 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-3">
+            <EndpointRow
+              icon={RadioTower}
+              label="Meta Graph API"
+              value={overview?.endpoints.graphApiBase ?? "Loading…"}
+            />
+            <EndpointRow
+              icon={Webhook}
+              label="Webhook callback"
+              value={overview?.endpoints.webhookCallbackUrl ?? "Loading…"}
+            />
+            <EndpointRow
+              icon={Smartphone}
+              label="Customer setup"
+              value={overview?.endpoints.customerSetupUrl ?? "Loading…"}
+            />
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <h2 className="text-sm font-semibold text-slate-900">Required Meta permissions</h2>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            Add these permissions during Meta App Review. Business Management is
+            conditional and should only be requested when customer portfolios are
+            managed programmatically.
+          </p>
+          <div className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {overview?.permissions.map((permission) => (
+              <div key={permission.key} className="flex gap-3 p-4">
+                <div className={`mt-0.5 rounded-lg p-2 ${permission.required ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                  <ShieldCheck className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="break-all text-xs font-semibold text-slate-900">{permission.key}</code>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${permission.required ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                      {permission.required ? "Required" : "Conditional"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">{permission.purpose}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </section>
 
         <button
@@ -360,7 +613,80 @@ export default function PlatformSettingsPage() {
           {busy ? "Saving…" : "Save settings"}
         </button>
       </form>
+      </div>
     </DashboardShell>
+  );
+}
+
+function OverviewCard({
+  icon: Icon,
+  label,
+  value,
+  detail,
+}: {
+  icon: typeof Users;
+  label: string;
+  value: number;
+  detail: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[.1em] text-slate-500">{label}</p>
+          <p className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{value.toLocaleString()}</p>
+        </div>
+        <span className="rounded-xl bg-emerald-50 p-2.5 text-emerald-700">
+          <Icon className="h-5 w-5" />
+        </span>
+      </div>
+      <p className="mt-3 text-xs text-slate-500">{detail}</p>
+    </div>
+  );
+}
+
+function ReadinessItem({ label, ready = false }: { label: string; ready?: boolean }) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-3 text-sm">
+      {ready ? (
+        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+      ) : (
+        <AlertCircle className="h-5 w-5 shrink-0 text-amber-500" />
+      )}
+      <span className="font-medium text-slate-700">{label}</span>
+    </div>
+  );
+}
+
+function QuickLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      href={href}
+      className="group flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-sm font-medium text-slate-700 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800"
+    >
+      {label}
+      <ArrowUpRight className="h-4 w-4 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+    </Link>
+  );
+}
+
+function EndpointRow({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: typeof Webhook;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex min-w-0 gap-3">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+      <div className="min-w-0">
+        <p className="text-xs font-semibold text-slate-700">{label}</p>
+        <p className="mt-1 break-all font-mono text-[11px] leading-5 text-slate-500">{value}</p>
+      </div>
+    </div>
   );
 }
 

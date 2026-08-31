@@ -17,8 +17,21 @@ import {
   listIntegrations,
   updateIntegration,
 } from "../services/integrations.service";
-import { syncGoogleSheetContacts } from "../services/googleSheetsSync.service";
-import { isCrmProvider, syncAllContactsToCrm } from "../services/crmSync.service";
+import {
+  listIntegrationSyncRuns,
+  runIntegrationSync,
+} from "../services/integrationSync.service";
+import {
+  OAUTH_CONNECTOR_PROVIDERS,
+  completeGoogleConnectorOAuth,
+  completeHubspotOAuth,
+  completeShopifyOAuth,
+  completeZohoOAuth,
+  connectorOAuthReadiness,
+  integrationOAuthRedirect,
+  startIntegrationOAuth,
+  verifyShopifyOAuthHmac,
+} from "../services/integrationOAuth.service";
 
 // Integrations Hub routes (Complete Planning PDF §2.22). Tenant-scoped
 // connector catalog + connection management, gated by INTEGRATION_MANAGE.
@@ -26,7 +39,91 @@ import { isCrmProvider, syncAllContactsToCrm } from "../services/crmSync.service
 // never stores or returns raw secrets.
 
 const router = Router();
+
+async function oauthCallback(
+  provider: "google" | "hubspot" | "zoho" | "shopify",
+  req: RequestWithAuth,
+  res: Response,
+) {
+  try {
+    if (req.query.error) {
+      return res.redirect(await integrationOAuthRedirect("error"));
+    }
+    const code = typeof req.query.code === "string" ? req.query.code : "";
+    const state = typeof req.query.state === "string" ? req.query.state : "";
+    if (!code || !state) return res.redirect(await integrationOAuthRedirect("error"));
+    if (provider === "shopify" && !verifyShopifyOAuthHmac(req.query as Record<string, unknown>)) {
+      return res.redirect(await integrationOAuthRedirect("error"));
+    }
+    const integration =
+      provider === "google"
+        ? await completeGoogleConnectorOAuth({ code, state })
+        : provider === "hubspot"
+          ? await completeHubspotOAuth({ code, state })
+          : provider === "zoho"
+            ? await completeZohoOAuth({ code, state })
+            : await completeShopifyOAuth({
+                code,
+                state,
+                shop: typeof req.query.shop === "string" ? req.query.shop : undefined,
+              });
+    await logAudit({
+      tenantId: integration.tenantId,
+      userId: integration.createdByUserId!,
+      action: "CREATE",
+      resource: "IntegrationOAuthConnection",
+      resourceId: integration.id,
+      newValues: { provider: integration.provider, authMethod: "OAUTH" },
+      ...extractRequestMeta(req),
+    });
+    return res.redirect(await integrationOAuthRedirect("success"));
+  } catch {
+    return res.redirect(await integrationOAuthRedirect("error"));
+  }
+}
+
+router.get("/oauth/google/callback", (req, res) => void oauthCallback("google", req, res));
+router.get("/oauth/hubspot/callback", (req, res) => void oauthCallback("hubspot", req, res));
+router.get("/oauth/zoho/callback", (req, res) => void oauthCallback("zoho", req, res));
+router.get("/oauth/shopify/callback", (req, res) => void oauthCallback("shopify", req, res));
+
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.INTEGRATION_MANAGE));
+
+router.get("/oauth/readiness", (_req, res) => {
+  res.json({ success: true, data: connectorOAuthReadiness() });
+});
+
+const oauthStartSchema = z.object({
+  provider: z.nativeEnum(IntegrationProvider).refine(
+    (provider) => (OAUTH_CONNECTOR_PROVIDERS as readonly IntegrationProvider[]).includes(provider),
+    "This connector does not use OAuth.",
+  ),
+  label: z.string().trim().max(120).optional(),
+  config: z.record(z.unknown()).optional(),
+  syncMode: z.enum(["IMPORT", "EXPORT", "BIDIRECTIONAL"]).default("BIDIRECTIONAL"),
+});
+
+router.post(
+  "/oauth/start",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = oauthStartSchema.parse(req.body);
+      res.json({
+        success: true,
+        data: await startIntegrationOAuth({
+          tenantId: req.tenantId!,
+          userId: req.userId!,
+          provider: body.provider as (typeof OAUTH_CONNECTOR_PROVIDERS)[number],
+          label: body.label,
+          config: body.config,
+          syncMode: body.syncMode,
+        }),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 const listSchema = z.object({ status: z.nativeEnum(IntegrationStatus).optional() });
 
@@ -36,6 +133,7 @@ const connectSchema = z.object({
   config: z.record(z.unknown()).optional(),
   secretId: z.string().cuid().nullable().optional(),
   externalAccountLabel: z.string().trim().max(160).optional(),
+  syncMode: z.enum(["IMPORT", "EXPORT", "BIDIRECTIONAL", "CONFIG_ONLY"]).optional(),
 });
 
 const updateSchema = z
@@ -45,6 +143,7 @@ const updateSchema = z
     secretId: z.string().cuid().nullable().optional(),
     externalAccountLabel: z.string().trim().max(160).nullable().optional(),
     status: z.nativeEnum(IntegrationStatus).optional(),
+    syncMode: z.enum(["IMPORT", "EXPORT", "BIDIRECTIONAL", "CONFIG_ONLY"]).optional(),
   })
   .refine((b) => Object.keys(b).length > 0, { message: "PATCH body must include a field." });
 
@@ -125,48 +224,46 @@ router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunc
   }
 });
 
-// POST /api/v1/integrations/:id/sync — provider-specific on-demand sync.
-// GOOGLE_SHEETS: imports contacts from the configured published-CSV URL.
+const syncSchema = z.object({
+  direction: z.enum(["IMPORT", "EXPORT"]).optional(),
+});
+
+router.get(
+  "/:id/sync-runs",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const take = z.coerce.number().int().min(1).max(100).default(20).parse(req.query.take);
+      res.json({
+        success: true,
+        data: await listIntegrationSyncRuns(req.tenantId!, req.params.id, take),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Provider-aware import/export with a durable, tenant-scoped run ledger.
 router.post(
   "/:id/sync",
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const integration = await getIntegration(req.tenantId!, req.params.id);
-
-      // CRM providers (HubSpot / Zoho): bulk-push the tenant's contacts.
-      if (isCrmProvider(integration.provider)) {
-        const result = await syncAllContactsToCrm(req.tenantId!, integration.id);
-        await logAudit({
-          tenantId: req.tenantId!,
-          userId: req.userId!,
-          action: "UPDATE",
-          resource: "Integration",
-          resourceId: integration.id,
-          newValues: { action: "crm_contact_sync", ...result },
-          ...extractRequestMeta(req),
-        });
-        res.json({ success: true, data: result });
-        return;
-      }
-
-      if (integration.provider !== "GOOGLE_SHEETS") {
-        res.status(400).json({
-          success: false,
-          error: `Manual sync is not available for ${integration.provider}.`,
-        });
-        return;
-      }
-      const result = await syncGoogleSheetContacts(
-        req.tenantId!,
-        integration.id,
-      );
+      const body = syncSchema.parse(req.body ?? {});
+      const direction = body.direction ??
+        (integration.syncMode === "EXPORT" ? "EXPORT" : "IMPORT");
+      const result = await runIntegrationSync({
+        tenantId: req.tenantId!,
+        integrationId: integration.id,
+        direction,
+      });
       await logAudit({
         tenantId: req.tenantId!,
         userId: req.userId!,
         action: "UPDATE",
         resource: "Integration",
         resourceId: integration.id,
-        newValues: { action: "sheets_sync", ...result },
+        newValues: { action: "integration_sync", direction, runId: result.runId, status: result.status },
         ...extractRequestMeta(req),
       });
       res.json({ success: true, data: result });

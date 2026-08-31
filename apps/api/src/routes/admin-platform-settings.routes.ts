@@ -7,12 +7,18 @@ import { requireRole } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   getPlatformSettingsView,
+  getWhatsAppApiOverview,
+  testMetaWhatsAppApp,
   updatePlatformSettings,
 } from "../services/platformSettings.service";
 import {
   getReviewTemplateVariableCount,
   testPlatformReviewConnection,
 } from "../services/reviewRequest.service";
+import {
+  listAdminWhatsAppDisplayNameCases,
+  syncAdminWhatsAppDisplayNameCase,
+} from "../services/adminWhatsAppDisplayName.service";
 
 // Platform settings (T-050). SuperAdmin-only: the platform domain + Meta
 // app-level credentials, so a fresh install is configured from the panel.
@@ -52,6 +58,84 @@ router.get("/", async (_req: RequestWithAuth, res: Response, next: NextFunction)
     next(err);
   }
 });
+
+router.get(
+  "/whatsapp-overview",
+  async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await getWhatsAppApiOverview() });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.get(
+  "/display-name-cases",
+  async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({
+        success: true,
+        data: await listAdminWhatsAppDisplayNameCases(),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+const tenantIdSchema = z.string().trim().min(1).max(80);
+
+router.post(
+  "/display-name-cases/:tenantId/sync",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = tenantIdSchema.parse(req.params.tenantId);
+      const result = await syncAdminWhatsAppDisplayNameCase(tenantId);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "WhatsAppDisplayNameStatus",
+        resourceId: tenantId,
+        newValues: {
+          displayNameStatus: result.displayNameStatus,
+          state: result.state,
+          lastSyncError: result.lastSyncError,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/meta/test",
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const result = await testMetaWhatsAppApp();
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "MetaWhatsAppAppConnection",
+        resourceId: result.appId,
+        newValues: {
+          connected: result.connected,
+          appName: result.appName,
+          graphApiBase: result.graphApiBase,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.post("/review-request/test", async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {

@@ -713,9 +713,9 @@ export function FlowEditor({
   }
 
   return (
-    <div className="flex h-[calc(100vh-180px)] gap-3">
+    <div className="grid gap-3 xl:h-[calc(100vh-180px)] xl:grid-cols-[11rem_minmax(0,1fr)_18rem]">
       {/* Left palette */}
-      <div className="w-44 shrink-0 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3">
+      <div className="max-h-56 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 xl:max-h-none">
         <div>
           <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Add node
@@ -753,7 +753,7 @@ export function FlowEditor({
 
       {/* Canvas */}
       <div
-        className="relative flex-1 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+        className="relative min-h-[34rem] overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
         onDragOver={(e) => {
           e.preventDefault();
           e.dataTransfer.dropEffect = "move";
@@ -807,7 +807,7 @@ export function FlowEditor({
       </div>
 
       {/* Right config panel */}
-      <div className="w-72 shrink-0 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3">
+      <div className="max-h-[32rem] overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 xl:max-h-none">
         {selectedNode ? (
           <div className="space-y-3">
             <div>

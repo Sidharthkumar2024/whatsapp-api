@@ -2,23 +2,28 @@
 
 // Onboarding wizard — guided activation flow for new tenants.
 //
-// Server computes the 4-step checklist from existing tables, so the
+// Server computes the 8-step checklist from existing tables, so the
 // page is a thin renderer: poll status, show progress, link to the
-// page that owns each step. When all 4 are done, the page swaps to
+// page that owns each step. When all 8 are done, the page swaps to
 // a "you're all set" celebration card with shortcuts to the most
 // useful surfaces.
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ArrowRight, Check, RefreshCw, Sparkles } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
 
 type StepKey =
+  | "complete_profile"
   | "connect_whatsapp"
   | "import_contacts"
-  | "create_agent"
+  | "create_template"
+  | "invite_team"
+  | "create_automation"
+  | "create_campaign"
   | "send_message";
 
 interface OnboardingStep {
@@ -79,11 +84,16 @@ export default function OnboardingPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">
+      <header className="mb-7 overflow-hidden rounded-[22px] border border-[#dedee8] bg-[linear-gradient(120deg,#17171f,#312c70)] p-6 text-white shadow-[0_20px_60px_rgba(35,31,90,.16)] sm:p-8">
+        <div className="nx-mono flex items-center gap-2 text-[9px] font-semibold text-[#b9b4ff]">
+          <Sparkles className="h-3.5 w-3.5" /> Guided activation
+        </div>
+        <h1 className="nx-display mt-3 text-3xl text-white">
           {t("onboarding.title")}
         </h1>
-        <p className="mt-1 text-sm text-slate-600">{t("onboarding.subtitle")}</p>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-[#c9c8d4]">
+          {t("onboarding.subtitle")}
+        </p>
       </header>
 
       {err && (
@@ -99,7 +109,7 @@ export default function OnboardingPage() {
       {status && status.profile.complete && (
         <>
           {/* Progress bar */}
-          <div className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-6 rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
             <div className="flex items-center justify-between text-sm font-medium text-slate-700">
               <span>
                 {t("onboarding.progress", {
@@ -107,13 +117,13 @@ export default function OnboardingPage() {
                   total: status.totalSteps,
                 })}
               </span>
-              <span className="font-mono text-slate-500">
+              <span className="nx-mono text-[10px] font-semibold text-[#5c52d6]">
                 {progressPct}%
               </span>
             </div>
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
               <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
+                className="h-full rounded-full bg-[linear-gradient(90deg,#5c52d6,#159669)] transition-all"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
@@ -121,8 +131,9 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 onClick={() => void refresh()}
-                className="mt-3 text-xs font-medium text-emerald-700 hover:underline"
+                className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-[#5147c3] hover:text-[#3d349b]"
               >
+                <RefreshCw className="h-3.5 w-3.5" />
                 {t("onboarding.refresh")}
               </button>
             )}
@@ -142,47 +153,47 @@ function Checklist({ status }: { status: OnboardingStatus }) {
   const currentIdx = status.steps.findIndex((s) => !s.done);
 
   return (
-    <ol className="space-y-3">
+    <ol className="grid gap-3 md:grid-cols-2">
       {status.steps.map((step, i) => {
         const isCurrent = i === currentIdx;
         return (
           <li
             key={step.key}
-            className={`rounded-md border p-4 shadow-sm transition ${
+            className={`rounded-[16px] border p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)] transition ${
               step.done
-                ? "border-emerald-200 bg-emerald-50/50"
+                ? "border-[#ccecdf] bg-[#f3fbf7]"
                 : isCurrent
-                  ? "border-emerald-400 bg-white ring-2 ring-emerald-100"
-                  : "border-slate-200 bg-white"
+                  ? "border-[#8b82ed] bg-white ring-4 ring-[#5c52d6]/10"
+                  : "border-[#e4e4eb] bg-white"
             }`}
           >
             <div className="flex items-start gap-3">
               <StepBubble done={step.done} index={i + 1} />
               <div className="flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900">
+                  <h3 className="text-sm font-bold text-[#17171f]">
                     {step.title}
                   </h3>
                   {step.detail && (
                     <span
                       className={`text-[10px] font-medium ${
-                        step.done ? "text-emerald-700" : "text-slate-500"
+                        step.done ? "text-[#0f7a57]" : "text-[#777783]"
                       }`}
                     >
                       {step.detail}
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs text-slate-600">{step.description}</p>
+                <p className="mt-2 text-xs leading-5 text-[#6c6c78]">{step.description}</p>
                 <Link
                   href={step.ctaHref}
-                  className={`mt-3 inline-block rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                  className={`mt-4 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
                     step.done
-                      ? "border border-slate-300 text-slate-600 hover:bg-slate-100"
-                      : "bg-slate-900 text-white hover:bg-slate-800"
+                      ? "border border-[#dcdce5] bg-white text-[#555560] hover:bg-[#f7f7fa]"
+                      : "bg-[#17171f] text-white hover:bg-[#292934]"
                   }`}
                 >
-                  {step.ctaLabel} →
+                  {step.ctaLabel} <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
             </div>
@@ -196,13 +207,13 @@ function Checklist({ status }: { status: OnboardingStatus }) {
 function StepBubble({ done, index }: { done: boolean; index: number }) {
   return (
     <div
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-semibold ${
         done
-          ? "bg-emerald-600 text-white"
-          : "border border-slate-300 bg-white text-slate-500"
+          ? "bg-[#159669] text-white"
+          : "border border-[#dcdce5] bg-[#f7f7fa] text-[#777783]"
       }`}
     >
-      {done ? "✓" : index}
+      {done ? <Check className="h-4 w-4" /> : index}
     </div>
   );
 }

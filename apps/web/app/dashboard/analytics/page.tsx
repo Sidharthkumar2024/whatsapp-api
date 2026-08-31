@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   BarChart3,
@@ -37,6 +37,7 @@ interface AnalyticsSummary {
   } | null;
   leadsByStatus?: Record<string, number>;
   campaignsByStatus?: Record<string, number>;
+  conversationsByChannel?: Record<string, number>;
 }
 
 interface ReportSchedule {
@@ -103,6 +104,7 @@ export default function AnalyticsPage() {
     required: true,
     roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
   });
+  const userEmail = user?.email;
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [schedule, setSchedule] = useState<ReportSchedule | null>(null);
   const [scheduleForm, setScheduleForm] = useState<ReportScheduleForm>({
@@ -115,7 +117,7 @@ export default function AnalyticsPage() {
   const [downloading, setDownloading] = useState<"csv" | "pdf" | null>(null);
   const [scheduleBusy, setScheduleBusy] = useState<"save" | "run" | null>(null);
 
-  async function loadSummary() {
+  const loadSummary = useCallback(async () => {
     setErr(null);
     try {
       const data = await api.get<AnalyticsSummary>("/api/v1/analytics/summary");
@@ -123,16 +125,16 @@ export default function AnalyticsPage() {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to load analytics");
     }
-  }
+  }, []);
 
-  async function loadSchedule() {
+  const loadSchedule = useCallback(async () => {
     try {
       const data = await api.get<ReportSchedule | null>(
         "/api/v1/analytics/report-schedule",
       );
       setSchedule(data);
       setScheduleForm({
-        recipientEmail: data?.recipientEmail ?? user?.email ?? "",
+        recipientEmail: data?.recipientEmail ?? userEmail ?? "",
         frequency: data?.frequency ?? "WEEKLY",
         format: data?.format ?? "PDF",
         enabled: data?.enabled ?? false,
@@ -142,7 +144,7 @@ export default function AnalyticsPage() {
         e instanceof ApiClientError ? e.message : "Failed to load report schedule",
       );
     }
-  }
+  }, [userEmail]);
 
   async function saveSchedule() {
     setErr(null);
@@ -209,7 +211,7 @@ export default function AnalyticsPage() {
     if (!user) return;
     void loadSummary();
     void loadSchedule();
-  }, [user]);
+  }, [loadSchedule, loadSummary, user]);
 
   const cards = useMemo(() => {
     if (!summary) return [];
@@ -314,6 +316,16 @@ export default function AnalyticsPage() {
           />
         )}
       </section>
+
+      {summary?.scope === "tenant" && (
+        <section className="mt-6">
+          <StatusPanel
+            title="Conversation channels"
+            icon={<Send className="h-4 w-4" />}
+            rows={summary.conversationsByChannel}
+          />
+        </section>
+      )}
 
       {summary?.sendQuota && (
         <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">

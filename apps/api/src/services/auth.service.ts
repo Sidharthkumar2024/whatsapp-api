@@ -17,6 +17,8 @@ export interface TokenPayload {
    */
   actorUserId?: string;
   actorRole?: UserRole;
+  /** Present only for customer-consented, single-use PIN support sessions. */
+  supportAccessGrantId?: string;
   iat?: number;
   exp?: number;
 }
@@ -85,12 +87,16 @@ export class AuthService {
     targetUserId: string;
     targetRole: UserRole;
     targetTenantId?: string;
+    supportAccessGrantId?: string;
   }): string {
     const payload: TokenPayload = {
       userId: args.targetUserId,
       role: args.targetRole,
       actorUserId: args.actorUserId,
       actorRole: args.actorRole,
+      ...(args.supportAccessGrantId && {
+        supportAccessGrantId: args.supportAccessGrantId,
+      }),
       ...(args.targetTenantId && { tenantId: args.targetTenantId }),
     };
     const options: SignOptions = {
@@ -122,11 +128,7 @@ export class AuthService {
           "Access token has expired.",
         );
       }
-      throw new ApiError(
-        ErrorCodes.UNAUTHORIZED,
-        401,
-        "Invalid access token.",
-      );
+      throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Invalid access token.");
     }
   }
 

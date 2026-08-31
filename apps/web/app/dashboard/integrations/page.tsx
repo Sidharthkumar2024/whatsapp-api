@@ -1,19 +1,7 @@
 "use client";
 
-// Integrations Hub — connect the 12 catalog connectors (apps/api/src/services/
-// integrations.service.ts CONNECTOR_CATALOG) to this tenant. The backend has
-// been fully built for a while (integrations.routes.ts CRUD + per-connector
-// sync/webhook handling); this page was the missing piece.
-//
-// Real, wired-up behavior per connector (matches the actual backend, not
-// aspirational copy):
-//   - Shopify / WooCommerce: connecting reveals a webhook URL to paste into
-//     the store; inbound order/checkout events land automatically.
-//   - Google Sheets: config.csvUrl + a "Sync now" button imports contacts.
-//   - HubSpot / Zoho CRM: a "Sync now" button pushes all contacts to the CRM.
-//   - Everything else (Google Calendar, Zapier, Make, n8n, PayPal, PayU,
-//     Custom Webhook): connect/store credentials only — no sync action is
-//     shown because no worker consumes them yet.
+// Tenant-scoped connector control plane: OAuth/manual connection, explicit
+// import/export capabilities, signed inbound webhook setup and sync evidence.
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -29,6 +17,8 @@ interface Connector {
   category: string;
   authType: "apikey" | "oauth" | "webhook";
   description: string;
+  supportedDirections: Array<"IMPORT" | "EXPORT">;
+  codeComplete: boolean;
 }
 
 interface Integration {
@@ -41,8 +31,24 @@ interface Integration {
   status: "CONNECTED" | "DISABLED" | "ERROR";
   lastSyncedAt: string | null;
   error: string | null;
+  authMethod: string;
+  syncMode: string;
+  tokenExpiresAt: string | null;
+  lastAuthenticatedAt: string | null;
+  nextSyncAt: string | null;
+  consecutiveFailures: number;
   createdAt: string;
   updatedAt: string;
+}
+
+interface SyncRun {
+  id: string;
+  direction: "IMPORT" | "EXPORT";
+  status: "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED";
+  summary: Record<string, unknown> | null;
+  error: string | null;
+  startedAt: string;
+  completedAt: string | null;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -65,9 +71,9 @@ const CONFIG_FIELD: Record<
   { key: string; label: string; placeholder: string; required: boolean } | undefined
 > = {
   GOOGLE_SHEETS: {
-    key: "csvUrl",
-    label: "Published CSV URL",
-    placeholder: "https://docs.google.com/spreadsheets/d/…/pub?output=csv",
+    key: "spreadsheetId",
+    label: "Spreadsheet ID",
+    placeholder: "1AbC… from the Google Sheets URL",
     required: true,
   },
   GOOGLE_CALENDAR: {
@@ -80,12 +86,18 @@ const CONFIG_FIELD: Record<
     key: "shopDomain",
     label: "Shop domain (reference only)",
     placeholder: "mystore.myshopify.com",
-    required: false,
+    required: true,
   },
   WOOCOMMERCE: {
     key: "shopDomain",
     label: "Store domain (reference only)",
     placeholder: "mystore.com",
+    required: false,
+  },
+  SHIPROCKET: {
+    key: "channelName",
+    label: "Shiprocket channel name (optional)",
+    placeholder: "Primary Shiprocket account",
     required: false,
   },
   ZAPIER: {
@@ -113,9 +125,9 @@ const CONFIG_FIELD: Record<
     required: true,
   },
   ZOHO_CRM: {
-    key: "apiDomain",
-    label: "Zoho API domain (optional — defaults to zohoapis.com)",
-    placeholder: "https://www.zohoapis.com",
+    key: "accountsUrl",
+    label: "Zoho accounts region (optional)",
+    placeholder: "https://accounts.zoho.in",
     required: false,
   },
 };
@@ -124,10 +136,18 @@ const CONFIG_FIELD: Record<
 const INBOUND_WEBHOOK_PATH: Record<string, string> = {
   SHOPIFY: "shopify",
   WOOCOMMERCE: "woocommerce",
+  SHIPROCKET: "shiprocket",
 };
 
-// Providers with a real "Sync now" action wired server-side.
-const SYNC_ENABLED = new Set(["GOOGLE_SHEETS", "HUBSPOT", "ZOHO_CRM"]);
+const SECRET_REQUIRED = new Set(["SHIPROCKET"]);
+
+const OAUTH_PROVIDERS = new Set([
+  "GOOGLE_SHEETS",
+  "GOOGLE_CALENDAR",
+  "HUBSPOT",
+  "ZOHO_CRM",
+  "SHOPIFY",
+]);
 
 function StatusPill({ status }: { status: Integration["status"] }) {
   const map: Record<Integration["status"], { label: string; cls: string }> = {
@@ -151,6 +171,8 @@ export default function IntegrationsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [oauthReadiness, setOauthReadiness] = useState<Record<string, boolean>>({});
+  const [runsByIntegration, setRunsByIntegration] = useState<Record<string, SyncRun[]>>({});
 
   // Connect-form state
   const [label, setLabel] = useState("");
@@ -160,19 +182,26 @@ export default function IntegrationsPage() {
 
   async function refresh() {
     try {
-      const [catalog, list] = await Promise.all([
+      const [catalog, list, readiness] = await Promise.all([
         api.get<Connector[]>("/api/v1/integrations/catalog"),
         api.get<Integration[]>("/api/v1/integrations"),
+        api.get<Record<string, boolean>>("/api/v1/integrations/oauth/readiness"),
       ]);
       setConnectors(catalog);
       setIntegrations(list);
+      setOauthReadiness(readiness);
     } catch (e) {
       setError(e instanceof ApiClientError ? e.message : "Unable to load integrations.");
     }
   }
 
   useEffect(() => {
-    if (user) void refresh();
+    if (user) {
+      void refresh();
+      const outcome = new URLSearchParams(window.location.search).get("oauth");
+      if (outcome === "success") setNotice("OAuth connection completed. You can run an import or export now.");
+      if (outcome === "error") setError("OAuth connection failed or was cancelled.");
+    }
   }, [user]);
 
   const grouped = useMemo(() => {
@@ -211,9 +240,28 @@ export default function IntegrationsPage() {
       setError(`${field.label} is required.`);
       return;
     }
+    if (SECRET_REQUIRED.has(connectingProvider) && !secretValue.trim()) {
+      setError("Shiprocket requires the same security token you configure as its x-api-key.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
+      const config = field && configValue.trim() ? { [field.key]: configValue.trim() } : undefined;
+      if (OAUTH_PROVIDERS.has(connectingProvider)) {
+        if (!oauthReadiness[connectingProvider]) {
+          setError(`${connector?.name ?? connectingProvider} OAuth is not configured by the platform operator.`);
+          return;
+        }
+        const result = await api.post<{ authorizationUrl: string }>("/api/v1/integrations/oauth/start", {
+          provider: connectingProvider,
+          label: label.trim() || undefined,
+          config,
+          syncMode: connector?.supportedDirections.length === 2 ? "BIDIRECTIONAL" : "IMPORT",
+        });
+        window.location.assign(result.authorizationUrl);
+        return;
+      }
       let secretId: string | null = null;
       if (secretValue.trim()) {
         const secret = await api.post<{ id: string }>("/api/v1/secret-vault", {
@@ -223,7 +271,6 @@ export default function IntegrationsPage() {
         });
         secretId = secret.id;
       }
-      const config = field ? { [field.key]: configValue.trim() } : undefined;
       const created = await api.post<Integration>("/api/v1/integrations", {
         provider: connectingProvider,
         label: label.trim() || undefined,
@@ -234,7 +281,7 @@ export default function IntegrationsPage() {
       const path = INBOUND_WEBHOOK_PATH[connectingProvider];
       setNotice(
         path
-          ? `Connected. Paste this webhook URL into your ${connector?.name} admin: ${apiBase}/webhooks/integrations/${path}/${created.id}`
+          ? `Connected. Paste this webhook URL into your ${connector?.name} admin: ${apiBase}/webhooks/integrations/${path}/${created.id}${connectingProvider === "SHIPROCKET" ? ". Use the same secret as Shiprocket's x-api-key security token." : ""}`
           : `Connected "${created.label}".`,
       );
       await refresh();
@@ -261,18 +308,28 @@ export default function IntegrationsPage() {
     }
   }
 
-  async function syncNow(id: string) {
+  async function syncNow(id: string, direction: "IMPORT" | "EXPORT") {
     setBusyId(id);
     setError(null);
     setNotice(null);
     try {
-      const result = await api.post<Record<string, unknown>>(`/api/v1/integrations/${id}/sync`, {});
-      setNotice(`Sync complete: ${JSON.stringify(result)}`);
+      const result = await api.post<{ status: string; summary: Record<string, unknown> }>(`/api/v1/integrations/${id}/sync`, { direction });
+      setNotice(`${direction === "IMPORT" ? "Import" : "Export"} ${result.status.toLowerCase()}: ${JSON.stringify(result.summary)}`);
+      await loadHistory(id);
       await refresh();
     } catch (e) {
       setError(e instanceof ApiClientError ? e.message : "Sync failed.");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function loadHistory(id: string) {
+    try {
+      const runs = await api.get<SyncRun[]>(`/api/v1/integrations/${id}/sync-runs?take=5`);
+      setRunsByIntegration((current) => ({ ...current, [id]: runs }));
+    } catch (e) {
+      setError(e instanceof ApiClientError ? e.message : "Unable to load sync history.");
     }
   }
 
@@ -336,6 +393,18 @@ export default function IntegrationsPage() {
                         )}
                       </div>
                       <p className="mt-2 flex-1 text-sm text-slate-600">{connector.description}</p>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {connector.supportedDirections.map((direction) => (
+                          <span key={direction} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                            {direction.toLowerCase()}
+                          </span>
+                        ))}
+                        {!connector.codeComplete && (
+                          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                            credential setup only
+                          </span>
+                        )}
+                      </div>
 
                       {connected.length > 0 && (
                         <ul className="mt-3 space-y-2">
@@ -358,16 +427,42 @@ export default function IntegrationsPage() {
                                   Last synced {new Date(integration.lastSyncedAt).toLocaleString()}
                                 </p>
                               )}
-                              <div className="mt-2 flex gap-2">
-                                {SYNC_ENABLED.has(connector.provider) && (
+                              {INBOUND_WEBHOOK_PATH[connector.provider] && (
+                                <div className="mt-2 rounded-md border border-slate-200 bg-white p-2">
+                                  <p className="font-medium text-slate-600">Signed inbound webhook</p>
+                                  <code className="mt-1 block break-all font-mono text-[10px] text-slate-500">
+                                    {apiBase}/webhooks/integrations/{INBOUND_WEBHOOK_PATH[connector.provider]}/{integration.id}
+                                  </code>
                                   <button
-                                    onClick={() => void syncNow(integration.id)}
+                                    type="button"
+                                    onClick={() => void navigator.clipboard.writeText(`${apiBase}/webhooks/integrations/${INBOUND_WEBHOOK_PATH[connector.provider]}/${integration.id}`)}
+                                    className="mt-1 font-semibold text-indigo-600 hover:underline"
+                                  >
+                                    Copy URL
+                                  </button>
+                                </div>
+                              )}
+                              <p className="mt-1 text-slate-400">
+                                {integration.authMethod.toLowerCase()} · {integration.syncMode.toLowerCase()}
+                                {integration.consecutiveFailures > 0 ? ` · ${integration.consecutiveFailures} failure(s)` : ""}
+                              </p>
+                              <div className="mt-2 flex gap-2">
+                                {connector.supportedDirections.map((direction) => (
+                                  <button
+                                    key={direction}
+                                    onClick={() => void syncNow(integration.id, direction)}
                                     disabled={busyId === integration.id}
                                     className="rounded-md border border-slate-300 px-2 py-1 font-medium text-slate-600 hover:bg-white disabled:opacity-50"
                                   >
-                                    {busyId === integration.id ? "Syncing…" : "Sync now"}
+                                    {busyId === integration.id ? "Working…" : direction === "IMPORT" ? "Import" : "Export"}
                                   </button>
-                                )}
+                                ))}
+                                <button
+                                  onClick={() => void loadHistory(integration.id)}
+                                  className="rounded-md border border-slate-300 px-2 py-1 font-medium text-slate-600 hover:bg-white"
+                                >
+                                  History
+                                </button>
                                 <button
                                   onClick={() => void disconnect(integration.id)}
                                   disabled={busyId === integration.id}
@@ -376,6 +471,18 @@ export default function IntegrationsPage() {
                                   Disconnect
                                 </button>
                               </div>
+                              {runsByIntegration[integration.id]?.length > 0 && (
+                                <ul className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-[11px] text-slate-500">
+                                  {runsByIntegration[integration.id].map((run) => (
+                                    <li key={run.id} className="flex items-center justify-between gap-2">
+                                      <span>{run.direction.toLowerCase()} · {new Date(run.startedAt).toLocaleString()}</span>
+                                      <span className={run.status === "SUCCEEDED" ? "font-semibold text-emerald-700" : run.status === "FAILED" ? "font-semibold text-rose-700" : "font-semibold text-amber-700"}>
+                                        {run.status.toLowerCase()}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -384,9 +491,10 @@ export default function IntegrationsPage() {
                       <div className="mt-4">
                         <button
                           onClick={() => openConnectForm(connector.provider)}
-                          className="inline-flex items-center rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700"
+                          disabled={!connector.codeComplete && connected.length === 0}
+                          className="inline-flex items-center rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                         >
-                          {connected.length > 0 ? "Add another connection" : "Connect"}
+                          {!connector.codeComplete ? "Adapter unavailable" : connected.length > 0 ? "Add another connection" : "Connect"}
                         </button>
                       </div>
                     </section>
@@ -412,7 +520,7 @@ export default function IntegrationsPage() {
             </h3>
             <p className="mt-1 text-sm text-slate-500">{connectingConnector.description}</p>
             <form onSubmit={submitConnect} className="mt-4 space-y-3">
-              <label className="block">
+              {!OAUTH_PROVIDERS.has(connectingProvider) && <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">
                   Label (optional)
                 </span>
@@ -422,7 +530,7 @@ export default function IntegrationsPage() {
                   placeholder={connectingConnector.name}
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-200"
                 />
-              </label>
+              </label>}
               {connectingField && (
                 <label className="block">
                   <span className="mb-1 block text-xs font-medium text-slate-600">
@@ -440,13 +548,15 @@ export default function IntegrationsPage() {
               )}
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">
-                  API key / access token / webhook secret (optional)
+                  {OAUTH_PROVIDERS.has(connectingProvider) ? "OAuth connection" : "API key / access token / webhook secret"}
+                  {SECRET_REQUIRED.has(connectingProvider) ? " *" : " (optional)"}
                 </span>
                 <input
                   type="password"
                   value={secretValue}
                   onChange={(e) => setSecretValue(e.target.value)}
                   placeholder="Stored encrypted in the Secret Vault"
+                  required={SECRET_REQUIRED.has(connectingProvider)}
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-200"
                 />
               </label>
@@ -460,10 +570,10 @@ export default function IntegrationsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || (OAUTH_PROVIDERS.has(connectingProvider) && !oauthReadiness[connectingProvider])}
                   className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
                 >
-                  {submitting ? "Connecting…" : "Connect"}
+                  {submitting ? "Connecting…" : OAUTH_PROVIDERS.has(connectingProvider) ? `Continue with ${connectingConnector.name}` : "Connect"}
                 </button>
               </div>
             </form>

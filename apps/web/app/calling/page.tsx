@@ -19,6 +19,9 @@ interface CallLog {
   durationLabel: string;
   aiSummary: string | null;
   startedAt: string | null;
+  provider: string | null;
+  providerCallId: string | null;
+  providerError: string | null;
 }
 
 interface VirtualNumber {
@@ -27,6 +30,8 @@ interface VirtualNumber {
   label: string | null;
   capabilities: string[];
   status: string;
+  provider: string | null;
+  hasCredential: boolean;
 }
 
 interface CallFlow {
@@ -52,6 +57,16 @@ export default function CallingPage() {
   const [duration, setDuration] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [twilioNumber, setTwilioNumber] = useState("");
+  const [twilioLabel, setTwilioLabel] = useState("");
+  const [twilioSid, setTwilioSid] = useState("");
+  const [twilioToken, setTwilioToken] = useState("");
+  const [twilioBusy, setTwilioBusy] = useState(false);
+  const [liveNumberId, setLiveNumberId] = useState("");
+  const [agentNumber, setAgentNumber] = useState("");
+  const [customerNumber, setCustomerNumber] = useState("");
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [providerSetup, setProviderSetup] = useState<string | null>(null);
 
   // Missed-call → WhatsApp text-back (T-036) config.
   const [textBack, setTextBack] = useState<{
@@ -117,6 +132,89 @@ export default function CallingPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to add number.");
+    }
+  }
+
+  async function configureTwilio(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setErr(null);
+    setNotice(null);
+    setTwilioBusy(true);
+    try {
+      const configured = await api.post<{
+        id: string;
+        setup: { inboundVoiceUrl: string };
+      }>("/api/v1/calling/providers/twilio/configure", {
+        phoneNumber: twilioNumber.trim(),
+        label: twilioLabel.trim() || undefined,
+        accountSid: twilioSid.trim(),
+        authToken: twilioToken.trim(),
+      });
+      setProviderSetup(configured.setup.inboundVoiceUrl);
+      setLiveNumberId(configured.id);
+      setTwilioNumber("");
+      setTwilioLabel("");
+      setTwilioSid("");
+      setTwilioToken("");
+      setNotice("Twilio Voice connected. Add the shown inbound URL in Twilio Console.");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to configure Twilio Voice.");
+    } finally {
+      setTwilioBusy(false);
+    }
+  }
+
+  async function placeLiveCall(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setErr(null);
+    setNotice(null);
+    setLiveBusy(true);
+    try {
+      await api.post("/api/v1/calling/calls/place", {
+        numberId: liveNumberId,
+        agentNumber: agentNumber.trim(),
+        toNumber: customerNumber.trim(),
+        idempotencyKey: crypto.randomUUID(),
+      });
+      setNotice("Twilio is ringing the agent; answering bridges the customer.");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to place live call.");
+    } finally {
+      setLiveBusy(false);
+    }
+  }
+
+  async function showProviderSetup(number: VirtualNumber) {
+    try {
+      const result = await api.get<{ inboundVoiceUrl: string }>(
+        `/api/v1/calling/numbers/${number.id}/provider-setup`,
+      );
+      setProviderSetup(result.inboundVoiceUrl);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to load provider setup.");
+    }
+  }
+
+  async function testProvider(number: VirtualNumber) {
+    try {
+      const result = await api.post<{ accountStatus: string }>(
+        `/api/v1/calling/numbers/${number.id}/test`,
+      );
+      setNotice(`Twilio connection is ${result.accountStatus}.`);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Twilio connection test failed.");
+    }
+  }
+
+  async function cancelLiveCall(id: string) {
+    try {
+      await api.post(`/api/v1/calling/calls/${id}/cancel`);
+      setNotice("Live call cancelled.");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to cancel call.");
     }
   }
 
@@ -203,6 +301,40 @@ export default function CallingPage() {
       )}
       {notice && (
         <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>
+      )}
+
+      <section className="mb-6 grid gap-4 xl:grid-cols-2">
+        <form onSubmit={configureTwilio} className="rounded-xl border border-sky-200 bg-white p-5 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-950">Connect Twilio Voice</h2>
+          <p className="mt-1 text-xs text-slate-500">Credentials are encrypted in the customer vault and never returned.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="text-sm text-slate-700">Twilio number<input required value={twilioNumber} onChange={(e) => setTwilioNumber(e.target.value)} placeholder="+14155552671" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+            <label className="text-sm text-slate-700">Label<input value={twilioLabel} onChange={(e) => setTwilioLabel(e.target.value)} placeholder="Sales line" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+            <label className="text-sm text-slate-700">Account SID<input required value={twilioSid} onChange={(e) => setTwilioSid(e.target.value)} placeholder="AC…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono" /></label>
+            <label className="text-sm text-slate-700">Auth token<input required type="password" value={twilioToken} onChange={(e) => setTwilioToken(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono" /></label>
+          </div>
+          <button disabled={twilioBusy} className="mt-3 rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{twilioBusy ? "Connecting…" : "Encrypt & connect"}</button>
+        </form>
+
+        <form onSubmit={placeLiveCall} className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-950">Live click-to-call</h2>
+          <p className="mt-1 text-xs text-slate-500">The provider rings the agent first, then securely bridges the customer.</p>
+          <div className="mt-3 space-y-3">
+            <label className="block text-sm text-slate-700">Calling number<select required value={liveNumberId} onChange={(e) => setLiveNumberId(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><option value="">Choose a connected voice number</option>{numbers.filter((number) => number.provider === "TWILIO" && number.status === "ACTIVE").map((number) => <option key={number.id} value={number.id}>{number.phoneNumber} · {number.label ?? "Twilio"}</option>)}</select></label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm text-slate-700">Agent phone<input required value={agentNumber} onChange={(e) => setAgentNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+              <label className="text-sm text-slate-700">Customer phone<input required value={customerNumber} onChange={(e) => setCustomerNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+            </div>
+          </div>
+          <button disabled={liveBusy || !liveNumberId} className="mt-3 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{liveBusy ? "Placing…" : "Call agent & bridge customer"}</button>
+        </form>
+      </section>
+
+      {providerSetup && (
+        <section className="mb-6 rounded-xl border border-violet-200 bg-violet-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-violet-700">Twilio incoming-call webhook · POST</p>
+          <div className="mt-2 flex gap-2"><code className="min-w-0 flex-1 break-all rounded bg-white p-2 text-xs text-slate-700">{providerSetup}</code><button onClick={() => void navigator.clipboard.writeText(providerSetup)} className="rounded-md bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Copy</button></div>
+        </section>
       )}
 
       <section className="mb-6 rounded-md border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
@@ -297,7 +429,11 @@ export default function CallingPage() {
               <span className="flex items-center gap-2">
                 <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${n.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{n.status}</span>
                 {n.status === "ACTIVE" && (
-                  <button onClick={() => void releaseNumber(n.id)} className="rounded-md border border-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Release</button>
+                  <>
+                    {n.provider === "TWILIO" && <button onClick={() => void testProvider(n)} className="rounded-md border border-sky-200 px-2 py-0.5 text-xs font-semibold text-sky-700">Test</button>}
+                    {n.provider === "TWILIO" && <button onClick={() => void showProviderSetup(n)} className="rounded-md border border-violet-200 px-2 py-0.5 text-xs font-semibold text-violet-700">Webhook</button>}
+                    <button onClick={() => void releaseNumber(n.id)} className="rounded-md border border-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Release</button>
+                  </>
                 )}
               </span>
             </li>
@@ -400,11 +536,12 @@ export default function CallingPage() {
                 <th className="px-3 py-2 font-semibold">Parties</th>
                 <th className="px-3 py-2 font-semibold">Duration</th>
                 <th className="px-3 py-2 font-semibold">Status</th>
+                <th className="px-3 py-2 font-semibold">Control</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {calls.length === 0 ? (
-                <tr><td colSpan={5} className="px-3 py-4 text-center text-slate-500">No calls logged yet.</td></tr>
+                <tr><td colSpan={6} className="px-3 py-4 text-center text-slate-500">No calls logged yet.</td></tr>
               ) : calls.map((c) => (
                 <tr key={c.id}>
                   <td className="px-3 py-2 text-slate-600">{c.startedAt ? new Date(c.startedAt).toLocaleString() : "—"}</td>
@@ -412,6 +549,7 @@ export default function CallingPage() {
                   <td className="px-3 py-2 font-mono text-xs text-slate-600">{c.fromNumber} → {c.toNumber}</td>
                   <td className="px-3 py-2 text-slate-600">{c.durationLabel}</td>
                   <td className="px-3 py-2 text-slate-600">{c.status}</td>
+                  <td className="px-3 py-2">{c.provider === "TWILIO" && ["QUEUED", "RINGING", "IN_PROGRESS"].includes(c.status) ? <button onClick={() => void cancelLiveCall(c.id)} className="text-xs font-semibold text-rose-600">Cancel</button> : <span className="text-xs text-slate-400">{c.providerCallId ? `Twilio · ${c.providerCallId.slice(-8)}` : "Manual"}</span>}</td>
                 </tr>
               ))}
             </tbody>

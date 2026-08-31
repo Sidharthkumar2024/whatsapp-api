@@ -10,6 +10,7 @@ import { requirePermission } from "../middleware/rbac";
 import {
   getOwnAgentWorkforce,
   heartbeatAgentPresence,
+  listAgentDirectory,
   listAgentWorkforce,
   setOwnAgentAvailability,
   updateAgentWorkforce,
@@ -80,6 +81,18 @@ function assertWorkforceSelfRole(req: RequestWithAuth): void {
     );
   }
 }
+
+router.get(
+  "/directory",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await listAgentDirectory(req.tenantId!) });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.get(
   "/",

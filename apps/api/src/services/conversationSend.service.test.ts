@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   sendWhatsAppText: vi.fn(),
   sendWhatsAppMedia: vi.fn(),
   publishWebchatMessage: vi.fn(() => Promise.resolve()),
+  sendInstagramReply: vi.fn(),
+  sendInstagramMediaReply: vi.fn(),
+  sendFacebookReply: vi.fn(),
+  sendFacebookMediaReply: vi.fn(),
   assertCanSend: vi.fn(),
   recordSend: vi.fn(),
   assertCanAffordMessage: vi.fn(),
@@ -37,6 +41,14 @@ vi.mock("./whatsapp.service", () => ({
 }));
 vi.mock("./webchatStream.service", () => ({
   publishWebchatMessage: mocks.publishWebchatMessage,
+}));
+vi.mock("./igSend.service", () => ({
+  sendInstagramReply: mocks.sendInstagramReply,
+  sendInstagramMediaReply: mocks.sendInstagramMediaReply,
+}));
+vi.mock("./facebook.service", () => ({
+  sendFacebookReply: mocks.sendFacebookReply,
+  sendFacebookMediaReply: mocks.sendFacebookMediaReply,
 }));
 vi.mock("./sendThrottle.service", () => ({
   assertCanSend: mocks.assertCanSend,
@@ -76,6 +88,10 @@ function happyPath() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.sendInstagramReply.mockResolvedValue({ ok: true, messageId: "ig.mid" });
+  mocks.sendInstagramMediaReply.mockResolvedValue({ ok: true, messageId: "ig.media" });
+  mocks.sendFacebookReply.mockResolvedValue({ ok: true, messageId: "fb.mid" });
+  mocks.sendFacebookMediaReply.mockResolvedValue({ ok: true, messageId: "fb.media" });
 });
 
 describe("sendConversationReply", () => {
@@ -197,6 +213,39 @@ describe("sendConversationReply", () => {
     expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
     expect(mocks.debitMessage).not.toHaveBeenCalled();
     expect(mocks.assertCanSend).not.toHaveBeenCalled();
+    expect(mocks.enforceCompliance).toHaveBeenCalledOnce();
+  });
+
+  it("waits for Instagram acknowledgement and persists the provider id", async () => {
+    mocks.convFindFirst.mockResolvedValue({
+      id: "c1",
+      channel: "INSTAGRAM",
+      channelUserId: "ig-user",
+      contact: { id: "ct1", phoneNumber: "instagram:ig-user", optedOut: false },
+    });
+    mocks.msgCreate.mockResolvedValue({ id: "m-ig", createdAt: new Date() });
+    const out = await sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "hello" });
+    expect(mocks.sendInstagramReply).toHaveBeenCalledWith("t1", "ig-user", "hello");
+    expect(mocks.msgCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "SENT", metaMessageId: "ig.mid", failureReason: null }),
+    }));
+    expect(out.metaMessageId).toBe("ig.mid");
+  });
+
+  it("persists a FAILED Facebook message and surfaces the transport error", async () => {
+    mocks.convFindFirst.mockResolvedValue({
+      id: "c1",
+      channel: "FACEBOOK",
+      channelUserId: "fb-user",
+      contact: { id: "ct1", phoneNumber: "facebook:fb-user", optedOut: false },
+    });
+    mocks.msgCreate.mockResolvedValue({ id: "m-fb", createdAt: new Date() });
+    mocks.sendFacebookReply.mockResolvedValue({ ok: false, error: "Facebook 401: expired" });
+    await expect(sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "hello" }))
+      .rejects.toThrow(/Facebook 401/);
+    expect(mocks.msgCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "FAILED", failureReason: "Facebook 401: expired" }),
+    }));
   });
 
   it("threads a valid reply: quotes the in-conversation message and stores replyToId", async () => {

@@ -57,11 +57,11 @@ function StatCard({
   hint?: string;
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+    <div className="rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
+      <p className="nx-mono text-[9px] font-semibold text-[#8b8b97]">
         {label}
       </p>
-      <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+      <p className="nx-display mt-2 text-3xl text-[#17171f]">
         {value}
       </p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
@@ -117,10 +117,10 @@ export default function TeamPerformancePage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <div className="mb-8 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
+          <p className="nx-mono text-[9px] font-semibold text-[#5c52d6]">
             {t("teamperf.eyebrow")}
           </p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">
+          <h1 className="nx-display mt-2 text-3xl text-[#17171f]">
             {t("teamperf.title")}
           </h1>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
@@ -136,7 +136,7 @@ export default function TeamPerformancePage() {
             onChange={(e) =>
               setWindowDays(Number(e.target.value) as WindowDays)
             }
-            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
+            className="rounded-xl border border-[#d4d4de] bg-white px-3 py-2.5 text-sm text-[#555560] outline-none focus:border-[#7d73e4]"
             disabled={busy}
           >
             {WINDOW_OPTIONS.map((days) => (
@@ -149,7 +149,7 @@ export default function TeamPerformancePage() {
             type="button"
             onClick={() => void load(windowDays)}
             disabled={busy}
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="rounded-xl bg-[#17171f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#292934] disabled:opacity-50"
           >
             {busy ? "Refreshing…" : "Refresh"}
           </button>
@@ -195,8 +195,8 @@ export default function TeamPerformancePage() {
         />
       </div>
 
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <header className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+      <section className="overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white shadow-[0_1px_2px_rgba(18,18,26,.03)]">
+        <header className="flex items-center justify-between border-b border-[#ececf1] px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-950">
               {t("teamperf.perAgent")}
@@ -212,7 +212,7 @@ export default function TeamPerformancePage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full table-auto text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <thead className="nx-mono bg-[#f8f8fb] text-left text-[9px] text-[#777783]">
                 <tr>
                   <th className="px-5 py-3 font-medium">{t("teamperf.colAgent")}</th>
                   <th className="px-5 py-3 font-medium">{t("teamperf.colOpen")}</th>

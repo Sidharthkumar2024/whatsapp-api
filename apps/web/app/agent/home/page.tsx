@@ -79,11 +79,20 @@ export default function AgentHomePage() {
 
   return (
     <AgentShell user={user} signOut={signOut}>
-      <div className="mb-5">
-        <h1 className="text-xl font-semibold text-slate-900">My Queue</h1>
-        <p className="mt-0.5 text-sm text-slate-500">
+      <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <p className="nx-mono mb-2 text-[9px] font-semibold text-[#5c52d6]">Agent command desk</p>
+          <h1 className="nx-display text-3xl text-[#17171f]">My Queue</h1>
+          <p className="mt-1 text-sm text-[#6c6c78]">
           Hi {user.name.split(" ")[0]} — here&apos;s what needs you.
-        </p>
+          </p>
+        </div>
+        <Link
+          href="/agent/inbox"
+          className="inline-flex w-fit items-center rounded-xl bg-[#17171f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#292934]"
+        >
+          Open live inbox →
+        </Link>
       </div>
 
       <div className="mb-6 grid grid-cols-3 gap-3">
@@ -92,10 +101,13 @@ export default function AgentHomePage() {
         <Stat label="SLA breached" value={stats.breached} tone="red" />
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-          <h2 className="text-sm font-semibold text-slate-900">Most urgent</h2>
-          <Link href="/agent/inbox" className="text-xs font-medium text-indigo-600 hover:underline">
+      <div className="overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white shadow-[0_1px_2px_rgba(18,18,26,.03)]">
+        <div className="flex items-center justify-between border-b border-[#ececf1] px-5 py-4">
+          <div>
+            <p className="nx-mono text-[8px] font-semibold text-[#8b8b97]">Response priority</p>
+            <h2 className="mt-1 text-sm font-bold text-[#17171f]">Most urgent conversations</h2>
+          </div>
+          <Link href="/agent/inbox" className="text-xs font-semibold text-[#5147c3] hover:underline">
             Open inbox →
           </Link>
         </div>
@@ -106,7 +118,7 @@ export default function AgentHomePage() {
             You&apos;re all caught up. 🎉
           </p>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-[#eeeeF3]">
             {urgent.map((c) => {
               const last = c.messages[0];
               const waiting = awaitingReply(c);
@@ -115,11 +127,11 @@ export default function AgentHomePage() {
                 <li key={c.id}>
                   <Link
                     href="/agent/inbox"
-                    className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50"
+                    className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-[#f8f8fb]"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium text-slate-900">
+                        <span className="truncate text-sm font-semibold text-[#17171f]">
                           {c.contact.name}
                         </span>
                         {c.channel && c.channel !== "WHATSAPP" && (
@@ -168,9 +180,9 @@ function Stat({
         ? "text-amber-600"
         : "text-slate-900";
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <div className={`text-2xl font-semibold ${cls}`}>{value}</div>
-      <div className="mt-0.5 text-xs text-slate-500">{label}</div>
+    <div className="rounded-[18px] border border-[#e4e4eb] bg-white p-4 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
+      <div className={`nx-display text-3xl ${cls}`}>{value}</div>
+      <div className="nx-mono mt-1 text-[8px] font-semibold text-[#8b8b97]">{label}</div>
     </div>
   );
 }

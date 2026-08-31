@@ -16,6 +16,9 @@ export interface RequestWithAuth extends Request {
   /** Partner sub-role (T-030b); set on partner-tenant requests. Undefined for
    *  non-partner users. See requirePartnerRole in rbac.ts. */
   partnerRole?: string | null;
+  /** Platform operator sub-role. Null on non-SuperAdmin users; legacy null
+   * SUPER_ADMIN accounts are interpreted as OWNER by the RBAC layer. */
+  platformRole?: string | null;
   /**
    * When the request is being made under an impersonation session,
    * `actorUserId` is the real SUPER_ADMIN behind the keyboard. `userId`
@@ -70,6 +73,7 @@ async function loadAuthContextFromDb(
       status: true,
       role: true,
       partnerRole: true,
+      platformRole: true,
       tenantId: true,
       tenant: { select: { status: true } },
     },
@@ -79,6 +83,7 @@ async function loadAuthContextFromDb(
     userStatus: user.status,
     role: user.role,
     partnerRole: user.partnerRole ?? null,
+    platformRole: user.platformRole ?? null,
     tenantId: user.tenantId ?? null,
     tenantStatus: user.tenant?.status ?? null,
     revokedAt: null,
@@ -176,6 +181,7 @@ export const requireAuth = async (
     if (ctx.tenantId) req.tenantId = ctx.tenantId;
     // Expose the partner sub-role for requirePartnerRole guards.
     req.partnerRole = ctx.partnerRole ?? null;
+    req.platformRole = ctx.platformRole ?? null;
     next();
   } catch (err) {
     next(err);

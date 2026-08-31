@@ -28,6 +28,10 @@ import { accruePartnerCommission } from "./partnerCommission.service";
 import { assertCanTransitionStatus } from "./paymentOrder.service";
 import { createInvoiceForPaymentOrder } from "./invoice.service";
 import { applyRefundReversal } from "./refund.service";
+import {
+  redeemCouponForPaymentOrder,
+  releaseCouponForPaymentOrder,
+} from "./partnerCoupon.service";
 
 export interface StripeWebhookContext {
   rawBody: string;
@@ -215,6 +219,7 @@ async function creditFromCapturedPayment(args: {
 }): Promise<HandleStripeEventResult> {
   const { order } = args;
   if (order.status === "SUCCEEDED") {
+    await redeemCouponForPaymentOrder(order.id);
     return {
       outcome: "duplicate_ignored",
       webhookLogId: args.webhookLogId,
@@ -223,13 +228,15 @@ async function creditFromCapturedPayment(args: {
   }
   assertCanTransitionStatus(order.status, "SUCCEEDED");
 
+  await redeemCouponForPaymentOrder(order.id);
+
   const credit = await adjustWalletIdempotent({
     tenantId: order.tenantId,
     walletType: order.walletType as WalletType,
     actorUserId: order.createdByUserId,
     type: WalletTransactionType.CREDIT_ALLOCATION,
     direction: WalletTransactionDirection.CREDIT,
-    amountCredits: order.amount,
+    amountCredits: order.walletCreditAmount ?? order.amount,
     reason: `Stripe recharge ${args.paymentIntentId}`,
     referenceType: "payment_order",
     referenceId: order.id,
@@ -237,6 +244,9 @@ async function creditFromCapturedPayment(args: {
       paymentIntentId: args.paymentIntentId,
       gatewayOrderId: order.gatewayOrderId,
       currency: order.currency,
+      paidAmount: order.amount,
+      discountAmount: order.discountAmount,
+      couponCode: order.couponCode,
     },
   });
 
@@ -301,6 +311,10 @@ async function markOrderFailed(args: {
       failureReason: args.reason.slice(0, 500),
     },
   });
+  await releaseCouponForPaymentOrder(
+    args.order.id,
+    `Stripe payment failed: ${args.reason}`,
+  );
   return {
     outcome: "marked_failed",
     webhookLogId: args.webhookLogId,

@@ -17,9 +17,11 @@ import {
 export function PricingPlans({
   compact = false,
   showSourceNote = false,
+  segment = "primary",
 }: {
   compact?: boolean;
   showSourceNote?: boolean;
+  segment?: "primary" | "services" | "all";
 }) {
   const fallback = useMemo(() => fallbackPublicPlans(), []);
   const [plans, setPlans] = useState<PublicPlan[]>(fallback);
@@ -53,7 +55,13 @@ export function PricingPlans({
     };
   }, []);
 
-  const visiblePlans = compact ? plans.slice(0, 3) : plans;
+  const segmentPlans =
+    segment === "primary"
+      ? plans.filter((plan) => ["STARTER", "GROWTH", "PRO"].includes(plan.name))
+      : segment === "services"
+        ? plans.filter((plan) => ["ENTERPRISE", "CUSTOM"].includes(plan.name))
+        : plans;
+  const visiblePlans = compact ? segmentPlans.slice(0, 3) : segmentPlans;
   const preferredFeaturedIndex = visiblePlans.findIndex(
     (plan) => plan.name === "PRO" || plan.displayName.toLowerCase() === "standard",
   );
@@ -78,7 +86,11 @@ export function PricingPlans({
         className={
           compact
             ? "grid gap-4 lg:grid-cols-3"
-            : "grid gap-4 md:grid-cols-2 xl:grid-cols-5"
+            : segment === "primary"
+              ? "grid gap-4 md:grid-cols-3"
+              : segment === "services"
+                ? "grid gap-4 md:grid-cols-2"
+                : "grid gap-4 md:grid-cols-2 xl:grid-cols-5"
         }
       >
         {visiblePlans.map((plan, index) => {
@@ -88,10 +100,10 @@ export function PricingPlans({
           return (
             <div
               key={plan.id}
-              className={`rounded-lg border p-6 ${
+              className={`rounded-[18px] border p-6 ${
                 featured
-                  ? "border-emerald-300 bg-white shadow-xl shadow-emerald-100"
-                  : "border-slate-200 bg-white shadow-sm"
+                  ? "border-[#9bbff2] bg-white shadow-[0_20px_55px_rgba(23,105,224,.13)]"
+                  : "border-[#e3eaf2] bg-white shadow-[0_1px_2px_rgba(18,18,26,.03)]"
               }`}
             >
               <div className="flex items-start justify-between gap-4">
@@ -105,8 +117,8 @@ export function PricingPlans({
                   </p>
                 </div>
                 {featured ? (
-                  <span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700">
-                    Popular
+                  <span className="rounded-md bg-[#eaf2ff] px-2 py-1 text-xs font-semibold text-[#1769e0]">
+                    Most popular
                   </span>
                 ) : null}
               </div>
@@ -128,7 +140,7 @@ export function PricingPlans({
                 href={pricingSignupHref(plan.name)}
                 className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-md px-4 py-3 text-sm font-semibold ${
                   featured
-                    ? "bg-slate-950 text-white hover:bg-slate-800"
+                    ? "bg-[#1769e0] text-white hover:bg-[#125cc7]"
                     : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
                 }`}
               >

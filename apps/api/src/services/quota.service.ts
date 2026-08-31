@@ -62,20 +62,24 @@ export async function assertContactQuota(
 }
 
 /**
- * Throw QUOTA_EXCEEDED if the tenant cannot create one more campaign.
- * No `addCount` arg because campaigns are always created singly.
+ * Throw QUOTA_EXCEEDED if the tenant cannot create `addCount` campaigns.
+ * A/B experiments create two variant rows atomically.
  */
-export async function assertCampaignQuota(tenantId: string): Promise<void> {
+export async function assertCampaignQuota(
+  tenantId: string,
+  addCount = 1,
+): Promise<void> {
+  if (addCount <= 0) return;
   const plan = await fetchPlan(tenantId);
   if (!plan) return;
   if (plan.campaignLimit <= 0) return;
   const current = await prisma.campaign.count({ where: { tenantId } });
-  if (current >= plan.campaignLimit) {
+  if (current + addCount > plan.campaignLimit) {
     throw new ApiError(
       ErrorCodes.QUOTA_EXCEEDED,
       402,
       `Campaign limit reached (${current}/${plan.campaignLimit}). ` +
-        "Upgrade your plan or archive an existing campaign first.",
+        `Upgrade your plan or archive an existing campaign before creating ${addCount} more.`,
     );
   }
 }

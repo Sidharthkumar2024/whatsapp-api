@@ -1,106 +1,84 @@
 # NexaFlow Mobile (Android + iOS)
 
-React Native + Expo Router app. Slice 1 ships login → tabs (Inbox / Leads /
-Settings). Push notifications, conversation detail, AI Reply, and voice
-notes land in slice 2+.
+Expo 57.0.17 / React Native 0.86.3 inbox-only application for business admins, team
+leads and agents. It uses the same tenant-scoped API and JWT/RBAC boundary as
+the web portals; the app never accepts a tenant identifier from local input.
+
+## Available flows
+
+- Secure email/password + TOTP sign-in, refresh-token rotation, iOS Keychain /
+  Android Keystore storage and device-only sign-out.
+- Focused realtime WhatsApp Inbox with search, unread filtering and polished
+  conversation timelines—there are no dashboard, CRM or settings tabs.
+- Text replies, delivery ticks, emoji composer, long-press reply/reaction/copy
+  actions and AI reply suggestions.
+- Gallery, camera, image preview, video and document sharing through the
+  tenant-scoped media API.
+- Automatically retried tenant-isolated offline text outbox, including reply
+  context.
+- Foreground message banners plus background/cold-start notification deep links.
+- Shared light/dark NexaFlow visual system with loading, empty and error states.
 
 ## Run locally
 
-```sh
-cd apps/mobile
-npm install                # one-time; pulls Expo + RN + Firebase
-EXPO_PUBLIC_API_URL="https://api.medscrub.in" npm run android
-```
-
-The `EXPO_PUBLIC_API_URL` env var must point at your NexaFlow API. For
-emulator builds against a locally-running API, use the emulator host alias:
+Install from the monorepo root so npm can resolve the shared workspace graph:
 
 ```sh
-EXPO_PUBLIC_API_URL="http://10.0.2.2:3001" npm run android   # Android
-EXPO_PUBLIC_API_URL="http://localhost:3001" npm run ios       # iOS
+npm install
+EXPO_PUBLIC_API_URL="http://10.0.2.2:3001" npm run android --workspace=@nexaflow/mobile
+EXPO_PUBLIC_API_URL="http://localhost:3001" npm run ios --workspace=@nexaflow/mobile
+EXPO_PUBLIC_API_URL="http://127.0.0.1:3201" npx expo start --web --port 8091
 ```
 
-## Sign in
+When using the Expo web preview, include `http://localhost:8091` in the API's
+comma-separated `WEB_ORIGINS`. `EXPO_PUBLIC_API_URL` is the API origin only;
+the client appends `/api/v1` to route paths.
 
-Use your existing NexaFlow web credentials. Account creation is not
-supported from the mobile app — sign up from the web dashboard first.
+Use existing NexaFlow credentials. Account creation stays on the web app.
+`@react-native-firebase/messaging` requires a development build or store build;
+push does not run in Expo Go.
 
-## What works
+Fresh local database note: the repository's historical migration chain cannot
+currently bootstrap an empty schema because its first migration assumes
+`Tenant` already exists. For an isolated disposable development database, use
+`prisma db push`; do not substitute that for production migrations. The
+migration-mode repair remains tracked in `TASKS.md`.
 
-**Slice 1**
-- Auth — token storage via `AsyncStorage`, validated against
-  `GET /api/v1/auth/me` on cold start so signed-in users skip the login
-  screen.
-- Inbox tab — `GET /api/v1/conversations` rendered as a freshest-first
-  list. Pull-to-refresh; refreshes on tab focus.
-- Leads tab — `GET /api/v1/leads` flattened into a single list, open
-  leads first, with status pill + value + follow-up state.
-- Settings tab — shows current user + API URL, sign-out button.
+## Quality and bundle checks
 
-**Slice 2**
-- Tap a conversation row → detail screen with message timeline.
-- Compose box sends via `POST /api/v1/conversations/:id/messages`
-  (new conversation-scoped endpoint; gated by CONVERSATION_REPLY so
-  agents can use it from the phone).
-- "AI" button drafts up to 3 reply suggestions via
-  `POST /api/v1/ai/reply-suggestions`; tap any suggestion to pre-fill
-  the compose box.
-
-**Slice 3**
-- Real-time message arrival: when the conversation detail screen is
-  open, inbound messages from Meta + outbound messages from other
-  clients appear instantly via Socket.io (`/realtime` endpoint, JWT in
-  the `auth` payload, per-conversation room joined on mount).
-- Tap a lead row → detail screen with status chips, AI follow-up
-  drafting, save / send / dismiss actions. Uses the existing
-  `/leads/:id` + `/leads/:id/follow-up/*` endpoints (new
-  `GET /leads/:id` was added on the backend in the same slice).
-
-**Slice 4**
-- Firebase Cloud Messaging push notifications: device tokens are
-  registered with the backend on every cold start (via
-  `POST /api/v1/devices`); the inbound WhatsApp webhook fans out push
-  to every device in the tenant; tapping a notification deep-links to
-  `/conversations/[id]`.
-- Sign-out unregisters this device's token so the previous user stops
-  receiving push for this tenant.
-
-### Push setup checklist (slice 4)
-
-For push to actually fire end-to-end:
-
-1. **Backend env var** `FIREBASE_SERVICE_ACCOUNT_JSON` — paste the full
-   Firebase service account JSON (with `project_id` / `client_email` /
-   `private_key`). Without it, the backend logs once on boot and skips
-   push silently — the rest of the app still works.
-2. **Mobile native config** — the Expo dev client / EAS build must
-   include `google-services.json` (Android) under `apps/mobile/`. Set
-   `EXPO_PUBLIC_API_URL` pointing at the same backend instance.
-3. **Run on a real device** — `@react-native-firebase/messaging` does
-   not work in Expo Go; build the dev client via `eas build --profile
-   development --platform android` or test on an APK.
-
-## What does not work yet (slice 5+)
-
-- Foreground in-app banner (FCM doesn't show one by default on Android;
-  needs Notifee local notification)
-- Voice note recording + sending
-- Image / file attachments
-- Offline message queue (sends fail outright when offline)
-
-## Project layout
-
+```sh
+npm run type-check --workspace=@nexaflow/mobile
+npm run lint --workspace=@nexaflow/mobile
+npm test --workspace=@nexaflow/mobile -- --runInBand
+cd apps/mobile && npx expo-doctor --verbose
+cd apps/mobile && npx expo export --platform all --output-dir /tmp/nexaflow-mobile-export --clear
 ```
-app/
-  _layout.tsx           # root Stack; hydrates auth on boot
-  index.tsx             # redirects to /(tabs)/inbox or /login
-  login.tsx             # sign-in screen
-  (tabs)/
-    _layout.tsx         # Tabs nav, redirects to /login when unauth
-    inbox.tsx           # conversations list
-    leads.tsx           # leads list
-    settings.tsx        # sign-out
-src/
-  lib/api.ts            # axios + AsyncStorage token store + api.get/post/...
-  store/auth.ts         # Zustand store: user, hydrate, signIn, signOut
-```
+
+## EAS builds
+
+`eas.json` provides development, internal preview and production profiles for
+both platforms. Before a native build:
+
+1. Set `EXPO_PUBLIC_API_URL` in the matching EAS environment.
+2. Add the Firebase Android and iOS app configurations to the EAS build without
+   committing credentials. Android needs `google-services.json`; iOS needs
+   `GoogleService-Info.plist` plus an APNs key uploaded to EAS/Firebase.
+3. Set backend `FIREBASE_SERVICE_ACCOUNT_JSON` for server-side FCM delivery.
+4. Run `eas build --profile development --platform android|ios`, then verify
+   sign-in, receipt and notification-tap deep links on physical devices.
+5. Use `eas build --profile production --platform all` only after the focused
+   production audit is clean or the recorded upstream Expo/Metro advisory has
+   an approved release exception.
+
+App identities are `com.nexaflow.ai` on both Android and iOS. Signing material,
+APNs/FCM credentials and store accounts are external release gates and are not
+stored in this repository.
+
+## Current release boundary
+
+TypeScript, ESLint, seven focused tests, Expo Doctor and Android/iOS/Web bundle
+export pass. The old high/critical advisories are gone; the focused production
+audit currently reports 1 low and 13 moderate upstream toolchain advisories,
+with 0 high and 0 critical. Native store publication still requires signing,
+APNs/FCM configuration, physical-device delivery checks, privacy/store metadata
+and Apple/Google review.

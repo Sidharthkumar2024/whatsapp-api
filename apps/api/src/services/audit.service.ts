@@ -45,7 +45,9 @@ export type AuditAction =
   | "TWO_FACTOR_RECOVERY_REGENERATED";
 
 export interface AuditInput {
-  tenantId: string;
+  /** Null for PLATFORM-level actions (actor with no tenant, e.g. SuperAdmin
+   *  managing platform staff). Tenant-scoped callers pass the tenant id. */
+  tenantId: string | null;
   userId: string;
   action: AuditAction;
   resource: string;
@@ -60,7 +62,7 @@ export async function logAudit(input: AuditInput): Promise<void> {
   try {
     await prisma.auditLog.create({
       data: {
-        tenantId: input.tenantId,
+        tenantId: input.tenantId ?? null,
         userId: input.userId,
         action: input.action,
         resource: input.resource,

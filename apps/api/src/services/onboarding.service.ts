@@ -1,9 +1,9 @@
 import { prisma } from "@nexaflow/db";
-import { MessageDirection } from "@nexaflow/shared";
+import { MessageDirection, UserRole } from "@nexaflow/shared";
 
 // Onboarding status: computed from existing tables, not persisted.
 //
-// We track 4 steps that move a fresh tenant from "signed up but empty"
+// We track 8 steps that move a fresh tenant from "signed up but empty"
 // to "actually using the product". Each step "completes" based on a
 // counted condition in an existing table — no new column, no schema
 // migration. This means:
@@ -18,9 +18,13 @@ import { MessageDirection } from "@nexaflow/shared";
 // tenants.
 
 export type OnboardingStepKey =
+  | "complete_profile"
   | "connect_whatsapp"
   | "import_contacts"
-  | "create_agent"
+  | "create_template"
+  | "invite_team"
+  | "create_automation"
+  | "create_campaign"
   | "send_message";
 
 export interface OnboardingStep {
@@ -56,9 +60,18 @@ export interface OnboardingStatus {
 export async function getOnboardingStatus(
   tenantId: string,
 ): Promise<OnboardingStatus> {
-  // Run the four count queries in parallel. Each is a small index
+  // Run the count queries in parallel. Each is a small index
   // hit; total wall-clock should be <5ms even on a loaded cluster.
-  const [tenant, contactCount, activeAgentCount, outboundCount] =
+  const [
+    tenant,
+    contactCount,
+    templateCount,
+    teamMemberCount,
+    activeAgentCount,
+    activeFlowCount,
+    campaignCount,
+    outboundCount,
+  ] =
     await Promise.all([
       prisma.tenant.findUnique({
         where: { id: tenantId },
@@ -74,9 +87,20 @@ export async function getOnboardingStatus(
         },
       }),
       prisma.contact.count({ where: { tenantId } }),
+      prisma.whatsAppTemplate.count({ where: { tenantId } }),
+      prisma.user.count({
+        where: {
+          tenantId,
+          role: { in: [UserRole.TEAM_LEAD, UserRole.AGENT] },
+        },
+      }),
       prisma.aiAgent.count({
         where: { tenantId, status: "ACTIVE" },
       }),
+      prisma.chatbotFlow.count({
+        where: { tenantId, OR: [{ isActive: true }, { isPublished: true }] },
+      }),
+      prisma.campaign.count({ where: { tenantId } }),
       prisma.message.count({
         where: {
           conversation: { tenantId },
@@ -90,6 +114,16 @@ export async function getOnboardingStatus(
   );
 
   const steps: OnboardingStep[] = [
+    {
+      key: "complete_profile",
+      title: "Complete your business profile",
+      description:
+        "Add the business name, country, industry, and website used across your workspace.",
+      ctaHref: "/onboarding",
+      ctaLabel: tenant?.onboardingProfileAt ? "Review profile" : "Complete profile",
+      done: Boolean(tenant?.onboardingProfileAt),
+      detail: tenant?.onboardingProfileAt ? "Business profile saved" : "Takes about one minute",
+    },
     {
       key: "connect_whatsapp",
       title: "Connect WhatsApp Business",
@@ -116,16 +150,56 @@ export async function getOnboardingStatus(
           : null,
     },
     {
-      key: "create_agent",
-      title: "Create your first AI agent",
+      key: "create_template",
+      title: "Sync or create a Meta template",
       description:
-        "Configure an agent that grounds against your Knowledge Base and auto-handles inbound DMs.",
-      ctaHref: "/ai-agents",
-      ctaLabel: activeAgentCount > 0 ? "View agents" : "Create agent",
-      done: activeAgentCount > 0,
+        "Prepare an approved WhatsApp template before launching an outbound campaign.",
+      ctaHref: "/dashboard/templates",
+      ctaLabel: templateCount > 0 ? "View templates" : "Create template",
+      done: templateCount > 0,
       detail:
-        activeAgentCount > 0
-          ? `${activeAgentCount} ACTIVE agent${activeAgentCount === 1 ? "" : "s"}`
+        templateCount > 0
+          ? `${templateCount.toLocaleString()} template${templateCount === 1 ? "" : "s"} available`
+          : null,
+    },
+    {
+      key: "invite_team",
+      title: "Invite your team",
+      description:
+        "Add an agent or team lead so conversations can be assigned and routed safely.",
+      ctaHref: "/settings/teams",
+      ctaLabel: teamMemberCount > 0 ? "Manage team" : "Invite teammate",
+      done: teamMemberCount > 0,
+      detail:
+        teamMemberCount > 0
+          ? `${teamMemberCount} teammate${teamMemberCount === 1 ? "" : "s"} added`
+          : null,
+    },
+    {
+      key: "create_automation",
+      title: "Build your first automation",
+      description:
+        "Publish a chatbot flow or activate an AI agent for repeatable customer journeys.",
+      ctaHref: "/flows",
+      ctaLabel:
+        activeAgentCount + activeFlowCount > 0 ? "View automations" : "Build automation",
+      done: activeAgentCount + activeFlowCount > 0,
+      detail:
+        activeAgentCount + activeFlowCount > 0
+          ? `${activeAgentCount + activeFlowCount} active automation${activeAgentCount + activeFlowCount === 1 ? "" : "s"}`
+          : null,
+    },
+    {
+      key: "create_campaign",
+      title: "Create your first campaign",
+      description:
+        "Choose an audience and a Meta-approved template, then save or schedule the broadcast.",
+      ctaHref: "/dashboard/campaigns",
+      ctaLabel: campaignCount > 0 ? "View campaigns" : "Create campaign",
+      done: campaignCount > 0,
+      detail:
+        campaignCount > 0
+          ? `${campaignCount.toLocaleString()} campaign${campaignCount === 1 ? "" : "s"} created`
           : null,
     },
     {
@@ -133,7 +207,7 @@ export async function getOnboardingStatus(
       title: "Send your first message",
       description:
         "Reply to an inbound DM from the inbox, run a test campaign, or test-drive an agent.",
-      ctaHref: "/inbox",
+      ctaHref: "/dashboard/inbox",
       ctaLabel: outboundCount > 0 ? "Open inbox" : "Open inbox to start",
       done: outboundCount > 0,
       detail:

@@ -117,7 +117,8 @@ export const metaProvider: WhatsAppProvider = {
   async sendMedia(args: SendMediaArgs, _ctx?: SendContext): Promise<SendResult> {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const media: Record<string, unknown> = { link: args.link };
-    if (args.caption) media.caption = args.caption;
+    // Meta accepts a caption on image/video/document — but NOT on audio.
+    if (args.caption && args.mediaType !== "audio") media.caption = args.caption;
     if (args.mediaType === "document" && args.filename) {
       media.filename = args.filename;
     }

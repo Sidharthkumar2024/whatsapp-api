@@ -16,7 +16,11 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertCampaignQuota } from "../services/quota.service";
-import { enqueueCampaign, enqueueCampaignResume } from "../services/campaign.service";
+import {
+  enqueueCampaign,
+  enqueueCampaignResume,
+  resolveAudience,
+} from "../services/campaign.service";
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
 import { requireFeature } from "../services/features.service";
 import {
@@ -27,6 +31,13 @@ import {
   RETARGET_STATES,
   resolveRetargetAudience,
 } from "../services/campaignRetarget.service";
+import {
+  createCampaignExperiment,
+  EXPERIMENT_METRICS,
+  getCampaignExperiment,
+  listCampaignExperimentVariants,
+  selectCampaignExperimentWinner,
+} from "../services/campaignExperiment.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("campaigns"));
@@ -51,18 +62,32 @@ const createSchema = z.object({
   scheduledFor: z.string().datetime().optional(),
 });
 
-router.get("/", requirePermission(Permissions.CAMPAIGN_CREATE), async (req: RequestWithAuth, res, next) => {
-  try {
-    const campaigns = await prisma.campaign.findMany({
-      where: { tenantId: req.tenantId },
-      orderBy: { createdAt: "desc" },
-      include: { template: { select: { id: true, name: true } } },
-    });
-    res.json({ success: true, data: campaigns });
-  } catch (err) {
-    next(err);
-  }
+const experimentCreateSchema = z.object({
+  name: z.string().min(1).max(120),
+  description: z.string().max(2000).optional(),
+  templateAId: z.string().cuid(),
+  templateBId: z.string().cuid(),
+  allocationA: z.number().int().min(10).max(90).default(50),
+  audience: audienceSchema,
+  scheduledFor: z.string().datetime().optional(),
 });
+
+router.get(
+  "/",
+  requirePermission(Permissions.CAMPAIGN_CREATE),
+  async (req: RequestWithAuth, res, next) => {
+    try {
+      const campaigns = await prisma.campaign.findMany({
+        where: { tenantId: req.tenantId },
+        orderBy: { createdAt: "desc" },
+        include: { template: { select: { id: true, name: true } } },
+      });
+      res.json({ success: true, data: campaigns });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.post(
   "/",
@@ -94,8 +119,12 @@ router.post(
         heuristicsOnly: true,
       });
 
-      const scheduledFor = body.scheduledFor ? new Date(body.scheduledFor) : null;
-      const status = scheduledFor ? CampaignStatus.SCHEDULED : CampaignStatus.DRAFT;
+      const scheduledFor = body.scheduledFor
+        ? new Date(body.scheduledFor)
+        : null;
+      const status = scheduledFor
+        ? CampaignStatus.SCHEDULED
+        : CampaignStatus.DRAFT;
 
       // Broadcast: normalize the uploaded numbers (dedupe unless allowed) and
       // store the cleaned audience so the send path has a canonical list.
@@ -104,8 +133,11 @@ router.post(
             allowDuplicates: body.audience.allowDuplicates,
           })
         : undefined;
-      const audience = cleanNumbers ? { ...body.audience, numbers: cleanNumbers } : body.audience;
-      const totalContacts = (cleanNumbers?.length ?? 0) + (body.audience.contactIds?.length ?? 0);
+      const audience = cleanNumbers
+        ? { ...body.audience, numbers: cleanNumbers }
+        : body.audience;
+      const totalContacts =
+        (cleanNumbers?.length ?? 0) + (body.audience.contactIds?.length ?? 0);
 
       const campaign = await prisma.campaign.create({
         data: {
@@ -146,6 +178,191 @@ router.post(
           },
         },
       });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /campaigns/experiments — create two deterministic, non-overlapping
+// campaign variants that reuse the normal dispatch/compliance/wallet pipeline.
+router.post(
+  "/experiments",
+  requirePermission(Permissions.CAMPAIGN_CREATE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = experimentCreateSchema.parse(req.body);
+      if (body.templateAId === body.templateBId) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "A/B variants must use different templates.",
+        );
+      }
+      await assertCampaignQuota(req.tenantId!, 2);
+
+      const templates = await prisma.whatsAppTemplate.findMany({
+        where: {
+          tenantId: req.tenantId!,
+          id: { in: [body.templateAId, body.templateBId] },
+        },
+      });
+      if (templates.length !== 2) {
+        throw new ApiError(
+          ErrorCodes.NOT_FOUND,
+          404,
+          "One or more templates were not found.",
+        );
+      }
+      await Promise.all(
+        templates.map((template) =>
+          enforceCompliance({
+            tenantId: req.tenantId!,
+            userId: req.userId,
+            scope: ComplianceScope.CAMPAIGN,
+            content: template.bodyText,
+            heuristicsOnly: true,
+          }),
+        ),
+      );
+
+      const cleanNumbers = body.audience.numbers
+        ? normalizeRecipientNumbers(body.audience.numbers, {
+            allowDuplicates: body.audience.allowDuplicates,
+          })
+        : undefined;
+      const audience = cleanNumbers
+        ? { ...body.audience, numbers: cleanNumbers }
+        : body.audience;
+      const contacts = await resolveAudience(req.tenantId!, audience);
+      const experiment = await createCampaignExperiment({
+        tenantId: req.tenantId!,
+        name: body.name,
+        description: body.description,
+        templateAId: body.templateAId,
+        templateBId: body.templateBId,
+        contactIds: contacts.map((contact) => contact.id),
+        allocationA: body.allocationA,
+        scheduledFor: body.scheduledFor ? new Date(body.scheduledFor) : null,
+      });
+
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "CREATE",
+        resource: "CampaignExperiment",
+        resourceId: experiment.groupId,
+        newValues: {
+          name: body.name,
+          allocationA: body.allocationA,
+          variants: experiment.variants.map((variant) => ({
+            id: variant.id,
+            variant: variant.variantId,
+            totalContacts: variant.totalContacts,
+          })),
+        },
+        ...extractRequestMeta(req),
+      });
+      res.status(201).json({ success: true, data: experiment });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.get(
+  "/:id/experiment",
+  requirePermission(Permissions.CAMPAIGN_CREATE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const query = z
+        .object({ metric: z.enum(EXPERIMENT_METRICS).optional() })
+        .parse(req.query);
+      res.json({
+        success: true,
+        data: await getCampaignExperiment(
+          req.tenantId!,
+          req.params.id,
+          query.metric,
+        ),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/:id/experiment/send",
+  requirePermission(Permissions.CAMPAIGN_SEND),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const variants = await listCampaignExperimentVariants(
+        req.tenantId!,
+        req.params.id,
+      );
+      for (const variant of variants) {
+        if (variant.status === CampaignStatus.PAUSED) {
+          await enqueueCampaignResume(variant.id);
+        } else if (
+          variant.status === CampaignStatus.DRAFT ||
+          variant.status === CampaignStatus.SCHEDULED
+        ) {
+          await enqueueCampaign(variant.id);
+        }
+      }
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "CampaignExperiment",
+        resourceId: variants[0]?.abTestGroupId ?? req.params.id,
+        newValues: {
+          dispatchedVariantIds: variants.map((variant) => variant.id),
+        },
+        ...extractRequestMeta(req),
+      });
+      res.json({
+        success: true,
+        data: { dispatchedVariantIds: variants.map((variant) => variant.id) },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/:id/experiment/winner",
+  requirePermission(Permissions.CAMPAIGN_SEND),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = z
+        .object({
+          metric: z.enum(EXPERIMENT_METRICS).default("READ_RATE"),
+          variantId: z.enum(["A", "B"]).optional(),
+        })
+        .parse(req.body);
+      const result = await selectCampaignExperimentWinner({
+        tenantId: req.tenantId!,
+        campaignId: req.params.id,
+        metric: body.metric,
+        variantId: body.variantId,
+      });
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "CampaignExperiment",
+        resourceId: result.groupId,
+        newValues: {
+          metric: body.metric,
+          selectedWinnerId: result.selectedWinnerId,
+          manualVariant: body.variantId ?? null,
+        },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }
@@ -320,14 +537,20 @@ router.post(
         heuristicsOnly: true,
       });
 
-      const scheduledFor = body.scheduledFor ? new Date(body.scheduledFor) : null;
+      const scheduledFor = body.scheduledFor
+        ? new Date(body.scheduledFor)
+        : null;
       const campaign = await prisma.campaign.create({
         data: {
           tenantId: req.tenantId!,
-          name: body.name ?? `${source.name} — retarget (${body.states.join(", ")})`,
+          name:
+            body.name ??
+            `${source.name} — retarget (${body.states.join(", ")})`,
           description: `Re-broadcast to ${source.name} recipients in state: ${body.states.join(", ")}.`,
           type: source.type,
-          status: scheduledFor ? CampaignStatus.SCHEDULED : CampaignStatus.DRAFT,
+          status: scheduledFor
+            ? CampaignStatus.SCHEDULED
+            : CampaignStatus.DRAFT,
           templateId: template.id,
           targetContacts: JSON.stringify({
             contactIds: audience.contactIds,

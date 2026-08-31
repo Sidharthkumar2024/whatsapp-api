@@ -23,20 +23,40 @@ describe("routeMatchScore", () => {
 
   it("scores longer prefixes higher than shorter ones (for the same pathname)", () => {
     const shallow = routeMatchScore("/inbox/conv_123", { href: "/inbox" });
-    const deep = routeMatchScore("/inbox/conv_123", { href: "/inbox/conv_123" });
+    const deep = routeMatchScore("/inbox/conv_123", {
+      href: "/inbox/conv_123",
+    });
     expect(deep).toBeGreaterThan(shallow);
   });
 
   it("never picks /dashboard as a prefix match (only exact)", () => {
     // Without the blocklist, every /dashboard/<feature> page would
     // light up the "Overview" nav item.
-    expect(routeMatchScore("/dashboard/ai-agents", { href: "/dashboard" })).toBe(-1);
-    expect(routeMatchScore("/dashboard", { href: "/dashboard" })).toBeGreaterThan(0);
+    expect(
+      routeMatchScore("/dashboard/ai-agents", { href: "/dashboard" }),
+    ).toBe(-1);
+    expect(
+      routeMatchScore("/dashboard", { href: "/dashboard" }),
+    ).toBeGreaterThan(0);
   });
 
   it("considers activeRoutes when scoring", () => {
     const item = { href: "/flows", activeRoutes: ["/flow-runs"] };
     expect(routeMatchScore("/flow-runs/abc", item)).toBeGreaterThanOrEqual(0);
+  });
+
+  it("prefers a canonical href over an exact active-route alias", () => {
+    const sections = [
+      {
+        items: [
+          { href: "/integrations", activeRoutes: ["/whatsapp-settings"] },
+          { href: "/whatsapp-settings" },
+        ],
+      },
+    ];
+    expect(activeHrefFromPath("/whatsapp-settings", sections)).toBe(
+      "/whatsapp-settings",
+    );
   });
 
   it("rejects a partial-match prefix that isn't followed by a slash", () => {
@@ -98,10 +118,7 @@ describe("activeHrefFromPath", () => {
   it("picks the longest matching prefix when multiple match", () => {
     const nested = [
       {
-        items: [
-          { href: "/settings" },
-          { href: "/settings/billing" },
-        ],
+        items: [{ href: "/settings" }, { href: "/settings/billing" }],
       },
     ];
     expect(activeHrefFromPath("/settings/billing/invoices", nested)).toBe(
@@ -126,7 +143,15 @@ describe("activeHrefFromPath", () => {
         items: [
           { href: "/hub-dashboard" },
           { href: "/hub-reputation" },
-          { href: "/hub", activeRoutes: ["/hub", "/hub-descriptions", "/hub-images", "/hub-advisor"] },
+          {
+            href: "/hub",
+            activeRoutes: [
+              "/hub",
+              "/hub-descriptions",
+              "/hub-images",
+              "/hub-advisor",
+            ],
+          },
         ],
       },
     ];

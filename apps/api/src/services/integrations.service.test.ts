@@ -8,10 +8,11 @@ import {
 } from "./integrations.service";
 
 describe("connector catalog", () => {
-  it("covers every IntegrationProvider exactly once", () => {
+  it("contains no duplicates and does not advertise credential-only legacy gateways", () => {
     const providers = CONNECTOR_CATALOG.map((c) => c.provider).sort();
-    const enumValues = Object.values(IntegrationProvider).sort();
-    expect(providers).toEqual(enumValues);
+    expect(new Set(providers).size).toBe(providers.length);
+    expect(providers).not.toContain(IntegrationProvider.PAYPAL);
+    expect(providers).not.toContain(IntegrationProvider.PAYU);
   });
 
   it("each connector has a valid authType + category", () => {
@@ -42,6 +43,12 @@ describe("toSafeIntegration", () => {
     status: "CONNECTED" as const,
     lastSyncedAt: null,
     error: null,
+    authMethod: "WEBHOOK",
+    syncMode: "EXPORT",
+    tokenExpiresAt: null,
+    lastAuthenticatedAt: null,
+    nextSyncAt: null,
+    consecutiveFailures: 0,
     createdAt: new Date("2026-01-01"),
     updatedAt: new Date("2026-01-02"),
   };

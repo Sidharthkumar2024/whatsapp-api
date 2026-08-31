@@ -97,6 +97,8 @@ function toPublicUser(u: {
   role: string;
   status: string;
   tenantId: string | null;
+  partnerRole?: string | null;
+  platformRole?: string | null;
   emailVerified: Date | null;
 }): AuthUserPublic {
   return {
@@ -106,6 +108,19 @@ function toPublicUser(u: {
     role: u.role as UserRole,
     status: u.status as UserStatus,
     tenantId: u.tenantId,
+    partnerRole:
+      u.role === UserRole.WHITE_LABEL_ADMIN
+        ? ((u.partnerRole ?? "OWNER") as "OWNER" | "ADMIN" | "STAFF")
+        : null,
+    platformRole:
+      u.role === UserRole.SUPER_ADMIN
+        ? ((u.platformRole ?? "OWNER") as
+            | "OWNER"
+            | "OPERATIONS"
+            | "FINANCE"
+            | "SUPPORT"
+            | "AUDITOR")
+        : null,
     emailVerified: u.emailVerified !== null,
   };
 }
@@ -135,7 +150,11 @@ function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
     const detail = result.error.errors
       .map((e) => `${e.path.join(".") || "body"}: ${e.message}`)
       .join(", ");
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Validation failed: ${detail}`);
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      `Validation failed: ${detail}`,
+    );
   }
   return result.data;
 }
@@ -168,9 +187,14 @@ function planPeriodEnd(start: Date, billingCycle: string): Date {
   return end;
 }
 
-function normalizeRequestedPlanName(value: string | undefined): PlanName | null {
+function normalizeRequestedPlanName(
+  value: string | undefined,
+): PlanName | null {
   if (!value) return null;
-  const normalized = value.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+  const normalized = value
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_");
   return Object.values(PlanName).includes(normalized as PlanName)
     ? (normalized as PlanName)
     : null;
@@ -181,149 +205,151 @@ function normalizeRequestedPlanName(value: string | undefined): PlanName | null 
 // Creates a new tenant + business admin user, sends verification email.
 // ----------------------------------------------------------------------------
 
-router.post("/signup", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { email, password, name, companyName, selectedPlanName } = parseBody(
-      signupSchema,
-      req.body,
-    );
+router.post(
+  "/signup",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { email, password, name, companyName, selectedPlanName } =
+        parseBody(signupSchema, req.body);
 
-    const existing = await prisma.user.findFirst({
-      where: { email: email.toLowerCase() },
-    });
-    if (existing) {
-      if (
-        existing.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
-        existing.tenantId
-      ) {
-        await sendFreshVerificationEmail(existing);
-        res.status(200).json({
-          success: true,
-          data: {
-            user: toPublicUser(existing),
-            message:
-              "Account already exists but is not verified. We sent a fresh verification link.",
-          },
-        });
-        return;
-      }
-      throw new ApiError(
-        ErrorCodes.CONFLICT,
-        409,
-        "An account with this email already exists.",
-      );
-    }
-
-    const passwordHash = await authService.hashPassword(password);
-
-    const { tenant, user, selectedPlan, subscription } = await prisma.$transaction(async (tx) => {
-      const requestedPlanEnum = normalizeRequestedPlanName(selectedPlanName);
-      const selectedPlan = selectedPlanName
-        ? await tx.plan.findFirst({
-            where: {
-              OR: [
-                { id: selectedPlanName },
-                ...(requestedPlanEnum ? [{ name: requestedPlanEnum }] : []),
-                {
-                  displayName: {
-                    equals: selectedPlanName,
-                    mode: "insensitive",
-                  },
-                },
-              ],
-            },
-          })
-        : null;
-
-      const tenant = await tx.tenant.create({
-        data: {
-          name: companyName,
-          type: TenantType.DIRECT,
-          status: TenantStatus.ACTIVE,
-          ...(selectedPlan
-            ? {
-                contactLimit: selectedPlan.contactLimit,
-                agentLimit: selectedPlan.agentLimit,
-                aiCreditsPerMonth: selectedPlan.aiCreditsPerMonth,
-                campaignLimit: selectedPlan.campaignLimit,
-              }
-            : {}),
-        },
+      const existing = await prisma.user.findFirst({
+        where: { email: email.toLowerCase() },
       });
-      const user = await tx.user.create({
-        data: {
-          email: email.toLowerCase(),
-          name,
-          password: passwordHash,
-          role: UserRole.BUSINESS_ADMIN,
-          status: UserStatus.PENDING_EMAIL_VERIFICATION,
-          tenantId: tenant.id,
-        },
-      });
-      const subscriptionStart = new Date();
-      const subscription = selectedPlan
-        ? await tx.subscription.create({
+      if (existing) {
+        if (
+          existing.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
+          existing.tenantId
+        ) {
+          await sendFreshVerificationEmail(existing);
+          res.status(200).json({
+            success: true,
             data: {
-              tenantId: tenant.id,
-              planId: selectedPlan.id,
-              status: SubscriptionStatus.ACTIVE,
-              currentPeriodStart: subscriptionStart,
-              currentPeriodEnd: planPeriodEnd(
-                subscriptionStart,
-                selectedPlan.billingCycle,
-              ),
+              user: toPublicUser(existing),
+              message:
+                "Account already exists but is not verified. We sent a fresh verification link.",
             },
-          })
-        : null;
-      return { tenant, user, selectedPlan, subscription };
-    });
+          });
+          return;
+        }
+        throw new ApiError(
+          ErrorCodes.CONFLICT,
+          409,
+          "An account with this email already exists.",
+        );
+      }
 
-    await sendFreshVerificationEmail(user);
+      const passwordHash = await authService.hashPassword(password);
 
-    const meta = extractRequestMeta(req);
-    await logAudit({
-      tenantId: tenant.id,
-      userId: user.id,
-      action: "SIGNUP",
-      resource: "User",
-      resourceId: user.id,
-      newValues: {
-        email: user.email,
-        role: user.role,
-        requestedPlan: selectedPlanName ?? null,
-        selectedPlan: selectedPlan
-          ? {
-              id: selectedPlan.id,
-              name: selectedPlan.name,
-              displayName: selectedPlan.displayName,
-            }
-          : null,
-        subscriptionId: subscription?.id ?? null,
-      },
-      ...meta,
-    });
+      const { tenant, user, selectedPlan, subscription } =
+        await prisma.$transaction(async (tx) => {
+          const requestedPlanEnum =
+            normalizeRequestedPlanName(selectedPlanName);
+          const selectedPlan = selectedPlanName
+            ? await tx.plan.findFirst({
+                where: {
+                  OR: [
+                    { id: selectedPlanName },
+                    ...(requestedPlanEnum ? [{ name: requestedPlanEnum }] : []),
+                    {
+                      displayName: {
+                        equals: selectedPlanName,
+                        mode: "insensitive",
+                      },
+                    },
+                  ],
+                },
+              })
+            : null;
 
-    res.status(201).json({
-      success: true,
-      data: {
-        user: toPublicUser(user),
-        selectedPlan: selectedPlan
-          ? {
-              id: selectedPlan.id,
-              name: selectedPlan.name,
-              displayName: selectedPlan.displayName,
-            }
-          : null,
-        message:
-          selectedPlan
+          const tenant = await tx.tenant.create({
+            data: {
+              name: companyName,
+              type: TenantType.DIRECT,
+              status: TenantStatus.ACTIVE,
+              ...(selectedPlan
+                ? {
+                    contactLimit: selectedPlan.contactLimit,
+                    agentLimit: selectedPlan.agentLimit,
+                    aiCreditsPerMonth: selectedPlan.aiCreditsPerMonth,
+                    campaignLimit: selectedPlan.campaignLimit,
+                  }
+                : {}),
+            },
+          });
+          const user = await tx.user.create({
+            data: {
+              email: email.toLowerCase(),
+              name,
+              password: passwordHash,
+              role: UserRole.BUSINESS_ADMIN,
+              status: UserStatus.PENDING_EMAIL_VERIFICATION,
+              tenantId: tenant.id,
+            },
+          });
+          const subscriptionStart = new Date();
+          const subscription = selectedPlan
+            ? await tx.subscription.create({
+                data: {
+                  tenantId: tenant.id,
+                  planId: selectedPlan.id,
+                  status: SubscriptionStatus.ACTIVE,
+                  currentPeriodStart: subscriptionStart,
+                  currentPeriodEnd: planPeriodEnd(
+                    subscriptionStart,
+                    selectedPlan.billingCycle,
+                  ),
+                },
+              })
+            : null;
+          return { tenant, user, selectedPlan, subscription };
+        });
+
+      await sendFreshVerificationEmail(user);
+
+      const meta = extractRequestMeta(req);
+      await logAudit({
+        tenantId: tenant.id,
+        userId: user.id,
+        action: "SIGNUP",
+        resource: "User",
+        resourceId: user.id,
+        newValues: {
+          email: user.email,
+          role: user.role,
+          requestedPlan: selectedPlanName ?? null,
+          selectedPlan: selectedPlan
+            ? {
+                id: selectedPlan.id,
+                name: selectedPlan.name,
+                displayName: selectedPlan.displayName,
+              }
+            : null,
+          subscriptionId: subscription?.id ?? null,
+        },
+        ...meta,
+      });
+
+      res.status(201).json({
+        success: true,
+        data: {
+          user: toPublicUser(user),
+          selectedPlan: selectedPlan
+            ? {
+                id: selectedPlan.id,
+                name: selectedPlan.name,
+                displayName: selectedPlan.displayName,
+              }
+            : null,
+          message: selectedPlan
             ? `Account created on the ${selectedPlan.displayName} plan. Check your email to verify your address before logging in.`
             : "Account created. Check your email to verify your address before logging in.",
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // ----------------------------------------------------------------------------
 // POST /api/v1/auth/resend-verification
@@ -370,216 +396,252 @@ router.post(
 // POST /api/v1/auth/login
 // ----------------------------------------------------------------------------
 
-router.post("/login", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { email, password, twoFactorCode } = parseBody(loginSchema, req.body);
-    const meta = extractRequestMeta(req);
-
-    // Per-account throttle (T-091). Pre-check before the bcrypt call so we
-    // refuse to burn CPU on a locked-out address.
-    const throttleCfg = getLoginThrottleConfig();
-    const existingFails = await getLoginFailCount(email);
-    if (existingFails >= throttleCfg.max) {
-      void recordLoginFailureSignal({
-        ipAddress: meta.ipAddress,
-        reason: "THROTTLED",
-        userAgent: meta.userAgent,
-      }).catch(() => undefined);
-      throw new ApiError(
-        ErrorCodes.TOO_MANY_REQUESTS,
-        429,
-        `Too many failed login attempts. Try again in ${Math.ceil(throttleCfg.windowSeconds / 60)} minutes.`,
+router.post(
+  "/login",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { email, password, twoFactorCode } = parseBody(
+        loginSchema,
+        req.body,
       );
-    }
+      const meta = extractRequestMeta(req);
 
-    const user = await prisma.user.findFirst({
-      where: { email: email.toLowerCase() },
-    });
+      // Per-account throttle (T-091). Pre-check before the bcrypt call so we
+      // refuse to burn CPU on a locked-out address.
+      const throttleCfg = getLoginThrottleConfig();
+      const existingFails = await getLoginFailCount(email);
+      if (existingFails >= throttleCfg.max) {
+        void recordLoginFailureSignal({
+          ipAddress: meta.ipAddress,
+          reason: "THROTTLED",
+          userAgent: meta.userAgent,
+        }).catch(() => undefined);
+        throw new ApiError(
+          ErrorCodes.TOO_MANY_REQUESTS,
+          429,
+          `Too many failed login attempts. Try again in ${Math.ceil(throttleCfg.windowSeconds / 60)} minutes.`,
+        );
+      }
 
-    const invalidCredentials = new ApiError(
-      ErrorCodes.INVALID_CREDENTIALS,
-      401,
-      "Invalid email or password.",
-    );
+      const user = await prisma.user.findFirst({
+        where: { email: email.toLowerCase() },
+      });
 
-    if (!user) {
-      // Record the fail even when the account doesn't exist — otherwise
-      // attackers can enumerate addresses for free.
-      await recordLoginFail(email);
-      void recordLoginFailureSignal({
-        ipAddress: meta.ipAddress,
-        reason: "UNKNOWN_ACCOUNT",
-        userAgent: meta.userAgent,
-      }).catch(() => undefined);
-      throw invalidCredentials;
-    }
+      const invalidCredentials = new ApiError(
+        ErrorCodes.INVALID_CREDENTIALS,
+        401,
+        "Invalid email or password.",
+      );
 
-    const passwordOk = await authService.comparePassword(password, user.password);
-    if (!passwordOk) {
-      const failResult = await recordLoginFail(email);
+      if (!user) {
+        // Record the fail even when the account doesn't exist — otherwise
+        // attackers can enumerate addresses for free.
+        await recordLoginFail(email);
+        void recordLoginFailureSignal({
+          ipAddress: meta.ipAddress,
+          reason: "UNKNOWN_ACCOUNT",
+          userAgent: meta.userAgent,
+        }).catch(() => undefined);
+        throw invalidCredentials;
+      }
+
+      const passwordOk = await authService.comparePassword(
+        password,
+        user.password,
+      );
+      if (!passwordOk) {
+        const failResult = await recordLoginFail(email);
+        if (user.tenantId) {
+          await logAudit({
+            tenantId: user.tenantId,
+            userId: user.id,
+            action: failResult.thresholdHit
+              ? "LOGIN_THROTTLED"
+              : "LOGIN_FAILED",
+            resource: "User",
+            resourceId: user.id,
+            ...meta,
+          });
+        }
+        void recordLoginFailureSignal({
+          ipAddress: meta.ipAddress,
+          reason: "PASSWORD",
+          userAgent: meta.userAgent,
+        }).catch(() => undefined);
+        throw invalidCredentials;
+      }
+
+      if (user.status === UserStatus.SUSPENDED) {
+        throw new ApiError(
+          ErrorCodes.FORBIDDEN,
+          403,
+          "This account is suspended. Contact support.",
+        );
+      }
+      if (user.status === UserStatus.DELETED) {
+        throw invalidCredentials;
+      }
+      if (user.status === UserStatus.PENDING_EMAIL_VERIFICATION) {
+        throw new ApiError(
+          ErrorCodes.EMAIL_NOT_VERIFIED,
+          403,
+          "Please verify your email before logging in.",
+        );
+      }
+
+      // Two-factor gate: accounts with 2FA enabled must supply a valid TOTP
+      // code. Accounts without 2FA (the default) pass straight through.
+      if (user.twoFactorEnabled) {
+        const codeValid = twoFactorCode
+          ? await verifyUserToken(user.id, twoFactorCode)
+          : false;
+        const gate = gateTwoFactor(true, twoFactorCode, codeValid);
+        if (gate !== "ok") {
+          void recordLoginFailureSignal({
+            ipAddress: meta.ipAddress,
+            reason: "TWO_FACTOR",
+            userAgent: meta.userAgent,
+          }).catch(() => undefined);
+          // Email-OTP method: when no code was supplied, mail one now so the
+          // client can resubmit. No-op for TOTP (the authenticator app has it).
+          if (gate === "code_required") await maybeSendLoginOtp(user.id);
+          throw new ApiError(
+            ErrorCodes.TWO_FACTOR_REQUIRED,
+            401,
+            gate === "code_required"
+              ? "Two-factor authentication code required."
+              : "Invalid two-factor code.",
+          );
+        }
+      }
+
+      const tokens = await issueTokens(
+        user.id,
+        user.role as UserRole,
+        user.tenantId,
+      );
+
+      // Successful login — clear the throttle counter so the next typo
+      // doesn't start halfway to lockout.
+      await clearLoginFails(email);
+
+      const loginAt = new Date();
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: loginAt },
+      });
+
       if (user.tenantId) {
         await logAudit({
           tenantId: user.tenantId,
           userId: user.id,
-          action: failResult.thresholdHit ? "LOGIN_THROTTLED" : "LOGIN_FAILED",
+          action: "LOGIN",
           resource: "User",
           resourceId: user.id,
           ...meta,
         });
-      }
-      void recordLoginFailureSignal({
-        ipAddress: meta.ipAddress,
-        reason: "PASSWORD",
-        userAgent: meta.userAgent,
-      }).catch(() => undefined);
-      throw invalidCredentials;
-    }
-
-    if (user.status === UserStatus.SUSPENDED) {
-      throw new ApiError(
-        ErrorCodes.FORBIDDEN,
-        403,
-        "This account is suspended. Contact support.",
-      );
-    }
-    if (user.status === UserStatus.DELETED) {
-      throw invalidCredentials;
-    }
-    if (user.status === UserStatus.PENDING_EMAIL_VERIFICATION) {
-      throw new ApiError(
-        ErrorCodes.EMAIL_NOT_VERIFIED,
-        403,
-        "Please verify your email before logging in.",
-      );
-    }
-
-    // Two-factor gate: accounts with 2FA enabled must supply a valid TOTP
-    // code. Accounts without 2FA (the default) pass straight through.
-    if (user.twoFactorEnabled) {
-      const codeValid = twoFactorCode
-        ? await verifyUserToken(user.id, twoFactorCode)
-        : false;
-      const gate = gateTwoFactor(true, twoFactorCode, codeValid);
-      if (gate !== "ok") {
-        void recordLoginFailureSignal({
+        // A paid, explicitly opted-in alert. Fire after authentication succeeds;
+        // Meta/billing outages must never prevent the user from signing in.
+        void notifyLogin({
+          userId: user.id,
+          tenantId: user.tenantId,
+          referenceId: `${user.id}:${loginAt.getTime()}`,
+          name: user.name,
+          at: loginAt,
           ipAddress: meta.ipAddress,
-          reason: "TWO_FACTOR",
-          userAgent: meta.userAgent,
-        }).catch(() => undefined);
-        // Email-OTP method: when no code was supplied, mail one now so the
-        // client can resubmit. No-op for TOTP (the authenticator app has it).
-        if (gate === "code_required") await maybeSendLoginOtp(user.id);
-        throw new ApiError(
-          ErrorCodes.TWO_FACTOR_REQUIRED,
-          401,
-          gate === "code_required"
-            ? "Two-factor authentication code required."
-            : "Invalid two-factor code.",
+        }).catch((error) =>
+          console.warn("[whatsapp-notification] login alert failed", error),
         );
       }
-    }
 
-    const tokens = await issueTokens(
-      user.id,
-      user.role as UserRole,
-      user.tenantId,
-    );
-
-    // Successful login — clear the throttle counter so the next typo
-    // doesn't start halfway to lockout.
-    await clearLoginFails(email);
-
-    const loginAt = new Date();
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: loginAt },
-    });
-
-    if (user.tenantId) {
-      await logAudit({
-        tenantId: user.tenantId,
-        userId: user.id,
-        action: "LOGIN",
-        resource: "User",
-        resourceId: user.id,
-        ...meta,
+      res.json({
+        success: true,
+        data: { ...tokens, user: toPublicUser(user) },
       });
-      // A paid, explicitly opted-in alert. Fire after authentication succeeds;
-      // Meta/billing outages must never prevent the user from signing in.
-      void notifyLogin({
-        userId: user.id,
-        tenantId: user.tenantId,
-        referenceId: `${user.id}:${loginAt.getTime()}`,
-        name: user.name,
-        at: loginAt,
-        ipAddress: meta.ipAddress,
-      }).catch((error) =>
-        console.warn("[whatsapp-notification] login alert failed", error),
-      );
+    } catch (err) {
+      next(err);
     }
-
-    res.json({
-      success: true,
-      data: { ...tokens, user: toPublicUser(user) },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 // ----------------------------------------------------------------------------
 // POST /api/v1/auth/refresh
 // ----------------------------------------------------------------------------
 
-router.post("/refresh", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { refreshToken } = parseBody(refreshSchema, req.body);
-    const payload = authService.verifyRefreshToken(refreshToken);
+router.post(
+  "/refresh",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { refreshToken } = parseBody(refreshSchema, req.body);
+      const payload = authService.verifyRefreshToken(refreshToken);
 
-    if (await isRefreshTokenBlacklisted(payload.jti)) {
-      throw new ApiError(ErrorCodes.TOKEN_REVOKED, 401, "Refresh token has been revoked.");
+      if (await isRefreshTokenBlacklisted(payload.jti)) {
+        throw new ApiError(
+          ErrorCodes.TOKEN_REVOKED,
+          401,
+          "Refresh token has been revoked.",
+        );
+      }
+      if (!(await isRefreshTokenActive(payload.jti))) {
+        throw new ApiError(
+          ErrorCodes.TOKEN_REVOKED,
+          401,
+          "Refresh token is no longer active.",
+        );
+      }
+
+      const user = await prisma.user.findUnique({
+        where: { id: payload.userId },
+      });
+      if (!user || user.status !== UserStatus.ACTIVE) {
+        throw new ApiError(
+          ErrorCodes.UNAUTHORIZED,
+          401,
+          "User no longer active.",
+        );
+      }
+
+      await revokeRefreshToken(payload.jti);
+      const tokens = await issueTokens(
+        user.id,
+        user.role as UserRole,
+        user.tenantId,
+      );
+
+      res.json({ success: true, data: tokens });
+    } catch (err) {
+      next(err);
     }
-    if (!(await isRefreshTokenActive(payload.jti))) {
-      throw new ApiError(ErrorCodes.TOKEN_REVOKED, 401, "Refresh token is no longer active.");
-    }
-
-    const user = await prisma.user.findUnique({ where: { id: payload.userId } });
-    if (!user || user.status !== UserStatus.ACTIVE) {
-      throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "User no longer active.");
-    }
-
-    await revokeRefreshToken(payload.jti);
-    const tokens = await issueTokens(user.id, user.role as UserRole, user.tenantId);
-
-    res.json({ success: true, data: tokens });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 // ----------------------------------------------------------------------------
 // POST /api/v1/auth/logout
 // ----------------------------------------------------------------------------
 
-router.post("/logout", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const refreshToken = (req.body as { refreshToken?: string })?.refreshToken;
-    if (refreshToken) {
-      try {
-        const payload = authService.verifyRefreshToken(refreshToken);
-        await revokeRefreshToken(payload.jti);
-        // Drop the cached auth context so a stolen access token can't keep
-        // riding the cache TTL after logout.
-        await invalidateAuthContext(payload.userId);
-      } catch {
-        // already invalid — silently succeed
+router.post(
+  "/logout",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const refreshToken = (req.body as { refreshToken?: string })
+        ?.refreshToken;
+      if (refreshToken) {
+        try {
+          const payload = authService.verifyRefreshToken(refreshToken);
+          await revokeRefreshToken(payload.jti);
+          // Drop the cached auth context so a stolen access token can't keep
+          // riding the cache TTL after logout.
+          await invalidateAuthContext(payload.userId);
+        } catch {
+          // already invalid — silently succeed
+        }
       }
+      res.json({ success: true });
+    } catch (err) {
+      next(err);
     }
-    res.json({ success: true });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 // ----------------------------------------------------------------------------
 // POST /api/v1/auth/request-password-reset
@@ -696,7 +758,10 @@ router.post(
         });
       }
 
-      res.json({ success: true, data: { message: "Password updated. You can now log in." } });
+      res.json({
+        success: true,
+        data: { message: "Password updated. You can now log in." },
+      });
     } catch (err) {
       next(err);
     }
@@ -779,7 +844,10 @@ router.post(
         }
       })();
 
-      res.json({ success: true, data: { message: "Email verified. You can now log in." } });
+      res.json({
+        success: true,
+        data: { message: "Email verified. You can now log in." },
+      });
     } catch (err) {
       next(err);
     }
@@ -816,12 +884,10 @@ router.get(
           }>
         | undefined;
       if (user.tenantId) {
-        const { getTenantFeatures } = await import(
-          "../services/features.service"
-        );
-        const { listTenantProductAccess } = await import(
-          "../services/productAccess.service"
-        );
+        const { getTenantFeatures } =
+          await import("../services/features.service");
+        const { listTenantProductAccess } =
+          await import("../services/productAccess.service");
         const [resolvedFeatures, resolvedProducts] = await Promise.all([
           getTenantFeatures(user.tenantId),
           listTenantProductAccess(user.tenantId),

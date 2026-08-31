@@ -41,6 +41,10 @@ import { accruePartnerCommission } from "./partnerCommission.service";
 import { assertCanTransitionStatus } from "./paymentOrder.service";
 import { createInvoiceForPaymentOrder } from "./invoice.service";
 import { applyRefundReversal } from "./refund.service";
+import {
+  redeemCouponForPaymentOrder,
+  releaseCouponForPaymentOrder,
+} from "./partnerCoupon.service";
 
 export interface RazorpayWebhookContext {
   /** Raw HTTP body, byte-for-byte — needed for signature verification. */
@@ -150,7 +154,8 @@ export async function handleRazorpayEvent(
   // fallback ("unknown_<hash>") when Razorpay didn't include one so
   // the UNIQUE index doesn't collide on every payload.
   const stableEventId =
-    eventId ?? `unparseable_${Buffer.from(ctx.rawBody).slice(0, 32).toString("hex")}`;
+    eventId ??
+    `unparseable_${Buffer.from(ctx.rawBody).slice(0, 32).toString("hex")}`;
 
   let webhookLogId: string;
   let duplicate = false;
@@ -243,7 +248,11 @@ export async function handleRazorpayEvent(
     // Only reverse against a SUCCEEDED order — a refund on anything
     // else means we never credited, so there's nothing to claw back.
     if (order.status !== "SUCCEEDED") {
-      return { outcome: "unknown_event", webhookLogId, paymentOrderId: order.id };
+      return {
+        outcome: "unknown_event",
+        webhookLogId,
+        paymentOrderId: order.id,
+      };
     }
     await applyRefundReversal({
       order,
@@ -273,6 +282,9 @@ async function creditFromCapturedPayment(args: {
   // Already terminal — assertCanTransitionStatus would throw. Treat
   // as duplicate; the wallet was already credited on the first event.
   if (order.status === "SUCCEEDED") {
+    // Repairs the narrow failure window where the order update committed but
+    // the process died before the coupon lifecycle call completed.
+    await redeemCouponForPaymentOrder(order.id);
     return {
       outcome: "duplicate_ignored",
       webhookLogId: args.webhookLogId,
@@ -280,6 +292,11 @@ async function creditFromCapturedPayment(args: {
     };
   }
   assertCanTransitionStatus(order.status, "SUCCEEDED");
+
+  // Capture is verified, so the reserved discount is now consumed. This is
+  // idempotent and deliberately happens before ledger credit: a retry can
+  // safely resume crediting if the process stops after redemption.
+  await redeemCouponForPaymentOrder(order.id);
 
   // Credit the wallet first; if this fails (network blip on the DB
   // transaction), we leave the order PENDING and let Razorpay retry.
@@ -291,7 +308,7 @@ async function creditFromCapturedPayment(args: {
     actorUserId: order.createdByUserId,
     type: WalletTransactionType.CREDIT_ALLOCATION,
     direction: WalletTransactionDirection.CREDIT,
-    amountCredits: order.amount,
+    amountCredits: order.walletCreditAmount ?? order.amount,
     reason: `Razorpay recharge ${args.paymentId}`,
     referenceType: "payment_order",
     referenceId: order.id,
@@ -299,6 +316,9 @@ async function creditFromCapturedPayment(args: {
       paymentId: args.paymentId,
       gatewayOrderId: order.gatewayOrderId,
       currency: order.currency,
+      paidAmount: order.amount,
+      discountAmount: order.discountAmount,
+      couponCode: order.couponCode,
     },
   });
 
@@ -371,6 +391,10 @@ async function markOrderFailed(args: {
       failureReason: args.reason.slice(0, 500),
     },
   });
+  await releaseCouponForPaymentOrder(
+    args.order.id,
+    `Razorpay payment failed: ${args.reason}`,
+  );
   return {
     outcome: "marked_failed",
     webhookLogId: args.webhookLogId,

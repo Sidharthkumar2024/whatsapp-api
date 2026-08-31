@@ -47,7 +47,7 @@ export function fallbackToPublicPlan(
           : isPremium
             ? 50_000
             : 250_000,
-    agentLimit: isFree ? 1 : isBasic ? 2 : isStandard ? 5 : isPremium ? 15 : 100,
+    agentLimit: isFree ? 1 : isBasic ? 10 : isStandard ? 25 : isPremium ? 15 : 100,
     aiCreditsPerMonth: isFree
       ? 50
       : isBasic

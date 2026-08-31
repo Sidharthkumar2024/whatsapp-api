@@ -85,7 +85,7 @@ const replySchema = z
   .object({
     body: z.string().max(4096).optional().default(""),
     mediaUrl: z.string().url().max(2000).optional(),
-    mediaType: z.enum(["image", "video", "document"]).optional(),
+    mediaType: z.enum(["image", "video", "audio", "document"]).optional(),
     replyToMessageId: z.string().min(1).optional(),
   })
   // Either text or media must be present.
@@ -155,6 +155,24 @@ router.get(
 
       const hasMore = items.length > q.limit;
       const page = hasMore ? items.slice(0, q.limit) : items;
+      const unreadGroups = page.length
+        ? await prismaRead.message.groupBy({
+            by: ["conversationId"],
+            where: {
+              conversationId: { in: page.map((conversation) => conversation.id) },
+              direction: "INBOUND",
+              readAt: null,
+            },
+            _count: { _all: true },
+          })
+        : [];
+      const unreadByConversation = new Map(
+        unreadGroups.map((group) => [group.conversationId, group._count._all]),
+      );
+      const pageWithUnreadCounts = page.map((conversation) => ({
+        ...conversation,
+        unreadCount: unreadByConversation.get(conversation.id) ?? 0,
+      }));
       const last = page[page.length - 1];
       const nextCursor =
         hasMore && last
@@ -169,7 +187,7 @@ router.get(
       if (useCursor) {
         res.json({
           success: true,
-          data: page,
+          data: pageWithUnreadCounts,
           pagination: { limit: q.limit, nextCursor, hasMore },
         });
         return;
@@ -180,7 +198,7 @@ router.get(
       const total = await prismaRead.conversation.count({ where });
       res.json({
         success: true,
-        data: page,
+        data: pageWithUnreadCounts,
         pagination: {
           page: q.page,
           limit: q.limit,
@@ -251,6 +269,55 @@ router.get(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
       res.json({ success: true, data: convo });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/:id/read",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const conversation = await prisma.conversation.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
+        select: { id: true },
+      });
+      if (!conversation) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      }
+
+      const readAt = new Date();
+      const result = await prisma.message.updateMany({
+        where: {
+          conversationId: conversation.id,
+          direction: "INBOUND",
+          readAt: null,
+        },
+        data: { readAt },
+      });
+
+      if (result.count > 0) {
+        await logAudit({
+          tenantId: req.tenantId!,
+          userId: req.userId!,
+          action: "UPDATE",
+          resource: "ConversationReadState",
+          resourceId: conversation.id,
+          newValues: { readAt, messageCount: result.count },
+          ...extractRequestMeta(req),
+        });
+        emitToConversation(req.tenantId!, conversation.id, "conversation:updated", {
+          conversationId: conversation.id,
+          unreadCount: 0,
+        });
+      }
+
+      res.json({
+        success: true,
+        data: { conversationId: conversation.id, markedRead: result.count },
+      });
     } catch (err) {
       next(err);
     }

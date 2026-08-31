@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   contactUpsert: vi.fn(),
   contactUpdate: vi.fn(),
   integrationUpdate: vi.fn(),
+  integrationUpdateMany: vi.fn(),
   integrationFindFirst: vi.fn(),
   vaultFindFirst: vi.fn(),
   dispatchFlowTriggers: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock("@nexaflow/db", () => ({
     contact: { upsert: mocks.contactUpsert, update: mocks.contactUpdate },
     integration: {
       update: mocks.integrationUpdate,
+      updateMany: mocks.integrationUpdateMany,
       findFirst: mocks.integrationFindFirst,
     },
     secretVaultEntry: { findFirst: mocks.vaultFindFirst },
@@ -32,8 +34,10 @@ vi.mock("../lib/tokenCrypto", () => ({ decryptToken: mocks.decryptToken }));
 import {
   verifyBase64Hmac,
   handleShopifyEvent,
+  handleShiprocketTrackingEvent,
   handleWooEvent,
   resolveIntegrationForEvent,
+  verifyWebhookToken,
 } from "./integrationEvents.service";
 
 beforeEach(() => {
@@ -41,6 +45,7 @@ beforeEach(() => {
   mocks.contactUpsert.mockResolvedValue({ id: "c-1", tags: [] });
   mocks.contactUpdate.mockResolvedValue({});
   mocks.integrationUpdate.mockResolvedValue({});
+  mocks.integrationUpdateMany.mockResolvedValue({ count: 1 });
   mocks.dispatchFlowTriggers.mockResolvedValue(undefined);
 });
 
@@ -69,6 +74,18 @@ describe("verifyBase64Hmac", () => {
     expect(
       verifyBase64Hmac({ rawBody: body, signatureHeader: undefined, secret }),
     ).toBe(false);
+  });
+});
+
+describe("verifyWebhookToken", () => {
+  it("accepts only the exact Shiprocket x-api-key value", () => {
+    expect(verifyWebhookToken({ tokenHeader: "track-secret", secret: "track-secret" })).toBe(
+      true,
+    );
+    expect(verifyWebhookToken({ tokenHeader: "track-secrex", secret: "track-secret" })).toBe(
+      false,
+    );
+    expect(verifyWebhookToken({ tokenHeader: undefined, secret: "track-secret" })).toBe(false);
   });
 });
 
@@ -173,6 +190,77 @@ describe("handleWooEvent", () => {
       payload: {},
     });
     expect(result.outcome).toBe("skipped_unhandled_topic");
+  });
+});
+
+describe("handleShiprocketTrackingEvent", () => {
+  const base = { tenantId: "t1", integrationId: "int-sr" };
+
+  it("stores a normalized latest tracking event on the tenant connection", async () => {
+    mocks.integrationFindFirst.mockResolvedValue({
+      config: { channelName: "Primary" },
+    });
+    const result = await handleShiprocketTrackingEvent({
+      ...base,
+      payload: {
+        awb: "19041424751540",
+        courier_name: "Delhivery Surface",
+        current_status: "IN TRANSIT",
+        shipment_status: "IN TRANSIT",
+        order_id: "1373900_150876814",
+        sr_order_id: 348456385,
+        current_timestamp: "23 05 2023 11:43:52",
+      },
+    });
+
+    expect(result).toEqual({
+      outcome: "processed_tracking",
+      awb: "19041424751540",
+      orderId: "1373900_150876814",
+      shipmentStatus: "IN TRANSIT",
+    });
+    expect(mocks.integrationUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "int-sr",
+          tenantId: "t1",
+          provider: "SHIPROCKET",
+        }),
+        data: expect.objectContaining({
+          config: expect.objectContaining({
+            channelName: "Primary",
+            lastTrackingEvent: expect.objectContaining({
+              awb: "19041424751540",
+              shipmentStatus: "IN TRANSIT",
+            }),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("rejects incomplete payloads without touching the database", async () => {
+    const result = await handleShiprocketTrackingEvent({
+      ...base,
+      payload: { awb: "19041424751540" },
+    });
+    expect(result.outcome).toBe("skipped_invalid_payload");
+    expect(mocks.integrationFindFirst).not.toHaveBeenCalled();
+    expect(mocks.integrationUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps inactive or cross-tenant integrations untouched", async () => {
+    mocks.integrationFindFirst.mockResolvedValue(null);
+    const result = await handleShiprocketTrackingEvent({
+      ...base,
+      payload: {
+        awb: "19041424751540",
+        order_id: "order-1",
+        shipment_status: "DELIVERED",
+      },
+    });
+    expect(result.outcome).toBe("skipped_integration_inactive");
+    expect(mocks.integrationUpdateMany).not.toHaveBeenCalled();
   });
 });
 

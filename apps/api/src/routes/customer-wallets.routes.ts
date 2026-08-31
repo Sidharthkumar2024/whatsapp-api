@@ -14,7 +14,12 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { ApiError, ErrorCodes, Permissions, WalletType } from "@nexaflow/shared";
+import {
+  ApiError,
+  ErrorCodes,
+  Permissions,
+  WalletType,
+} from "@nexaflow/shared";
 import {
   requireAuth,
   requireTenantScope,
@@ -25,6 +30,7 @@ import {
   initiateRazorpayRecharge,
   initiateStripeRecharge,
 } from "../services/paymentOrder.service";
+import { quoteCustomerCoupon } from "../services/partnerCoupon.service";
 import {
   createRechargeRequest,
   listRechargeRequests,
@@ -85,7 +91,37 @@ const rechargeSchema = z.object({
   idempotencyKey: z.string().min(8).max(80),
   gateway: z.enum(["RAZORPAY", "STRIPE"]).default("RAZORPAY"),
   walletType: z.nativeEnum(WalletType).default(WalletType.WHATSAPP_USAGE),
+  couponCode: z.string().trim().min(3).max(32).optional(),
 });
+
+const couponQuoteSchema = z.object({
+  code: z.string().trim().min(3).max(32),
+  amount: z.number().int().positive(),
+  currency: z
+    .string()
+    .trim()
+    .length(3)
+    .regex(/^[A-Z]{3}$/i, "Currency must be a 3-letter ISO code"),
+});
+
+router.post(
+  "/coupon-quote",
+  requirePermission(Permissions.WALLET_VIEW),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = couponQuoteSchema.parse(req.body);
+      const quote = await quoteCustomerCoupon({
+        customerTenantId: req.tenantId!,
+        code: body.code,
+        amountInMinor: body.amount,
+        currency: body.currency,
+      });
+      res.json({ success: true, data: quote });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 router.get(
   "/",
@@ -102,8 +138,9 @@ router.get(
         data: {
           wallets,
           primaryWallet:
-            wallets.find((wallet) => wallet.type === WalletType.WHATSAPP_USAGE) ??
-            wallets[0],
+            wallets.find(
+              (wallet) => wallet.type === WalletType.WHATSAPP_USAGE,
+            ) ?? wallets[0],
           aiWallet:
             wallets.find((wallet) => wallet.type === WalletType.AI_CREDIT) ??
             null,
@@ -134,6 +171,7 @@ router.post(
               currency: body.currency,
               idempotencyKey: body.idempotencyKey,
               createdByUserId: req.userId,
+              couponCode: body.couponCode,
             })
           : await initiateRazorpayRecharge({
               tenantId: req.tenantId!,
@@ -142,6 +180,7 @@ router.post(
               currency: body.currency,
               idempotencyKey: body.idempotencyKey,
               createdByUserId: req.userId,
+              couponCode: body.couponCode,
             });
 
       // Only audit fresh orders — replays would spam the audit log.
@@ -155,6 +194,11 @@ router.post(
           newValues: {
             gateway: result.paymentOrder.gateway,
             amount: result.paymentOrder.amount,
+            walletCreditAmount:
+              result.paymentOrder.walletCreditAmount ??
+              result.paymentOrder.amount,
+            discountAmount: result.paymentOrder.discountAmount,
+            couponCode: result.paymentOrder.couponCode,
             currency: result.paymentOrder.currency,
             gatewayOrderId: result.paymentOrder.gatewayOrderId,
           },
@@ -168,6 +212,15 @@ router.post(
           orderId: result.paymentOrder.id,
           status: result.paymentOrder.status,
           replayed: result.replayed,
+          checkout: {
+            walletCreditAmount:
+              result.paymentOrder.walletCreditAmount ??
+              result.paymentOrder.amount,
+            discountAmount: result.paymentOrder.discountAmount,
+            payableAmount: result.paymentOrder.amount,
+            couponCode: result.paymentOrder.couponCode,
+            currency: result.paymentOrder.currency,
+          },
           init: result.init,
         },
       });

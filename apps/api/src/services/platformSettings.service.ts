@@ -1,4 +1,5 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken, decryptTokenIfNeeded } from "../lib/tokenCrypto";
 
 // =====================================================================
@@ -320,4 +321,209 @@ export async function getMetaWebhookVerifyToken(): Promise<string | null> {
     process.env.WHATSAPP_WEBHOOK_TOKEN ||
     null
   );
+}
+
+// --- SuperAdmin WhatsApp API control plane -------------------------------
+
+const META_GRAPH_BASE =
+  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
+const TOKEN_WARNING_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
+export interface WhatsAppApiOverview {
+  readiness: {
+    status: "READY" | "ACTION_REQUIRED";
+    missing: string[];
+    appIdConfigured: boolean;
+    appSecretConfigured: boolean;
+    embeddedSignupConfigured: boolean;
+    webhookVerifyTokenConfigured: boolean;
+    webhookHttpsReady: boolean;
+  };
+  endpoints: {
+    graphApiBase: string;
+    webhookCallbackUrl: string;
+    customerSetupUrl: string;
+  };
+  permissions: Array<{
+    key: string;
+    required: boolean;
+    purpose: string;
+  }>;
+  workspaces: {
+    total: number;
+    connected: number;
+    pending: number;
+    needsAttention: number;
+    tokenExpiring: number;
+    qualityAtRisk: number;
+  };
+  routing: {
+    configured: number;
+    active: number;
+    openIncidents: number;
+  };
+}
+
+/**
+ * Redacted platform-wide WhatsApp readiness for the SuperAdmin dashboard.
+ * No access token, app secret, provider config, or tenant credential leaves
+ * this service. All counts are platform-level by design and the route is
+ * restricted to SUPER_ADMIN.
+ */
+export async function getWhatsAppApiOverview(): Promise<WhatsAppApiOverview> {
+  const [settings, credentials, verifyToken] = await Promise.all([
+    getPlatformSettingsView(),
+    getMetaAppCredentials(),
+    getMetaWebhookVerifyToken(),
+  ]);
+  const customerWhere = {
+    type: { in: ["DIRECT", "BUSINESS"] },
+    status: { not: "DELETED" },
+  } satisfies Prisma.TenantWhereInput;
+  const tokenWarningHorizon = new Date(Date.now() + TOKEN_WARNING_WINDOW_MS);
+  const [
+    total,
+    connected,
+    needsAttention,
+    tokenExpiring,
+    qualityAtRisk,
+    routesConfigured,
+    activeRoutes,
+    openIncidents,
+  ] = await Promise.all([
+    prisma.tenant.count({ where: customerWhere }),
+    prisma.tenant.count({
+      where: {
+        ...customerWhere,
+        wabaId: { not: null },
+        wabaPhoneNumber: { not: null },
+        wabaAccessToken: { not: null },
+      },
+    }),
+    prisma.tenant.count({
+      where: {
+        ...customerWhere,
+        OR: [
+          { wabaLastSyncError: { not: null } },
+          { wabaAccountStatus: { in: ["BANNED", "DISABLED", "RESTRICTED"] } },
+        ],
+      },
+    }),
+    prisma.tenant.count({
+      where: {
+        ...customerWhere,
+        wabaTokenExpiresAt: { not: null, lte: tokenWarningHorizon },
+      },
+    }),
+    prisma.tenant.count({
+      where: {
+        ...customerWhere,
+        wabaQualityRating: { in: ["YELLOW", "RED"] },
+      },
+    }),
+    prisma.providerRoute.count(),
+    prisma.providerRoute.count({ where: { isActive: true } }),
+    prisma.providerIncident.count({
+      where: { status: { in: ["OPEN", "ACKNOWLEDGED", "RECOVERING"] } },
+    }),
+  ]);
+
+  const webhookCallbackUrl = `${settings.effective.apiUrl.replace(/\/+$/, "")}/webhooks/whatsapp`;
+  const customerSetupUrl = `${settings.effective.webUrl.replace(/\/+$/, "")}/whatsapp-settings`;
+  const webhookHttpsReady =
+    webhookCallbackUrl.startsWith("https://") ||
+    /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(webhookCallbackUrl);
+  const missing: string[] = [];
+  if (!credentials.appId) missing.push("Meta App ID");
+  if (!credentials.appSecret) missing.push("Meta App Secret");
+  if (!credentials.configId) missing.push("Embedded Signup configuration ID");
+  if (!verifyToken) missing.push("Webhook verify token");
+  if (!webhookHttpsReady) missing.push("Public HTTPS webhook URL");
+
+  return {
+    readiness: {
+      status: missing.length === 0 ? "READY" : "ACTION_REQUIRED",
+      missing,
+      appIdConfigured: Boolean(credentials.appId),
+      appSecretConfigured: Boolean(credentials.appSecret),
+      embeddedSignupConfigured: Boolean(credentials.configId),
+      webhookVerifyTokenConfigured: Boolean(verifyToken),
+      webhookHttpsReady,
+    },
+    endpoints: {
+      graphApiBase: META_GRAPH_BASE,
+      webhookCallbackUrl,
+      customerSetupUrl,
+    },
+    permissions: [
+      {
+        key: "whatsapp_business_management",
+        required: true,
+        purpose: "WABA, phone-number, template, quality, and account management",
+      },
+      {
+        key: "whatsapp_business_messaging",
+        required: true,
+        purpose: "Send messages and receive message/status webhooks",
+      },
+      {
+        key: "business_management",
+        required: false,
+        purpose: "Only when the SaaS manages customer business portfolios",
+      },
+    ],
+    workspaces: {
+      total,
+      connected,
+      pending: Math.max(0, total - connected),
+      needsAttention,
+      tokenExpiring,
+      qualityAtRisk,
+    },
+    routing: {
+      configured: routesConfigured,
+      active: activeRoutes,
+      openIncidents,
+    },
+  };
+}
+
+interface MetaAppGraphResponse {
+  id?: string;
+  name?: string;
+  error?: { message?: string };
+}
+
+/** Validate the saved app id/secret without returning either credential. */
+export async function testMetaWhatsAppApp(
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ connected: true; appId: string; appName: string | null; graphApiBase: string }> {
+  const { appId, appSecret } = await getMetaAppCredentials();
+  if (!appId || !appSecret) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Save the Meta App ID and App Secret before testing the WhatsApp app.",
+    );
+  }
+  const response = await fetchImpl(
+    `${META_GRAPH_BASE}/${encodeURIComponent(appId)}?fields=id,name`,
+    {
+      headers: { Authorization: `Bearer ${appId}|${appSecret}` },
+    },
+  );
+  const data = (await response.json().catch(() => ({}))) as MetaAppGraphResponse;
+  if (!response.ok || !data.id) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      data.error?.message ?? `Meta Graph API returned HTTP ${response.status}.`,
+    );
+  }
+  return {
+    connected: true,
+    appId: data.id,
+    appName: data.name ?? null,
+    graphApiBase: META_GRAPH_BASE,
+  };
 }

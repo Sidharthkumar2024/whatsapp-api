@@ -18,8 +18,12 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
   const roles = opts.roles;
   const rolesKey = roles?.join(",");
   const [user, setUser] = useState<AuthUserPublic | null>(null);
-  const [features, setFeatures] = useState<Record<string, boolean> | null>(null);
-  const [products, setProducts] = useState<Record<string, boolean> | null>(null);
+  const [features, setFeatures] = useState<Record<string, boolean> | null>(
+    null,
+  );
+  const [products, setProducts] = useState<Record<string, boolean> | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -41,7 +45,7 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
       }
       if (roles && !roles.includes(me.user.role as RoleName)) {
         setLoading(false);
-        router.replace(roleHome(me.user.role));
+        router.replace(roleHome(me.user.role, me.user.partnerRole));
         return;
       }
       setUser(me.user);
@@ -63,12 +67,17 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
   };
 }
 
-export function roleHome(role: UserRole): string {
+export function roleHome(
+  role: UserRole,
+  partnerRole?: "OWNER" | "ADMIN" | "STAFF" | null,
+): string {
   switch (role) {
     case "SUPER_ADMIN":
       return "/dashboard";
     case "WHITE_LABEL_ADMIN":
-      return "/partner/dashboard";
+      return partnerRole === "STAFF"
+        ? "/partner/tickets"
+        : "/partner/dashboard";
     case "BUSINESS_ADMIN":
     case "TEAM_LEAD":
       return "/dashboard";

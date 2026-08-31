@@ -23,6 +23,7 @@ const DEFAULTS: MenuItem[] = [
   { key: "Dashboard", label: "Dashboard", icon: "📊", enabled: true, category: "Core" },
   { key: "Customers", label: "Customers", icon: "👥", enabled: true, category: "Core" },
   { key: "Wallet", label: "Wallet & Recharge", icon: "💳", enabled: true, category: "Core" },
+  { key: "Coupons", label: "Coupons", icon: "🏷️", enabled: true, category: "Growth" },
   { key: "Whitelabel", label: "White-label Setup", icon: "🏷️", enabled: true, category: "Settings" },
   { key: "Theme", label: "Theme Builder", icon: "🎨", enabled: true, category: "Settings" },
   { key: "Menu", label: "UI/Menu Manager", icon: "⚙️", enabled: true, category: "Settings" },

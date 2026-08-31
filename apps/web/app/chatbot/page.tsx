@@ -4,8 +4,9 @@
 // Flow Builder (advanced visual editor at /flows over the same bots) and from
 // WhatsApp Forms (Meta native interactive forms at /whatsapp-forms).
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { Bot as BotIcon, Download, Plus, Search, Sparkles } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -38,6 +39,25 @@ export default function ChatbotPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...EMPTY });
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+
+  const visibleBots = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const from = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : null;
+    const to = toDate ? new Date(`${toDate}T23:59:59.999`).getTime() : null;
+    return bots.filter((bot) => {
+      const updated = new Date(bot.updatedAt).getTime();
+      if (from !== null && updated < from) return false;
+      if (to !== null && updated > to) return false;
+      if (!needle) return true;
+      return [bot.name, bot.trigger, bot.replyPreview ?? "", ...bot.triggerKeywords]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle);
+    });
+  }, [bots, fromDate, query, toDate]);
 
   async function refresh() {
     try {
@@ -120,14 +140,40 @@ export default function ChatbotPage() {
     }
   }
 
+  function exportBots() {
+    const header = ["Name", "Trigger", "Keywords", "State", "Active", "Updated"];
+    const rows = visibleBots.map((bot) => [
+      bot.name,
+      bot.trigger,
+      bot.triggerKeywords.join(" | "),
+      bot.isPublished ? "Published" : "Draft",
+      bot.isActive ? "Active" : "Inactive",
+      bot.updatedAt,
+    ]);
+    const csv = [header, ...rows]
+      .map((row) =>
+        row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(","),
+      )
+      .join("\n");
+    const href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.download = "nexaflow-chatbots.csv";
+    anchor.click();
+    URL.revokeObjectURL(href);
+  }
+
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-4 flex items-start justify-between">
+      <header className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-950">Chatbot</h1>
-          <p className="max-w-2xl text-sm text-slate-500">
+          <div className="nx-mono mb-2 flex items-center gap-2 text-[9px] font-semibold text-[#5c52d6]">
+            <Sparkles className="h-3.5 w-3.5" /> WhatsApp automation
+          </div>
+          <h1 className="nx-display text-3xl text-[#17171f]">Chatbots</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-[#6c6c78]">
             Simple keyword auto-replies — when an inbound message matches a keyword, the bot replies
             instantly. Toggle AI intent to also answer free-form questions.
           </p>
@@ -135,14 +181,14 @@ export default function ChatbotPage() {
         {!editorOpen && (
           <button
             onClick={openCreate}
-            className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            className="nx-button nx-button-primary shrink-0"
           >
-            New keyword bot
+            <Plus className="h-4 w-4" /> Create chatbot
           </button>
         )}
       </header>
 
-      <div className="mb-6 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
+      <div className="mb-5 rounded-xl border border-[#d8d5ff] bg-[#f6f5ff] p-3 text-xs text-[#68657d]">
         Need a multi-step branching bot? Use the{" "}
         <Link href="/flows" className="font-medium text-slate-700 underline">
           Flow Builder
@@ -154,12 +200,45 @@ export default function ChatbotPage() {
         .
       </div>
 
+      <div className="mb-4 flex flex-col gap-3 rounded-[16px] border border-[#e4e4eb] bg-white p-3 xl:flex-row xl:items-end xl:justify-between">
+        <div className="grid flex-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]">
+        <label className="relative block w-full">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9696a3]" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search chatbot, trigger or reply…"
+            className="nx-input h-10 pl-9"
+          />
+        </label>
+          <label className="text-[10px] font-semibold uppercase tracking-wide text-[#777783]">
+            From
+            <input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} className="nx-input mt-1 h-10 text-xs normal-case tracking-normal" />
+          </label>
+          <label className="text-[10px] font-semibold uppercase tracking-wide text-[#777783]">
+            To
+            <input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} className="nx-input mt-1 h-10 text-xs normal-case tracking-normal" />
+          </label>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="mr-auto text-xs font-semibold text-[#777783] sm:mr-2">
+            {visibleBots.length} result{visibleBots.length === 1 ? "" : "s"}
+          </span>
+          <Link href="/settings/custom-attributes" className="nx-button nx-button-secondary">
+            Form fields
+          </Link>
+          <button type="button" onClick={exportBots} className="nx-button nx-button-secondary">
+            <Download className="h-4 w-4" /> Export
+          </button>
+        </div>
+      </div>
+
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
 
       {editorOpen && (
-        <div className="mb-6 rounded-lg border border-slate-200 bg-white p-5">
+        <div className="mb-6 rounded-[18px] border border-[#d8d5ff] bg-white p-5 shadow-[0_14px_42px_rgba(31,29,73,.08)]">
           <h2 className="mb-3 font-medium text-slate-900">
             {editingId ? "Edit keyword bot" : "New keyword bot"}
           </h2>
@@ -214,81 +293,86 @@ export default function ChatbotPage() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {bots.map((b) => (
-          <div key={b.id} className="rounded-lg border border-slate-200 bg-white p-4">
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="font-medium text-slate-900">{b.name}</h3>
-              <div className="flex shrink-0 gap-1">
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                    b.isPublished ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-500"
-                  }`}
-                >
-                  {b.isPublished ? "Published" : "Draft"}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                    b.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
-                  }`}
-                >
-                  {b.isActive ? "On" : "Off"}
-                </span>
-              </div>
-            </div>
-            {b.replyPreview && (
-              <p className="mt-1 line-clamp-2 text-sm text-slate-500">“{b.replyPreview}”</p>
-            )}
-            <div className="mt-3 flex flex-wrap gap-1">
-              {b.triggerKeywords.length === 0 ? (
-                <span className="text-xs text-slate-400">Any message</span>
-              ) : (
-                b.triggerKeywords.map((k) => (
-                  <span key={k} className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-                    {k}
+      <div className="nx-table-shell overflow-x-auto">
+        <table className="w-full min-w-[860px] text-left text-sm">
+          <thead className="border-b border-[#e8e8ee] bg-[#fbfbfd] text-[10px] font-semibold uppercase tracking-[.08em] text-[#777783]">
+            <tr>
+              <th className="px-5 py-4">Bot name</th>
+              <th className="px-4 py-4">Triggers</th>
+              <th className="px-4 py-4">Nodes</th>
+              <th className="px-4 py-4">State</th>
+              <th className="px-4 py-4">Active</th>
+              <th className="px-5 py-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#eeeef3]">
+            {visibleBots.map((bot) => (
+              <tr key={bot.id} className="hover:bg-[#fbfbfd]">
+                <td className="px-5 py-4">
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#eeedff] text-[#5147c3]">
+                      <BotIcon className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="font-bold text-[#17171f]">{bot.name}</div>
+                      <div className="mt-1 max-w-xs truncate text-xs text-[#777783]">
+                        {bot.replyPreview || "No reply preview"}
+                      </div>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-4 py-4">
+                  <div className="flex max-w-[220px] flex-wrap gap-1">
+                    {bot.triggerKeywords.length ? (
+                      bot.triggerKeywords.slice(0, 3).map((keyword) => (
+                        <span key={keyword} className="rounded-md bg-[#f1f1f5] px-2 py-1 text-[11px] font-medium text-[#5f5f6b]">
+                          {keyword}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-xs text-[#9696a3]">Any message</span>
+                    )}
+                    {bot.aiIntentEnabled && (
+                      <span className="rounded-md bg-[#eeedff] px-2 py-1 text-[11px] font-medium text-[#5147c3]">AI intent</span>
+                    )}
+                  </div>
+                </td>
+                <td className="px-4 py-4 font-semibold text-[#555560]">{bot.nodeCount}</td>
+                <td className="px-4 py-4">
+                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${bot.isPublished ? "bg-[#eeedff] text-[#5147c3]" : "bg-[#f1f1f5] text-[#777783]"}`}>
+                    {bot.isPublished ? "Published" : "Draft"}
                   </span>
-                ))
-              )}
-              {b.aiIntentEnabled && (
-                <span className="rounded bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700">AI intent</span>
-              )}
-              {!b.isSimple && (
-                <span className="rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
-                  Edited in builder
-                </span>
-              )}
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-2 text-xs">
-              <button
-                onClick={() => patchBot(b.id, { isPublished: !b.isPublished })}
-                className="font-medium text-indigo-600 hover:underline"
-              >
-                {b.isPublished ? "Unpublish" : "Publish"}
-              </button>
-              <button
-                onClick={() => patchBot(b.id, { isActive: !b.isActive })}
-                className="text-slate-600 hover:underline"
-              >
-                {b.isActive ? "Turn off" : "Turn on"}
-              </button>
-              {b.isSimple ? (
-                <button onClick={() => openEdit(b)} className="text-slate-600 hover:underline">
-                  Edit
-                </button>
-              ) : (
-                <Link href={`/flows/${b.id}/edit`} className="text-slate-600 hover:underline">
-                  Open in builder
-                </Link>
-              )}
-              <button onClick={() => remove(b.id)} className="text-red-600 hover:underline">
-                Delete
-              </button>
-            </div>
-          </div>
-        ))}
-        {bots.length === 0 && !editorOpen && (
-          <div className="col-span-full rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
-            No chatbots yet. Create a keyword auto-reply to get started.
+                </td>
+                <td className="px-4 py-4">
+                  <button
+                    type="button"
+                    aria-label={bot.isActive ? `Turn off ${bot.name}` : `Turn on ${bot.name}`}
+                    onClick={() => patchBot(bot.id, { isActive: !bot.isActive })}
+                    className={`relative h-6 w-11 rounded-full transition ${bot.isActive ? "bg-[#159669]" : "bg-[#d8d8e1]"}`}
+                  >
+                    <span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow-sm transition ${bot.isActive ? "left-6" : "left-1"}`} />
+                  </button>
+                </td>
+                <td className="px-5 py-4">
+                  <div className="flex items-center justify-end gap-3 text-xs font-semibold">
+                    <button onClick={() => patchBot(bot.id, { isPublished: !bot.isPublished })} className="text-[#5147c3] hover:underline">
+                      {bot.isPublished ? "Unpublish" : "Publish"}
+                    </button>
+                    {bot.isSimple ? (
+                      <button onClick={() => openEdit(bot)} className="text-[#555560] hover:underline">Edit</button>
+                    ) : (
+                      <Link href={`/flows/${bot.id}/edit`} className="text-[#555560] hover:underline">Builder</Link>
+                    )}
+                    <button onClick={() => remove(bot.id)} className="text-red-600 hover:underline">Delete</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {visibleBots.length === 0 && !editorOpen && (
+          <div className="border-t border-dashed border-[#e4e4eb] p-10 text-center text-sm text-[#9696a3]">
+            {bots.length === 0 ? "No chatbots yet. Create a keyword auto-reply to get started." : "No chatbot matches this search."}
           </div>
         )}
       </div>

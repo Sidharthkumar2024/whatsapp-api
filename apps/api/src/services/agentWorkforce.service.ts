@@ -62,6 +62,18 @@ export interface AgentWorkforceMember {
   eligibility: WorkforceEligibility;
 }
 
+export interface AgentDirectoryMember {
+  id: string;
+  name: string;
+  email: string;
+  role: "AGENT" | "TEAM_LEAD";
+  assignedTeam: { id: string; name: string } | null;
+  availability: AgentAvailability;
+  liveOnline: boolean;
+  eligibleForRouting: boolean;
+  openConversationCount: number;
+}
+
 export interface UpdateAgentWorkforceInput {
   availability?: AgentAvailability;
   acceptsNewAssignments?: boolean;
@@ -415,6 +427,31 @@ export async function listAgentWorkforce(tenantId: string) {
       openConversationCount: counts.get(user.id) ?? 0,
     }),
   );
+}
+
+/** Read-only mobile directory DTO; excludes shifts, leave reasons and capacity configuration. */
+export function toAgentDirectoryMember(
+  member: AgentWorkforceMember,
+): AgentDirectoryMember {
+  return {
+    id: member.id,
+    name: member.name,
+    email: member.email,
+    role: member.role,
+    assignedTeam: member.assignedTeam,
+    availability: member.config.availability,
+    liveOnline: member.liveOnline,
+    eligibleForRouting: member.eligibility.eligible,
+    openConversationCount: member.openConversationCount,
+  };
+}
+
+export async function listAgentDirectory(
+  tenantId: string,
+): Promise<AgentDirectoryMember[]> {
+  return (await listAgentWorkforce(tenantId))
+    .filter((member) => member.status === "ACTIVE")
+    .map(toAgentDirectoryMember);
 }
 
 async function requireWorkforceUser(tenantId: string, userId: string) {

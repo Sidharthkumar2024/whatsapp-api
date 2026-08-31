@@ -46,6 +46,7 @@ const CONTENT_TYPES: Record<string, string> = {
   "3gp": "video/3gpp",
   aac: "audio/aac",
   mp3: "audio/mpeg",
+  m4a: "audio/mp4",
   ogg: "audio/ogg",
   amr: "audio/amr",
   pdf: "application/pdf",

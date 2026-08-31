@@ -11,7 +11,8 @@
 
 import { useEffect } from "react";
 import { io, Socket } from "socket.io-client";
-import { API_BASE, tokenStore } from "./api";
+import { API_BASE, refreshAccessToken, tokenStore } from "./api";
+import { isSocketAuthFailure } from "./socketAuth";
 
 export type RealtimeEvent =
   | "message:received"
@@ -45,9 +46,25 @@ async function connect(): Promise<Socket | null> {
       withCredentials: false,
     });
 
+    let authRefreshAttempted = false;
+    s.on("connect", () => {
+      authRefreshAttempted = false;
+    });
     s.on("connect_error", (err) => {
       // Don't log the token; just the reason.
       console.warn("[socket] connect_error:", err.message);
+      if (!isSocketAuthFailure(err.message) || authRefreshAttempted) return;
+      authRefreshAttempted = true;
+      void refreshAccessToken().then((next) => {
+        if (!next) {
+          s.disconnect();
+          return;
+        }
+        s.auth = { token: next.accessToken };
+        // `connect` is safe while the manager is already retrying; the updated
+        // auth payload is used on the next handshake either way.
+        s.connect();
+      });
     });
 
     socket = s;

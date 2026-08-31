@@ -5,6 +5,7 @@ import {
   SecretScope,
 } from "@nexaflow/db";
 import { resolveSecretValue } from "./secretVault.service";
+import { getConnectorCredential } from "./integrationCredential.service";
 
 // =====================================================================
 // Native CRM contact sync (T-039). Pushes NexaFlow contacts into a
@@ -196,7 +197,7 @@ export async function syncAllContactsToCrm(
 ): Promise<{ total: number; synced: number; failed: number }> {
   const integ = await prisma.integration.findFirst({
     where: { id: integrationId, tenantId },
-    select: { id: true, provider: true, secretId: true, config: true, status: true },
+    select: { id: true, provider: true, secretId: true, config: true, status: true, authMethod: true },
   });
   if (!integ || !isCrmProvider(integ.provider)) {
     return { total: 0, synced: 0, failed: 0 };
@@ -212,8 +213,15 @@ export async function syncAllContactsToCrm(
   let synced = 0;
   let failed = 0;
   let lastError: string | undefined;
+  const oauthToken = integ.authMethod === "OAUTH"
+    ? (await getConnectorCredential(tenantId, integrationId)).token
+    : null;
   for (const c of contacts) {
-    const r = await pushOne(tenantId, integ, c);
+    const r = oauthToken
+      ? integ.provider === IntegrationProvider.HUBSPOT
+        ? await pushToHubspot(oauthToken, c)
+        : await pushToZoho(zohoApiDomain(integ.config), oauthToken, c)
+      : await pushOne(tenantId, integ, c);
     if (r.ok) synced += 1;
     else {
       failed += 1;
@@ -229,4 +237,141 @@ export async function syncAllContactsToCrm(
     },
   });
   return { total: contacts.length, synced, failed };
+}
+
+interface RemoteContact {
+  remoteId: string;
+  name: string;
+  phoneNumber: string;
+  email: string | null;
+  remoteUpdatedAt: Date | null;
+}
+
+function normalizedRemotePhone(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const digits = value.replace(/[^\d+]/g, "").replace(/^\+/, "");
+  return /^[1-9]\d{6,14}$/.test(digits) ? `+${digits}` : null;
+}
+
+async function fetchHubspotContacts(token: string): Promise<RemoteContact[]> {
+  const properties = "firstname,lastname,phone,email,lastmodifieddate";
+  const response = await fetch(`${HUBSPOT_BASE}/crm/v3/objects/contacts?limit=100&properties=${properties}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = await response.json().catch(() => ({})) as {
+    results?: Array<{ id?: string; properties?: Record<string, string | null> }>;
+    message?: string;
+  };
+  if (!response.ok) throw new Error(`HubSpot ${response.status}: ${body.message ?? "contact pull failed"}`);
+  return (body.results ?? []).flatMap((item) => {
+    const properties = item.properties ?? {};
+    const phoneNumber = normalizedRemotePhone(properties.phone);
+    if (!item.id || !phoneNumber) return [];
+    const name = [properties.firstname, properties.lastname].filter(Boolean).join(" ").trim();
+    const modified = properties.lastmodifieddate ? new Date(properties.lastmodifieddate) : null;
+    return [{
+      remoteId: item.id,
+      name: name || phoneNumber,
+      phoneNumber,
+      email: properties.email || null,
+      remoteUpdatedAt: modified && !Number.isNaN(modified.getTime()) ? modified : null,
+    }];
+  });
+}
+
+async function fetchZohoContacts(
+  apiDomain: string,
+  token: string,
+): Promise<RemoteContact[]> {
+  const fields = "id,First_Name,Last_Name,Phone,Email,Modified_Time";
+  const response = await fetch(`${apiDomain.replace(/\/$/, "")}/crm/v2/Contacts?per_page=200&fields=${fields}`, {
+    headers: { Authorization: `Zoho-oauthtoken ${token}` },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = await response.json().catch(() => ({})) as {
+    data?: Array<Record<string, unknown>>;
+    message?: string;
+  };
+  if (!response.ok) throw new Error(`Zoho ${response.status}: ${body.message ?? "contact pull failed"}`);
+  return (body.data ?? []).flatMap((item) => {
+    const remoteId = typeof item.id === "string" ? item.id : "";
+    const phoneNumber = normalizedRemotePhone(item.Phone);
+    if (!remoteId || !phoneNumber) return [];
+    const name = [item.First_Name, item.Last_Name].filter((value) => typeof value === "string" && value).join(" ").trim();
+    const modified = typeof item.Modified_Time === "string" ? new Date(item.Modified_Time) : null;
+    return [{
+      remoteId,
+      name: name || phoneNumber,
+      phoneNumber,
+      email: typeof item.Email === "string" ? item.Email : null,
+      remoteUpdatedAt: modified && !Number.isNaN(modified.getTime()) ? modified : null,
+    }];
+  });
+}
+
+export async function pullContactsFromCrm(
+  tenantId: string,
+  integrationId: string,
+): Promise<{ total: number; created: number; updated: number; skipped: number }> {
+  const integration = await prisma.integration.findFirst({
+    where: { id: integrationId, tenantId, provider: { in: CRM_PROVIDERS } },
+    select: { id: true, provider: true, config: true },
+  });
+  if (!integration) throw new Error("CRM integration not found.");
+  const credential = await getConnectorCredential(tenantId, integrationId);
+  const remote = integration.provider === IntegrationProvider.HUBSPOT
+    ? await fetchHubspotContacts(credential.token)
+    : await fetchZohoContacts(zohoApiDomain(integration.config), credential.token);
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  for (const item of remote) {
+    const existing = await prisma.contact.findUnique({
+      where: { tenantId_phoneNumber: { tenantId, phoneNumber: item.phoneNumber } },
+      select: { id: true },
+    });
+    const contact = existing
+      ? await prisma.contact.update({
+          where: { id: existing.id },
+          data: { name: item.name, ...(item.email ? { email: item.email } : {}) },
+          select: { id: true },
+        })
+      : await prisma.contact.create({
+          data: {
+            tenantId,
+            phoneNumber: item.phoneNumber,
+            name: item.name,
+            email: item.email,
+            tags: [],
+            source: integration.provider,
+          },
+          select: { id: true },
+        });
+    if (existing) updated += 1;
+    else created += 1;
+    try {
+      await prisma.integrationObjectLink.upsert({
+        where: {
+          integrationId_objectType_remoteId: {
+            integrationId,
+            objectType: "CONTACT",
+            remoteId: item.remoteId,
+          },
+        },
+        create: {
+          tenantId,
+          integrationId,
+          objectType: "CONTACT",
+          localId: contact.id,
+          remoteId: item.remoteId,
+          remoteUpdatedAt: item.remoteUpdatedAt,
+        },
+        update: { localId: contact.id, remoteUpdatedAt: item.remoteUpdatedAt },
+      });
+    } catch {
+      skipped += 1;
+    }
+  }
+  return { total: remote.length, created, updated, skipped };
 }

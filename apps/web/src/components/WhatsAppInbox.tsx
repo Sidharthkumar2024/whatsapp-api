@@ -2,10 +2,29 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
-import { api, uploadInboxMedia } from "../lib/api";
+import { api, uploadInboxMedia, API_BASE } from "../lib/api";
 import { resolveSendKind, previewText } from "../lib/inboxFormat";
 import { useInbox } from "../hooks/useInbox";
 import { FollowUpComposer } from "./FollowUpComposer";
+import {
+  ArrowLeft,
+  CalendarClock,
+  ClipboardList,
+  FileText,
+  Info,
+  MapPin,
+  MessageCircle,
+  Moon,
+  Paperclip,
+  Reply,
+  Search,
+  Send,
+  Smile,
+  SmilePlus,
+  Sparkles,
+  Sun,
+  X,
+} from "lucide-react";
 
 // WhatsApp-styled two-pane inbox: conversation list (left) + message thread
 // with chat bubbles (right), in both light and dark themes. Reuses the
@@ -73,7 +92,12 @@ function linkify(text: string) {
     const url = trailing ? part.slice(0, part.length - trailing.length) : part;
     return (
       <span key={i}>
-        <a href={url} target="_blank" rel="noreferrer" className="break-all underline">
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="break-all underline"
+        >
           {url}
         </a>
         {trailing}
@@ -84,11 +108,46 @@ function linkify(text: string) {
 
 // A small, dependency-free set of common emojis for the composer picker.
 const EMOJIS = [
-  "😀", "😂", "🙂", "😍", "😊", "😉", "😎", "🤔",
-  "😅", "😢", "😭", "😡", "🥳", "😴", "🙈", "👀",
-  "👍", "🙏", "👏", "🙌", "👋", "💪", "🤝", "✍️",
-  "❤️", "🔥", "✅", "💯", "⭐", "🎉", "🚀", "💡",
-  "📌", "📷", "📞", "📍", "⏰", "💐", "🎯", "🥰",
+  "😀",
+  "😂",
+  "🙂",
+  "😍",
+  "😊",
+  "😉",
+  "😎",
+  "🤔",
+  "😅",
+  "😢",
+  "😭",
+  "😡",
+  "🥳",
+  "😴",
+  "🙈",
+  "👀",
+  "👍",
+  "🙏",
+  "👏",
+  "🙌",
+  "👋",
+  "💪",
+  "🤝",
+  "✍️",
+  "❤️",
+  "🔥",
+  "✅",
+  "💯",
+  "⭐",
+  "🎉",
+  "🚀",
+  "💡",
+  "📌",
+  "📷",
+  "📞",
+  "📍",
+  "⏰",
+  "💐",
+  "🎯",
+  "🥰",
 ];
 
 // Quick reactions offered on a message (WhatsApp's default reaction row).
@@ -160,13 +219,25 @@ function fmtDay(iso: string): string {
     a.getDate() === b.getDate();
   if (same(d, today)) return "Today";
   if (same(d, yst)) return "Yesterday";
-  return d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+  return d.toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 // A deterministic pastel avatar colour per contact (no clock/random needed).
 const AVATAR_COLORS = [
-  "#00a884", "#128c7e", "#25d366", "#34b7f1", "#6b7cff",
-  "#a15ecb", "#e5645e", "#e59866", "#5b9bd5", "#6fbf73",
+  "#00a884",
+  "#128c7e",
+  "#25d366",
+  "#34b7f1",
+  "#6b7cff",
+  "#a15ecb",
+  "#e5645e",
+  "#e59866",
+  "#5b9bd5",
+  "#6fbf73",
 ];
 function avatarColor(seed: string): string {
   let h = 0;
@@ -177,8 +248,11 @@ function avatarColor(seed: string): string {
 function useTheme(): { dark: boolean; toggle: () => void } {
   const [dark, setDark] = useState(false);
   useEffect(() => {
-    const stored = typeof window !== "undefined" ? localStorage.getItem("nx-theme") : null;
-    const isDark = stored ? stored === "dark" : document.documentElement.classList.contains("dark");
+    const stored =
+      typeof window !== "undefined" ? localStorage.getItem("nx-theme") : null;
+    const isDark = stored
+      ? stored === "dark"
+      : document.documentElement.classList.contains("dark");
     document.documentElement.classList.toggle("dark", isDark);
     setDark(isDark);
   }, []);
@@ -197,11 +271,11 @@ function useTheme(): { dark: boolean; toggle: () => void } {
   return { dark, toggle };
 }
 
-const CHANNEL_ICON: Record<string, string> = {
-  WHATSAPP: "🟢",
-  INSTAGRAM: "📸",
-  FACEBOOK: "💬",
-  WEBCHAT: "🌐",
+const CHANNEL_LABEL: Record<string, string> = {
+  WHATSAPP: "WA",
+  INSTAGRAM: "IG",
+  FACEBOOK: "FB",
+  WEBCHAT: "WEB",
 };
 
 export function WhatsAppInbox({
@@ -257,7 +331,11 @@ export function WhatsAppInbox({
     return `/api/v1/conversations?${params.toString()}`;
   }, [user.role, assignment]);
 
-  const { data: convos, refresh, realtimeConnected } = useInbox<ConvoListItem>({
+  const {
+    data: convos,
+    refresh,
+    realtimeConnected,
+  } = useInbox<ConvoListItem>({
     endpoint: inboxEndpoint,
     enabled: true,
   });
@@ -442,7 +520,7 @@ export function WhatsAppInbox({
       const kind = resolveSendKind(file.type);
       if (!kind) {
         setAttachErr(
-          "Unsupported file type. Send a JPG/PNG image, MP4/3GP video, or PDF / Word / Excel / TXT document.",
+          "Unsupported file type. Send a JPG/PNG image, MP4/3GP video, MP3/OGG/AAC/M4A/AMR audio, or PDF / Word / Excel / TXT document.",
         );
         return;
       }
@@ -450,18 +528,26 @@ export function WhatsAppInbox({
       setAttachErr(null);
       try {
         const { url } = await uploadInboxMedia(file, kind);
+        // WhatsApp (and Meta) do NOT support a caption on audio. So for audio we
+        // never consume the composer text as a caption — it would be stripped on
+        // the wire and hidden in the thread (silent loss). Instead we send the
+        // voice note alone and LEAVE the draft in the composer so the agent can
+        // send it as a separate text message. Image/video/document keep captions.
+        const caption = kind === "audio" ? "" : draft.trim();
         await api.post(`/api/v1/conversations/${selectedId}/reply`, {
-          body: draft.trim(),
+          body: caption,
           mediaUrl: url,
           mediaType: kind,
           ...(replyTo ? { replyToMessageId: replyTo.id } : {}),
         });
-        setDraft("");
+        if (kind !== "audio") setDraft("");
         setReplyTo(null);
         await loadThread(selectedId);
         void refresh();
       } catch (e) {
-        setAttachErr(e instanceof Error ? e.message : "Failed to send attachment.");
+        setAttachErr(
+          e instanceof Error ? e.message : "Failed to send attachment.",
+        );
       } finally {
         setUploading(false);
       }
@@ -488,7 +574,9 @@ export function WhatsAppInbox({
           await loadThread(selectedId);
           void refresh();
         } catch (e) {
-          setAttachErr(e instanceof Error ? e.message : "Failed to send location.");
+          setAttachErr(
+            e instanceof Error ? e.message : "Failed to send location.",
+          );
         } finally {
           setSendingLocation(false);
         }
@@ -507,7 +595,10 @@ export function WhatsAppInbox({
       if (!selectedId) return;
       setReactTarget(null);
       try {
-        await api.post(`/api/v1/conversations/${selectedId}/react`, { messageId, emoji });
+        await api.post(`/api/v1/conversations/${selectedId}/react`, {
+          messageId,
+          emoji,
+        });
         await loadThread(selectedId);
       } catch (e) {
         setAttachErr(e instanceof Error ? e.message : "Failed to react.");
@@ -545,7 +636,7 @@ export function WhatsAppInbox({
   }, [thread]);
 
   return (
-    <div className="-m-4 flex h-[calc(100vh-4rem)] overflow-hidden rounded-none border border-[#e9edef] bg-white text-[#111b21] dark:border-[#2a3942] dark:bg-[#111b21] dark:text-[#e9edef] sm:-m-6 md:m-0 md:h-[calc(100vh-8rem)] md:rounded-xl">
+    <div className="-m-4 flex h-[calc(100vh-4rem)] overflow-hidden rounded-none border border-[#e4e4eb] bg-white text-[#17171f] shadow-[0_1px_2px_rgba(18,18,26,.03)] dark:border-[#2a3942] dark:bg-[#111b21] dark:text-[#e9edef] sm:-m-6 md:m-0 md:h-[calc(100vh-8rem)] md:rounded-[20px]">
       {/* ---------------- Left pane: conversation list ---------------- */}
       <aside
         className={`flex w-full shrink-0 flex-col border-r border-[#e9edef] dark:border-[#2a3942] md:w-[360px] ${
@@ -553,16 +644,18 @@ export function WhatsAppInbox({
         }`}
       >
         {/* List header */}
-        <div className="flex items-center justify-between gap-2 bg-[#f0f2f5] px-4 py-3 dark:bg-[#202c33]">
+        <div className="flex items-center justify-between gap-2 border-b border-[#ececf1] bg-white px-4 py-3 dark:border-[#2a3942] dark:bg-[#202c33]">
           <div className="flex items-center gap-2">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-[#00a884] text-sm font-bold text-white">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#5c52d6] text-sm font-bold text-white">
               {initials(user.name ?? "Me")}
             </span>
             <span className="text-base font-semibold">Chats</span>
           </div>
           <div className="flex items-center gap-2">
             <span
-              title={realtimeConnected ? "Realtime connected" : "Polling every 15s"}
+              title={
+                realtimeConnected ? "Realtime connected" : "Polling every 15s"
+              }
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                 realtimeConnected
                   ? "bg-[#d9fdd3] text-[#0a7a3d] dark:bg-[#005c4b] dark:text-[#d9fdd3]"
@@ -577,20 +670,25 @@ export function WhatsAppInbox({
               {realtimeConnected ? "Live" : "Polling"}
             </span>
             <button
+              type="button"
               onClick={toggle}
               title={dark ? "Switch to light mode" : "Switch to dark mode"}
               aria-label="Toggle theme"
-              className="grid h-8 w-8 place-items-center rounded-full text-lg hover:bg-black/5 dark:hover:bg-white/10"
+              className="grid h-8 w-8 place-items-center rounded-lg text-[#777783] hover:bg-black/5 dark:text-[#b6b6c1] dark:hover:bg-white/10"
             >
-              {dark ? "☀️" : "🌙"}
+              {dark ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
             </button>
           </div>
         </div>
 
         {/* Search */}
         <div className="bg-white px-3 py-2 dark:bg-[#111b21]">
-          <div className="flex items-center gap-2 rounded-lg bg-[#f0f2f5] px-3 py-1.5 dark:bg-[#202c33]">
-            <span className="text-[#8696a0]">🔍</span>
+          <div className="flex items-center gap-2 rounded-xl border border-transparent bg-[#f1f1f5] px-3 py-2 dark:bg-[#202c33]">
+            <Search className="h-4 w-4 text-[#8696a0]" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -605,6 +703,7 @@ export function WhatsAppInbox({
           <div className="flex items-center gap-1 border-b border-[#e9edef] px-3 pb-2 text-xs dark:border-[#2a3942]">
             {(["all", "mine", "unassigned"] as Assignment[]).map((k) => (
               <button
+                type="button"
                 key={k}
                 onClick={() => setAssignment(k)}
                 className={`rounded-full px-3 py-1 font-medium capitalize ${
@@ -631,6 +730,7 @@ export function WhatsAppInbox({
               const active = c.id === selectedId;
               return (
                 <button
+                  type="button"
                   key={c.id}
                   onClick={() => setSelectedId(c.id)}
                   className={`flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors ${
@@ -647,14 +747,18 @@ export function WhatsAppInbox({
                   </span>
                   <span className="min-w-0 flex-1 border-b border-[#f0f2f5] pb-2.5 dark:border-[#222d34]">
                     <span className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium">{c.contact.name}</span>
+                      <span className="truncate font-medium">
+                        {c.contact.name}
+                      </span>
                       <span className="shrink-0 text-[11px] text-[#667781] dark:text-[#8696a0]">
                         {fmtTime(c.lastMessageAt)}
                       </span>
                     </span>
                     <span className="mt-0.5 flex items-center gap-1 text-sm text-[#667781] dark:text-[#8696a0]">
                       {c.channel && c.channel !== "WHATSAPP" && (
-                        <span>{CHANNEL_ICON[c.channel] ?? ""}</span>
+                        <span className="rounded-md border border-[#dedee7] bg-white px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-[#6c6c78] dark:border-[#3a4650] dark:bg-[#202c33] dark:text-[#aebac1]">
+                          {CHANNEL_LABEL[c.channel] ?? c.channel}
+                        </span>
                       )}
                       <span className="truncate">
                         {last
@@ -681,8 +785,8 @@ export function WhatsAppInbox({
       >
         {!selectedConvo ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#f8f9fa] text-center dark:bg-[#222e35]">
-            <div className="grid h-20 w-20 place-items-center rounded-full bg-[#00a884]/10 text-4xl">
-              💬
+            <div className="grid h-20 w-20 place-items-center rounded-full bg-[#eeedff] text-[#5c52d6]">
+              <MessageCircle className="h-8 w-8" />
             </div>
             <p className="max-w-xs text-sm text-[#667781] dark:text-[#8696a0]">
               Select a conversation to view the chat. Replies send over WhatsApp
@@ -694,23 +798,30 @@ export function WhatsAppInbox({
             {/* Thread header */}
             <div className="flex items-center gap-3 bg-[#f0f2f5] px-4 py-2.5 dark:bg-[#202c33]">
               <button
+                type="button"
                 onClick={() => setSelectedId(null)}
-                className="text-xl md:hidden"
+                className="nx-icon-button -ml-2 md:hidden"
                 aria-label="Back"
               >
-                ←
+                <ArrowLeft className="h-5 w-5" />
               </button>
               <span
                 className="grid h-10 w-10 place-items-center rounded-full text-sm font-semibold text-white"
-                style={{ backgroundColor: avatarColor(selectedConvo.contact.id) }}
+                style={{
+                  backgroundColor: avatarColor(selectedConvo.contact.id),
+                }}
               >
                 {initials(selectedConvo.contact.name)}
               </span>
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{selectedConvo.contact.name}</div>
+                <div className="truncate font-medium">
+                  {selectedConvo.contact.name}
+                </div>
                 <div className="truncate text-xs text-[#667781] dark:text-[#8696a0]">
                   {selectedConvo.contact.phoneNumber}
-                  {selectedConvo.agent ? ` · ${selectedConvo.agent.name}` : " · Unassigned"}
+                  {selectedConvo.agent
+                    ? ` · ${selectedConvo.agent.name}`
+                    : " · Unassigned"}
                 </div>
               </div>
               {selectedConvo.labels?.length > 0 && (
@@ -734,16 +845,17 @@ export function WhatsAppInbox({
                 </span>
               )}
               <button
+                type="button"
                 onClick={() => setPanelOpen((v) => !v)}
                 aria-label="Contact details"
                 title="Contact details + AI tools"
-                className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-lg transition ${
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl transition ${
                   panelOpen
                     ? "bg-[#00a884] text-white"
                     : "text-[#54656f] hover:bg-black/5 dark:text-[#8696a0] dark:hover:bg-white/10"
                 }`}
               >
-                ⓘ
+                <Info className="h-4 w-4" />
               </button>
             </div>
 
@@ -781,11 +893,22 @@ export function WhatsAppInbox({
                     </div>
                     {group.items.map((m) => {
                       const out = m.direction === "OUTBOUND";
-                      // Only ever render/link http(s) media — a javascript:/data:
-                      // mediaUrl (which zod .url() would accept) must never become
-                      // a clickable link or a src (stored-XSS defence).
-                      const media =
-                        m.mediaUrl && /^https?:\/\//i.test(m.mediaUrl) ? m.mediaUrl : null;
+                      // Resolve the media src for rendering. Outbound uploads are
+                      // already absolute (http(s)); inbound media is stored as a
+                      // same-origin RELATIVE path (/api/v1/media/file/…) which we
+                      // resolve against the API origin (web :3100 ≠ api :3101).
+                      // Anything that isn't http(s) or a single-slash path — e.g.
+                      // javascript:/data:/protocol-relative — is dropped so a
+                      // crafted mediaUrl can never become a src/href (stored-XSS).
+                      const media = ((): string | null => {
+                        const raw = m.mediaUrl;
+                        if (!raw) return null;
+                        if (/^https?:\/\//i.test(raw)) return raw;
+                        if (raw.startsWith("/") && !raw.startsWith("//")) {
+                          return `${API_BASE}${raw}`;
+                        }
+                        return null;
+                      })();
                       return (
                         <div
                           key={m.id}
@@ -811,13 +934,32 @@ export function WhatsAppInbox({
                               </div>
                             )}
                             {media && m.mediaType === "image" && (
-                              <button type="button" onClick={() => setLightbox(media)} className="block">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={media} alt="" className="mb-1 max-h-64 cursor-pointer rounded-md object-cover" />
+                              <button
+                                type="button"
+                                onClick={() => setLightbox(media)}
+                                className="block"
+                              >
+                                <img
+                                  src={media}
+                                  alt=""
+                                  className="mb-1 max-h-64 cursor-pointer rounded-md object-cover"
+                                />
                               </button>
                             )}
                             {media && m.mediaType === "video" && (
-                              <video src={media} controls className="mb-1 max-h-64 w-full rounded-md" />
+                              <video
+                                src={media}
+                                controls
+                                className="mb-1 max-h-64 w-full rounded-md"
+                              />
+                            )}
+                            {media && m.mediaType === "audio" && (
+                              <audio
+                                src={media}
+                                controls
+                                preload="metadata"
+                                className="mb-1 w-56 max-w-full"
+                              />
                             )}
                             {media && m.mediaType === "document" && (
                               <a
@@ -826,13 +968,19 @@ export function WhatsAppInbox({
                                 rel="noreferrer"
                                 className="mb-1 flex items-center gap-2 rounded-md bg-black/5 px-2 py-1.5 dark:bg-white/10"
                               >
-                                <span>📄</span>
-                                <span className="truncate underline">{m.content?.trim() || "Document"}</span>
+                                <FileText className="h-4 w-4 shrink-0" />
+                                <span className="truncate underline">
+                                  {m.content?.trim() || "Document"}
+                                </span>
                               </a>
                             )}
-                            {m.content && m.mediaType !== "document" && (
-                              <div className="whitespace-pre-wrap break-words">{linkify(m.content)}</div>
-                            )}
+                            {m.content &&
+                              m.mediaType !== "document" &&
+                              m.mediaType !== "audio" && (
+                                <div className="whitespace-pre-wrap break-words">
+                                  {linkify(m.content)}
+                                </div>
+                              )}
                             <div
                               className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${
                                 out
@@ -872,15 +1020,19 @@ export function WhatsAppInbox({
                               aria-label="Reply"
                               className="absolute -top-2.5 right-8 hidden rounded-full border border-[#e9edef] bg-white px-1 text-xs shadow-sm group-hover:block dark:border-[#2a3942] dark:bg-[#2a3942]"
                             >
-                              ↩
+                              <Reply className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => setReactTarget((t) => (t === m.id ? null : m.id))}
+                              onClick={() =>
+                                setReactTarget((t) =>
+                                  t === m.id ? null : m.id,
+                                )
+                              }
                               aria-label="React"
                               className="absolute -top-2.5 right-1 hidden rounded-full border border-[#e9edef] bg-white px-1 text-xs shadow-sm group-hover:block dark:border-[#2a3942] dark:bg-[#2a3942]"
                             >
-                              🙂
+                              <SmilePlus className="h-3.5 w-3.5" />
                             </button>
                             {reactTarget === m.id && (
                               <div className="absolute -top-9 right-0 z-10 flex gap-0.5 rounded-full border border-[#e9edef] bg-white px-1.5 py-1 shadow-lg dark:border-[#2a3942] dark:bg-[#233138]">
@@ -913,7 +1065,9 @@ export function WhatsAppInbox({
 
             {/* Composer */}
             {attachErr && (
-              <div className="bg-[#f0f2f5] px-4 pt-1 text-xs text-red-500 dark:bg-[#202c33]">{attachErr}</div>
+              <div className="bg-[#f0f2f5] px-4 pt-1 text-xs text-red-500 dark:bg-[#202c33]">
+                {attachErr}
+              </div>
             )}
             {replyTo && (
               <div className="flex items-center gap-2 border-l-4 border-[#06cf9c] bg-[#f0f2f5] px-4 py-1.5 dark:bg-[#202c33]">
@@ -934,7 +1088,7 @@ export function WhatsAppInbox({
                   aria-label="Cancel reply"
                   className="shrink-0 rounded-full px-2 text-lg text-[#54656f] hover:bg-black/5 dark:text-[#8696a0] dark:hover:bg-white/10"
                 >
-                  ✕
+                  <X className="h-4 w-4" />
                 </button>
               </div>
             )}
@@ -942,7 +1096,7 @@ export function WhatsAppInbox({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,video/mp4,video/3gpp,application/pdf,.doc,.docx,.xls,.xlsx,.txt"
+                accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,.mp3,.m4a,.aac,.ogg,.amr,application/pdf,.doc,.docx,.xls,.xlsx,.txt"
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -951,13 +1105,14 @@ export function WhatsAppInbox({
                 }}
               />
               <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading || sending}
                 title="Attach image, video or document"
                 aria-label="Attach"
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
               >
-                {uploading ? "…" : "📎"}
+                {uploading ? "…" : <Paperclip className="h-5 w-5" />}
               </button>
               <button
                 type="button"
@@ -967,15 +1122,17 @@ export function WhatsAppInbox({
                 aria-label="Send location"
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
               >
-                {sendingLocation ? "…" : "📍"}
+                {sendingLocation ? "…" : <MapPin className="h-5 w-5" />}
               </button>
               <button
+                type="button"
                 onClick={suggest}
                 disabled={suggesting}
                 title="Draft a reply with AI"
+                aria-label="Draft a reply with AI"
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
               >
-                {suggesting ? "…" : "✦"}
+                {suggesting ? "…" : <Sparkles className="h-5 w-5" />}
               </button>
               <div className="relative">
                 <button
@@ -985,7 +1142,7 @@ export function WhatsAppInbox({
                   aria-label="Emoji"
                   className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 dark:text-[#8696a0] dark:hover:bg-white/10"
                 >
-                  😊
+                  <Smile className="h-5 w-5" />
                 </button>
                 {showEmoji && (
                   <div className="absolute bottom-12 left-0 z-10 grid w-64 grid-cols-8 gap-0.5 rounded-lg border border-[#e9edef] bg-white p-2 shadow-lg dark:border-[#2a3942] dark:bg-[#233138]">
@@ -1016,7 +1173,10 @@ export function WhatsAppInbox({
                 }}
                 onPaste={(e) => {
                   const file = Array.from(e.clipboardData?.items ?? [])
-                    .find((it) => it.kind === "file" && it.type.startsWith("image/"))
+                    .find(
+                      (it) =>
+                        it.kind === "file" && it.type.startsWith("image/"),
+                    )
                     ?.getAsFile();
                   if (file) {
                     e.preventDefault();
@@ -1028,12 +1188,13 @@ export function WhatsAppInbox({
                 className="max-h-32 flex-1 resize-none rounded-2xl bg-white px-4 py-2.5 text-sm outline-none placeholder:text-[#8696a0] dark:bg-[#2a3942] dark:text-[#e9edef]"
               />
               <button
+                type="button"
                 onClick={send}
                 disabled={sending || !draft.trim()}
                 aria-label="Send"
                 className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#00a884] text-xl text-white transition hover:bg-[#009074] disabled:opacity-50"
               >
-                ➤
+                <Send className="h-5 w-5" />
               </button>
             </div>
           </>
@@ -1049,11 +1210,12 @@ export function WhatsAppInbox({
           <div className="flex items-center justify-between bg-[#f0f2f5] px-4 py-2.5 dark:bg-[#202c33]">
             <span className="text-sm font-semibold">Contact details</span>
             <button
+              type="button"
               onClick={() => setPanelOpen(false)}
               aria-label="Close details"
               className="text-lg text-[#54656f] hover:opacity-70 dark:text-[#8696a0]"
             >
-              ✕
+              <X className="h-4 w-4" />
             </button>
           </div>
 
@@ -1064,12 +1226,16 @@ export function WhatsAppInbox({
             >
               {initials(selectedConvo.contact.name)}
             </span>
-            <p className="mt-2 text-base font-medium">{selectedConvo.contact.name}</p>
+            <p className="mt-2 text-base font-medium">
+              {selectedConvo.contact.name}
+            </p>
             <p className="text-sm text-[#667781] dark:text-[#8696a0]">
               {selectedConvo.contact.phoneNumber}
             </p>
             <p className="text-xs text-[#667781] dark:text-[#8696a0]">
-              {selectedConvo.agent ? `Assigned to ${selectedConvo.agent.name}` : "Unassigned"}
+              {selectedConvo.agent
+                ? `Assigned to ${selectedConvo.agent.name}`
+                : "Unassigned"}
             </p>
           </div>
 
@@ -1080,24 +1246,32 @@ export function WhatsAppInbox({
             </p>
             <div className="flex flex-col gap-2">
               <button
+                type="button"
                 onClick={() => setShowFollowUp(true)}
-                className="w-full rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
               >
-                ⏰ Schedule follow-up
+                <CalendarClock className="h-3.5 w-3.5" />
+                Schedule follow-up
               </button>
               <button
+                type="button"
                 onClick={() => void openFormPicker()}
-                className="w-full rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
               >
-                📋 Send form
+                <ClipboardList className="h-3.5 w-3.5" />
+                Send form
               </button>
             </div>
             {showFormPicker && (
               <div className="mt-2 rounded-lg border border-[#e9edef] p-2 dark:border-[#2a3942]">
                 {!formsLoaded ? (
-                  <p className="px-1 py-0.5 text-xs text-[#8696a0]">Loading forms…</p>
+                  <p className="px-1 py-0.5 text-xs text-[#8696a0]">
+                    Loading forms…
+                  </p>
                 ) : forms.length === 0 ? (
-                  <p className="px-1 py-0.5 text-xs text-[#8696a0]">No published forms yet.</p>
+                  <p className="px-1 py-0.5 text-xs text-[#8696a0]">
+                    No published forms yet.
+                  </p>
                 ) : (
                   <ul className="flex flex-col gap-0.5">
                     {forms.map((f) => (
@@ -1115,7 +1289,9 @@ export function WhatsAppInbox({
                 )}
               </div>
             )}
-            {formError && <p className="mt-2 text-xs text-red-500">{formError}</p>}
+            {formError && (
+              <p className="mt-2 text-xs text-red-500">{formError}</p>
+            )}
           </div>
 
           {/* AI tools */}
@@ -1126,19 +1302,47 @@ export function WhatsAppInbox({
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
-                  ["sentiment", "Sentiment", "ai-sentiment", (d: unknown) => setSentiment(d as Sentiment)],
-                  ["summary", "Summarize", "ai-summary", (d: unknown) => setSummary(d as Summary)],
-                  ["lead", "Extract lead", "ai-extract-lead", (d: unknown) => setLead(d as LeadFields)],
-                  ["route", "Route agent", "ai-route-agent", (d: unknown) => setRoute(d as AgentRouteSuggestion)],
+                  [
+                    "sentiment",
+                    "Sentiment",
+                    "ai-sentiment",
+                    (d: unknown) => setSentiment(d as Sentiment),
+                  ],
+                  [
+                    "summary",
+                    "Summarize",
+                    "ai-summary",
+                    (d: unknown) => setSummary(d as Summary),
+                  ],
+                  [
+                    "lead",
+                    "Extract lead",
+                    "ai-extract-lead",
+                    (d: unknown) => setLead(d as LeadFields),
+                  ],
+                  [
+                    "route",
+                    "Route agent",
+                    "ai-route-agent",
+                    (d: unknown) => setRoute(d as AgentRouteSuggestion),
+                  ],
                 ] as const
               ).map(([key, label, path, apply]) => (
                 <button
+                  type="button"
                   key={key}
                   onClick={() => void runTool(key, path, apply)}
                   disabled={toolBusy !== null}
                   className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
                 >
-                  {toolBusy === key ? "…" : `✦ ${label}`}
+                  {toolBusy === key ? (
+                    "…"
+                  ) : (
+                    <span className="inline-flex items-center justify-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {label}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -1182,8 +1386,12 @@ export function WhatsAppInbox({
                     .filter(([, v]) => v !== null && v !== "")
                     .map(([k, v]) => (
                       <div key={k} className="flex gap-2 text-xs">
-                        <dt className="capitalize text-[#667781] dark:text-[#8696a0]">{k}</dt>
-                        <dd className="ml-auto truncate font-medium">{String(v)}</dd>
+                        <dt className="capitalize text-[#667781] dark:text-[#8696a0]">
+                          {k}
+                        </dt>
+                        <dd className="ml-auto truncate font-medium">
+                          {String(v)}
+                        </dd>
                       </div>
                     ))}
                 </dl>
@@ -1229,6 +1437,7 @@ export function WhatsAppInbox({
                 className="flex-1 rounded-lg border border-[#e9edef] px-2.5 py-1.5 text-xs outline-none placeholder:text-[#8696a0] dark:border-[#2a3942] dark:bg-[#2a3942] dark:text-[#e9edef]"
               />
               <button
+                type="button"
                 onClick={() => void addNote()}
                 disabled={!noteDraft.trim()}
                 className="rounded-lg bg-[#00a884] px-2.5 text-xs font-semibold text-white disabled:opacity-50"
@@ -1247,11 +1456,14 @@ export function WhatsAppInbox({
                     key={n.id}
                     className="rounded-lg bg-[#f0f2f5] p-2 text-xs dark:bg-[#202c33]"
                   >
-                    <p className="text-[#111b21] dark:text-[#e9edef]">{n.body}</p>
+                    <p className="text-[#111b21] dark:text-[#e9edef]">
+                      {n.body}
+                    </p>
                     <div className="mt-1 flex items-center gap-2 text-[10px] text-[#8696a0]">
                       <span>{n.authorName}</span>
                       <span>{fmtTime(n.createdAt)}</span>
                       <button
+                        type="button"
                         onClick={() => void deleteNote(n.id)}
                         className="ml-auto text-red-500 hover:underline"
                       >
@@ -1291,9 +1503,8 @@ export function WhatsAppInbox({
             aria-label="Close"
             className="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-white/10 text-2xl text-white hover:bg-white/20"
           >
-            ×
+            <X className="h-5 w-5" />
           </button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={lightbox}
             alt=""

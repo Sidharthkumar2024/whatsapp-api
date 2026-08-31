@@ -54,7 +54,7 @@ export interface SendConversationReplyInput {
   body: string;
   /** Optional media attachment (image/video/document) sent with the reply. */
   mediaUrl?: string;
-  mediaType?: "image" | "video" | "document";
+  mediaType?: "image" | "video" | "audio" | "document";
   /** Local id of the message being quoted (reply-to). */
   replyToMessageId?: string;
   /** Attributed actor for the wallet-debit audit trail; omit for system/automation sends. */
@@ -101,47 +101,68 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       })
     : null;
 
-  // Omnichannel (T-042): non-WhatsApp channels (webchat/IG/FB) don't go
-  // through Meta and aren't wallet-billed — persist the outbound message so
-  // the widget/poll surfaces it and the inbox thread updates, then return.
-  // (Live per-channel outbound transports for IG/FB are a follow-up; webchat
-  // is delivered by the visitor's poll of GET /public/webchat/:t/messages.)
+  // Compliance is channel-agnostic: a prohibited reply cannot bypass the
+  // firewall merely because it is sent through Instagram/Facebook/webchat.
+  if (enforceComplianceCheck) {
+    await enforceCompliance({
+      tenantId,
+      userId: input.actorUserId,
+      scope: ComplianceScope.REPLY,
+      refId: conversation.id,
+      content: body,
+      heuristicsOnly: true,
+    });
+  }
+
+  // Non-WhatsApp channels are not wallet-billed. Instagram/Facebook are
+  // provider-acknowledged before SENT is persisted; transport failures are
+  // retained as FAILED rows so agents can retry with an honest status.
   if (conversation.channel !== ConversationChannel.WHATSAPP) {
+    const providerIds: string[] = [];
+    let deliveryError: string | null = null;
+    if (
+      conversation.channel === ConversationChannel.INSTAGRAM ||
+      conversation.channel === ConversationChannel.FACEBOOK
+    ) {
+      if (!conversation.channelUserId) {
+        deliveryError = `${conversation.channel} recipient id is unavailable.`;
+      } else {
+        const sendText = conversation.channel === ConversationChannel.INSTAGRAM
+          ? sendInstagramReply
+          : sendFacebookReply;
+        const sendMedia = conversation.channel === ConversationChannel.INSTAGRAM
+          ? sendInstagramMediaReply
+          : sendFacebookMediaReply;
+        if (body) {
+          const result = await sendText(tenantId, conversation.channelUserId, body);
+          if (!result.ok) deliveryError = result.error ?? `${conversation.channel} text delivery failed.`;
+          if (result.messageId) providerIds.push(result.messageId);
+        }
+        if (!deliveryError && input.mediaUrl) {
+          const result = await sendMedia(tenantId, conversation.channelUserId, input.mediaUrl);
+          if (!result.ok) deliveryError = result.error ?? `${conversation.channel} media delivery failed.`;
+          if (result.messageId) providerIds.push(result.messageId);
+        }
+      }
+    }
     const message = await prisma.message.create({
       data: {
         conversationId: conversation.id,
         direction: MessageDirection.OUTBOUND,
-        status: MessageStatus.SENT,
+        status: deliveryError ? MessageStatus.FAILED : MessageStatus.SENT,
         content: body,
         mediaUrl: input.mediaUrl ?? null,
         mediaType: input.mediaType ?? null,
         replyToId: quoted?.id ?? null,
+        metaMessageId: providerIds.length ? providerIds.join("|") : null,
+        failureReason: deliveryError,
       },
     });
     await prisma.conversation.update({
       where: { id: conversation.id },
       data: { lastMessageAt: new Date(), lastOutboundAt: new Date() },
     });
-    // Instagram/Facebook: deliver the reply back via the Graph API — text
-    // and/or an image attachment. Fire-and-forget: the message is already
-    // persisted for the inbox, so a delivery failure never fails the reply.
     if (
-      conversation.channel === ConversationChannel.INSTAGRAM &&
-      conversation.channelUserId
-    ) {
-      const to = conversation.channelUserId;
-      if (body) void sendInstagramReply(tenantId, to, body).catch(() => undefined);
-      if (input.mediaUrl)
-        void sendInstagramMediaReply(tenantId, to, input.mediaUrl).catch(() => undefined);
-    } else if (
-      conversation.channel === ConversationChannel.FACEBOOK &&
-      conversation.channelUserId
-    ) {
-      const to = conversation.channelUserId;
-      if (body) void sendFacebookReply(tenantId, to, body).catch(() => undefined);
-      if (input.mediaUrl)
-        void sendFacebookMediaReply(tenantId, to, input.mediaUrl).catch(() => undefined);
-    } else if (
       conversation.channel === ConversationChannel.WEBCHAT &&
       conversation.channelUserId
     ) {
@@ -155,20 +176,10 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
         at: message.createdAt,
       }).catch(() => undefined);
     }
-    return { message, metaMessageId: "", conversation };
-  }
-
-  // Compliance Firewall — heuristics-only on this hot path (the LLM round-trip
-  // on every send would be cost-prohibitive). Hard violations still hard-block.
-  if (enforceComplianceCheck) {
-    await enforceCompliance({
-      tenantId,
-      userId: input.actorUserId,
-      scope: ComplianceScope.REPLY,
-      refId: conversation.id,
-      content: body,
-      heuristicsOnly: true,
-    });
+    if (deliveryError) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 502, deliveryError);
+    }
+    return { message, metaMessageId: providerIds.join("|"), conversation };
   }
 
   // Gate checks before we mutate Meta state.

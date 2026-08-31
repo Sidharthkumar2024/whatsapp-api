@@ -6,6 +6,7 @@ import {
 } from "../../src/components/marketing/MarketingShell";
 import { PricingComparison } from "../../src/components/marketing/PricingComparison";
 import { PricingPlans } from "../../src/components/marketing/PricingPlans";
+import { customerPortalHref } from "../../src/lib/portalLinks";
 
 const questions = [
   {
@@ -22,90 +23,33 @@ const questions = [
   },
 ];
 
-const aiCreditPacks = [
-  { name: "Starter AI Pack", price: "₹499", detail: "1,000 credits" },
-  { name: "Growth AI Pack", price: "₹1,999", detail: "5,000 credits" },
-  { name: "Scale AI Pack", price: "₹3,499", detail: "10,000 credits" },
-  { name: "Enterprise AI Pack", price: "₹14,999", detail: "50,000 credits" },
-];
-
-const addOnGroups = [
-  {
-    title: "Website and Landing Add-ons",
-    items: [
-      {
-        name: "Landing Page Lite",
-        price: "₹499/mo",
-        features: ["3 pages", "Hosted URL", "WhatsApp CTA", "CRM lead capture"],
-      },
-      {
-        name: "Website Builder Pro",
-        price: "₹1,999/mo",
-        features: ["AI single-page site", "AI edit", "Booking button", "Analytics"],
-      },
-      {
-        name: "Website Builder Agency",
-        price: "₹4,999/mo",
-        features: ["25 pages", "Custom domain", "AI copy/images", "A/B testing"],
-      },
-    ],
-  },
-  {
-    title: "Partner and White-label",
-    items: [
-      {
-        name: "Partner Basic",
-        price: "₹4,999/mo",
-        features: ["10 customers", "Partner dashboard", "Basic branding", "Limited margin control"],
-      },
-      {
-        name: "Partner Growth",
-        price: "₹14,999/mo",
-        features: ["50 customers", "Custom domain", "White-label branding", "Health score"],
-      },
-      {
-        name: "Partner Enterprise",
-        price: "₹49,999+/mo",
-        features: ["Custom customers", "Credit line", "Custom providers", "SLA"],
-      },
-    ],
-  },
-];
-
-const creditUsage = [
-  "Short reply: 1 credit",
-  "Long reply or review reply: 2 credits",
-  "Campaign copy or template: 5 credits",
-  "Chatbot flow: 25 credits",
-  "Landing page copy: 30 credits",
-  "AI image generation: 25 credits",
-  "Monthly report: 50 credits",
-];
-
 export const metadata = {
   title: "Pricing | NexaFlow AI",
   description: "NexaFlow AI pricing for WhatsApp CRM, campaigns, AI agents, workflows, compliance, and partner operations.",
 };
 
 export default function PricingPage() {
+  const signupHref = customerPortalHref("/signup");
   return (
     <MarketingPageShell>
       <section className="border-b border-slate-200 bg-white px-4 py-16 text-center sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
-          <h1 className="text-4xl font-semibold tracking-tight text-slate-950 md:text-6xl">
-            Pricing for WhatsApp, AI, Ads, and no-code growth
+          <span className="nx-mono text-[10px] font-semibold text-[#1769e0]">
+            0% platform markup on Meta messaging rates
+          </span>
+          <h1 className="nx-display mt-4 text-4xl text-slate-950 md:text-6xl">
+            Simple WhatsApp plans. No hidden platform fee.
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-            Start free, launch with a simple business plan, then add AI credits,
-            landing pages, ads automation, and partner controls as
-            your customer base scales.
+            Start free, add team inbox and campaigns when you are ready, then
+            move to advanced automation, APIs, or managed operations.
           </p>
         </div>
       </section>
 
       <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
-          <PricingPlans showSourceNote />
+          <PricingPlans showSourceNote segment="primary" />
         </div>
       </section>
 
@@ -126,53 +70,11 @@ export default function PricingPage() {
         <div className="mx-auto max-w-7xl">
           <SectionHeader
             align="center"
-            title="Add-ons and usage pricing"
-            description="The proposal keeps subscription plans simple, then monetizes AI credits, website/landing pages, ads assistants, and partner white-label operations separately."
+            title="Enterprise and managed operations"
+            description="Choose a tailored enterprise workspace or let our specialists plan, execute, and report your WhatsApp campaigns."
           />
-          <div className="mt-10 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {aiCreditPacks.map((pack) => (
-              <div key={pack.name} className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="text-sm font-semibold text-slate-950">{pack.name}</div>
-                <div className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
-                  {pack.price}
-                </div>
-                <p className="mt-2 text-sm text-slate-600">{pack.detail}</p>
-              </div>
-            ))}
-          </div>
-          <div className="mt-5 rounded-lg border border-slate-200 bg-white p-5">
-            <h3 className="text-sm font-semibold text-slate-950">AI credit consumption</h3>
-            <div className="mt-4 grid gap-2 text-sm text-slate-600 md:grid-cols-2 lg:grid-cols-4">
-              {creditUsage.map((item) => (
-                <div key={item} className="rounded-md bg-slate-50 px-3 py-2">
-                  {item}
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="mt-8 grid gap-5 lg:grid-cols-3">
-            {addOnGroups.map((group) => (
-              <div key={group.title} className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                <h3 className="text-base font-semibold text-slate-950">{group.title}</h3>
-                <div className="mt-5 space-y-4">
-                  {group.items.map((item) => (
-                    <div key={item.name} className="rounded-lg border border-slate-100 p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="font-semibold text-slate-900">{item.name}</div>
-                          <div className="mt-1 text-xs text-slate-500">
-                            {item.features.join(" · ")}
-                          </div>
-                        </div>
-                        <div className="shrink-0 rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700">
-                          {item.price}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
+          <div className="mx-auto mt-10 max-w-5xl">
+            <PricingPlans segment="services" />
           </div>
         </div>
       </section>
@@ -189,7 +91,7 @@ export default function PricingPage() {
             </p>
           </div>
           <Link
-            href="/signup"
+            href={signupHref}
             className="inline-flex items-center justify-center gap-2 rounded-md bg-emerald-500 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-400"
           >
             Create account

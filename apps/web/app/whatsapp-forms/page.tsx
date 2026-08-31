@@ -241,7 +241,7 @@ export default function WhatsAppFormsPage() {
 
       {!editing ? (
         <>
-          <header className="mb-6 flex items-start justify-between">
+          <header className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row">
             <div>
               <h1 className="text-2xl font-semibold text-slate-950">WhatsApp Forms</h1>
               <p className="max-w-2xl text-sm text-slate-500">
@@ -321,11 +321,11 @@ export default function WhatsAppFormsPage() {
         </>
       ) : (
         <div>
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
             <button onClick={() => setEditing(null)} className="text-sm text-slate-500 hover:underline">
               ← All forms
             </button>
-            <div className="flex items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <button
                 onClick={viewFlowJson}
                 className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -369,7 +369,7 @@ export default function WhatsAppFormsPage() {
 
               {editing.questions.map((q, i) => (
                 <div key={q.id} className="mb-3 rounded-lg border border-slate-200 bg-white p-4">
-                  <div className="flex gap-3">
+                  <div className="flex flex-col gap-3 sm:flex-row">
                     <input
                       value={q.label}
                       onChange={(e) => patchQuestion(i, { label: e.target.value })}
@@ -379,7 +379,7 @@ export default function WhatsAppFormsPage() {
                     <select
                       value={q.type}
                       onChange={(e) => changeType(i, e.target.value as QType)}
-                      className="w-40 shrink-0 rounded-md border border-slate-300 px-2 py-2 text-sm"
+                      className="w-full shrink-0 rounded-md border border-slate-300 px-2 py-2 text-sm sm:w-40"
                     >
                       {TYPE_GROUPS.map((g) => (
                         <optgroup key={g.label} label={g.label}>

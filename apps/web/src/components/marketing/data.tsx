@@ -177,13 +177,13 @@ export const fallbackPlans = [
     ],
   },
   {
-    name: "Basic",
-    price: "₹1,499",
-    priceInPaisa: 149_900,
+    name: "Starter",
+    price: "₹999",
+    priceInPaisa: 99_900,
     description:
-      "Basic launch plan for small businesses starting WhatsApp CRM, campaigns, opt-in management, and simple AI content.",
+      "For businesses ready to scale customer engagement with campaigns, flows, and a shared team inbox.",
     features: [
-      "2 users",
+      "10 users",
       "1 WhatsApp number",
       "1,000 contacts",
       "CRM pipeline, inbox, campaigns, templates",
@@ -192,14 +192,14 @@ export const fallbackPlans = [
     ],
   },
   {
-    name: "Standard",
-    price: "₹3,999",
-    priceInPaisa: 399_900,
+    name: "Advanced",
+    price: "₹1,999",
+    priceInPaisa: 199_900,
     description:
-      "Standard growth plan for teams that need advanced CRM, scheduling, chatbot flows, integrations, and more AI usage.",
+      "For high-volume teams that need drip campaigns, advanced automation, developer APIs, and priority support.",
     featured: true,
     features: [
-      "5 users",
+      "25 users",
       "2 WhatsApp numbers",
       "10,000 contacts",
       "Advanced CRM and team inbox",
@@ -209,11 +209,11 @@ export const fallbackPlans = [
     ],
   },
   {
-    name: "Premium",
-    price: "₹8,999",
-    priceInPaisa: 899_900,
+    name: "Managed Services",
+    price: "₹14,999",
+    priceInPaisa: 1_499_900,
     description:
-      "Premium automation plan with AI agents, ads assistants, developer connectors, priority support, and higher limits.",
+      "Campaign planning, template operations, broadcast management, creative support, and reporting by our specialists.",
     features: [
       "15 users",
       "5 WhatsApp numbers",

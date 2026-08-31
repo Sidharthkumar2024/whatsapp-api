@@ -1,7 +1,7 @@
 // Analytics summary queries shared by HTTP exports and scheduled reports.
 // These are read-only, so they use prismaRead when a replica is configured.
 
-import { prismaRead as prisma } from "@nexaflow/db";
+import { ConversationChannel, prismaRead as prisma } from "@nexaflow/db";
 import {
   CampaignStatus,
   LeadStatus,
@@ -35,6 +35,21 @@ function normalizeCounts<T extends string>(
   for (const row of rows) {
     const count = typeof row._count === "object" ? row._count._all ?? 0 : 0;
     result[row.status as T] = count;
+  }
+  return result;
+}
+
+function normalizeChannelCounts(
+  rows: Array<{
+    channel: ConversationChannel;
+    _count?: boolean | { _all?: number };
+  }>,
+) {
+  const result = Object.fromEntries(
+    Object.values(ConversationChannel).map((channel) => [channel, 0]),
+  ) as Record<ConversationChannel, number>;
+  for (const row of rows) {
+    result[row.channel] = typeof row._count === "object" ? row._count._all ?? 0 : 0;
   }
   return result;
 }
@@ -122,6 +137,7 @@ export async function getTenantSummary(tenantId: string) {
     leadGroups,
     campaignGroups,
     aiUsage,
+    conversationChannelGroups,
   ] = await prisma.$transaction([
     prisma.contact.count({ where: { tenantId } }),
     prisma.campaign.count({ where: { tenantId } }),
@@ -158,6 +174,12 @@ export async function getTenantSummary(tenantId: string) {
     prisma.aiUsage.aggregate({
       where: { tenantId, createdAt: { gte: month } },
       _sum: { inputTokens: true, outputTokens: true, costInCents: true },
+    }),
+    prisma.conversation.groupBy({
+      by: ["channel"],
+      where: { tenantId },
+      orderBy: { channel: "asc" },
+      _count: { _all: true },
     }),
   ]);
 
@@ -218,6 +240,7 @@ export async function getTenantSummary(tenantId: string) {
       : null,
     leadsByStatus: normalizeCounts(Object.values(LeadStatus), leadGroups),
     campaignsByStatus: normalizeCounts(Object.values(CampaignStatus), campaignGroups),
+    conversationsByChannel: normalizeChannelCounts(conversationChannelGroups),
   };
 }
 

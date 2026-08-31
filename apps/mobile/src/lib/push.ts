@@ -3,16 +3,12 @@
 // Wraps @react-native-firebase/messaging:
 //   1. ensurePermission() — asks the OS once (iOS) or returns true (Android
 //      ≤12). On Android 13+, POST_NOTIFICATIONS permission prompts via a
-//      dedicated runtime permission flow but messaging.requestPermission()
-//      handles it.
+//      dedicated runtime permission flow handled by the native messaging SDK.
 //   2. getFcmToken() — returns the device FCM token; null if unavailable.
 //   3. registerThisDevice() — gets the token + POSTs it to /api/v1/devices
 //      so the backend can fan-out push for this user.
 //   4. wirePushHandlers(router) — sets up:
-//        - foreground onMessage (we surface inline UI via banner, but FCM
-//          doesn't show an OS notification for foreground messages on
-//          Android by default — slice 5 can add a Notifee local-only
-//          notification banner)
+//        - foreground onMessage (surfaced as the app's own accessible banner)
 //        - onNotificationOpenedApp (tap from background → deep link)
 //        - getInitialNotification (cold-start tap → deep link)
 //
@@ -21,9 +17,14 @@
 // linked (e.g. running in Expo Go without an EAS Dev Client). Slice 4 is
 // usable in a real APK; in Expo Go everything is a no-op.
 
-import type { Router } from "expo-router";
+import type { Href } from "expo-router";
 import { Platform } from "react-native";
 import { api, ApiClientError } from "./api";
+import { useNotification } from "../store/notification";
+
+interface PushRouter {
+  push: (href: Href) => void;
+}
 
 interface MessagingModule {
   default: () => {
@@ -136,7 +137,7 @@ export async function unregisterThisDevice(): Promise<void> {
  * that detaches the listeners; call it from useEffect.
  */
 export async function wirePushHandlers(
-  router: Pick<Router, "push">,
+  router: PushRouter,
 ): Promise<() => void> {
   const messaging = await getMessaging();
   if (!messaging) return () => undefined;
@@ -145,18 +146,16 @@ export async function wirePushHandlers(
   function handleTap(msg: RemoteMessage | null) {
     const conversationId = msg?.data?.conversationId;
     if (typeof conversationId === "string" && conversationId.length > 0) {
-      router.push({
-        pathname: "/conversations/[id]",
-        params: { id: conversationId },
-      });
+      router.push(`/conversations/${conversationId}` as Href);
     }
   }
 
-  const unsubForeground = inst.onMessage(() => {
-    // Foreground arrivals already trigger a UI refresh via Socket.io
-    // (slice 3). We deliberately don't pop a banner here because Android
-    // requires a Notifee local notification to show one in foreground;
-    // adding that's slice 5 polish.
+  const unsubForeground = inst.onMessage((message) => {
+    useNotification.getState().show({
+      title: message.notification?.title ?? "New WhatsApp message",
+      body: message.notification?.body ?? "Open NexaFlow to reply.",
+      conversationId: message.data?.conversationId,
+    });
   });
   const unsubOpened = inst.onNotificationOpenedApp(handleTap);
 

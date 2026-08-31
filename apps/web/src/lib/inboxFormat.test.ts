@@ -13,10 +13,19 @@ describe("resolveSendKind", () => {
     ).toBe("document");
   });
 
+  it("accepts the Meta-sendable audio MIME types as 'audio' (never 'document')", () => {
+    expect(resolveSendKind("audio/mpeg")).toBe("audio"); // .mp3
+    expect(resolveSendKind("audio/ogg")).toBe("audio"); // WhatsApp voice notes
+    expect(resolveSendKind("audio/mp4")).toBe("audio"); // .m4a
+    expect(resolveSendKind("audio/aac")).toBe("audio");
+    expect(resolveSendKind("audio/amr")).toBe("audio");
+  });
+
   it("rejects types the server would 400 on (so the UI can warn early)", () => {
-    // Regression: audio, csv, GIF/WebP/HEIC, and empty MIME must NOT be
-    // mislabelled "document" — the server rejects them, so we return null.
-    expect(resolveSendKind("audio/ogg")).toBeNull();
+    // csv, GIF/WebP/HEIC, browser-recorded webm, and empty MIME must NOT be
+    // mislabelled — the server rejects them, so we return null. (audio/webm is
+    // what Chrome's MediaRecorder emits; Meta doesn't accept it.)
+    expect(resolveSendKind("audio/webm")).toBeNull();
     expect(resolveSendKind("text/csv")).toBeNull();
     expect(resolveSendKind("image/gif")).toBeNull();
     expect(resolveSendKind("image/webp")).toBeNull();
@@ -30,6 +39,7 @@ describe("previewText", () => {
     expect(previewText({ content: "", mediaType: "image" })).toBe("📷 Photo");
     expect(previewText({ content: "beach", mediaType: "image" })).toBe("📷 beach");
     expect(previewText({ content: "", mediaType: "video" })).toBe("🎥 Video");
+    expect(previewText({ content: "", mediaType: "audio" })).toBe("🎤 Voice message");
     expect(previewText({ content: "report.pdf", mediaType: "document" })).toBe("📄 report.pdf");
   });
 

@@ -530,7 +530,10 @@ router.post(
     try {
       const summary = await reconcileAllWallets();
       await logAudit({
-        tenantId: req.tenantId ?? "platform",
+        // Platform-level action: a tenant-less SuperAdmin has no tenantId, and
+        // AuditLog.tenantId is nullable. (The old "platform" literal was an
+        // invalid FK that made this audit row silently fail to write.)
+        tenantId: req.tenantId ?? null,
         userId: req.userId!,
         action: "RUN_RECONCILIATION",
         resource: "Platform",

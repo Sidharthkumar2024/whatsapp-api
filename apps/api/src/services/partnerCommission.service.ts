@@ -113,8 +113,10 @@ export async function accruePartnerCommission(args: {
 
 export interface CommissionSummary {
   accruedAmount: number;
+  reservedAmount: number;
   paidAmount: number;
   accruedCount: number;
+  reservedCount: number;
   paidCount: number;
   currency: string | null;
 }
@@ -134,8 +136,10 @@ export async function getPartnerCommissionSummary(
   });
   const summary: CommissionSummary = {
     accruedAmount: 0,
+    reservedAmount: 0,
     paidAmount: 0,
     accruedCount: 0,
+    reservedCount: 0,
     paidCount: 0,
     currency: anyRow?.currency ?? null,
   };
@@ -143,6 +147,9 @@ export async function getPartnerCommissionSummary(
     if (g.status === "ACCRUED") {
       summary.accruedAmount = g._sum.commissionAmount ?? 0;
       summary.accruedCount = g._count._all;
+    } else if (g.status === "RESERVED") {
+      summary.reservedAmount = g._sum.commissionAmount ?? 0;
+      summary.reservedCount = g._count._all;
     } else if (g.status === "PAID") {
       summary.paidAmount = g._sum.commissionAmount ?? 0;
       summary.paidCount = g._count._all;
@@ -156,8 +163,11 @@ export interface PartnerCommissionOverview {
   name: string;
   commissionPercent: number;
   accruedAmount: number;
+  reservedAmount: number;
   paidAmount: number;
   currency: string | null;
+  taxProfileStatus: string | null;
+  withholdingRate: number | null;
 }
 
 /**
@@ -176,13 +186,22 @@ export async function listPartnersWithCommissions(): Promise<
     by: ["partnerTenantId", "status"],
     _sum: { commissionAmount: true },
   });
-  const currencies = await prisma.partnerCommission.findMany({
-    where: { partnerTenantId: { in: partners.map((p) => p.id) } },
-    distinct: ["partnerTenantId"],
-    select: { partnerTenantId: true, currency: true },
-  });
+  const [currencies, taxProfiles] = await Promise.all([
+    prisma.partnerCommission.findMany({
+      where: { partnerTenantId: { in: partners.map((p) => p.id) } },
+      distinct: ["partnerTenantId"],
+      select: { partnerTenantId: true, currency: true },
+    }),
+    prisma.partnerTaxProfile.findMany({
+      where: { partnerTenantId: { in: partners.map((p) => p.id) } },
+      select: { partnerTenantId: true, status: true, withholdingRate: true },
+    }),
+  ]);
   const currencyByPartner = new Map(
     currencies.map((c) => [c.partnerTenantId, c.currency]),
+  );
+  const taxByPartner = new Map(
+    taxProfiles.map((profile) => [profile.partnerTenantId, profile]),
   );
 
   return partners.map((p) => {
@@ -192,20 +211,27 @@ export async function listPartnersWithCommissions(): Promise<
     const paid = grouped.find(
       (g) => g.partnerTenantId === p.id && g.status === "PAID",
     );
+    const reserved = grouped.find(
+      (g) => g.partnerTenantId === p.id && g.status === "RESERVED",
+    );
+    const tax = taxByPartner.get(p.id);
     return {
       partnerTenantId: p.id,
       name: p.name,
       commissionPercent: p.partnerCommissionPercent,
       accruedAmount: accrued?._sum.commissionAmount ?? 0,
+      reservedAmount: reserved?._sum.commissionAmount ?? 0,
       paidAmount: paid?._sum.commissionAmount ?? 0,
       currency: currencyByPartner.get(p.id) ?? null,
+      taxProfileStatus: tax?.status ?? null,
+      withholdingRate: tax?.withholdingRate ?? null,
     };
   });
 }
 
 export async function listPartnerCommissions(args: {
   partnerTenantId: string;
-  status?: "ACCRUED" | "PAID";
+  status?: "ACCRUED" | "RESERVED" | "PAID";
   page?: number;
   limit?: number;
 }) {

@@ -22,6 +22,9 @@ interface Connection {
   timeZoneName: string | null;
   lastSyncedAt: string | null;
   lastSyncError: string | null;
+  authMethod?: "MANUAL" | "OAUTH";
+  tokenExpiresAt?: string | null;
+  lastAuthenticatedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -214,6 +217,7 @@ export default function MetaAdsPage() {
   const [adAccountId, setAdAccountId] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [oauthReady, setOauthReady] = useState<boolean | null>(null);
 
   // Lead Ads (slice 2)
   const [leadForms, setLeadForms] = useState<SubscribedLeadForm[]>([]);
@@ -328,7 +332,20 @@ export default function MetaAdsPage() {
   }
 
   useEffect(() => {
-    if (user) void loadConnection();
+    if (user) {
+      void loadConnection();
+      void api
+        .get<{ metaAds: boolean; googleAds: boolean }>(
+          "/api/v1/ads-oauth/readiness",
+        )
+        .then((result) => setOauthReady(result.metaAds))
+        .catch(() => setOauthReady(false));
+      const outcome = new URLSearchParams(window.location.search).get("oauth");
+      if (outcome === "success") setConnErr(null);
+      if (outcome === "error") {
+        setConnErr("Meta authorization was cancelled or could not be completed.");
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
@@ -369,6 +386,25 @@ export default function MetaAdsPage() {
         e instanceof ApiClientError ? e.message : "Failed to save connection.",
       );
     } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleOAuthConnect() {
+    if (!adAccountId.trim()) {
+      setSaveErr("Enter the Meta ad account ID before continuing.");
+      return;
+    }
+    setSaving(true);
+    setSaveErr(null);
+    try {
+      const result = await api.post<{ authorizationUrl: string }>(
+        "/api/v1/ads-oauth/meta/start",
+        { adAccountId: adAccountId.trim() },
+      );
+      window.location.assign(result.authorizationUrl);
+    } catch (e) {
+      setSaveErr(e instanceof ApiClientError ? e.message : "Could not start Meta OAuth.");
       setSaving(false);
     }
   }
@@ -694,8 +730,8 @@ export default function MetaAdsPage() {
             Connect a Meta Ads account
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Paste a Facebook Marketing API access token + ad account ID. The
-            token is encrypted at rest and only used to read campaign data.
+            Authorize NexaFlow with Meta Business Login. The resulting
+            long-lived token is encrypted and never shown again.
           </p>
           <button
             type="button"
@@ -725,7 +761,29 @@ export default function MetaAdsPage() {
             </button>
           </div>
           <p className="mb-3 text-xs text-slate-500">
-            Get a long-lived token from{" "}
+            Recommended: enter the account ID and continue through Meta&apos;s
+            consent screen. Manual token setup remains under the fallback form.
+          </p>
+          <label className="mb-3 block text-xs font-semibold text-slate-700">
+            Ad account ID
+            <input
+              required
+              value={adAccountId}
+              onChange={(e) => setAdAccountId(e.target.value)}
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm"
+              placeholder="act_1234567890"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void handleOAuthConnect()}
+            disabled={saving || oauthReady !== true}
+            className="mb-4 w-full rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {oauthReady === false ? "Meta OAuth not configured" : saving ? "Opening Meta…" : "Continue with Meta"}
+          </button>
+          <div className="mb-3 border-t border-slate-200 pt-3 text-xs text-slate-500">
+            Manual fallback: get a long-lived token from{" "}
             <a
               href="https://developers.facebook.com/tools/explorer/"
               target="_blank"
@@ -735,10 +793,8 @@ export default function MetaAdsPage() {
               Graph API Explorer
             </a>{" "}
             with the <code className="font-mono">ads_read</code> permission,
-            then exchange it for a long-lived token. Ad account id looks like{" "}
-            <code className="font-mono">act_1234567890</code> or just the
-            numeric portion.
-          </p>
+            then exchange it for a long-lived token.
+          </div>
           {saveErr && (
             <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {saveErr}
@@ -754,16 +810,6 @@ export default function MetaAdsPage() {
                 rows={3}
                 className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 placeholder="EAAB..."
-              />
-            </label>
-            <label className="block text-xs font-semibold text-slate-700">
-              Ad account ID
-              <input
-                required
-                value={adAccountId}
-                onChange={(e) => setAdAccountId(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                placeholder="act_1234567890"
               />
             </label>
             <div className="flex justify-end gap-2">

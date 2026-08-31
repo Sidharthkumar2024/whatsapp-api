@@ -1,18 +1,17 @@
 import { Router } from "express";
 import { z } from "zod";
-import {
-  ApiError,
-  ErrorCodes,
-  Permissions,
-  UserRole,
-} from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import { ProposalStatus } from "@nexaflow/db";
 import {
   requireAuth,
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission, requirePartnerRole } from "../middleware/rbac";
+import {
+  PartnerCapabilities,
+  requirePartnerCapability,
+  requirePermission,
+} from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   generateProposalDraft,
@@ -72,7 +71,13 @@ const createProposalSchema = z.object({
     title: z.string().min(1).max(200),
     content: proposalContentSchema,
     currency: z.string().max(8),
-    estimatedValue: z.number().int().min(0).max(100_000_000).nullable().optional(),
+    estimatedValue: z
+      .number()
+      .int()
+      .min(0)
+      .max(100_000_000)
+      .nullable()
+      .optional(),
     source: z.enum(["ai", "fallback"]),
   }),
 });
@@ -94,7 +99,7 @@ router.use(requireAuth, requireTenantScope);
 router.use(requirePermission(Permissions.CLIENT_CREATE));
 // Proposals are Admin/Owner within a partner (T-030b); STAFF can't. SUPER_ADMIN
 // passes through requirePartnerRole.
-router.use(requirePartnerRole("OWNER", "ADMIN"));
+router.use(requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE));
 
 function assertPartnerRole(req: RequestWithAuth): void {
   if (

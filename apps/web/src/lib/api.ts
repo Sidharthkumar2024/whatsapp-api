@@ -1,19 +1,16 @@
-import type {
-  ApiResponse,
-  AuthTokens,
-  AuthUserPublic,
-} from "@nexaflow/shared";
+import type { ApiResponse, AuthTokens, AuthUserPublic } from "@nexaflow/shared";
 import { resolveApiBase } from "./apiBase";
 
 export const API_BASE = resolveApiBase();
 
 const ACCESS_KEY = "nx_access";
 const REFRESH_KEY = "nx_refresh";
-// During an impersonation session, the SuperAdmin's original tokens
-// are parked in these slots so the "Return to admin" button can swap
-// them back without re-login.
+// During a support/impersonation session, the operator's original tokens are
+// parked here so the persistent banner can restore them without re-login.
+// Key names stay unchanged for backwards compatibility with active sessions.
 const STASHED_ACCESS_KEY = "nx_admin_access";
 const STASHED_REFRESH_KEY = "nx_admin_refresh";
+export const AUTH_TOKEN_CHANGED_EVENT = "nexaflow:auth-token-changed";
 
 export const tokenStore = {
   getAccess(): string | null {
@@ -40,7 +37,7 @@ export const tokenStore = {
    * NOT replaced — the impersonation access is short-lived (15 min,
    * same as a normal access) and not refreshable.
    */
-  stashAdminAndSetImpersonation(impersonationAccessToken: string): void {
+  stashOperatorAndSetImpersonation(impersonationAccessToken: string): void {
     if (typeof window === "undefined") return;
     const currentAccess = window.localStorage.getItem(ACCESS_KEY);
     const currentRefresh = window.localStorage.getItem(REFRESH_KEY);
@@ -51,6 +48,7 @@ export const tokenStore = {
       window.localStorage.setItem(STASHED_REFRESH_KEY, currentRefresh);
     }
     window.localStorage.setItem(ACCESS_KEY, impersonationAccessToken);
+    window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
     // Refresh slot intentionally left as the admin's — if the
     // impersonation token expires mid-session, the next refresh
     // restores the admin context (which is the right safe default).
@@ -59,7 +57,7 @@ export const tokenStore = {
    * Restore the parked admin tokens to the primary slots. No-op when
    * no stash is present.
    */
-  restoreAdminFromStash(): boolean {
+  restoreOperatorFromStash(): boolean {
     if (typeof window === "undefined") return false;
     const stashedAccess = window.localStorage.getItem(STASHED_ACCESS_KEY);
     const stashedRefresh = window.localStorage.getItem(STASHED_REFRESH_KEY);
@@ -72,12 +70,17 @@ export const tokenStore = {
       window.localStorage.setItem(REFRESH_KEY, stashedRefresh);
       window.localStorage.removeItem(STASHED_REFRESH_KEY);
     }
+    window.dispatchEvent(new Event(AUTH_TOKEN_CHANGED_EVENT));
     return true;
   },
 };
 
 export class ApiClientError extends Error {
-  constructor(public code: string, public status: number, message: string) {
+  constructor(
+    public code: string,
+    public status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -106,12 +109,13 @@ async function request<T>(path: string, opts: FetchOpts = {}): Promise<T> {
   const text = await res.text();
   const parsed = text ? (JSON.parse(text) as ApiResponse<T>) : null;
 
-  if (!res.ok || !parsed?.success || !parsed.data) {
+  const hasData = parsed !== null && Object.prototype.hasOwnProperty.call(parsed, "data");
+  if (!res.ok || !parsed?.success || !hasData) {
     const code = parsed?.error?.code ?? "UNKNOWN";
     const message = parsed?.error?.message ?? `Request failed (${res.status})`;
     throw new ApiClientError(code, res.status, message);
   }
-  return parsed.data as T;
+  return parsed!.data as T;
 }
 
 export const api = {
@@ -135,7 +139,7 @@ export const api = {
  */
 export async function uploadInboxMedia(
   file: File,
-  kind: "image" | "video" | "document",
+  kind: "image" | "video" | "audio" | "document",
 ): Promise<{ url: string; mimeType: string }> {
   const token = tokenStore.getAccess();
   const qs = `?kind=${kind}&fileName=${encodeURIComponent(file.name || "file")}`;
@@ -174,7 +178,10 @@ export interface LoginResult extends AuthTokens {
   user: AuthUserPublic;
 }
 
-export async function login(email: string, password: string): Promise<LoginResult> {
+export async function login(
+  email: string,
+  password: string,
+): Promise<LoginResult> {
   const data = await api.post<LoginResult>(
     "/api/v1/auth/login",
     { email, password },
@@ -207,11 +214,7 @@ export async function signup(payload: {
       displayName: string;
     } | null;
     message: string;
-  }>(
-    "/api/v1/auth/signup",
-    payload,
-    { auth: false },
-  );
+  }>("/api/v1/auth/signup", payload, { auth: false });
 }
 
 export async function logout(): Promise<void> {
@@ -390,7 +393,9 @@ export async function requestPasswordReset(email: string): Promise<void> {
   );
 }
 
-export async function resendVerification(email: string): Promise<{ message: string }> {
+export async function resendVerification(
+  email: string,
+): Promise<{ message: string }> {
   return api.post<{ message: string }>(
     "/api/v1/auth/resend-verification",
     { email },
@@ -398,7 +403,10 @@ export async function resendVerification(email: string): Promise<{ message: stri
   );
 }
 
-export async function resetPassword(token: string, newPassword: string): Promise<void> {
+export async function resetPassword(
+  token: string,
+  newPassword: string,
+): Promise<void> {
   await api.post(
     "/api/v1/auth/reset-password",
     { token, newPassword },
@@ -424,6 +432,7 @@ export interface ImpersonationStartResult {
     role: string;
   };
   tenant: { id: string; name: string };
+  method?: "DIRECT" | "CUSTOMER_PIN";
 }
 
 /**
@@ -440,7 +449,20 @@ export async function startImpersonation(args: {
     "/api/v1/admin/impersonate/start",
     args,
   );
-  tokenStore.stashAdminAndSetImpersonation(result.accessToken);
+  tokenStore.stashOperatorAndSetImpersonation(result.accessToken);
+  return result;
+}
+
+export async function startCustomerPinSupportAccess(args: {
+  targetTenantId: string;
+  pin: string;
+  reason: string;
+}): Promise<ImpersonationStartResult> {
+  const result = await api.post<ImpersonationStartResult>(
+    "/api/v1/support-access/verify",
+    args,
+  );
+  tokenStore.stashOperatorAndSetImpersonation(result.accessToken);
   return result;
 }
 
@@ -458,5 +480,5 @@ export async function exitImpersonation(): Promise<void> {
     // Swallow — audit row is best-effort; the swap below is what
     // matters for the operator.
   }
-  tokenStore.restoreAdminFromStash();
+  tokenStore.restoreOperatorFromStash();
 }

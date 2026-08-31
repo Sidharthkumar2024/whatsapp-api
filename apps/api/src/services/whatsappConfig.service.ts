@@ -246,6 +246,10 @@ export async function syncWhatsAppBusinessStatus(
     where: { id: tenantId },
     data: {
       wabaDisplayPhoneNumber: data.display_phone_number ?? null,
+      // The phone-number endpoint is the source of truth for the name Meta
+      // has actually verified. Persist it during the existing health sync so
+      // every panel reads the same value without a second Graph API request.
+      wabaBusinessName: data.verified_name ?? undefined,
       wabaQualityRating: data.quality_rating ?? null,
       wabaMessagingLimitTier:
         data.messaging_limit_tier ?? data.throughput?.level ?? null,

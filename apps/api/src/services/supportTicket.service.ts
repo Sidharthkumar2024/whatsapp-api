@@ -273,3 +273,142 @@ export async function customerReplyToTicket(args: {
     return message;
   });
 }
+
+// ----------------------------------------------------------------------------
+// Platform-side (SuperAdmin cross-tenant support + escalation console)
+// SuperAdmin sees EVERY tenant's tickets — no partner/customer scoping — and
+// can reply (as the support side), add internal notes, and change
+// status/priority (escalate/resolve/close/reopen). Platform replies reuse the
+// PARTNER sender type (the support end of the thread); there is no separate
+// PLATFORM sender type.
+// ----------------------------------------------------------------------------
+
+/** Throws 404 if the ticket doesn't exist. Returns id + owning tenant. */
+async function assertTicketExists(ticketId: string) {
+  const ticket = await prisma.supportTicket.findUnique({
+    where: { id: ticketId },
+    select: { id: true, tenantId: true },
+  });
+  if (!ticket) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Support ticket not found.");
+  }
+  return ticket;
+}
+
+export interface PlatformTicketListFilter {
+  status?: SupportTicketStatus;
+  priority?: SupportTicketPriority;
+  /** Restrict to one customer tenant. */
+  tenantId?: string;
+  /** Case-insensitive subject search. */
+  search?: string;
+  page?: number;
+  limit?: number;
+}
+
+export async function listPlatformTickets(filter: PlatformTicketListFilter = {}) {
+  const page = Math.max(1, Math.floor(filter.page ?? 1));
+  const limit = Math.min(100, Math.max(1, Math.floor(filter.limit ?? 50)));
+  const where = {
+    ...(filter.status ? { status: filter.status } : {}),
+    ...(filter.priority ? { priority: filter.priority } : {}),
+    ...(filter.tenantId ? { tenantId: filter.tenantId } : {}),
+    ...(filter.search
+      ? { subject: { contains: filter.search, mode: "insensitive" as const } }
+      : {}),
+  };
+  const [items, total] = await prisma.$transaction([
+    prisma.supportTicket.findMany({
+      where,
+      orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
+      skip: (page - 1) * limit,
+      take: limit,
+      include: {
+        tenant: { select: { id: true, name: true } },
+        _count: { select: { messages: true } },
+      },
+    }),
+    prisma.supportTicket.count({ where }),
+  ]);
+  return {
+    items,
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+  };
+}
+
+export async function getPlatformTicket(ticketId: string) {
+  await assertTicketExists(ticketId);
+  // SuperAdmin sees the full thread, including partner-only internal notes.
+  return prisma.supportTicket.findUnique({
+    where: { id: ticketId },
+    include: {
+      tenant: { select: { id: true, name: true } },
+      messages: { orderBy: { createdAt: "asc" } },
+    },
+  });
+}
+
+export async function platformReplyToTicket(args: {
+  platformUserId: string;
+  ticketId: string;
+  content: string;
+  internalNote?: boolean;
+}) {
+  await assertTicketExists(args.ticketId);
+  const content = args.content.trim();
+  if (!content) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reply content cannot be empty.");
+  }
+  return prisma.$transaction(async (tx) => {
+    const message = await tx.supportTicketMessage.create({
+      data: {
+        ticketId: args.ticketId,
+        senderType: SupportTicketSenderType.PARTNER,
+        senderUserId: args.platformUserId,
+        content,
+        internalNote: Boolean(args.internalNote),
+      },
+    });
+    if (!args.internalNote) {
+      await tx.supportTicket.update({
+        where: { id: args.ticketId },
+        data: {
+          status: SupportTicketStatus.PENDING_CUSTOMER,
+          lastRepliedByUserId: args.platformUserId,
+          lastRepliedAt: message.createdAt,
+        },
+      });
+    }
+    return message;
+  });
+}
+
+export async function updatePlatformTicket(args: {
+  ticketId: string;
+  status?: SupportTicketStatus;
+  priority?: SupportTicketPriority;
+}) {
+  await assertTicketExists(args.ticketId);
+  const data: {
+    status?: SupportTicketStatus;
+    priority?: SupportTicketPriority;
+    resolvedAt?: Date | null;
+    closedAt?: Date | null;
+  } = {};
+  if (args.status) {
+    data.status = args.status;
+    if (args.status === SupportTicketStatus.RESOLVED) {
+      data.resolvedAt = new Date();
+    } else if (args.status === SupportTicketStatus.CLOSED) {
+      data.closedAt = new Date();
+    } else if (
+      args.status === SupportTicketStatus.OPEN ||
+      args.status === SupportTicketStatus.NEW
+    ) {
+      data.resolvedAt = null;
+      data.closedAt = null;
+    }
+  }
+  if (args.priority) data.priority = args.priority;
+  return prisma.supportTicket.update({ where: { id: args.ticketId }, data });
+}

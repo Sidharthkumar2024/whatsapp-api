@@ -7,7 +7,8 @@ import { api, ApiClientError } from "../../src/lib/api";
 
 interface AuditLogItem {
   id: string;
-  tenantId: string;
+  // Null for platform-level actions (actor with no tenant, e.g. SuperAdmin).
+  tenantId: string | null;
   userId: string;
   action: string;
   resource: string;
@@ -17,7 +18,7 @@ interface AuditLogItem {
   ipAddress: string | null;
   userAgent: string | null;
   createdAt: string;
-  tenant?: { id: string; name: string; type: string };
+  tenant?: { id: string; name: string; type: string } | null;
   user?: { id: string; name: string; email: string; role: string };
 }
 
@@ -151,7 +152,7 @@ export default function AuditLogsPage() {
                 </td>
                 {isSuperAdmin && (
                   <td className="px-4 py-3 text-slate-600">
-                    {log.tenant?.name ?? log.tenantId}
+                    {log.tenant?.name ?? (log.tenantId ? log.tenantId : "Platform")}
                   </td>
                 )}
                 <td className="px-4 py-3">

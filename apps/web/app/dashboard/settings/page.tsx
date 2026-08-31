@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Globe,
   ShieldCheck,
+  KeyRound,
   BellRing,
   WalletCards,
 } from "lucide-react";
@@ -41,7 +42,11 @@ export default function DashboardSettingsPage() {
         title="Settings"
         description="Manage business defaults, billing links, AI access, WhatsApp configuration, integrations, and security from one workspace."
         pagesCount={CUSTOMER_SETTINGS_NAV.length}
-        workspaceLabel={user.role === "SUPER_ADMIN" ? "Platform workspace" : "Customer workspace"}
+        workspaceLabel={
+          user.role === "SUPER_ADMIN"
+            ? "Platform workspace"
+            : "Customer workspace"
+        }
       >
         <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
@@ -57,8 +62,16 @@ export default function DashboardSettingsPage() {
           </div>
           <div className="grid gap-4 p-5 md:grid-cols-3">
             <InfoCard label="User" value={user.name} hint={user.email} />
-            <InfoCard label="Role" value={user.role.replace(/_/g, " ")} hint="Access is controlled by RBAC." />
-            <InfoCard label="Tenant" value={user.tenantId ?? "Platform"} hint="All business data stays tenant-scoped." />
+            <InfoCard
+              label="Role"
+              value={user.role.replace(/_/g, " ")}
+              hint="Access is controlled by RBAC."
+            />
+            <InfoCard
+              label="Tenant"
+              value={user.tenantId ?? "Platform"}
+              hint="All business data stays tenant-scoped."
+            />
           </div>
         </section>
 
@@ -105,6 +118,15 @@ export default function DashboardSettingsPage() {
             href="/security"
             status="Open"
           />
+          {user.role === "BUSINESS_ADMIN" ? (
+            <SettingsLinkCard
+              icon={KeyRound}
+              title="Customer-approved support access"
+              description="Generate a short-lived PIN before an authorised operator enters your workspace."
+              href="/settings/support-access"
+              status="Customer controlled"
+            />
+          ) : null}
         </section>
 
         <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
@@ -128,7 +150,9 @@ export default function DashboardSettingsPage() {
                 key={label}
                 className="flex items-center justify-between rounded-lg border border-slate-200 p-3"
               >
-                <span className="text-sm font-semibold text-slate-700">{label}</span>
+                <span className="text-sm font-semibold text-slate-700">
+                  {label}
+                </span>
                 <SettingsStatusPill enabled={value !== false} />
               </div>
             ))}

@@ -79,6 +79,13 @@ interface WalletAlert {
 }
 
 interface OnboardingSummary {
+  steps: Array<{
+    key: string;
+    title: string;
+    ctaHref: string;
+    ctaLabel: string;
+    done: boolean;
+  }>;
   completedSteps: number;
   totalSteps: number;
   completed: boolean;
@@ -154,15 +161,24 @@ export default function DashboardPage() {
       products={products}
       signOut={signOut}
     >
-      <header className="mb-8">
-        <h1 className="text-2xl font-semibold tracking-tight">
+      <header className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <p className="nx-mono mb-2 text-[9px] font-semibold text-[#5c52d6]">
+            {user.role === "SUPER_ADMIN" ? "Platform command centre" : "WhatsApp customer operations"}
+          </p>
+          <h1 className="nx-display text-3xl text-[#17171f]">
           {t("dashboard.welcome", { name: user.name.split(" ")[0] })}
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {user.role === "SUPER_ADMIN"
-            ? t("dashboard.subtitleSuperAdmin")
-            : t("dashboard.subtitleBusiness")}
-        </p>
+          </h1>
+          <p className="mt-2 text-sm text-[#6c6c78]">
+            {user.role === "SUPER_ADMIN"
+              ? t("dashboard.subtitleSuperAdmin")
+              : t("dashboard.subtitleBusiness")}
+          </p>
+        </div>
+        <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-2 text-xs font-semibold text-[#0f7a57]">
+          <span className="h-2 w-2 rounded-full bg-[#159669]" />
+          Live workspace
+        </div>
       </header>
 
       {billingIntent.billing && user.role !== "SUPER_ADMIN" && (
@@ -198,38 +214,15 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {onboarding && !onboarding.completed && (
-        <div className="mb-6 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>
-              {t("dashboard.onboardingProgress", {
-                done: onboarding.completedSteps,
-                total: onboarding.totalSteps,
-              })}
-            </span>
-            <a
-              href="/onboarding"
-              className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-800"
-            >
-              {t("dashboard.continueSetup")}
-            </a>
-          </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-emerald-100">
-            <div
-              className="h-full rounded-full bg-emerald-600 transition-all"
-              style={{
-                width: `${Math.round((onboarding.completedSteps / onboarding.totalSteps) * 100)}%`,
-              }}
-            />
-          </div>
-        </div>
-      )}
-
       {user.role === "SUPER_ADMIN" && (
         <SuperAdminCards summary={summary} reviews={adminReviewSummary} />
       )}
       {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && (
-        <BusinessCards summary={summary} marketplace={marketplace} />
+        <BusinessCards
+          summary={summary}
+          marketplace={marketplace}
+          onboarding={onboarding}
+        />
       )}
       {user.role === "AGENT" && (
         <p className="text-sm text-slate-600">
@@ -246,10 +239,10 @@ export default function DashboardPage() {
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
-      <div className="mt-2 text-2xl font-semibold">{value}</div>
-      {hint && <div className="mt-1 text-xs text-slate-500">{hint}</div>}
+    <div className="rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
+      <div className="nx-mono text-[9px] font-semibold text-[#8b8b97]">{label}</div>
+      <div className="nx-display mt-2 text-3xl text-[#17171f]">{value}</div>
+      {hint && <div className="mt-1 text-xs text-[#6c6c78]">{hint}</div>}
     </div>
   );
 }
@@ -433,9 +426,11 @@ function PlanQuotaBar({
 function BusinessCards({
   summary,
   marketplace,
+  onboarding,
 }: {
   summary: DashboardSummary | null;
   marketplace: CustomerProductAccessResponse | null;
+  onboarding: OnboardingSummary | null;
 }) {
   const { t } = useI18n();
   const totals = summary?.totals;
@@ -443,6 +438,8 @@ function BusinessCards({
   const plan = summary?.planQuotas;
   return (
     <>
+      <BusinessActivationCard onboarding={onboarding} />
+
       {/* Modern Stats Grid */}
       <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4 animate-fade-in">
         <ModernStatCard
@@ -629,6 +626,79 @@ function BusinessCards({
 
       <MarketplaceSummaryCard marketplace={marketplace} />
     </>
+  );
+}
+
+function BusinessActivationCard({
+  onboarding,
+}: {
+  onboarding: OnboardingSummary | null;
+}) {
+  if (!onboarding || onboarding.completed) return null;
+
+  const progress = Math.round(
+    (onboarding.completedSteps / Math.max(onboarding.totalSteps, 1)) * 100,
+  );
+  const nextStep = onboarding.steps.find((step) => !step.done);
+
+  return (
+    <section className="mb-7 overflow-hidden rounded-[20px] border border-[#dedee8] bg-white shadow-[0_14px_42px_rgba(31,29,73,.08)]">
+      <div className="grid gap-5 bg-[linear-gradient(115deg,#17171f,#302b6f)] px-5 py-5 text-white lg:grid-cols-[1fr_auto] lg:items-center">
+        <div>
+          <div className="nx-mono text-[9px] font-semibold text-[#b9b4ff]">
+            New workspace launchpad
+          </div>
+          <h2 className="nx-display mt-2 text-xl text-white">
+            {onboarding.totalSteps} steps to go live on WhatsApp
+          </h2>
+          <p className="mt-1 text-sm text-[#c9c8d4]">
+            {onboarding.completedSteps} completed · your next action is {nextStep?.title.toLowerCase() ?? "workspace setup"}.
+          </p>
+        </div>
+        <a
+          href={nextStep?.ctaHref ?? "/onboarding"}
+          className="inline-flex w-fit items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#232331] shadow-sm hover:bg-[#f4f3ff]"
+        >
+          {nextStep?.ctaLabel ?? "Continue setup"}
+        </a>
+      </div>
+      <div className="p-5">
+        <div className="flex items-center justify-between text-xs font-semibold text-[#555560]">
+          <span>Activation progress</span>
+          <span>{progress}%</span>
+        </div>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#ececf2]">
+          <div
+            className="h-full rounded-full bg-[linear-gradient(90deg,#5c52d6,#159669)]"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {onboarding.steps.map((step, index) => (
+            <a
+              key={step.key}
+              href={step.ctaHref}
+              className={`flex items-center gap-3 rounded-xl border px-3 py-3 text-xs font-semibold transition ${
+                step.done
+                  ? "border-[#ccecdf] bg-[#f3fbf7] text-[#0f7a57]"
+                  : "border-[#e4e4eb] bg-[#fbfbfd] text-[#555560] hover:border-[#bdb9f2] hover:bg-white"
+              }`}
+            >
+              <span
+                className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
+                  step.done
+                    ? "bg-[#159669] text-white"
+                    : "bg-[#eeedff] text-[#5147c3]"
+                }`}
+              >
+                {step.done ? "✓" : index + 1}
+              </span>
+              <span className="line-clamp-2">{step.title}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 

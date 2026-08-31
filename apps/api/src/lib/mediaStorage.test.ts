@@ -25,6 +25,16 @@ describe("contentTypeForExt", () => {
     expect(contentTypeForExt("pdf")).toBe("application/pdf");
     expect(contentTypeForExt("xyz")).toBe("application/octet-stream");
   });
+
+  it("maps every Meta-sendable audio extension to a real audio/* type", () => {
+    // Regression: .m4a used to fall through to octet-stream, which breaks both
+    // Meta link-send (non-audio Content-Type) and inbound <audio> playback.
+    expect(contentTypeForExt("mp3")).toBe("audio/mpeg");
+    expect(contentTypeForExt("m4a")).toBe("audio/mp4");
+    expect(contentTypeForExt("aac")).toBe("audio/aac");
+    expect(contentTypeForExt("ogg")).toBe("audio/ogg");
+    expect(contentTypeForExt("amr")).toBe("audio/amr");
+  });
 });
 
 describe("storeMedia / readMedia", () => {

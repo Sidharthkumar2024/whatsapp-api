@@ -18,6 +18,7 @@ import {
 } from "../lib/api";
 import {
   BarChart3,
+  BadgeCheck,
   Bell,
   BookOpen,
   Bot,
@@ -27,6 +28,7 @@ import {
   Building2,
   ArrowRightLeft,
   Calendar,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -45,6 +47,7 @@ import {
   Megaphone,
   Instagram,
   Menu,
+  MessageCircle,
   MessageSquare,
   Package,
   Plug,
@@ -62,10 +65,11 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { activeHrefFromPath, isActiveRoute } from "../lib/navActive";
+import { activeHrefFromPath } from "../lib/navActive";
 import { ImpersonationBanner } from "./ImpersonationBanner";
 import { LocaleSwitcher } from "./LocaleSwitcher";
 import { CurrencySwitcher } from "./CurrencySwitcher";
+import { GlobalAnnouncement } from "./GlobalAnnouncement";
 import { useI18n } from "../i18n/I18nProvider";
 
 type RoleName =
@@ -99,6 +103,185 @@ const ALL_DASHBOARD_ROLES: RoleName[] = [
   "TEAM_LEAD",
   "AGENT",
 ];
+
+const BUSINESS_NAV_GROUPS = [
+  {
+    label: "Quick links",
+    items: [
+      { href: "/dashboard", label: "Home" },
+      { href: "/dashboard/inbox", label: "Inbox" },
+      { href: "/onboarding", label: "WhatsApp setup" },
+    ],
+  },
+  {
+    label: "Campaign",
+    items: [
+      { href: "/dashboard/campaigns", label: "Campaigns" },
+      { href: "/broadcast", label: "Broadcast" },
+      { href: "/dashboard/workflow-builder", label: "Drip campaign" },
+      { href: "/dashboard/templates", label: "Templates" },
+    ],
+  },
+  {
+    label: "Contacts & leads",
+    items: [
+      { href: "/dashboard/contacts", label: "Contacts" },
+      { href: "/contact-groups", label: "Contact groups" },
+      { href: "/segments", label: "Segments" },
+      { href: "/leads", label: "Lead pipeline" },
+    ],
+  },
+  {
+    label: "Lead Magnets",
+    items: [
+      { href: "/chat-widgets", label: "Website widget" },
+      { href: "/qr-codes", label: "QR code" },
+      { href: "/whatsapp-forms", label: "WhatsApp forms" },
+    ],
+  },
+  {
+    label: "Chat bot",
+    items: [
+      { href: "/chatbot", label: "Chat bot" },
+      { href: "/flows", label: "Flows" },
+      { href: "/settings/custom-attributes", label: "Form fields" },
+    ],
+  },
+  {
+    label: "More",
+    items: [
+      { href: "/commerce", label: "E-Commerce" },
+      { href: "/dashboard/integrations", label: "Integrations" },
+      { href: "/dashboard/wallet", label: "Payments" },
+    ],
+  },
+  {
+    label: "Account",
+    items: [
+      { href: "/channels", label: "Setup" },
+      { href: "/dashboard/billing", label: "Billing" },
+      { href: "/dashboard/analytics", label: "Message analytics" },
+      { href: "/audit-logs", label: "API logs" },
+      { href: "/webhooks", label: "Webhooks" },
+      { href: "/developer", label: "Meta Direct APIs" },
+      { href: "/whatsapp-settings", label: "Foundation" },
+      { href: "/settings/teams", label: "Team" },
+      { href: "/dashboard/settings", label: "Settings" },
+    ],
+  },
+] as const;
+
+const SUPER_ADMIN_NAV_GROUPS = [
+  {
+    label: "Overview",
+    items: [
+      { href: "/dashboard", label: "Dashboard" },
+      { href: "/tenants", label: "Customers" },
+      { href: "/partner-overview", label: "Partners" },
+    ],
+  },
+  {
+    label: "WhatsApp",
+    items: [
+      { href: "/whatsapp-api", label: "WhatsApp API" },
+      { href: "/display-name-status", label: "Display name status" },
+      { href: "/wallets", label: "Transactions" },
+      { href: "/rates", label: "WhatsApp rates" },
+      { href: "/number-migrations", label: "Number migrations" },
+      { href: "/recharge-requests", label: "Recharge requests" },
+    ],
+  },
+  {
+    label: "Billing",
+    items: [
+      { href: "/plan-pricing", label: "Pricing defaults" },
+      { href: "/billing", label: "Plans & billing" },
+      { href: "/products", label: "Products" },
+      { href: "/currency-rates", label: "Currency rates" },
+      { href: "/payments", label: "Payment gateways" },
+    ],
+  },
+  {
+    label: "Reports",
+    items: [
+      { href: "/platform-health", label: "Platform health" },
+      { href: "/platform-monitor", label: "Platform monitor" },
+      { href: "/provider-routes", label: "Provider incidents" },
+      { href: "/platform-operations", label: "Backup & releases" },
+      { href: "/audit-logs", label: "Audit logs" },
+    ],
+  },
+  {
+    label: "Management",
+    items: [
+      { href: "/languages", label: "Languages" },
+      { href: "/cms", label: "Website & legal pages" },
+      { href: "/platform-staff", label: "Platform staff" },
+      { href: "/platform-support", label: "Support console" },
+      { href: "/domains", label: "White-label domains" },
+    ],
+  },
+  {
+    label: "Developer",
+    items: [
+      { href: "/secret-vault", label: "API keys" },
+      { href: "/storage-config", label: "Object storage" },
+      { href: "/google-login-config", label: "Google login" },
+      { href: "/smtp-config", label: "Email / SMTP" },
+    ],
+  },
+] as const;
+
+const PLATFORM_OPERATOR_NAV: Record<
+  "OPERATIONS" | "FINANCE" | "SUPPORT",
+  ReadonlySet<string>
+> = {
+  OPERATIONS: new Set([
+    "/dashboard",
+    "/tenants",
+    "/partner-overview",
+    "/whatsapp-api",
+    "/display-name-status",
+    "/number-migrations",
+    "/platform-health",
+    "/platform-monitor",
+    "/provider-routes",
+    "/platform-operations",
+    "/audit-logs",
+    "/platform-settings",
+    "/platform-staff",
+    "/platform-support",
+    "/domains",
+    "/secret-vault",
+    "/storage-config",
+    "/google-login-config",
+    "/smtp-config",
+  ]),
+  FINANCE: new Set([
+    "/dashboard",
+    "/partner-overview",
+    "/wallets",
+    "/rates",
+    "/recharge-requests",
+    "/plan-pricing",
+    "/billing",
+    "/products",
+    "/currency-rates",
+    "/payments",
+    "/audit-logs",
+    "/platform-staff",
+  ]),
+  SUPPORT: new Set([
+    "/dashboard",
+    "/tenants",
+    "/partner-overview",
+    "/number-migrations",
+    "/platform-monitor",
+    "/audit-logs",
+    "/platform-staff",
+    "/platform-support",
+  ]),
+};
 
 export const APP_NAV_SECTIONS: AppNavSection[] = [
   {
@@ -345,8 +528,19 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: BUSINESS_ROLES,
         activeRoutes: ["/ai-usage"],
       },
-      { href: "/ai-visibility", label: "AI Visibility", icon: Sparkles, roles: BUSINESS_ROLES, feature: "aiStudio" },
-      { href: "/managed-services", label: "Managed", icon: Zap, roles: BUSINESS_ROLES },
+      {
+        href: "/ai-visibility",
+        label: "AI Visibility",
+        icon: Sparkles,
+        roles: BUSINESS_ROLES,
+        feature: "aiStudio",
+      },
+      {
+        href: "/managed-services",
+        label: "Managed",
+        icon: Zap,
+        roles: BUSINESS_ROLES,
+      },
     ],
   },
   {
@@ -407,6 +601,26 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         activeRoutes: ["/developer", "/webhooks", "/whatsapp-settings"],
       },
       {
+        href: "/webhooks",
+        label: "Webhooks",
+        icon: Workflow,
+        roles: BUSINESS_ROLES,
+        product: "developer_hub",
+      },
+      {
+        href: "/developer",
+        label: "Meta Direct APIs",
+        icon: Settings,
+        roles: BUSINESS_ROLES,
+        product: "developer_hub",
+      },
+      {
+        href: "/whatsapp-settings",
+        label: "Foundation",
+        icon: MessageCircle,
+        roles: BUSINESS_ROLES,
+      },
+      {
         href: "/dashboard/settings",
         label: "Settings",
         icon: Settings,
@@ -456,7 +670,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       },
       {
         href: "/settings/custom-attributes",
-        label: "Custom Attributes",
+        label: "Form Fields",
         icon: LayoutGrid,
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
@@ -576,9 +790,28 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["SUPER_ADMIN"],
       },
       {
-        href: "/platform-settings",
-        label: "Platform Settings",
+        href: "/provider-routes",
+        label: "Provider Incidents",
+        icon: GitBranch,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/platform-operations",
+        label: "Backup & Releases",
+        icon: Workflow,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/whatsapp-api",
+        label: "WhatsApp API",
         icon: Settings,
+        roles: ["SUPER_ADMIN"],
+        activeRoutes: ["/platform-settings"],
+      },
+      {
+        href: "/display-name-status",
+        label: "Display Name Status",
+        icon: BadgeCheck,
         roles: ["SUPER_ADMIN"],
       },
       {
@@ -597,6 +830,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/payments",
         label: "Payments",
         icon: CreditCard,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/wallets",
+        label: "Transactions",
+        icon: WalletCards,
         roles: ["SUPER_ADMIN"],
       },
       {
@@ -623,16 +862,78 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: ArrowRightLeft,
         roles: ["SUPER_ADMIN"],
       },
-      { href: "/cms", label: "CMS Manager", icon: FileText, roles: ["SUPER_ADMIN"] },
-      { href: "/ai-prompts", label: "AI Prompts", icon: Sparkles, roles: ["SUPER_ADMIN"] },
-      { href: "/ai-template-categories", label: "AI Categories", icon: ClipboardList, roles: ["SUPER_ADMIN"] },
-      { href: "/ai-routing", label: "AI Routing", icon: Workflow, roles: ["SUPER_ADMIN"] },
-      { href: "/credit-rules", label: "Credit Engine", icon: Coins, roles: ["SUPER_ADMIN"] },
-      { href: "/secret-vault", label: "API Keys", icon: Settings, roles: ["SUPER_ADMIN"] },
-      { href: "/storage-config", label: "Object Storage (S3/R2)", icon: Settings, roles: ["SUPER_ADMIN"] },
-      { href: "/google-login-config", label: "Google Login (SSO)", icon: Globe, roles: ["SUPER_ADMIN"] },
-      { href: "/smtp-config", label: "Email / SMTP", icon: Inbox, roles: ["SUPER_ADMIN"] },
-      { href: "/managed-services", label: "Managed Services", icon: Package, roles: ["SUPER_ADMIN"] },
+      {
+        href: "/cms",
+        label: "Website & Auth",
+        icon: FileText,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/ai-prompts",
+        label: "AI Prompts",
+        icon: Sparkles,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/ai-template-categories",
+        label: "AI Categories",
+        icon: ClipboardList,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/ai-routing",
+        label: "AI Routing",
+        icon: Workflow,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/credit-rules",
+        label: "Credit Engine",
+        icon: Coins,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/secret-vault",
+        label: "API Keys",
+        icon: Settings,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/storage-config",
+        label: "Object Storage (S3/R2)",
+        icon: Settings,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/google-login-config",
+        label: "Google Login (SSO)",
+        icon: Globe,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/smtp-config",
+        label: "Email / SMTP",
+        icon: Inbox,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/platform-staff",
+        label: "Platform Staff",
+        icon: Users,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/platform-support",
+        label: "Support Console",
+        icon: LifeBuoy,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/managed-services",
+        label: "Managed Services",
+        icon: Package,
+        roles: ["SUPER_ADMIN"],
+      },
     ],
   },
   {
@@ -725,7 +1026,13 @@ function cn(...classes: Array<string | false | null | undefined>) {
 // nav.<slug>, so any untranslated locale falls back to English. This keeps
 // the nav structure itself untouched (i18n lives only at the render sites).
 function navKey(label: string): string {
-  return "nav." + label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return (
+    "nav." +
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+  );
 }
 
 function translatedNavLabel(t: (key: string) => string, label: string): string {
@@ -748,7 +1055,7 @@ function filterSections(
   const isProductOn = (key?: string) =>
     !key || !products || products[key] !== false;
 
-  return APP_NAV_SECTIONS.map((section) => ({
+  const filtered = APP_NAV_SECTIONS.map((section) => ({
     ...section,
     items: section.items.filter(
       (item) =>
@@ -757,13 +1064,69 @@ function filterSections(
         isProductOn(item.product),
     ),
   })).filter((section) => section.items.length > 0);
+
+  const byHref = new Map(
+    filtered
+      .flatMap((section) => section.items)
+      .map((item) => [item.href, item]),
+  );
+  const materialize = (
+    groups: ReadonlyArray<{
+      label: string;
+      items: ReadonlyArray<{ href: string; label: string }>;
+    }>,
+  ) =>
+    groups
+      .map((group) => ({
+        label: group.label,
+        items: group.items.flatMap(({ href, label }) => {
+          const item = byHref.get(href);
+          return item ? [{ ...item, label }] : [];
+        }),
+      }))
+      .filter((section) => section.items.length > 0);
+
+  if (BUSINESS_ROLES.includes(user.role as RoleName)) {
+    // Customer navigation intentionally exposes the WhatsApp product only.
+    // Omnichannel experiments remain routable for existing tenants, but they
+    // no longer compete with the reference WhatsApp information architecture.
+    return materialize(BUSINESS_NAV_GROUPS);
+  }
+  if (user.role === "SUPER_ADMIN") {
+    // Keep the control plane focused on sellable WhatsApp operations. Lower-
+    // level AI/provider screens stay reachable from Platform Settings.
+    const platformRole = user.platformRole ?? "OWNER";
+    const visibleGroups =
+      platformRole === "OWNER" || platformRole === "AUDITOR"
+        ? SUPER_ADMIN_NAV_GROUPS
+        : SUPER_ADMIN_NAV_GROUPS.map((group) => ({
+            ...group,
+            items: group.items.filter((item) =>
+              PLATFORM_OPERATOR_NAV[platformRole].has(item.href),
+            ),
+          }));
+    return materialize(visibleGroups);
+  }
+  return filtered;
 }
 
 function pageTitleFromPath(pathname: string, sections: AppNavSection[]) {
-  for (const section of sections) {
-    const item = section.items.find((entry) => isActiveRoute(pathname, entry));
-    if (item) return item.label;
-  }
+  const findLabel = (source: AppNavSection[]) => {
+    const href = activeHrefFromPath(pathname, source);
+    if (!href) return null;
+    return (
+      source
+        .flatMap((section) => section.items)
+        .find((item) => item.href === href)?.label ?? null
+    );
+  };
+
+  // Resolve the best-scoring route instead of returning the first prefix
+  // match. This keeps /whatsapp-settings titled "Foundation" rather than the
+  // broader "Integrations" parent and also covers screens intentionally not
+  // promoted into a role's compact sidebar.
+  const label = findLabel(sections) ?? findLabel(APP_NAV_SECTIONS);
+  if (label) return label;
   return "Dashboard";
 }
 
@@ -790,21 +1153,100 @@ export function NavItem({
       data-nav-active={active ? "true" : "false"}
       onClick={onNavigate}
       className={cn(
-        "group flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition",
+        "group flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-all duration-150",
         collapsed && "justify-center px-0",
         active
-          ? "bg-[#e9f2ec] text-[#16753c]"
-          : "text-[#56544a] hover:bg-[#efeadd] hover:text-[#1f1d17]",
+          ? "bg-[#eaf2ff] text-[#1769e0] shadow-[inset_3px_0_0_#1769e0]"
+          : "text-[#687789] hover:bg-[#f5f8fc] hover:text-[#182333]",
       )}
     >
       <Icon
         className={cn(
           "h-4 w-4 flex-none",
-          active ? "text-[#16753c]" : "text-[#aaa593] group-hover:text-[#56544a]",
+          active
+            ? "text-[#1769e0]"
+            : "text-[#8090a2] group-hover:text-[#1769e0]",
         )}
       />
       {!collapsed && <span className="truncate">{label}</span>}
     </Link>
+  );
+}
+
+function NavigationGroup({
+  section,
+  sectionIndex,
+  activeHref,
+  defaultOpen,
+  idPrefix,
+  onNavigate,
+}: {
+  section: AppNavSection;
+  sectionIndex: number;
+  activeHref: string | null;
+  defaultOpen: boolean;
+  idPrefix: string;
+  onNavigate?: () => void;
+}) {
+  const { t } = useI18n();
+  const sectionActive = section.items.some((item) => item.href === activeHref);
+  const [open, setOpen] = useState(defaultOpen || sectionActive);
+  const sectionLabel = translatedNavLabel(t, section.label ?? "Workspace");
+  const panelId = `${idPrefix}-${sectionIndex}-${(section.label ?? "workspace")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")}`;
+
+  useEffect(() => {
+    if (sectionActive) setOpen(true);
+  }, [sectionActive]);
+
+  return (
+    <section
+      className={cn(
+        "rounded-xl border transition-colors",
+        sectionActive
+          ? "border-[#d8e5f5] bg-[#f8fbff]"
+          : "border-transparent bg-transparent",
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((value) => !value)}
+        className={cn(
+          "flex min-h-10 w-full items-center justify-between rounded-xl px-3 py-2 text-left transition",
+          open ? "text-[#182333]" : "text-[#687789] hover:bg-[#f4f7fb]",
+        )}
+      >
+        <span className="text-[11px] font-bold uppercase tracking-[0.12em]">
+          {sectionLabel}
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#edf2f7] px-1.5 py-0.5 text-[10px] font-bold text-[#718096]">
+            {section.items.length}
+          </span>
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 text-[#8090a2] transition-transform duration-200",
+              open && "rotate-180 text-[#1769e0]",
+            )}
+          />
+        </span>
+      </button>
+      {open && (
+        <div id={panelId} className="space-y-1 px-1.5 pb-1.5">
+          {section.items.map((item) => (
+            <NavItem
+              key={item.href}
+              item={item}
+              active={item.href === activeHref}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -823,31 +1265,32 @@ export function Sidebar({
   user: AuthUserPublic;
   signOut: () => void;
 }) {
-  const { t } = useI18n();
   return (
     <aside
       className={cn(
-        "hidden border-r border-[#e7e2d4] bg-[#fbfaf5] md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col",
+        "hidden border-r border-[#e3eaf2] bg-white md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col",
         collapsed ? "md:w-20" : "md:w-72",
       )}
     >
       <div
         className={cn(
-          "flex h-16 items-center border-b border-[#e7e2d4] px-4",
+          "flex h-16 items-center border-b border-[#e3eaf2] px-4",
           collapsed ? "justify-center" : "justify-between gap-3",
         )}
       >
         <Link href="/dashboard" className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-[#16753c] text-base font-black text-white shadow-sm">
-            N
+          <span className="nx-brand-orb inline-flex h-9 w-9 flex-none items-center justify-center rounded-xl text-white">
+            <MessageCircle className="h-[18px] w-[18px]" />
           </span>
           {!collapsed && (
             <span className="flex min-w-0 flex-col leading-tight">
-              <span className="truncate text-[15px] font-bold text-[#1f1d17]">
+              <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[#182333]">
                 NexaFlow
               </span>
-              <span className="ag-mono truncate text-[9px] font-semibold">
-                {user.role === "SUPER_ADMIN" ? "Admin panel" : "Business panel"}
+              <span className="nx-mono truncate text-[8px] font-semibold text-[#8090a2]">
+                {user.role === "SUPER_ADMIN"
+                  ? "Super admin"
+                  : "WhatsApp workspace"}
               </span>
             </span>
           )}
@@ -857,7 +1300,7 @@ export function Sidebar({
             type="button"
             onClick={onToggleCollapsed}
             aria-label="Collapse sidebar"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#908c7c] hover:bg-[#efeadd] hover:text-[#1f1d17]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -869,37 +1312,39 @@ export function Sidebar({
           type="button"
           onClick={onToggleCollapsed}
           aria-label="Expand sidebar"
-          className="mx-auto mt-3 inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          className="mx-auto mt-3 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"
         >
           <ChevronRight className="h-4 w-4" />
         </button>
       )}
 
-      <nav className="nx-scroll flex-1 space-y-5 overflow-y-auto px-3 py-4">
-        {sections.map((section, sectionIndex) => (
-          <div key={section.label ?? sectionIndex}>
-            {section.label && !collapsed && (
-              <div className="flex items-center justify-between px-3 pb-1.5">
-                <span className="ag-mono text-[9.5px] font-semibold">
-                  {translatedNavLabel(t, section.label)}
-                </span>
-                <span className="text-[10px] font-semibold text-[#c9c3b2]">
-                  {section.items.length}
-                </span>
+      <nav className="nx-scroll flex-1 space-y-2 overflow-y-auto px-3 py-4">
+        {sections.map((section, sectionIndex) => {
+          if (collapsed) {
+            return (
+              <div key={section.label ?? sectionIndex} className="space-y-0.5">
+                {section.items.map((item) => (
+                  <NavItem
+                    key={item.href}
+                    item={item}
+                    active={item.href === activeHref}
+                    collapsed
+                  />
+                ))}
               </div>
-            )}
-            <div className="space-y-0.5">
-              {section.items.map((item) => (
-                <NavItem
-                  key={item.href}
-                  item={item}
-                  active={item.href === activeHref}
-                  collapsed={collapsed}
-                />
-              ))}
-            </div>
-          </div>
-        ))}
+            );
+          }
+          return (
+            <NavigationGroup
+              key={section.label ?? sectionIndex}
+              section={section}
+              sectionIndex={sectionIndex}
+              activeHref={activeHref}
+              defaultOpen={sectionIndex < 2}
+              idPrefix="desktop-nav"
+            />
+          );
+        })}
       </nav>
 
       {/* Upgrade card (editorial design) — a customer upsell. Hidden when
@@ -908,23 +1353,23 @@ export function Sidebar({
         <div className="px-3 pb-2">
           <Link
             href="/dashboard/billing"
-            className="block overflow-hidden rounded-2xl bg-gradient-to-br from-[#16753c] to-[#123823] p-4 text-white shadow-medium transition hover:from-[#155e32] hover:to-[#0f2e1d]"
+            className="block overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#29263f] to-[#1c1b29] p-4 text-white shadow-medium transition hover:border-[#6f66df]/50"
           >
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#a9d6b8]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#a7a1ff]">
               <Sparkles className="h-3.5 w-3.5" />
               Upgrade
             </div>
             <p className="mt-1.5 text-sm font-bold leading-snug">
               Unlock AI Receptionist &amp; grid tracking
             </p>
-            <span className="mt-3 inline-flex rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-[#16753c]">
+            <span className="mt-3 inline-flex rounded-lg bg-[#6d62e4] px-3 py-1.5 text-xs font-bold text-white">
               See plans
             </span>
           </Link>
         </div>
       )}
 
-      <div className="border-t border-[#e7e2d4] p-3">
+      <div className="border-t border-[#e3eaf2] p-3">
         <SidebarUserCard collapsed={collapsed} user={user} signOut={signOut} />
       </div>
     </aside>
@@ -946,7 +1391,7 @@ function SidebarUserCard({
         type="button"
         onClick={signOut}
         title="Log out"
-        className="flex h-10 w-full items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-950"
+        className="flex h-10 w-full items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"
       >
         <LogOut className="h-4 w-4" />
       </button>
@@ -954,22 +1399,22 @@ function SidebarUserCard({
   }
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+    <div className="rounded-2xl border border-[#e3eaf2] bg-[#f8fafc] p-3">
       <div className="flex items-center gap-3">
-        <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white text-sm font-black text-slate-700 shadow-sm">
+        <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#5c52d6] text-sm font-black text-white shadow-sm">
           {user.name.slice(0, 1).toUpperCase()}
         </span>
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-slate-900">
+          <div className="truncate text-sm font-semibold text-[#182333]">
             {user.name}
           </div>
-          <div className="truncate text-xs text-slate-500">{user.email}</div>
+          <div className="truncate text-xs text-[#7b8998]">{user.email}</div>
         </div>
       </div>
       <button
         type="button"
         onClick={signOut}
-        className="mt-3 inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:border-slate-300 hover:text-slate-950"
+        className="mt-3 inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-[#dfe7ef] bg-white text-xs font-semibold text-[#687789] hover:border-[#c9d8e8] hover:text-[#1769e0]"
       >
         <LogOut className="h-3.5 w-3.5" />
         Log out
@@ -1023,52 +1468,50 @@ export function MobileDrawer({
       />
       <aside
         className={cn(
-          "absolute left-0 top-0 flex h-full w-[min(88vw,22rem)] flex-col bg-white shadow-2xl transition-transform duration-200",
+          "absolute left-0 top-0 flex h-full w-[min(88vw,22rem)] flex-col bg-white text-[#182333] shadow-2xl transition-transform duration-200",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
-          <Link href="/dashboard" onClick={onClose} className="flex items-center gap-3">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500 text-base font-black text-white">
-              N
+        <div className="flex h-16 items-center justify-between border-b border-[#e3eaf2] px-4">
+          <Link
+            href="/dashboard"
+            onClick={onClose}
+            className="flex items-center gap-3"
+          >
+            <span className="nx-brand-orb inline-flex h-9 w-9 items-center justify-center rounded-xl text-white">
+              <MessageCircle className="h-[18px] w-[18px]" />
             </span>
-            <span className="text-sm font-black text-slate-950">NexaFlow AI</span>
+            <span className="text-sm font-black text-[#182333]">
+              NexaFlow AI
+            </span>
           </Link>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close menu"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-950"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        <nav className="flex-1 space-y-2 overflow-y-auto px-3 py-4">
           {sections.map((section, sectionIndex) => (
-            <div key={section.label ?? sectionIndex}>
-              {section.label && (
-                <div className="px-3 pb-2 text-[11px] font-bold uppercase text-slate-400">
-                  {t(navKey(section.label))}
-                </div>
-              )}
-              <div className="space-y-1">
-                {section.items.map((item) => (
-                  <NavItem
-                    key={item.href}
-                    item={item}
-                    active={item.href === activeHref}
-                    onNavigate={onClose}
-                  />
-                ))}
-              </div>
-            </div>
+            <NavigationGroup
+              key={section.label ?? sectionIndex}
+              section={section}
+              sectionIndex={sectionIndex}
+              activeHref={activeHref}
+              defaultOpen={sectionIndex === 0}
+              idPrefix="mobile-nav"
+              onNavigate={onClose}
+            />
           ))}
         </nav>
 
-        <div className="border-t border-slate-200 p-4">
-          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            <span className="text-xs font-semibold text-slate-600">Currency</span>
+        <div className="border-t border-[#e3eaf2] p-4">
+          <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-[#e3eaf2] bg-[#f8fafc] px-3 py-2 text-[#536273]">
+            <span className="text-xs font-semibold">Currency</span>
             <CurrencySwitcher
               value={currencySettings?.setting.currencyCode ?? "INR"}
               currencies={currencySettings?.currencies ?? []}
@@ -1077,8 +1520,8 @@ export function MobileDrawer({
               className="max-w-[9rem]"
             />
           </div>
-          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            <span className="text-xs font-semibold text-slate-600">
+          <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-[#e3eaf2] bg-[#f8fafc] px-3 py-2 text-[#536273]">
+            <span className="text-xs font-semibold">
               {t("common.language")}
             </span>
             <LocaleSwitcher
@@ -1087,8 +1530,9 @@ export function MobileDrawer({
               className="max-w-[9rem]"
             />
           </div>
-          <div className="mb-3 text-xs text-slate-500">
-            Signed in as <span className="font-semibold text-slate-800">{user.name}</span>
+          <div className="mb-3 text-xs text-[#7b8998]">
+            Signed in as{" "}
+            <span className="font-semibold text-[#182333]">{user.name}</span>
           </div>
           <button
             type="button"
@@ -1096,7 +1540,7 @@ export function MobileDrawer({
               onClose();
               signOut();
             }}
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-slate-950 text-sm font-semibold text-white hover:bg-slate-800"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#5c52d6] text-sm font-semibold text-white hover:bg-[#6d62e4]"
           >
             <LogOut className="h-4 w-4" />
             Log out
@@ -1110,6 +1554,7 @@ export function MobileDrawer({
 export function Topbar({
   title,
   user,
+  navItems,
   onOpenMenu,
   signOut,
   currencySettings,
@@ -1121,6 +1566,7 @@ export function Topbar({
 }: {
   title: string;
   user: AuthUserPublic;
+  navItems: AppNavItem[];
   onOpenMenu: () => void;
   signOut: () => void;
   currencySettings?: TenantCurrencySettings | null;
@@ -1131,55 +1577,95 @@ export function Topbar({
   walletCredits?: number | null;
 }) {
   const { t } = useI18n();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const uniqueItems = Array.from(
+      new Map(navItems.map((item) => [item.href, item])).values(),
+    );
+    if (!query) return uniqueItems.slice(0, 10);
+    return uniqueItems
+      .filter((item) =>
+        `${item.label} ${item.href}`.toLowerCase().includes(query),
+      )
+      .slice(0, 10);
+  }, [navItems, searchQuery]);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSearchOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [searchOpen]);
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setSearchQuery("");
+  };
+
   return (
-    <header className="sticky top-0 z-20 border-b border-[#e7e2d4] bg-[#fbfaf5]/85 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-[#e4e4eb] bg-white/88 backdrop-blur-xl">
       <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
         <button
           type="button"
           onClick={onOpenMenu}
           aria-label="Open menu"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#e7e2d4] bg-white text-[#3c3a30] shadow-sm hover:bg-[#efeadd] md:hidden"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#454550] shadow-sm hover:bg-[#f4f4f8] md:hidden"
         >
           <Menu className="h-5 w-5" />
         </button>
 
         <div className="min-w-0 flex-1">
-          <div className="ag-serif truncate text-lg text-[#1f1d17] sm:text-xl">
+          <div className="nx-display truncate text-lg text-[#17171f] sm:text-xl">
             {title}
           </div>
-          <div className="hidden text-xs capitalize text-[#908c7c] sm:block">
+          <div className="hidden text-[11px] capitalize text-[#8b8b97] sm:block">
             {user.role.replaceAll("_", " ").toLowerCase()}
           </div>
         </div>
 
-        <div className="hidden min-w-[15rem] items-center gap-2 rounded-xl border border-[#e7e2d4] bg-white px-3 py-2 text-sm text-[#908c7c] lg:flex">
-          <Search className="h-4 w-4 text-[#aaa593]" />
-          <span>{t("common.searchPlaceholder")}</span>
-        </div>
-
-        {/* Wallet credits chip + Buy credits. */}
-        <Link
-          href="/dashboard/wallet"
-          className="inline-flex h-10 items-center gap-2 rounded-xl border border-primary-100 bg-primary-50 px-3 text-xs font-bold text-primary-700 hover:border-primary-200"
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          aria-haspopup="dialog"
+          className="hidden min-w-[15rem] items-center gap-2 rounded-xl border border-[#e4e4eb] bg-[#f8f8fb] px-3 py-2 text-left text-sm text-[#747481] transition hover:border-[#cbc9ec] hover:bg-white lg:flex"
         >
-          <Coins className="h-4 w-4" />
-          {typeof walletCredits === "number"
-            ? `${walletCredits.toLocaleString()} credits`
-            : currencySettings?.setting.currencyCode ?? "Wallet"}
-        </Link>
+          <Search className="h-4 w-4 text-[#9696a3]" />
+          <span className="flex-1">Search pages and tools</span>
+          <span className="rounded-md border border-[#dedee7] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#8b8b97]">
+            Menu
+          </span>
+        </button>
 
-        <Link
-          href="/dashboard/billing"
-          className="hidden h-10 items-center gap-2 rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 px-4 text-sm font-semibold text-white shadow-sm hover:from-primary-600 hover:to-primary-800 lg:inline-flex"
-        >
-          <Zap className="h-4 w-4" />
-          Buy credits
-        </Link>
+        {/* Customer wallet controls do not belong in the platform-admin chrome. */}
+        {user.role !== "SUPER_ADMIN" && (
+          <>
+            <Link
+              href="/dashboard/wallet"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#dedcff] bg-[#f2f1ff] px-3 text-xs font-bold text-[#5147c3] hover:border-[#c9c5fb]"
+            >
+              <Coins className="h-4 w-4" />
+              {typeof walletCredits === "number"
+                ? `${walletCredits.toLocaleString()} credits`
+                : (currencySettings?.setting.currencyCode ?? "Wallet")}
+            </Link>
+            <Link
+              href="/dashboard/billing"
+              className="hidden h-10 items-center gap-2 rounded-xl bg-[#17171f] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#292934] lg:inline-flex"
+            >
+              <Zap className="h-4 w-4" />
+              Buy credits
+            </Link>
+          </>
+        )}
 
         <button
           type="button"
           aria-label="Notifications"
-          className="hidden h-10 w-10 items-center justify-center rounded-xl border border-[#e7e2d4] bg-white text-[#56544a] hover:bg-[#efeadd] md:inline-flex"
+          className="hidden h-10 w-10 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#5c5c68] hover:bg-[#f4f4f8] md:inline-flex"
         >
           <Bell className="h-4 w-4" />
         </button>
@@ -1200,6 +1686,80 @@ export function Topbar({
 
         <UserMenu user={user} signOut={signOut} />
       </div>
+
+      {searchOpen && (
+        <div className="fixed inset-0 z-[70] flex items-start justify-center px-4 pt-[10vh]">
+          <button
+            type="button"
+            aria-label="Close page search"
+            onClick={closeSearch}
+            className="absolute inset-0 bg-[#111827]/45 backdrop-blur-sm"
+          />
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Search pages and tools"
+            className="relative w-full max-w-xl overflow-hidden rounded-3xl border border-white/70 bg-white shadow-[0_32px_100px_rgba(15,23,42,.28)]"
+          >
+            <div className="flex items-center gap-3 border-b border-[#e8edf3] px-5 py-4">
+              <Search className="h-5 w-5 text-[#5c52d6]" />
+              <input
+                autoFocus
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder={t("common.searchPlaceholder")}
+                aria-label="Search pages and tools"
+                className="min-w-0 flex-1 bg-transparent text-base text-[#182333] outline-none placeholder:text-[#9aa7b5]"
+              />
+              <button
+                type="button"
+                onClick={closeSearch}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#182333]"
+                aria-label="Close search"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-[55vh] overflow-y-auto p-2">
+              {searchResults.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={closeSearch}
+                    className="group flex items-center gap-3 rounded-2xl px-3 py-3 hover:bg-[#f5f8fc]"
+                  >
+                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#f0efff] text-[#5c52d6] group-hover:bg-[#e4e1ff]">
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold text-[#182333]">
+                        {translatedNavLabel(t, item.label)}
+                      </span>
+                      <span className="block truncate text-xs text-[#8a98a8]">
+                        {item.href}
+                      </span>
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#aab4bf] group-hover:text-[#5c52d6]" />
+                  </Link>
+                );
+              })}
+              {searchResults.length === 0 && (
+                <div className="px-4 py-10 text-center">
+                  <p className="text-sm font-semibold text-[#182333]">
+                    No matching page
+                  </p>
+                  <p className="mt-1 text-xs text-[#8a98a8]">
+                    Try a feature name such as Inbox, Team, Billing, or
+                    Templates.
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </header>
   );
 }
@@ -1219,13 +1779,13 @@ export function UserMenu({
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-label="Open profile menu"
-        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-100"
+        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#5c5c68] shadow-sm hover:bg-[#f4f4f8]"
       >
         <UserCircle className="h-5 w-5" />
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-64 rounded-lg border border-slate-200 bg-white p-2 shadow-xl">
+        <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-[#e4e4eb] bg-white p-2 shadow-[0_24px_70px_rgba(18,18,26,.16)]">
           <div className="px-3 py-2">
             <div className="truncate text-sm font-semibold text-slate-950">
               {user.name}
@@ -1255,7 +1815,7 @@ export function BottomNav({
 }) {
   const { t } = useI18n();
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(15,23,42,0.08)] backdrop-blur md:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e4e4eb] bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(18,18,26,0.08)] backdrop-blur md:hidden">
       <div className="mx-auto grid h-16 max-w-md grid-cols-5">
         {items.map((item) => {
           const Icon = item.icon;
@@ -1267,13 +1827,15 @@ export function BottomNav({
               aria-current={active ? "page" : undefined}
               className={cn(
                 "flex flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-semibold",
-                active ? "text-slate-950" : "text-slate-500 hover:text-slate-900",
+                active
+                  ? "text-slate-950"
+                  : "text-slate-500 hover:text-slate-900",
               )}
             >
               <Icon
                 className={cn(
                   "h-5 w-5",
-                  active ? "text-emerald-600" : "text-slate-400",
+                  active ? "text-[#5c52d6]" : "text-slate-400",
                 )}
               />
               <span className="max-w-full truncate">
@@ -1324,7 +1886,7 @@ export function AppShell({
     [resolvedFeatures, resolvedProducts, user],
   );
   const flatItems = sections.flatMap((section) => section.items);
-  const title = t(navKey(pageTitleFromPath(pathname, sections)));
+  const title = translatedNavLabel(t, pageTitleFromPath(pathname, sections));
   const activeHref = activeHrefFromPath(pathname, sections);
   const bottomItems = BOTTOM_NAV_ITEMS.map((href) =>
     flatItems.find((item) => item.href === href),
@@ -1384,7 +1946,10 @@ export function AppShell({
         "/api/v1/customer/wallets",
       )
       .then((data) => {
-        if (!cancelled && typeof data.primaryWallet?.balanceCredits === "number") {
+        if (
+          !cancelled &&
+          typeof data.primaryWallet?.balanceCredits === "number"
+        ) {
           setWalletCredits(data.primaryWallet.balanceCredits);
         }
       })
@@ -1460,7 +2025,10 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-[#f4f1e9]" data-active-href={activeHref ?? ""}>
+    <div
+      className="min-h-screen bg-[#f7f7fa]"
+      data-active-href={activeHref ?? ""}
+    >
       <ImpersonationBanner />
       <Sidebar
         sections={sections}
@@ -1484,10 +2052,16 @@ export function AppShell({
         languageLocked={languageLocked}
       />
 
-      <div className={cn("min-h-screen", sidebarCollapsed ? "md:pl-20" : "md:pl-72")}>
+      <div
+        className={cn(
+          "min-h-screen",
+          sidebarCollapsed ? "md:pl-20" : "md:pl-72",
+        )}
+      >
         <Topbar
           title={title}
           user={user}
+          navItems={flatItems}
           onOpenMenu={() => setDrawerOpen(true)}
           signOut={signOut}
           currencySettings={currencySettings}
@@ -1499,10 +2073,11 @@ export function AppShell({
         />
         <main
           className={cn(
-            "ag-content px-4 pb-28 pt-5 sm:px-6 lg:px-8 md:pb-8",
+            "ag-content px-4 pb-28 pt-6 sm:px-6 lg:px-8 md:pb-10",
             "mx-auto max-w-7xl",
           )}
         >
+          <GlobalAnnouncement />
           {children}
         </main>
       </div>

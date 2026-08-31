@@ -1,517 +1,742 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import NetInfo from "@react-native-community/netinfo";
+import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
+import * as Haptics from "expo-haptics";
+import * as ImagePicker from "expo-image-picker";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
+  Image,
   KeyboardAvoidingView,
+  Linking,
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { api, ApiClientError } from "../../src/lib/api";
+import { Avatar } from "../../src/components/ui";
+import { API_BASE, api, ApiClientError, uploadMobileMedia } from "../../src/lib/api";
+import { appendEmoji, messageDayLabel } from "../../src/lib/chatFormat";
+import { flushQueuedMessages, listQueuedMessages, queueTextMessage } from "../../src/lib/outbox";
 import { subscribe, useConversationRoom } from "../../src/lib/socket";
+import { useAuth } from "../../src/store/auth";
+import { radius, shadow, usePalette } from "../../src/theme";
 
-// Conversation detail — message timeline + compose box + AI Reply.
-//
-// Slice 2 ships: load existing thread, send a new outbound message via
-// POST /conversations/:id/messages, and ask Claude for reply suggestions
-// via POST /ai/reply-suggestions. Slice 3 wires Socket.io so the screen
-// updates in real time when a new inbound arrives or the operator's web
-// client sends a reply.
+interface ReplySnippet {
+  id: string;
+  content: string;
+  direction: "INBOUND" | "OUTBOUND";
+  mediaType?: string | null;
+}
+
+interface MessageReaction {
+  emoji: string;
+  from: "CUSTOMER" | "AGENT";
+}
 
 interface MessageRow {
   id: string;
   direction: "INBOUND" | "OUTBOUND";
-  status?: string;
+  status?: string | null;
   content: string;
   createdAt: string;
-  metaMessageId?: string | null;
-}
-
-interface ContactRow {
-  id: string;
-  name: string;
-  phoneNumber: string;
+  mediaUrl?: string | null;
+  mediaType?: "image" | "video" | "audio" | "document" | null;
+  reactions?: MessageReaction[] | null;
+  replyTo?: ReplySnippet | null;
 }
 
 interface ConversationDetail {
   id: string;
   isActive: boolean;
-  contact: ContactRow;
+  contact: { id: string; name: string; phoneNumber: string; avatar?: string | null };
   messages: MessageRow[];
-  lastMessageAt?: string | null;
 }
 
+interface ReplyResponse {
+  message: MessageRow;
+}
+
+const COMPOSER_EMOJIS = [
+  "😀", "😂", "😊", "😍", "🥰", "😎", "🤔", "😅",
+  "🥳", "😢", "😭", "😡", "👍", "🙏", "👏", "🙌",
+  "👋", "🤝", "💪", "👀", "❤️", "🔥", "✅", "💯",
+  "⭐", "🎉", "🚀", "💡", "📌", "📷", "📞", "📍",
+  "⏰", "💐", "🎯", "✨", "🤗", "👌", "😉", "🙂",
+];
+const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
 function formatTime(iso: string): string {
-  const d = new Date(iso);
-  const now = new Date();
-  const sameDay =
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate();
-  if (sameDay) {
-    return d.toLocaleTimeString("en-IN", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }
-  return d.toLocaleString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiClientError ? error.message : fallback;
+}
+
+function mediaUrl(value?: string | null): string | null {
+  if (!value) return null;
+  return value.startsWith("http") ? value : `${API_BASE}${value}`;
+}
+
+function quotedPreview(message?: ReplySnippet | null): string {
+  if (!message) return "";
+  if (message.content.trim()) return message.content.trim();
+  if (message.mediaType === "image") return "📷 Photo";
+  if (message.mediaType === "video") return "🎥 Video";
+  if (message.mediaType === "audio") return "🎤 Voice message";
+  return "📄 Document";
+}
+
+function DeliveryStatus({ status, color }: { status?: string | null; color: string }) {
+  if (status === "QUEUED") return <Ionicons color={color} name="time-outline" size={13} />;
+  if (status === "FAILED") return <Ionicons color={color} name="alert-circle-outline" size={13} />;
+  if (status === "READ") return <Ionicons color="#34B7F1" name="checkmark-done" size={15} />;
+  if (status === "DELIVERED") return <Ionicons color={color} name="checkmark-done" size={15} />;
+  return <Ionicons color={color} name="checkmark" size={14} />;
+}
+
+function EmojiTray({ onPick }: { onPick: (emoji: string) => void }) {
+  const colors = usePalette();
+  return (
+    <View style={[styles.emojiTray, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
+      <Text style={[styles.trayTitle, { color: colors.textMuted }]}>EMOJIS</Text>
+      <ScrollView contentContainerStyle={styles.emojiList} horizontal showsHorizontalScrollIndicator={false}>
+        {COMPOSER_EMOJIS.map((emoji) => (
+          <Pressable
+            key={emoji}
+            accessibilityLabel={`Insert ${emoji}`}
+            onPress={() => onPick(emoji)}
+            style={({ pressed }) => [styles.emojiButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.emoji}>{emoji}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
+  );
 }
 
 export default function ConversationDetailScreen() {
+  const colors = usePalette();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const conversationId = typeof id === "string" ? id : "";
-
-  const [convo, setConvo] = useState<ConversationDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadErr, setLoadErr] = useState<string | null>(null);
-
+  const tenantId = useAuth((state) => state.user?.tenantId) ?? "";
+  const [conversation, setConversation] = useState<ConversationDetail | null>(null);
   const [draft, setDraft] = useState("");
+  const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [sendErr, setSendErr] = useState<string | null>(null);
-
+  const [uploading, setUploading] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[] | null>(null);
   const [suggesting, setSuggesting] = useState(false);
-  const [suggestErr, setSuggestErr] = useState<string | null>(null);
-
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [actionMessage, setActionMessage] = useState<MessageRow | null>(null);
+  const [replyingTo, setReplyingTo] = useState<MessageRow | null>(null);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
   const listRef = useRef<FlatList<MessageRow>>(null);
+  const inputRef = useRef<TextInput>(null);
 
   const load = useCallback(async () => {
-    if (!conversationId) return;
-    setLoadErr(null);
+    if (!conversationId || !tenantId) return;
+    setError(null);
     try {
-      const data = await api.get<ConversationDetail>(
-        `/api/v1/conversations/${conversationId}`,
-      );
-      setConvo(data);
-    } catch (e) {
-      setLoadErr(
-        e instanceof ApiClientError
-          ? e.message
-          : "Failed to load conversation.",
-      );
+      const [data, queued] = await Promise.all([
+        api.get<ConversationDetail>(`/api/v1/conversations/${conversationId}`),
+        listQueuedMessages(tenantId, conversationId),
+      ]);
+      const queuedRows: MessageRow[] = queued.map((item) => ({
+        id: `queued:${item.id}`,
+        direction: "OUTBOUND",
+        status: "QUEUED",
+        content: item.body,
+        createdAt: item.createdAt,
+      }));
+      setConversation({ ...data, messages: [...data.messages, ...queuedRows] });
+      void api
+        .post(`/api/v1/conversations/${conversationId}/read`)
+        .catch(() => undefined);
+    } catch (caught) {
+      setError(errorMessage(caught, "Unable to load this conversation."));
     } finally {
       setLoading(false);
     }
-  }, [conversationId]);
+  }, [conversationId, tenantId]);
 
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
   }, [load]);
-
-  // Join the per-conversation Socket.io room while this screen is mounted
-  // (slice 3). The server emits message:received for inbound webhook
-  // arrivals and message:sent for outbound sends from other clients (the
-  // web inbox, another phone, etc.). We append both — appendIfNew
-  // de-dupes against our optimistic appends.
   useConversationRoom(conversationId || null);
 
   useEffect(() => {
     if (!conversationId) return;
-    function appendIfNew(payload: {
-      conversationId?: string;
-      message?: MessageRow;
-    }) {
-      if (!payload?.message || payload.conversationId !== conversationId) return;
-      setConvo((prev) => {
-        if (!prev) return prev;
-        if (prev.messages.some((m) => m.id === payload.message!.id)) {
-          return prev;
-        }
-        return { ...prev, messages: [...prev.messages, payload.message!] };
+    const append = (payload: { conversationId?: string; message?: MessageRow }) => {
+      if (payload.conversationId !== conversationId || !payload.message) return;
+      setConversation((current) => {
+        if (!current || current.messages.some((message) => message.id === payload.message!.id)) return current;
+        return { ...current, messages: [...current.messages, payload.message!] };
       });
-    }
-    const unsubInbound = subscribe("message:received", appendIfNew);
-    const unsubOutbound = subscribe("message:sent", appendIfNew);
-    return () => {
-      unsubInbound();
-      unsubOutbound();
     };
+    const inbound = subscribe("message:received", append);
+    const outbound = subscribe("message:sent", append);
+    return () => { inbound(); outbound(); };
   }, [conversationId]);
 
-  // Scroll to the newest message whenever the list changes. FlatList's
-  // `inverted` would be cleaner but reverses gesture direction; this is
-  // good enough for slice 2.
   useEffect(() => {
-    if (!convo || convo.messages.length === 0) return;
-    const t = setTimeout(() => {
-      listRef.current?.scrollToEnd({ animated: false });
-    }, 50);
-    return () => clearTimeout(t);
-  }, [convo?.messages.length]);
+    if (!tenantId) return;
+    return NetInfo.addEventListener((state) => {
+      const connected = Boolean(state.isConnected && state.isInternetReachable !== false);
+      setOnline(connected);
+      if (!connected) return;
+      void flushQueuedMessages({
+        tenantId,
+        send: async (item) => {
+          await api.post(`/api/v1/conversations/${item.conversationId}/messages`, {
+            body: item.body,
+            ...(item.replyToMessageId ? { replyToMessageId: item.replyToMessageId } : {}),
+          });
+        },
+      }).then((result) => {
+        if (result.sent > 0) void load();
+      });
+    });
+  }, [load, tenantId]);
 
-  async function handleSend() {
-    if (!draft.trim() || !convo) return;
+  useEffect(() => {
+    if (!conversation?.messages.length) return;
+    const timer = setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 45);
+    return () => clearTimeout(timer);
+  }, [conversation?.messages.length]);
+
+  function appendMessage(message: MessageRow) {
+    setConversation((current) => current && !current.messages.some((item) => item.id === message.id)
+      ? { ...current, messages: [...current.messages, message] }
+      : current);
+  }
+
+  async function sendText() {
+    const body = draft.trim();
+    if (!body || !conversation || !tenantId) return;
+    const replyToMessageId = replyingTo?.id;
     setSending(true);
-    setSendErr(null);
+    setError(null);
+    setDraft("");
+    setReplyingTo(null);
+    setSuggestions(null);
+    setEmojiOpen(false);
     try {
-      const message = await api.post<MessageRow>(
-        `/api/v1/conversations/${convo.id}/messages`,
-        { body: draft.trim() },
-      );
-      // Append optimistically — server returns the persisted row.
-      setConvo((prev) =>
-        prev ? { ...prev, messages: [...prev.messages, message] } : prev,
-      );
-      setDraft("");
-      setSuggestions(null);
-    } catch (e) {
-      setSendErr(e instanceof ApiClientError ? e.message : "Send failed.");
+      const connection = await NetInfo.fetch();
+      const connected = Boolean(connection.isConnected && connection.isInternetReachable !== false);
+      if (!connected) {
+        const queued = await queueTextMessage({ tenantId, conversationId: conversation.id, body, replyToMessageId });
+        appendMessage({ id: `queued:${queued.id}`, direction: "OUTBOUND", status: "QUEUED", content: queued.body, createdAt: queued.createdAt });
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        return;
+      }
+      const message = await api.post<MessageRow>(`/api/v1/conversations/${conversation.id}/messages`, {
+        body,
+        ...(replyToMessageId ? { replyToMessageId } : {}),
+      });
+      appendMessage(message);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch (caught) {
+      if (caught instanceof ApiClientError && caught.status === 0) {
+        const queued = await queueTextMessage({ tenantId, conversationId: conversation.id, body, replyToMessageId });
+        appendMessage({ id: `queued:${queued.id}`, direction: "OUTBOUND", status: "QUEUED", content: queued.body, createdAt: queued.createdAt });
+      } else {
+        setDraft(body);
+        setError(errorMessage(caught, "Message could not be sent."));
+      }
     } finally {
       setSending(false);
     }
   }
 
-  async function handleSuggest() {
-    if (!convo) return;
+  async function getSuggestions() {
+    if (!conversation) return;
     setSuggesting(true);
-    setSuggestErr(null);
-    setSuggestions(null);
+    setError(null);
+    setEmojiOpen(false);
+    setAttachmentsOpen(false);
     try {
-      // /ai/reply-suggestions returns { suggestions: string[] } per the
-      // API shape.
-      const data = await api.post<{ suggestions: string[] }>(
-        "/api/v1/ai/reply-suggestions",
-        { conversationId: convo.id },
-      );
-      setSuggestions(data.suggestions ?? []);
-    } catch (e) {
-      setSuggestErr(
-        e instanceof ApiClientError
-          ? e.message
-          : "Failed to get AI suggestions.",
-      );
+      const result = await api.post<{ suggestions: string[] }>(`/api/v1/conversations/${conversation.id}/ai-reply-suggest`, {});
+      setSuggestions(result.suggestions ?? []);
+    } catch (caught) {
+      setError(errorMessage(caught, "AI suggestions are unavailable right now."));
     } finally {
       setSuggesting(false);
     }
   }
 
-  const headerTitle = convo?.contact?.name ?? "Conversation";
+  async function sendAttachment(input: {
+    uri: string;
+    fileName: string;
+    mimeType: string;
+    kind: "image" | "video" | "document";
+  }) {
+    if (!conversation) return;
+    setAttachmentsOpen(false);
+    setUploading(true);
+    setError(null);
+    try {
+      const uploaded = await uploadMobileMedia(input);
+      const result = await api.post<ReplyResponse>(`/api/v1/conversations/${conversation.id}/reply`, {
+        body: draft.trim(),
+        mediaUrl: uploaded.url,
+        mediaType: input.kind,
+        ...(replyingTo ? { replyToMessageId: replyingTo.id } : {}),
+      });
+      appendMessage(result.message);
+      setDraft("");
+      setReplyingTo(null);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch (caught) {
+      setError(errorMessage(caught, "Attachment could not be sent."));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function pickGallery() {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Photo access needed", "Allow photo access in Settings to share from your gallery.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Open Settings", onPress: () => void Linking.openSettings() },
+      ]);
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], quality: 0.82 });
+    const asset = result.assets?.[0];
+    if (!result.canceled && asset) {
+      const kind = asset.type === "video" ? "video" : "image";
+      await sendAttachment({
+        uri: asset.uri,
+        fileName: asset.fileName ?? (kind === "video" ? "video.mp4" : "photo.jpg"),
+        mimeType: asset.mimeType ?? (kind === "video" ? "video/mp4" : "image/jpeg"),
+        kind,
+      });
+    }
+  }
+
+  async function takePhoto() {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Camera access needed", "Allow camera access in Settings to take a photo.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Open Settings", onPress: () => void Linking.openSettings() },
+      ]);
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.82 });
+    const asset = result.assets?.[0];
+    if (!result.canceled && asset) {
+      await sendAttachment({
+        uri: asset.uri,
+        fileName: asset.fileName ?? "camera-photo.jpg",
+        mimeType: asset.mimeType ?? "image/jpeg",
+        kind: "image",
+      });
+    }
+  }
+
+  async function pickDocument() {
+    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+    const asset = result.assets?.[0];
+    if (!result.canceled && asset) {
+      await sendAttachment({ uri: asset.uri, fileName: asset.name, mimeType: asset.mimeType ?? "application/octet-stream", kind: "document" });
+    }
+  }
+
+  async function reactToMessage(message: MessageRow, emoji: string) {
+    if (!conversation || message.id.startsWith("queued:")) return;
+    setActionMessage(null);
+    try {
+      const result = await api.post<{ message: MessageRow }>(`/api/v1/conversations/${conversation.id}/react`, {
+        messageId: message.id,
+        emoji,
+      });
+      setConversation((current) => current ? {
+        ...current,
+        messages: current.messages.map((item) => item.id === message.id ? result.message : item),
+      } : current);
+      void Haptics.selectionAsync();
+    } catch (caught) {
+      setError(errorMessage(caught, "Reaction could not be sent."));
+    }
+  }
+
+  function beginReply(message: MessageRow) {
+    setActionMessage(null);
+    setReplyingTo(message);
+    setTimeout(() => inputRef.current?.focus(), 50);
+  }
+
+  async function copyMessage(message: MessageRow) {
+    setActionMessage(null);
+    await Clipboard.setStringAsync(message.content);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  }
+
+  const contact = conversation?.contact;
 
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
-      <Stack.Screen
-        options={{
-          title: headerTitle,
-          headerBackTitle: "Inbox",
-          headerRight: () =>
-            convo ? (
-              <Text style={styles.headerPhone}>
-                {convo.contact.phoneNumber}
-              </Text>
-            ) : null,
-        }}
-      />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 80 : 0}
-      >
-        {loading && (
-          <View style={styles.center}>
-            <ActivityIndicator color="#10b981" />
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.chatBackground }]}>
+      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+        <Pressable accessibilityLabel="Back to chats" hitSlop={8} onPress={() => router.back()} style={styles.headerButton}>
+          <Ionicons color={colors.text} name="arrow-back" size={24} />
+        </Pressable>
+        <Avatar name={contact?.name || contact?.phoneNumber || "Contact"} size={40} />
+        <View style={styles.contactCopy}>
+          <Text numberOfLines={1} style={[styles.contactName, { color: colors.text }]}>{contact?.name || "Conversation"}</Text>
+          <Text numberOfLines={1} style={[styles.contactStatus, { color: colors.textMuted }]}>
+            {contact ? `WhatsApp · ${contact.phoneNumber}` : "Loading contact…"}
+          </Text>
+        </View>
+        {contact ? (
+          <Pressable accessibilityLabel="Call contact" hitSlop={8} onPress={() => void Linking.openURL(`tel:${contact.phoneNumber}`)} style={styles.headerButton}>
+            <Ionicons color={colors.primary} name="call-outline" size={22} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.flex}>
+        {!online ? (
+          <View style={[styles.offline, { backgroundColor: colors.warningSoft }]}>
+            <Ionicons color={colors.warning} name="cloud-offline-outline" size={16} />
+            <Text style={[styles.offlineText, { color: colors.warning }]}>Offline · text messages will send automatically</Text>
           </View>
-        )}
-        {loadErr && (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerText}>{loadErr}</Text>
-            <Pressable onPress={() => void load()}>
-              <Text style={styles.retry}>Retry</Text>
+        ) : null}
+        {error ? (
+          <View style={[styles.error, { backgroundColor: colors.dangerSoft }]}>
+            <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text>
+            <Pressable accessibilityLabel="Dismiss error" onPress={() => setError(null)}>
+              <Ionicons color={colors.danger} name="close" size={19} />
             </Pressable>
           </View>
-        )}
+        ) : null}
 
-        {convo && (
+        {loading ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={[styles.loadingText, { color: colors.textMuted }]}>Loading messages…</Text>
+          </View>
+        ) : conversation ? (
           <FlatList
             ref={listRef}
-            data={convo.messages}
-            keyExtractor={(m) => m.id}
-            contentContainerStyle={styles.list}
-            renderItem={({ item }) => {
+            contentContainerStyle={styles.messageList}
+            data={conversation.messages}
+            keyExtractor={(message) => message.id}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            renderItem={({ item, index }) => {
               const outbound = item.direction === "OUTBOUND";
+              const previous = conversation.messages[index - 1];
+              const showDay = !previous || new Date(previous.createdAt).toDateString() !== new Date(item.createdAt).toDateString();
+              const attachment = mediaUrl(item.mediaUrl);
+              const statusColor = item.status === "FAILED" ? colors.danger : colors.textMuted;
               return (
-                <View
-                  style={[
-                    styles.bubbleRow,
-                    outbound ? styles.bubbleRowRight : styles.bubbleRowLeft,
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.bubble,
-                      outbound ? styles.bubbleOut : styles.bubbleIn,
-                    ]}
-                  >
-                    <Text
+                <View>
+                  {showDay ? (
+                    <View style={styles.dayRow}>
+                      <Text style={[styles.dayChip, { color: colors.textMuted, backgroundColor: colors.elevated }]}>{messageDayLabel(item.createdAt)}</Text>
+                    </View>
+                  ) : null}
+                  <View style={[styles.bubbleRow, outbound ? styles.outboundRow : styles.inboundRow]}>
+                    <Pressable
+                      accessibilityHint="Long press for reply and reactions"
+                      delayLongPress={260}
+                      onLongPress={() => {
+                        setActionMessage(item);
+                        void Haptics.selectionAsync();
+                      }}
                       style={[
-                        styles.bubbleText,
-                        outbound && styles.bubbleTextOut,
+                        styles.bubble,
+                        {
+                          backgroundColor: outbound
+                            ? item.status === "QUEUED" ? colors.surfaceMuted : colors.bubbleOutbound
+                            : colors.bubbleInbound,
+                        },
                       ]}
                     >
-                      {item.content}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.bubbleTime,
-                        outbound && styles.bubbleTimeOut,
-                      ]}
-                    >
-                      {formatTime(item.createdAt)}
-                    </Text>
+                      {item.replyTo ? (
+                        <View style={[styles.quote, { backgroundColor: colors.surfaceMuted, borderLeftColor: colors.primary }]}>
+                          <Text style={[styles.quoteAuthor, { color: colors.primary }]}>{item.replyTo.direction === "OUTBOUND" ? "You" : contact?.name}</Text>
+                          <Text numberOfLines={2} style={[styles.quoteText, { color: colors.textMuted }]}>{quotedPreview(item.replyTo)}</Text>
+                        </View>
+                      ) : null}
+                      {attachment && item.mediaType === "image" ? (
+                        <Pressable accessibilityLabel="Open photo" onPress={() => setPreviewImage(attachment)}>
+                          <Image source={{ uri: attachment }} style={styles.mediaImage} />
+                        </Pressable>
+                      ) : null}
+                      {attachment && item.mediaType && item.mediaType !== "image" ? (
+                        <Pressable onPress={() => void Linking.openURL(attachment)} style={[styles.fileCard, { backgroundColor: colors.surfaceMuted }]}>
+                          <View style={[styles.fileIcon, { backgroundColor: colors.primarySoft }]}>
+                            <Ionicons color={colors.primary} name={item.mediaType === "video" ? "play" : item.mediaType === "audio" ? "mic" : "document-text"} size={22} />
+                          </View>
+                          <View style={styles.fileCopy}>
+                            <Text style={[styles.fileTitle, { color: colors.text }]}>{item.mediaType === "video" ? "Video" : item.mediaType === "audio" ? "Voice message" : "Document"}</Text>
+                            <Text style={[styles.fileCaption, { color: colors.textMuted }]}>Tap to open</Text>
+                          </View>
+                        </Pressable>
+                      ) : null}
+                      {item.content ? <Text selectable style={[styles.message, { color: colors.text }]}>{item.content}</Text> : null}
+                      <View style={styles.messageMeta}>
+                        <Text style={[styles.time, { color: statusColor }]}>{formatTime(item.createdAt)}</Text>
+                        {outbound ? <DeliveryStatus color={statusColor} status={item.status} /> : null}
+                      </View>
+                    </Pressable>
+                    {item.reactions?.length ? (
+                      <View style={[styles.reactionPill, { backgroundColor: colors.elevated, borderColor: colors.border }]}>
+                        <Text style={styles.reactionText}>{item.reactions.map((reaction) => reaction.emoji).join(" ")}</Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
               );
             }}
             ListEmptyComponent={
               <View style={styles.center}>
-                <Text style={styles.emptyText}>No messages yet.</Text>
+                <View style={[styles.emptyIcon, { backgroundColor: colors.primarySoft }]}>
+                  <Ionicons color={colors.primary} name="chatbubble-ellipses-outline" size={28} />
+                </View>
+                <Text style={[styles.loadingText, { color: colors.textMuted }]}>Send the first message in this chat.</Text>
               </View>
             }
+            showsVerticalScrollIndicator={false}
           />
-        )}
+        ) : null}
 
-        {suggestions !== null && (
-          <View style={styles.suggestBox}>
-            <View style={styles.suggestHeader}>
-              <Text style={styles.suggestHeaderText}>AI suggestions</Text>
-              <Pressable onPress={() => setSuggestions(null)}>
-                <Text style={styles.suggestDismiss}>Hide</Text>
+        {suggestions ? (
+          <View style={[styles.suggestionPanel, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
+            <View style={styles.suggestionHeader}>
+              <View style={styles.aiLabel}>
+                <Ionicons color={colors.primary} name="sparkles" size={16} />
+                <Text style={[styles.aiTitle, { color: colors.text }]}>Suggested replies</Text>
+              </View>
+              <Pressable accessibilityLabel="Close suggestions" onPress={() => setSuggestions(null)}>
+                <Ionicons color={colors.textMuted} name="close" size={20} />
               </Pressable>
             </View>
-            {suggestions.length === 0 ? (
-              <Text style={styles.suggestEmpty}>
-                No suggestions for this conversation right now.
-              </Text>
-            ) : (
-              suggestions.map((s, idx) => (
-                <Pressable
-                  key={idx}
-                  onPress={() => {
-                    setDraft(s);
-                    setSuggestions(null);
-                  }}
-                  style={({ pressed }) => [
-                    styles.suggestion,
-                    pressed && styles.suggestionPressed,
-                  ]}
-                >
-                  <Text style={styles.suggestionText}>{s}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.suggestionList}>
+                {suggestions.map((suggestion) => (
+                  <Pressable
+                    key={suggestion}
+                    onPress={() => { setDraft(suggestion); setSuggestions(null); inputRef.current?.focus(); }}
+                    style={[styles.suggestion, { backgroundColor: colors.surfaceMuted }]}
+                  >
+                    <Text numberOfLines={3} style={[styles.suggestionText, { color: colors.text }]}>{suggestion}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        ) : null}
+
+        {attachmentsOpen ? (
+          <View style={[styles.attachmentTray, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
+            <Text style={[styles.trayTitle, { color: colors.textMuted }]}>SHARE</Text>
+            <View style={styles.attachmentActions}>
+              {[
+                { label: "Camera", icon: "camera" as const, color: "#D946EF", action: takePhoto },
+                { label: "Gallery", icon: "images" as const, color: "#7C3AED", action: pickGallery },
+                { label: "Document", icon: "document-text" as const, color: "#2563EB", action: pickDocument },
+              ].map((item) => (
+                <Pressable key={item.label} onPress={() => void item.action()} style={styles.attachmentAction}>
+                  <View style={[styles.attachmentIcon, { backgroundColor: item.color }]}>
+                    <Ionicons color="#FFFFFF" name={item.icon} size={24} />
+                  </View>
+                  <Text style={[styles.attachmentLabel, { color: colors.text }]}>{item.label}</Text>
                 </Pressable>
-              ))
-            )}
+              ))}
+            </View>
           </View>
-        )}
+        ) : null}
 
-        {suggestErr && (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerText}>{suggestErr}</Text>
+        {emojiOpen ? <EmojiTray onPick={(emoji) => setDraft((current) => appendEmoji(current, emoji))} /> : null}
+
+        {replyingTo ? (
+          <View style={[styles.replyBar, { backgroundColor: colors.elevated, borderLeftColor: colors.primary }]}>
+            <View style={styles.replyCopy}>
+              <Text style={[styles.replyAuthor, { color: colors.primary }]}>{replyingTo.direction === "OUTBOUND" ? "You" : contact?.name}</Text>
+              <Text numberOfLines={1} style={[styles.replyText, { color: colors.textMuted }]}>{quotedPreview(replyingTo)}</Text>
+            </View>
+            <Pressable accessibilityLabel="Cancel reply" hitSlop={8} onPress={() => setReplyingTo(null)}>
+              <Ionicons color={colors.textMuted} name="close" size={21} />
+            </Pressable>
           </View>
-        )}
+        ) : null}
 
-        {sendErr && (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorBannerText}>{sendErr}</Text>
-          </View>
-        )}
-
-        <View style={styles.composer}>
+        <View style={[styles.composer, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
           <Pressable
-            onPress={() => void handleSuggest()}
-            disabled={suggesting || !convo}
-            style={({ pressed }) => [
-              styles.aiButton,
-              (suggesting || !convo) && styles.aiButtonDisabled,
-              pressed && styles.aiButtonPressed,
-            ]}
+            accessibilityLabel="Choose emoji"
+            onPress={() => { setEmojiOpen((open) => !open); setAttachmentsOpen(false); }}
+            style={styles.composerButton}
           >
-            <Text style={styles.aiButtonText}>
-              {suggesting ? "…" : "AI"}
-            </Text>
+            <Ionicons color={emojiOpen ? colors.primary : colors.textMuted} name={emojiOpen ? "close-circle" : "happy-outline"} size={25} />
           </Pressable>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Reply…"
-            placeholderTextColor="#94a3b8"
-            multiline
-            style={styles.input}
-            editable={!sending && !!convo}
-          />
+          <View style={[styles.inputShell, { backgroundColor: colors.composer }]}>
+            <TextInput
+              ref={inputRef}
+              accessibilityLabel="Message"
+              editable={!sending && Boolean(conversation)}
+              multiline
+              onChangeText={setDraft}
+              onFocus={() => { setEmojiOpen(false); setAttachmentsOpen(false); }}
+              placeholder="Message"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.input, { color: colors.text }]}
+              value={draft}
+            />
+            <Pressable accessibilityLabel="AI reply suggestions" disabled={suggesting || !conversation || !online} onPress={() => void getSuggestions()} style={styles.inputAction}>
+              {suggesting ? <ActivityIndicator color={colors.primary} size="small" /> : <Ionicons color={colors.primary} name="sparkles-outline" size={19} />}
+            </Pressable>
+          </View>
           <Pressable
-            onPress={() => void handleSend()}
-            disabled={sending || !draft.trim() || !convo}
-            style={({ pressed }) => [
-              styles.sendButton,
-              (sending || !draft.trim() || !convo) && styles.sendButtonDisabled,
-              pressed && styles.sendButtonPressed,
-            ]}
+            accessibilityLabel="Attach"
+            disabled={uploading || !online}
+            onPress={() => { setAttachmentsOpen((open) => !open); setEmojiOpen(false); }}
+            style={styles.composerButton}
           >
-            <Text style={styles.sendButtonText}>
-              {sending ? "…" : "Send"}
-            </Text>
+            {uploading ? <ActivityIndicator color={colors.primary} size="small" /> : <Ionicons color={attachmentsOpen ? colors.primary : colors.textMuted} name="attach" size={24} />}
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Send message"
+            disabled={sending || !draft.trim() || !conversation}
+            onPress={() => void sendText()}
+            style={[styles.sendButton, { backgroundColor: colors.primary }, (!draft.trim() || !conversation) && styles.disabled]}
+          >
+            {sending ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Ionicons color="#FFFFFF" name="send" size={19} />}
           </Pressable>
         </View>
       </KeyboardAvoidingView>
 
-      {/* Subtle back-to-inbox hint for the bottom edge */}
-      {!convo && !loading && !loadErr && (
-        <Pressable
-          onPress={() => router.back()}
-          style={styles.backFallback}
-        >
-          <Text style={styles.backFallbackText}>← Back to inbox</Text>
+      <Modal animationType="fade" onRequestClose={() => setActionMessage(null)} transparent visible={Boolean(actionMessage)}>
+        <Pressable onPress={() => setActionMessage(null)} style={[styles.actionBackdrop, { backgroundColor: colors.overlay }]}>
+          <Pressable onPress={(event) => event.stopPropagation()} style={[styles.actionSheet, { backgroundColor: colors.elevated }]}>
+            <View style={styles.reactionRow}>
+              {REACTION_EMOJIS.map((emoji) => (
+                <Pressable key={emoji} accessibilityLabel={`React ${emoji}`} onPress={() => actionMessage && void reactToMessage(actionMessage, emoji)} style={styles.quickReaction}>
+                  <Text style={styles.quickReactionText}>{emoji}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={[styles.sheetDivider, { backgroundColor: colors.border }]} />
+            <Pressable onPress={() => actionMessage && beginReply(actionMessage)} style={styles.sheetAction}>
+              <Ionicons color={colors.text} name="arrow-undo-outline" size={21} />
+              <Text style={[styles.sheetActionText, { color: colors.text }]}>Reply</Text>
+            </Pressable>
+            {actionMessage?.content ? (
+              <Pressable onPress={() => actionMessage && void copyMessage(actionMessage)} style={styles.sheetAction}>
+                <Ionicons color={colors.text} name="copy-outline" size={21} />
+                <Text style={[styles.sheetActionText, { color: colors.text }]}>Copy text</Text>
+              </Pressable>
+            ) : null}
+          </Pressable>
         </Pressable>
-      )}
+      </Modal>
+
+      <Modal animationType="fade" onRequestClose={() => setPreviewImage(null)} transparent visible={Boolean(previewImage)}>
+        <View style={styles.imagePreview}>
+          <Pressable accessibilityLabel="Close photo" onPress={() => setPreviewImage(null)} style={styles.imageClose}>
+            <Ionicons color="#FFFFFF" name="close" size={28} />
+          </Pressable>
+          {previewImage ? <Image resizeMode="contain" source={{ uri: previewImage }} style={styles.fullImage} /> : null}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f8fafc" },
+  safe: { flex: 1 },
   flex: { flex: 1 },
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-  },
-  emptyText: { fontSize: 13, color: "#64748b" },
-  errorBanner: {
-    backgroundColor: "#fee2e2",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderColor: "#fecaca",
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  errorBannerText: { color: "#b91c1c", fontSize: 12, flex: 1 },
-  retry: { color: "#b91c1c", fontWeight: "600", fontSize: 12 },
-  headerPhone: { fontSize: 11, color: "#64748b", marginRight: 8 },
-
-  list: { padding: 12, paddingBottom: 16 },
-  bubbleRow: { marginVertical: 3 },
-  bubbleRowLeft: { alignItems: "flex-start" },
-  bubbleRowRight: { alignItems: "flex-end" },
-  bubble: {
-    maxWidth: "82%",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
-  },
-  bubbleIn: {
-    backgroundColor: "#ffffff",
-    borderTopLeftRadius: 2,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-  },
-  bubbleOut: {
-    backgroundColor: "#10b981",
-    borderTopRightRadius: 2,
-  },
-  bubbleText: { color: "#0f172a", fontSize: 15 },
-  bubbleTextOut: { color: "#ffffff" },
-  bubbleTime: {
-    fontSize: 10,
-    color: "#94a3b8",
-    marginTop: 4,
-    alignSelf: "flex-end",
-  },
-  bubbleTimeOut: { color: "#d1fae5" },
-
-  suggestBox: {
-    backgroundColor: "#f8fafc",
-    borderTopWidth: 1,
-    borderTopColor: "#e2e8f0",
-    padding: 10,
-    gap: 6,
-  },
-  suggestHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  suggestHeaderText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#475569",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  suggestDismiss: { fontSize: 12, color: "#0369a1", fontWeight: "600" },
-  suggestEmpty: {
-    fontSize: 12,
-    color: "#64748b",
-    paddingVertical: 6,
-    textAlign: "center",
-  },
-  suggestion: {
-    backgroundColor: "#ffffff",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    padding: 10,
-  },
-  suggestionPressed: { backgroundColor: "#f1f5f9" },
-  suggestionText: { fontSize: 14, color: "#0f172a", lineHeight: 20 },
-
-  composer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    padding: 8,
-    gap: 6,
-    backgroundColor: "#ffffff",
-    borderTopColor: "#e2e8f0",
-    borderTopWidth: 1,
-  },
-  aiButton: {
-    height: 40,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-    backgroundColor: "#0369a1",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  aiButtonPressed: { backgroundColor: "#075985" },
-  aiButtonDisabled: { opacity: 0.5 },
-  aiButtonText: { color: "#ffffff", fontWeight: "700", fontSize: 12 },
-  input: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 140,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 15,
-    color: "#0f172a",
-    backgroundColor: "#ffffff",
-  },
-  sendButton: {
-    height: 40,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: "#10b981",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  sendButtonPressed: { backgroundColor: "#059669" },
-  sendButtonDisabled: { opacity: 0.5 },
-  sendButtonText: { color: "#ffffff", fontWeight: "600", fontSize: 14 },
-
-  backFallback: { padding: 16, alignItems: "center" },
-  backFallbackText: { color: "#0369a1", fontSize: 14 },
+  header: { minHeight: 64, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: "row", alignItems: "center", gap: 9 },
+  headerButton: { width: 38, height: 42, alignItems: "center", justifyContent: "center" },
+  contactCopy: { flex: 1 },
+  contactName: { fontSize: 15, fontWeight: "900" },
+  contactStatus: { fontSize: 10.5, marginTop: 2 },
+  offline: { minHeight: 34, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingHorizontal: 12 },
+  offlineText: { fontSize: 11, fontWeight: "800" },
+  error: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9 },
+  errorText: { flex: 1, fontSize: 11, lineHeight: 16, fontWeight: "700" },
+  center: { flex: 1, minHeight: 250, alignItems: "center", justifyContent: "center", gap: 10 },
+  loadingText: { fontSize: 12, fontWeight: "700" },
+  emptyIcon: { width: 58, height: 58, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  messageList: { flexGrow: 1, paddingHorizontal: 11, paddingTop: 8, paddingBottom: 18 },
+  dayRow: { alignItems: "center", marginVertical: 8 },
+  dayChip: { overflow: "hidden", borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 5, fontSize: 10, fontWeight: "800", ...shadow },
+  bubbleRow: { marginVertical: 2, position: "relative" },
+  inboundRow: { alignItems: "flex-start" },
+  outboundRow: { alignItems: "flex-end" },
+  bubble: { maxWidth: "84%", minWidth: 70, borderRadius: 13, paddingHorizontal: 9, paddingTop: 7, paddingBottom: 5, ...shadow },
+  quote: { minWidth: 150, borderLeftWidth: 3, borderRadius: radius.sm, paddingHorizontal: 8, paddingVertical: 6, marginBottom: 6 },
+  quoteAuthor: { fontSize: 10, fontWeight: "900", marginBottom: 2 },
+  quoteText: { fontSize: 11, lineHeight: 15 },
+  message: { fontSize: 15, lineHeight: 20 },
+  messageMeta: { minHeight: 15, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 2, marginTop: 2 },
+  time: { fontSize: 9.5, fontWeight: "600" },
+  mediaImage: { width: 230, maxWidth: "100%", height: 178, borderRadius: 9, marginBottom: 6 },
+  fileCard: { minWidth: 220, borderRadius: radius.sm, padding: 8, flexDirection: "row", alignItems: "center", gap: 9, marginBottom: 5 },
+  fileIcon: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  fileCopy: { flex: 1 },
+  fileTitle: { fontSize: 12, fontWeight: "900" },
+  fileCaption: { fontSize: 9.5, marginTop: 2 },
+  reactionPill: { marginTop: -3, marginHorizontal: 7, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 2, ...shadow },
+  reactionText: { fontSize: 12 },
+  suggestionPanel: { borderTopWidth: StyleSheet.hairlineWidth, padding: 9, gap: 7 },
+  suggestionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 3 },
+  aiLabel: { flexDirection: "row", alignItems: "center", gap: 6 },
+  aiTitle: { fontSize: 11, fontWeight: "900" },
+  suggestionList: { flexDirection: "row", gap: 8 },
+  suggestion: { width: 210, borderRadius: radius.md, paddingHorizontal: 11, paddingVertical: 9 },
+  suggestionText: { fontSize: 11, lineHeight: 16 },
+  trayTitle: { fontSize: 9, fontWeight: "900", letterSpacing: 1, marginBottom: 7 },
+  emojiTray: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingTop: 9, paddingBottom: 5 },
+  emojiList: { alignItems: "center", gap: 1 },
+  emojiButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
+  emoji: { fontSize: 25 },
+  attachmentTray: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 18, paddingVertical: 12 },
+  attachmentActions: { flexDirection: "row", justifyContent: "space-around" },
+  attachmentAction: { minWidth: 76, alignItems: "center", gap: 7 },
+  attachmentIcon: { width: 52, height: 52, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  attachmentLabel: { fontSize: 10.5, fontWeight: "800" },
+  replyBar: { minHeight: 56, marginHorizontal: 9, borderLeftWidth: 3, borderTopLeftRadius: radius.sm, borderTopRightRadius: radius.sm, paddingHorizontal: 11, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 10 },
+  replyCopy: { flex: 1 },
+  replyAuthor: { fontSize: 10.5, fontWeight: "900" },
+  replyText: { fontSize: 11, marginTop: 2 },
+  composer: { minHeight: 58, borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 6, paddingVertical: 7, flexDirection: "row", alignItems: "flex-end", gap: 4 },
+  composerButton: { width: 36, height: 42, alignItems: "center", justifyContent: "center" },
+  inputShell: { flex: 1, minHeight: 42, maxHeight: 122, borderRadius: 21, paddingLeft: 13, paddingRight: 3, flexDirection: "row", alignItems: "flex-end" },
+  input: { flex: 1, minHeight: 42, maxHeight: 118, paddingTop: 10, paddingBottom: 9, fontSize: 15 },
+  inputAction: { width: 36, height: 42, alignItems: "center", justifyContent: "center" },
+  sendButton: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
+  disabled: { opacity: 0.38 },
+  pressed: { opacity: 0.65 },
+  actionBackdrop: { flex: 1, justifyContent: "flex-end", padding: 12 },
+  actionSheet: { borderRadius: radius.xl, padding: 12, ...shadow },
+  reactionRow: { minHeight: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-around" },
+  quickReaction: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
+  quickReactionText: { fontSize: 27 },
+  sheetDivider: { height: StyleSheet.hairlineWidth, marginVertical: 6 },
+  sheetAction: { minHeight: 50, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 13 },
+  sheetActionText: { fontSize: 14, fontWeight: "800" },
+  imagePreview: { flex: 1, backgroundColor: "#050806", alignItems: "center", justifyContent: "center" },
+  imageClose: { position: "absolute", zIndex: 2, top: 52, right: 18, width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  fullImage: { width: "100%", height: "82%" },
 });

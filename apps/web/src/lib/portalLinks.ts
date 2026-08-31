@@ -1,0 +1,23 @@
+function withoutTrailingSlash(value: string): string {
+  return value.trim().replace(/\/+$/, "");
+}
+
+function joinPortalPath(base: string | undefined, path: string): string {
+  if (!base?.trim()) return path;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${withoutTrailingSlash(base)}${normalizedPath}`;
+}
+
+/**
+ * Public-site links stay local in development, while production can point the
+ * customer and partner controls at separate hosts (for example
+ * admin.brand.com and partner.brand.com) without rebuilding page components.
+ */
+export function customerPortalHref(path: string): string {
+  return joinPortalPath(process.env.NEXT_PUBLIC_CUSTOMER_PORTAL_URL, path);
+}
+
+export function partnerPortalHref(path: string): string {
+  return joinPortalPath(process.env.NEXT_PUBLIC_PARTNER_PORTAL_URL, path);
+}
+

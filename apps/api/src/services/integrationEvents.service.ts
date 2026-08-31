@@ -47,11 +47,16 @@ export function verifyBase64Hmac(args: {
 export interface IntegrationEventOutcome {
   outcome:
     | "processed"
+    | "processed_tracking"
     | "skipped_no_phone"
     | "skipped_unhandled_topic"
+    | "skipped_invalid_payload"
     | "skipped_integration_inactive";
   tag?: string;
   contactId?: string;
+  awb?: string;
+  orderId?: string;
+  shipmentStatus?: string;
 }
 
 interface StoreEventInput {
@@ -266,6 +271,120 @@ export async function handleWooEvent(args: {
 }
 
 // ----------------------------------------------------------------------------
+// Shiprocket
+// ----------------------------------------------------------------------------
+
+export interface ShiprocketTrackingPayload {
+  awb?: string | number;
+  courier_name?: string;
+  current_status?: string;
+  current_status_id?: number;
+  shipment_status?: string;
+  shipment_status_id?: number;
+  current_timestamp?: string;
+  order_id?: string | number;
+  sr_order_id?: string | number;
+  etd?: string;
+  scans?: unknown[];
+}
+
+function cleanTrackingText(value: unknown, maxLength = 180): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim();
+  return text ? text.slice(0, maxLength) : null;
+}
+
+/** Constant-time comparison for Shiprocket's `x-api-key` security token. */
+export function verifyWebhookToken(args: {
+  tokenHeader: string | undefined;
+  secret: string;
+}): boolean {
+  if (!args.tokenHeader || !args.secret) return false;
+  const supplied = Buffer.from(args.tokenHeader, "utf8");
+  const expected = Buffer.from(args.secret, "utf8");
+  if (supplied.length !== expected.length) return false;
+  try {
+    return crypto.timingSafeEqual(supplied, expected);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Persist the latest Shiprocket tracking event on the Integration connection.
+ * The provider webhook does not include a customer phone number, so this slice
+ * deliberately does not guess a Contact or send a WhatsApp notification.
+ * Order/contact correlation is a separate, explicit outbound-order sync step.
+ */
+export async function handleShiprocketTrackingEvent(args: {
+  tenantId: string;
+  integrationId: string;
+  payload: ShiprocketTrackingPayload;
+}): Promise<IntegrationEventOutcome> {
+  const awb = cleanTrackingText(args.payload.awb);
+  const orderId = cleanTrackingText(args.payload.order_id);
+  const shipmentStatus = cleanTrackingText(
+    args.payload.shipment_status ?? args.payload.current_status,
+  );
+  if (!awb || !orderId || !shipmentStatus) {
+    return { outcome: "skipped_invalid_payload" };
+  }
+
+  const integration = await prisma.integration.findFirst({
+    where: {
+      id: args.integrationId,
+      tenantId: args.tenantId,
+      provider: "SHIPROCKET",
+      status: "CONNECTED",
+    },
+    select: { config: true },
+  });
+  if (!integration) return { outcome: "skipped_integration_inactive" };
+
+  const currentConfig =
+    integration.config &&
+    typeof integration.config === "object" &&
+    !Array.isArray(integration.config)
+      ? (integration.config as Record<string, unknown>)
+      : {};
+  const receivedAt = new Date();
+  const lastTrackingEvent = {
+    awb,
+    orderId,
+    shiprocketOrderId: cleanTrackingText(args.payload.sr_order_id),
+    courierName: cleanTrackingText(args.payload.courier_name),
+    currentStatus: cleanTrackingText(args.payload.current_status),
+    currentStatusId: args.payload.current_status_id ?? null,
+    shipmentStatus,
+    shipmentStatusId: args.payload.shipment_status_id ?? null,
+    eventTimestamp: cleanTrackingText(args.payload.current_timestamp),
+    estimatedDelivery: cleanTrackingText(args.payload.etd),
+    receivedAt: receivedAt.toISOString(),
+  };
+
+  await prisma.integration.updateMany({
+    where: {
+      id: args.integrationId,
+      tenantId: args.tenantId,
+      provider: "SHIPROCKET",
+      status: "CONNECTED",
+    },
+    data: {
+      config: { ...currentConfig, lastTrackingEvent },
+      lastSyncedAt: receivedAt,
+      error: null,
+    },
+  });
+
+  return {
+    outcome: "processed_tracking",
+    awb,
+    orderId,
+    shipmentStatus,
+  };
+}
+
+// ----------------------------------------------------------------------------
 // Shared integration + secret lookup for the public receiver route.
 // ----------------------------------------------------------------------------
 
@@ -279,16 +398,18 @@ export interface ResolvedIntegration {
 
 export async function resolveIntegrationForEvent(
   integrationId: string,
-  provider: "SHOPIFY" | "WOOCOMMERCE",
+  provider: "SHOPIFY" | "WOOCOMMERCE" | "SHIPROCKET",
 ): Promise<ResolvedIntegration | null> {
   const integration = await prisma.integration.findFirst({
     where: { id: integrationId, provider, status: "CONNECTED" },
-    select: { id: true, tenantId: true, provider: true, secretId: true },
+    select: { id: true, tenantId: true, provider: true, secretId: true, authMethod: true },
   });
   if (!integration) return null;
 
   let webhookSecret: string | null = null;
-  if (integration.secretId) {
+  if (provider === "SHOPIFY" && integration.authMethod === "OAUTH") {
+    webhookSecret = process.env.SHOPIFY_CLIENT_SECRET?.trim() || null;
+  } else if (integration.secretId) {
     const entry = await prisma.secretVaultEntry.findFirst({
       where: {
         id: integration.secretId,

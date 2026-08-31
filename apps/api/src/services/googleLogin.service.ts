@@ -20,7 +20,7 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
 
 // ---------------------------------------------------------------------
-// Config CRUD (mirrors googleOAuthConfig.service; adds allowedDomains)
+// Platform Google-login config CRUD with an optional allowed-domain policy.
 // ---------------------------------------------------------------------
 
 export interface GoogleLoginConfigInput {

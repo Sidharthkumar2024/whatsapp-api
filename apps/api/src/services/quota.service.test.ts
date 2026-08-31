@@ -64,7 +64,9 @@ describe("assertContactQuota", () => {
       campaignLimit: 10,
     });
     mocks.contactCount.mockResolvedValue(100);
-    await expect(assertContactQuota("t1", 1)).rejects.toThrow(/Contact limit reached/);
+    await expect(assertContactQuota("t1", 1)).rejects.toThrow(
+      /Contact limit reached/,
+    );
   });
 
   it("rejects a bulk import that would blow past the limit", async () => {
@@ -74,7 +76,9 @@ describe("assertContactQuota", () => {
     });
     mocks.contactCount.mockResolvedValue(900);
     // 900 + 200 = 1100 > 1000, reject before createMany fires
-    await expect(assertContactQuota("t1", 200)).rejects.toThrow(/Contact limit reached/);
+    await expect(assertContactQuota("t1", 200)).rejects.toThrow(
+      /Contact limit reached/,
+    );
   });
 
   it("error includes the count + limit in the message for operator clarity", async () => {
@@ -111,13 +115,26 @@ describe("assertCampaignQuota", () => {
     await expect(assertCampaignQuota("t1")).resolves.toBeUndefined();
   });
 
+  it("reserves both campaign rows for an A/B experiment", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({
+      contactLimit: 100,
+      campaignLimit: 10,
+    });
+    mocks.campaignCount.mockResolvedValue(9);
+    await expect(assertCampaignQuota("t1", 2)).rejects.toThrow(
+      /creating 2 more/i,
+    );
+  });
+
   it("rejects when at the limit (would be limit+1 after create)", async () => {
     mocks.tenantFindUnique.mockResolvedValue({
       contactLimit: 100,
       campaignLimit: 10,
     });
     mocks.campaignCount.mockResolvedValue(10);
-    await expect(assertCampaignQuota("t1")).rejects.toThrow(/Campaign limit reached/);
+    await expect(assertCampaignQuota("t1")).rejects.toThrow(
+      /Campaign limit reached/,
+    );
   });
 
   it("rejects with a 402 status code via ApiError", async () => {
