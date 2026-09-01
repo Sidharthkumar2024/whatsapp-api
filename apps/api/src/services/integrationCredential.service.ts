@@ -34,6 +34,38 @@ function envRequired(name: string): string {
   return value;
 }
 
+// The Zoho token endpoint host comes from tenant-controlled integration.config.
+// It MUST be restricted to Zoho's real regional accounts hosts — otherwise a
+// tenant admin could point the refresh at an attacker server and exfiltrate the
+// platform-wide Zoho client secret + the tenant refresh token (and SSRF any
+// internal host). Mirrors normalizeZohoAccountsUrl in integrationOAuth.service.
+const ZOHO_ACCOUNTS_HOSTS = new Set([
+  "accounts.zoho.com",
+  "accounts.zoho.in",
+  "accounts.zoho.eu",
+  "accounts.zoho.com.au",
+  "accounts.zoho.jp",
+  "accounts.zoho.ca",
+  "accounts.zoho.sa",
+]);
+
+function normalizeZohoAccountsUrl(raw?: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw?.trim() || "https://accounts.zoho.com");
+  } catch {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid Zoho accounts URL.");
+  }
+  if (url.protocol !== "https:" || !ZOHO_ACCOUNTS_HOSTS.has(url.hostname)) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      "Unsupported Zoho accounts region.",
+    );
+  }
+  return `https://${url.hostname}`;
+}
+
 function parseStoredCredential(raw: string): OAuthCredential {
   try {
     const parsed = JSON.parse(raw) as Partial<OAuthCredential>;
@@ -109,9 +141,11 @@ async function refreshCredential(
     });
   } else if (row.provider === IntegrationProvider.ZOHO_CRM) {
     const cfg = (row.config ?? {}) as Record<string, unknown>;
-    const accountsUrl = typeof cfg.accountsUrl === "string"
-      ? cfg.accountsUrl.replace(/\/+$/, "")
-      : "https://accounts.zoho.com";
+    // Validate against the Zoho host allowlist — never fetch an arbitrary,
+    // tenant-supplied URL with the platform client secret in the body.
+    const accountsUrl = normalizeZohoAccountsUrl(
+      typeof cfg.accountsUrl === "string" ? cfg.accountsUrl : undefined,
+    );
     response = await fetch(`${accountsUrl}/oauth/v2/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },

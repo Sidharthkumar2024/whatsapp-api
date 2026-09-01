@@ -13,7 +13,7 @@
 // never mutated.
 // ============================================================================
 
-import { prisma } from "@nexaflow/db";
+import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 export interface CommissionComputation {
@@ -278,25 +278,69 @@ export async function listPartnerCommissions(args: {
 export async function markPartnerCommissionsPaid(args: {
   partnerTenantId: string;
   payoutRef: string;
+  /** A payout settles ONE currency — amounts of different currencies must
+   *  never be summed into a single total. Required. */
+  currency: string;
   until?: Date;
-}): Promise<{ count: number; totalAmount: number }> {
+}): Promise<{ count: number; totalAmount: number; currency: string }> {
   const payoutRef = args.payoutRef.trim();
   if (!payoutRef) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "payoutRef is required.");
   }
+  const currency = args.currency.trim().toUpperCase();
+  if (!currency) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "currency is required.");
+  }
   const where = {
     partnerTenantId: args.partnerTenantId,
     status: "ACCRUED",
+    currency,
     ...(args.until ? { createdAt: { lte: args.until } } : {}),
   };
-  const rows = await prisma.partnerCommission.findMany({
-    where,
-    select: { commissionAmount: true },
-  });
-  const totalAmount = rows.reduce((s, r) => s + r.commissionAmount, 0);
-  const result = await prisma.partnerCommission.updateMany({
-    where,
-    data: { status: "PAID", paidAt: new Date(), payoutRef },
-  });
-  return { count: result.count, totalAmount };
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        // Snapshot the exact rows to pay, then flip THOSE ids (not a
+        // re-evaluated `where`). This closes the TOCTOU where a commission
+        // accrued between the read and the update would be flipped to PAID
+        // yet excluded from the returned total — silently underpaying the
+        // partner. The count guard + serializable isolation reject a
+        // concurrent change instead of returning a wrong total.
+        const rows = await tx.partnerCommission.findMany({
+          where,
+          select: { id: true, commissionAmount: true },
+        });
+        if (rows.length === 0) {
+          return { count: 0, totalAmount: 0, currency };
+        }
+        const ids = rows.map((r) => r.id);
+        const totalAmount = rows.reduce((s, r) => s + r.commissionAmount, 0);
+        const result = await tx.partnerCommission.updateMany({
+          where: { id: { in: ids }, status: "ACCRUED" },
+          data: { status: "PAID", paidAt: new Date(), payoutRef },
+        });
+        if (result.count !== ids.length) {
+          throw new ApiError(
+            ErrorCodes.CONFLICT,
+            409,
+            "Commissions changed concurrently; retry the payout.",
+          );
+        }
+        return { count: result.count, totalAmount, currency };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2034"
+    ) {
+      throw new ApiError(
+        ErrorCodes.CONFLICT,
+        409,
+        "Payout conflicted with a concurrent change; retry.",
+      );
+    }
+    throw error;
+  }
 }

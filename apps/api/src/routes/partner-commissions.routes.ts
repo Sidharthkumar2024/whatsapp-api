@@ -421,6 +421,9 @@ router.patch(
 
 const markPaidSchema = z.object({
   payoutRef: z.string().trim().min(3).max(120),
+  // A payout settles ONE currency — required so amounts of different
+  // currencies are never summed into a single (meaningless) total.
+  currency: z.string().trim().length(3),
   until: z.string().datetime().optional(),
 });
 
@@ -433,6 +436,7 @@ router.post(
       const result = await markPartnerCommissionsPaid({
         partnerTenantId: req.params.partnerId,
         payoutRef: body.payoutRef,
+        currency: body.currency,
         until: body.until ? new Date(body.until) : undefined,
       });
       await logAudit({

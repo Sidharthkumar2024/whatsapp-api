@@ -147,16 +147,43 @@ async function findPaymentOrder(
 export async function handleRazorpayEvent(
   ctx: RazorpayWebhookContext,
 ): Promise<HandleRazorpayEventResult> {
-  const eventId = extractEventId(ctx.payload);
+  const entityId = extractEventId(ctx.payload);
+  const eventName = ctx.payload.event ?? "unknown";
 
-  // Insert PaymentWebhookLog first so we always have an audit row,
-  // even when subsequent steps blow up. Use a stable eventId
-  // fallback ("unknown_<hash>") when Razorpay didn't include one so
-  // the UNIQUE index doesn't collide on every payload.
-  const stableEventId =
-    eventId ??
-    `unparseable_${Buffer.from(ctx.rawBody).slice(0, 32).toString("hex")}`;
+  // Idempotency key is per-EVENT (event type + entity id), NOT per-payment.
+  // Two distinct events for one payment (e.g. payment.authorized then
+  // payment.captured) must not share a key — otherwise the second event, often
+  // the one that credits the wallet, would be dropped as a "duplicate" and the
+  // customer would never be credited. Retries of the SAME event still collide
+  // and dedupe; out-of-order/terminal events are handled by the PaymentOrder
+  // state machine + wallet idempotency below, so this can never double-credit.
+  const stableEventId = entityId
+    ? `${eventName}:${entityId}`
+    : `unparseable_${eventName}_${Buffer.from(ctx.rawBody)
+        .slice(0, 32)
+        .toString("hex")}`;
 
+  // A request that failed HMAC must NEVER write the idempotency-keyed row:
+  // otherwise a forged invalid-signature request could pre-claim a genuine
+  // event's key and make the real webhook be skipped as a duplicate (a
+  // denial-of-credit attack). Record it under a non-colliding key instead.
+  if (ctx.signatureStatus !== "VALID") {
+    const stamp = await prisma.paymentWebhookLog.create({
+      data: {
+        gateway: GATEWAY,
+        eventId: `invalid_${stableEventId}_${Date.now()}`,
+        eventType: eventName,
+        signatureStatus: ctx.signatureStatus,
+        rawPayload: ctx.rawBody,
+        duplicate: false,
+      },
+      select: { id: true },
+    });
+    return { outcome: "signature_invalid", webhookLogId: stamp.id };
+  }
+
+  // Insert PaymentWebhookLog (only for signature-VALID events) so we always
+  // have an audit row even when subsequent steps blow up.
   let webhookLogId: string;
   let duplicate = false;
   try {
@@ -164,7 +191,7 @@ export async function handleRazorpayEvent(
       data: {
         gateway: GATEWAY,
         eventId: stableEventId,
-        eventType: ctx.payload.event ?? "unknown",
+        eventType: eventName,
         signatureStatus: ctx.signatureStatus,
         rawPayload: ctx.rawBody,
         duplicate: false,
@@ -183,7 +210,7 @@ export async function handleRazorpayEvent(
         data: {
           gateway: GATEWAY,
           eventId: `${stableEventId}_dup_${Date.now()}`,
-          eventType: ctx.payload.event ?? "unknown",
+          eventType: eventName,
           signatureStatus: ctx.signatureStatus,
           rawPayload: ctx.rawBody,
           duplicate: true,
@@ -196,13 +223,6 @@ export async function handleRazorpayEvent(
     throw err;
   }
 
-  // Reject anything that didn't pass HMAC at the route layer. We still
-  // wrote a log row above so the operator can investigate.
-  if (ctx.signatureStatus !== "VALID") {
-    return { outcome: "signature_invalid", webhookLogId };
-  }
-
-  const eventName = ctx.payload.event ?? "";
   const paymentEntity = ctx.payload.payload.payment?.entity;
   if (!paymentEntity) {
     return { outcome: "unknown_event", webhookLogId };

@@ -53,6 +53,10 @@ export interface StripeEvent {
       // payment_intent is our gatewayOrderId (pi_*).
       payment_intent?: string;
       amount_refunded?: number;
+      // charge.refunded includes the charge's refund list; each refund has its
+      // own id (re_*) and individual amount — the correct per-refund anchor
+      // (amount_refunded is cumulative and the charge id is constant).
+      refunds?: { data?: Array<{ id?: string; amount?: number }> };
     };
   };
 }
@@ -164,16 +168,36 @@ export async function handleStripeEvent(
         paymentOrderId: refundedOrder.id,
       };
     }
-    await applyRefundReversal({
-      order: refundedOrder,
-      gateway: GATEWAY,
-      // Charge id anchors the reversal — one reversal per charge.
-      // (Partial/incremental refunds against the same charge collapse
-      // to a single reversal of amount_refunded; full refunds are the
-      // common case and are exact.)
-      gatewayRefundId: intent.id,
-      refundedAmount: intent.amount_refunded ?? 0,
-    });
+    // Book EACH individual refund by its own refund id + individual amount —
+    // never the charge id + cumulative amount_refunded, which collapses
+    // multiple partial refunds into a single (first, smallest) reversal and
+    // silently under-claws-back. Each reversal is idempotent on the refund id,
+    // so re-processing this event (or a missed earlier one) converges to the
+    // full clawback. Falls back to the charge-id + cumulative anchor only when
+    // the payload omits the refund list (single full refund is then exact).
+    const refunds = (intent.refunds?.data ?? []).filter(
+      (r): r is { id: string; amount: number } =>
+        typeof r?.id === "string" &&
+        typeof r?.amount === "number" &&
+        r.amount > 0,
+    );
+    if (refunds.length === 0) {
+      await applyRefundReversal({
+        order: refundedOrder,
+        gateway: GATEWAY,
+        gatewayRefundId: intent.id,
+        refundedAmount: intent.amount_refunded ?? 0,
+      });
+    } else {
+      for (const refund of refunds) {
+        await applyRefundReversal({
+          order: refundedOrder,
+          gateway: GATEWAY,
+          gatewayRefundId: refund.id,
+          refundedAmount: refund.amount,
+        });
+      }
+    }
     return {
       outcome: "refund_reversed",
       webhookLogId,
