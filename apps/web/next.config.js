@@ -13,6 +13,11 @@ const nextConfig = {
   // tell Next where the workspace root lives so it traces correctly.
   outputFileTracingRoot: path.join(__dirname, "../../"),
   transpilePackages: ["@nexaflow/shared", "@nexaflow/ui"],
+  async redirects() {
+    return [
+      { source: "/whatsapp-api", destination: "/platform-settings", permanent: false },
+    ];
+  },
   webpack: (config) => {
     config.resolve = config.resolve || {};
     config.resolve.modules = [
