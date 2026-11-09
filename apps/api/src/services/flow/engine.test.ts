@@ -139,6 +139,7 @@ vi.mock("../../lib/ssrfGuard", () => ({
 vi.mock("./aiNodes", () => ({ aiFlowNodeHandlers: {} }));
 
 import { executeFlowRun } from "./engine";
+import { simulateFlow } from "./simulator";
 
 function seedFlow(nodes: unknown[]): string {
   const id = `flow-${mocks.flows.size + 1}`;
@@ -173,6 +174,30 @@ beforeEach(() => {
   mocks.flows.clear();
   mocks.fetch.mockReset();
   vi.stubGlobal("fetch", mocks.fetch);
+});
+
+describe("simulateFlow", () => {
+  it("follows the sample message branch and pauses before a live webhook", () => {
+    const flowId = seedFlow([
+      { id: "start", type: "START", next: "condition" },
+      { id: "condition", type: "CONDITION", config: {
+        rules: [{ path: "triggerText", op: "equals", value: "yes", goto: "message" }],
+        default: "end",
+      } },
+      { id: "message", type: "MESSAGE", config: { text: "You wrote {{triggerText}}" }, next: "webhook" },
+      { id: "webhook", type: "WEBHOOK", config: { url: "https://example.test/order" }, next: "end" },
+      { id: "end", type: "END" },
+    ]);
+    const flow = mocks.flows.get(flowId)!;
+
+    const result = simulateFlow(flow, { triggerText: "YES" });
+    expect(result.status).toBe("PAUSED");
+    expect(result.steps.map(({ nodeId }) => nodeId)).toEqual(["start", "condition", "message", "webhook"]);
+    expect(result.steps[2]?.detail).toBe("You wrote YES");
+    expect(simulateFlow(flow, { triggerText: "no" }).status).toBe("COMPLETED");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.runs.size).toBe(0);
+  });
 });
 
 describe("executeFlowRun — CONDITION branching", () => {

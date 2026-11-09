@@ -3,6 +3,7 @@ import { normalizeQuestions, type FormQuestion } from "./whatsappForm.service";
 import { emitToTenant } from "../lib/realtime";
 import { emitWebhookEvent } from "./webhook.service";
 import { executeFlowRun } from "./flow/engine";
+import { dispatchFlowTriggers } from "./flow/flowTrigger.service";
 import { fieldName } from "./whatsappFlowJson";
 
 // =====================================================================
@@ -119,13 +120,17 @@ export async function handleFormSubmission(args: {
 
   const row = await prisma.whatsAppFormResponse.findUnique({ where: { flowToken } });
   if (!row) {
-    console.warn(`[whatsapp:form-reply] no response row for token ${flowToken}; ignoring.`);
+    console.warn("[whatsapp:form-reply] no response row for submitted token; ignoring.");
     return;
   }
   // Tenant isolation: the token alone is never trusted — it must belong to the
   // tenant the webhook resolved.
   if (row.tenantId !== args.tenantId) {
     console.warn("[whatsapp:form-reply] token/tenant mismatch; ignoring.");
+    return;
+  }
+  if (row.contactId && args.contactId && row.contactId !== args.contactId) {
+    console.warn("[whatsapp:form-reply] token/contact mismatch; ignoring.");
     return;
   }
 
@@ -135,6 +140,7 @@ export async function handleFormSubmission(args: {
   });
   const questions = normalizeQuestions(form?.questions);
   const answers = resolveAnswers(questions, fields);
+  const formAnswers = answersByLabel(answers);
 
   // Idempotent claim: only the first SENT→SUBMITTED transition writes answers.
   const claim = await prisma.whatsAppFormResponse.updateMany({
@@ -166,8 +172,18 @@ export async function handleFormSubmission(args: {
     responseId: row.id,
     contactId: row.contactId,
     conversationId: row.conversationId,
-    answers: answersByLabel(answers),
+    answers: formAnswers,
   }).catch(() => undefined);
+
+  if (row.contactId) {
+    void dispatchFlowTriggers({
+      tenantId: row.tenantId,
+      trigger: "form_submitted",
+      contactId: row.contactId,
+      conversationId: row.conversationId,
+      initialVars: { formId: row.formId, formResponseId: row.id, formAnswers },
+    });
+  }
 
   if (row.flowRunId) {
     await resumeFormWaitingRun(

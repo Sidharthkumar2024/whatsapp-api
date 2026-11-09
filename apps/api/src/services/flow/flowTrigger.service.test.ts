@@ -56,6 +56,25 @@ describe("dispatchFlowTriggers", () => {
     );
   });
 
+  it("dispatches a lead stage change only for a different saved stage", async () => {
+    const { dispatchLeadStageChange } = await import("./flowTrigger.service");
+    const lead = { id: "lead-1", tenantId: "t1", contactId: "c1", status: "CLOSED_WON" };
+    mocks.findMany.mockResolvedValue([{ id: "win-flow", triggerKeywords: [] }]);
+
+    dispatchLeadStageChange(lead, "CLOSED_WON");
+    expect(mocks.findMany).not.toHaveBeenCalled();
+    dispatchLeadStageChange(lead, "NEGOTIATION");
+    await vi.waitFor(() => expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({
+      tenantId: "t1",
+      flowId: "win-flow",
+      contactId: "c1",
+      initialVars: { leadId: "lead-1", previousStatus: "NEGOTIATION", leadStatus: "CLOSED_WON" },
+    })));
+    expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: "t1", isActive: true, trigger: "lead_stage_changed" },
+    }));
+  });
+
   it("filters tag_added flows by triggerKeywords", async () => {
     mocks.findMany.mockResolvedValue([
       { id: "any-tag", triggerKeywords: [] },
@@ -136,6 +155,49 @@ describe("dispatchInboundMessageFlows", () => {
     expect(mocks.startFlowRun).toHaveBeenCalledTimes(1);
     // A flow fired — AI fallback must NOT run.
     expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();
+  });
+
+  it("runs an ad referral flow before general inbound flows", async () => {
+    mocks.findMany.mockResolvedValue([{ id: "ad-flow", triggerKeywords: [] }]);
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    const adReferral = { adId: "ad-1", headline: "New customers" };
+    await dispatchInboundMessageFlows({
+      tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "hello", adReferral,
+    });
+
+    expect(mocks.findMany).toHaveBeenCalledTimes(1);
+    expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: "t1", isActive: true, trigger: "ad_referral" },
+    }));
+    expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({ flowId: "ad-flow", initialVars: { adReferral } }));
+    expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();
+  });
+
+  it("runs an unmatched flow only after the general inbound lookup returns empty", async () => {
+    mocks.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "fallback", triggerKeywords: [] }]);
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    await dispatchInboundMessageFlows({ tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "hello" });
+
+    expect(mocks.findMany.mock.calls.map(([query]) => query.where.trigger)).toEqual(["message_received", "unmatched_message"]);
+    expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({ flowId: "fallback" }));
+    expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();
+  });
+
+  it("does not start a fallback after one matching flow started and a second failed", async () => {
+    mocks.findMany.mockResolvedValue([
+      { id: "first", triggerKeywords: [] },
+      { id: "second", triggerKeywords: [] },
+    ]);
+    mocks.startFlowRun.mockResolvedValueOnce("run-1").mockRejectedValueOnce(new Error("run creation failed"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+      await dispatchInboundMessageFlows({ tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "hello" });
+      expect(mocks.findMany).toHaveBeenCalledTimes(1);
+      expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("falls through to AI fallback when no keyword AND no event-triggered flow matches", async () => {

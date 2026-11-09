@@ -33,8 +33,12 @@ interface NodeTypeMeta {
 const FLOW_TRIGGERS = [
   { value: "keyword", label: "Keyword (WhatsApp)" },
   { value: "message_received", label: "Any inbound message" },
+  { value: "ad_referral", label: "Message from Click-to-WhatsApp ad" },
+  { value: "unmatched_message", label: "Unmatched inbound message" },
   { value: "lead_created", label: "Lead created" },
+  { value: "lead_stage_changed", label: "Lead stage changed" },
   { value: "tag_added", label: "Tag added to contact" },
+  { value: "form_submitted", label: "WhatsApp form submitted" },
   { value: "appointment_booked", label: "Appointment booked" },
   { value: "manual", label: "Manual / API only" },
 ] as const;

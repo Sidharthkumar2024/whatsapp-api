@@ -16,9 +16,9 @@ import {
   type FlowJobData,
 } from "../../lib/queue";
 
-const MAX_NODES_PER_RUN = 50; // guard against runaway loops
+export const MAX_NODES_PER_RUN = 50; // guard against runaway loops
 
-function parseDefinition(flow: {
+export function parseDefinition(flow: {
   nodes: string;
   edges: string | null;
 }): FlowDefinition {
@@ -31,7 +31,7 @@ function parseDefinition(flow: {
   }
 }
 
-function findEntryNode(def: FlowDefinition): FlowNode {
+export function findEntryNode(def: FlowDefinition): FlowNode {
   const entry =
     def.nodes.find((n) => n.isEntry) ??
     def.nodes.find((n) => n.type === "START") ??

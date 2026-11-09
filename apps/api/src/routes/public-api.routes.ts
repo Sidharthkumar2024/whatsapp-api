@@ -7,7 +7,7 @@ import {
   RequestWithApiKey,
 } from "../middleware/apiKeyAuth";
 import { emitWebhookEvent } from "../services/webhook.service";
-import { dispatchFlowTriggers } from "../services/flow/flowTrigger.service";
+import { dispatchFlowTriggers, dispatchLeadStageChange } from "../services/flow/flowTrigger.service";
 import { startFlowRun } from "../services/flow/engine";
 import { sendTemplateToPhone } from "../services/templateSend.service";
 
@@ -363,7 +363,11 @@ router.patch(
       const closingNow =
         body.status === LeadStatus.CLOSED_WON || body.status === LeadStatus.CLOSED_LOST;
       const lead = await prisma.lead.update({
-        where: { id: existing.id },
+        where: {
+          id: existing.id,
+          tenantId: existing.tenantId,
+          status: body.status === undefined ? undefined : existing.status,
+        },
         data: {
           title: body.title,
           description: body.description,
@@ -374,8 +378,14 @@ router.patch(
           closedWonAt: body.status === LeadStatus.CLOSED_WON ? new Date() : undefined,
         },
         include: { contact: true, assignee: { select: { id: true, name: true } } },
+      }).catch((error: unknown) => {
+        if ((error as { code?: string } | null)?.code === "P2025") {
+          throw new ApiError(ErrorCodes.CONFLICT, 409, "This lead changed. Refresh it before updating.");
+        }
+        throw error;
       });
 
+      if (body.status !== undefined) dispatchLeadStageChange(lead, existing.status);
       res.json({ success: true, data: lead });
     } catch (err) {
       next(err);

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   chatbotFlowFindFirst: vi.fn(),
   emitToTenant: vi.fn(),
   emitWebhookEvent: vi.fn(),
+  dispatchFlowTriggers: vi.fn(),
   executeFlowRun: vi.fn(),
 }));
 
@@ -40,6 +41,7 @@ vi.mock("@nexaflow/db", () => ({
 vi.mock("../lib/realtime", () => ({ emitToTenant: mocks.emitToTenant }));
 vi.mock("./webhook.service", () => ({ emitWebhookEvent: mocks.emitWebhookEvent }));
 vi.mock("./flow/engine", () => ({ executeFlowRun: mocks.executeFlowRun }));
+vi.mock("./flow/flowTrigger.service", () => ({ dispatchFlowTriggers: mocks.dispatchFlowTriggers }));
 
 import {
   parseNfmReply,
@@ -125,6 +127,13 @@ describe("handleFormSubmission", () => {
     expect(mocks.responseUpdateMany).not.toHaveBeenCalled();
   });
 
+  it("ignores a token presented by another contact in the same tenant", async () => {
+    mocks.responseFindUnique.mockResolvedValue({ id: "r1", tenantId: "t1", formId: "f1", contactId: "c1" });
+    await handleFormSubmission({ tenantId: "t1", contactId: "c2", responseJson: RESPONSE_JSON });
+    expect(mocks.responseUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
+  });
+
   it("stores resolved answers on the first (SENT→SUBMITTED) claim", async () => {
     mocks.responseFindUnique.mockResolvedValue({
       id: "r1",
@@ -145,6 +154,13 @@ describe("handleFormSubmission", () => {
     expect(call.data.answers.q2).toEqual({ label: "Plan", value: "Pro" });
     expect(mocks.emitToTenant).toHaveBeenCalledWith("t1", "form:submitted", expect.any(Object));
     expect(mocks.emitWebhookEvent).toHaveBeenCalledWith("t1", "FORM_SUBMITTED", expect.any(Object));
+    expect(mocks.dispatchFlowTriggers).toHaveBeenCalledWith({
+      tenantId: "t1",
+      trigger: "form_submitted",
+      contactId: "c1",
+      conversationId: "conv1",
+      initialVars: { formId: "f1", formResponseId: "r1", formAnswers: { Name: "Sid", Plan: "Pro" } },
+    });
   });
 
   it("is idempotent — a replay (claim count 0) emits nothing", async () => {
@@ -161,6 +177,7 @@ describe("handleFormSubmission", () => {
 
     expect(mocks.emitToTenant).not.toHaveBeenCalled();
     expect(mocks.emitWebhookEvent).not.toHaveBeenCalled();
+    expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
   });
 
   it("resumes a waiting SEND_FORM flow run when flowRunId is set", async () => {

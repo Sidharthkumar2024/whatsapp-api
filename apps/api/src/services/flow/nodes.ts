@@ -380,53 +380,61 @@ interface ConditionRule {
   goto: string;
 }
 
+function evaluateCondition(
+  node: FlowNode,
+  vars: Record<string, unknown>,
+  triggerText: string | undefined,
+): NodeRunResult {
+  const rules = getConfig<ConditionRule[]>(node, "rules", []);
+  const fallback = getConfig<string | undefined>(node, "default", node.next);
+
+  const lookup = (path: string): unknown => {
+    const parts = path.split(".");
+    let cur: unknown = { ...vars, triggerText };
+    for (const p of parts) {
+      if (cur && typeof cur === "object" && p in (cur as Record<string, unknown>)) {
+        cur = (cur as Record<string, unknown>)[p];
+      } else {
+        return undefined;
+      }
+    }
+    return cur;
+  };
+
+  for (const rule of rules) {
+    const value = lookup(rule.path);
+    const matches = (() => {
+      switch (rule.op) {
+        case "equals":
+          return String(value).toLowerCase() === String(rule.value).toLowerCase();
+        case "contains":
+          return String(value ?? "")
+            .toLowerCase()
+            .includes(String(rule.value).toLowerCase());
+        case "startsWith":
+          return String(value ?? "")
+            .toLowerCase()
+            .startsWith(String(rule.value).toLowerCase());
+        case "gt":
+          return Number(value) > Number(rule.value);
+        case "lt":
+          return Number(value) < Number(rule.value);
+        case "exists":
+          return value !== undefined && value !== null && value !== "";
+      }
+    })();
+    if (matches) {
+      return { nextNodeId: rule.goto, trail: { matched: rule } };
+    }
+  }
+  return { nextNodeId: fallback ?? null, trail: { matched: null } };
+}
+
 const conditionHandler: NodeHandler = {
   type: "CONDITION",
   label: "Branch on condition",
-  async run(node, ctx): Promise<NodeRunResult> {
-    const rules = getConfig<ConditionRule[]>(node, "rules", []);
-    const fallback = getConfig<string | undefined>(node, "default", node.next);
-
-    const lookup = (path: string): unknown => {
-      const parts = path.split(".");
-      let cur: unknown = { ...ctx.vars, triggerText: ctx.triggerText };
-      for (const p of parts) {
-        if (cur && typeof cur === "object" && p in (cur as Record<string, unknown>)) {
-          cur = (cur as Record<string, unknown>)[p];
-        } else {
-          return undefined;
-        }
-      }
-      return cur;
-    };
-
-    for (const rule of rules) {
-      const value = lookup(rule.path);
-      const matches = (() => {
-        switch (rule.op) {
-          case "equals":
-            return String(value).toLowerCase() === String(rule.value).toLowerCase();
-          case "contains":
-            return String(value ?? "")
-              .toLowerCase()
-              .includes(String(rule.value).toLowerCase());
-          case "startsWith":
-            return String(value ?? "")
-              .toLowerCase()
-              .startsWith(String(rule.value).toLowerCase());
-          case "gt":
-            return Number(value) > Number(rule.value);
-          case "lt":
-            return Number(value) < Number(rule.value);
-          case "exists":
-            return value !== undefined && value !== null && value !== "";
-        }
-      })();
-      if (matches) {
-        return { nextNodeId: rule.goto, trail: { matched: rule } };
-      }
-    }
-    return { nextNodeId: fallback ?? null, trail: { matched: null } };
+  async run(node, ctx) {
+    return evaluateCondition(node, ctx.vars, ctx.triggerText);
   },
 };
 
@@ -1299,4 +1307,48 @@ export const nodeRegistry: Record<string, NodeHandler> = {
 
 export function listNodeTypes(): Array<{ type: string; label: string }> {
   return Object.values(nodeRegistry).map((h) => ({ type: h.type, label: h.label }));
+}
+
+/** Preview only nodes whose behavior can be determined without live data. */
+export function previewFlowNode(node: FlowNode, vars: Record<string, unknown>, triggerText?: string): {
+  nextNodeId: string | null;
+  detail?: string;
+  paused?: boolean;
+} {
+  const nextNodeId = node.next ?? null;
+  switch (node.type) {
+    case "START":
+      return { nextNodeId };
+    case "END":
+      return { nextNodeId: null };
+    case "CONDITION": {
+      const result = evaluateCondition(node, vars, triggerText);
+      return {
+        nextNodeId: result.nextNodeId,
+        detail: result.trail?.matched ? "A rule matched the sample input." : "No rule matched. Followed the default branch.",
+      };
+    }
+    case "MESSAGE": {
+      const message = getConfig<string>(node, "text", "");
+      if (!message) throw new FlowRuntimeError("Message text is missing", node.id);
+      return { nextNodeId, detail: interpolate(message, vars) };
+    }
+    case "SEND_TEMPLATE": {
+      const template = getConfig<string>(node, "templateName", "");
+      if (!template) throw new FlowRuntimeError("Template name is missing", node.id);
+      return { nextNodeId, detail: `Would send template ${interpolate(template, vars)}` };
+    }
+    case "ADD_TAG": {
+      const tag = getConfig<string>(node, "tag", "");
+      return { nextNodeId, detail: tag ? `Would add tag ${tag}` : "No tag configured." };
+    }
+    case "DELAY":
+      return { nextNodeId, detail: `Would wait ${Math.max(1, getConfig<number>(node, "seconds", 60))} seconds.` };
+    case "WAIT_FOR_REPLY":
+      return { nextNodeId, paused: true, detail: "A live run waits for a reply here." };
+    case "WEBHOOK":
+      return { nextNodeId, paused: true, detail: "A live run calls the configured webhook here. Its response may change the next steps." };
+    default:
+      return { nextNodeId, paused: true, detail: "This step needs live data or an action outside the simulator." };
+  }
 }

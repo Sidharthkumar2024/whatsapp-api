@@ -9,7 +9,7 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
-import { startFlowRun } from "../services/flow/engine";
+import { simulateFlow } from "../services/flow/simulator";
 import { listNodeTypes, nodeRegistry } from "../services/flow/nodes";
 import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
@@ -47,9 +47,13 @@ const createFlowSchema = z.object({
     .enum([
       "keyword",
       "message_received",
+      "ad_referral",
+      "unmatched_message",
       "manual",
       "lead_created",
+      "lead_stage_changed",
       "tag_added",
+      "form_submitted",
       "appointment_booked",
     ])
     .default("keyword"),
@@ -354,9 +358,8 @@ router.delete(
   },
 );
 
-// POST /flows/:id/test-run — run the flow with optional contact + initial vars
+// POST /flows/:id/test-run — preview the saved flow with sample inputs
 const testRunSchema = z.object({
-  contactId: z.string().cuid().optional(),
   triggerText: z.string().max(2000).optional(),
   vars: z.record(z.unknown()).optional(),
 });
@@ -367,17 +370,12 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = testRunSchema.parse(req.body);
-      const runId = await startFlowRun({
-        tenantId: req.tenantId!,
-        flowId: req.params.id,
-        contactId: body.contactId ?? null,
-        triggerText: body.triggerText,
-        initialVars: body.vars,
+      const flow = await prisma.chatbotFlow.findFirst({
+        where: { id: req.params.id, tenantId: req.tenantId },
+        select: { nodes: true, edges: true },
       });
-      // Wait briefly so the test response reflects synchronous progress.
-      await new Promise((r) => setTimeout(r, 600));
-      const run = await prisma.flowRun.findUnique({ where: { id: runId } });
-      res.status(201).json({ success: true, data: run });
+      if (!flow) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
+      res.json({ success: true, data: simulateFlow(flow, body) });
     } catch (err) {
       next(err);
     }
