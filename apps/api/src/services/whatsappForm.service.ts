@@ -1,13 +1,13 @@
 import crypto from "node:crypto";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
-import { syncFormToMeta } from "./whatsappFlowsApi.service";
+import { MetaFormPublicationUnconfirmed, syncFormToMeta } from "./whatsappFlowsApi.service";
 
 // =====================================================================
 // WhatsApp Forms (Google-Form-style builder → Meta WhatsApp Flows). A form is
 // an ordered list of questions. Drafts can be incomplete; publishing requires a
-// valid form (validateForm). Mapping to Flow JSON + the Meta Flows API is a
-// later slice. normalizeQuestions / validateForm are pure + unit-tested.
+// valid form (validateForm). The stored questions remain fixed after Meta
+// publishing so older response tokens still resolve their original fields.
 // =====================================================================
 
 export const FORM_QUESTION_TYPES = [
@@ -172,21 +172,42 @@ export interface UpdateFormInput {
   questions?: unknown;
 }
 
+const WRITABLE_FORM_STATUSES = ["DRAFT", "PUBLISHED"];
+
+async function mutateWritableForm<T>(
+  tenantId: string,
+  id: string,
+  mutate: (where: Prisma.WhatsAppFormWhereUniqueInput) => Promise<T>,
+): Promise<T> {
+  try {
+    return await mutate({ id, tenantId, metaFlowId: null, status: { in: WRITABLE_FORM_STATUSES } });
+  } catch (error) {
+    if (!error || typeof error !== "object" || !("code" in error) || error.code !== "P2025") throw error;
+    const current = await findScoped(tenantId, id);
+    if (current.status === "PUBLISHING") {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "This form is locked for publishing. Refresh for its latest status or duplicate it to make changes.");
+    }
+    if (current.metaFlowId) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "This form is linked to Meta. Duplicate it to make changes.");
+    }
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "This form changed. Refresh and try again.");
+  }
+}
+
 export async function updateForm(
   tenantId: string,
   id: string,
   input: UpdateFormInput,
 ): Promise<FormPublic> {
-  await findScoped(tenantId, id);
   const data: Prisma.WhatsAppFormUpdateInput = {};
   if (input.name !== undefined) data.name = input.name.trim();
   if (input.description !== undefined) data.description = input.description?.trim() || null;
   if (input.questions !== undefined) {
     data.questions = normalizeQuestions(input.questions) as unknown as Prisma.InputJsonValue;
-    // Editing content returns a published form to draft (Meta requires re-publish).
+    // A locally published form can still be edited and saved as a draft.
     data.status = "DRAFT";
   }
-  const row = await prisma.whatsAppForm.update({ where: { id }, data });
+  const row = await mutateWritableForm(tenantId, id, (where) => prisma.whatsAppForm.update({ where, data }));
   return toPublic(row);
 }
 
@@ -195,26 +216,52 @@ export async function setFormStatus(
   id: string,
   publish: boolean,
 ): Promise<FormPublic> {
-  const existing = await findScoped(tenantId, id);
-  const data: Prisma.WhatsAppFormUpdateInput = { status: publish ? "PUBLISHED" : "DRAFT" };
+  if (!publish) {
+    const row = await mutateWritableForm(tenantId, id, (where) =>
+      prisma.whatsAppForm.update({ where, data: { status: "DRAFT" } }),
+    );
+    return toPublic(row);
+  }
 
-  if (publish) {
-    const errs = validateForm(existing.name, normalizeQuestions(existing.questions));
+  const existing = await findScoped(tenantId, id);
+  if (existing.metaFlowId && existing.status === "PUBLISHED") return toPublic(existing);
+
+  // Claim and snapshot the exact form before calling Meta. Every local
+  // mutation uses the same guard, so edits cannot race the provider publish.
+  const locked = await mutateWritableForm(tenantId, id, (where) =>
+    prisma.whatsAppForm.update({
+      where: { ...where, AND: { status: existing.status } },
+      data: { status: "PUBLISHING" },
+    }),
+  );
+  const claim = { id, tenantId, status: "PUBLISHING", metaFlowId: null, updatedAt: locked.updatedAt };
+  const form = toPublic(locked);
+  let sync: Awaited<ReturnType<typeof syncFormToMeta>>;
+  try {
+    const errs = validateForm(form.name, form.questions);
     if (errs.length > 0) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, errs.join(" "));
     }
-    // Push to the Meta Flows API when WABA is configured; otherwise publish
-    // locally (a real Meta sync happens once credentials are set). A genuine
-    // Meta rejection throws and aborts the publish.
-    const sync = await syncFormToMeta(tenantId, toPublic(existing), existing.metaFlowId);
-    if ("metaFlowId" in sync) data.metaFlowId = sync.metaFlowId;
+    sync = await syncFormToMeta(tenantId, form);
+  } catch (error) {
+    // Meta might have published this asset despite a lost acknowledgement.
+    // Retain its ID for reconciliation and keep its question schema locked.
+    const data = error instanceof MetaFormPublicationUnconfirmed
+      ? { metaFlowId: error.flowId }
+      : { status: existing.status };
+    await prisma.whatsAppForm.updateMany({ where: claim, data });
+    throw error;
   }
 
-  const row = await prisma.whatsAppForm.update({ where: { id }, data });
+  // If this write fails after Meta accepted publication, the claim remains
+  // locked so the form's original questions cannot be overwritten.
+  const row = await prisma.whatsAppForm.update({
+    where: claim,
+    data: { status: "PUBLISHED", ...("metaFlowId" in sync ? { metaFlowId: sync.metaFlowId } : {}) },
+  });
   return toPublic(row);
 }
 
 export async function deleteForm(tenantId: string, id: string): Promise<void> {
-  await findScoped(tenantId, id);
-  await prisma.whatsAppForm.delete({ where: { id } });
+  await mutateWritableForm(tenantId, id, (where) => prisma.whatsAppForm.delete({ where }));
 }

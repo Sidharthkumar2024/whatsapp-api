@@ -175,7 +175,14 @@ export async function handleFormSubmission(args: {
     answers: formAnswers,
   }).catch(() => undefined);
 
-  if (row.contactId) {
+  // A form sent by a waiting chatbot belongs to that run. The standalone
+  // trigger is for submissions sent without a waiting run.
+  if (row.flowRunId) {
+    await resumeFormWaitingRun(
+      { id: row.id, tenantId: row.tenantId, flowRunId: row.flowRunId, flowToken },
+      answers,
+    );
+  } else if (row.contactId) {
     void dispatchFlowTriggers({
       tenantId: row.tenantId,
       trigger: "form_submitted",
@@ -183,13 +190,6 @@ export async function handleFormSubmission(args: {
       conversationId: row.conversationId,
       initialVars: { formId: row.formId, formResponseId: row.id, formAnswers },
     });
-  }
-
-  if (row.flowRunId) {
-    await resumeFormWaitingRun(
-      { id: row.id, tenantId: row.tenantId, flowRunId: row.flowRunId, flowToken },
-      answers,
-    );
   }
 }
 

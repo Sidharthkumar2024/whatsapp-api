@@ -83,6 +83,16 @@ function uid() {
   return Math.random().toString(36).slice(2, 10);
 }
 
+function canEditForm(form: Form) {
+  return !form.metaFlowId && (form.status === "DRAFT" || form.status === "PUBLISHED");
+}
+
+function formStatusLabel(form: Form) {
+  if (form.status === "PUBLISHING") return form.metaFlowId ? "Publication unconfirmed" : "Publishing";
+  if (form.status === "PUBLISHED") return form.metaFlowId ? "Published" : "Published locally";
+  return form.metaFlowId ? "Linked to Meta" : "Draft";
+}
+
 export default function WhatsAppFormsPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
@@ -96,6 +106,7 @@ export default function WhatsAppFormsPage() {
   const [flowJson, setFlowJson] = useState<string | null>(null);
   const [view, setView] = useState<"builder" | "responses">("builder");
   const [sendFor, setSendFor] = useState<Form | null>(null);
+  const editorLocked = Boolean(editing && !canEditForm(editing));
 
   async function refresh() {
     try {
@@ -116,6 +127,26 @@ export default function WhatsAppFormsPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to create form.");
+    }
+  }
+
+  async function duplicateForm(form: Form) {
+    setErr(null);
+    setOk(null);
+    setBusy(true);
+    try {
+      const copy = await api.post<Form>("/api/v1/whatsapp-forms", {
+        name: `${form.name.slice(0, 113).trimEnd()} (copy)`,
+        description: form.description ?? undefined,
+        questions: form.questions,
+      });
+      setEditing(copy);
+      setOk("Draft copy created. Existing responses stay on the original form.");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to duplicate the form.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -178,26 +209,32 @@ export default function WhatsAppFormsPage() {
   }
 
   async function save(publish = false) {
-    if (!editing) return;
+    if (!editing || !canEditForm(editing)) return;
     setErr(null);
     setOk(null);
     setBusy(true);
     try {
       const saved = await api.patch<Form>(`/api/v1/whatsapp-forms/${editing.id}`, {
         name: editing.name,
-        description: editing.description || undefined,
+        description: editing.description || null,
         questions: editing.questions,
       });
+      setEditing(saved);
       if (publish) {
         const pub = await api.post<Form>(`/api/v1/whatsapp-forms/${editing.id}/publish`, {});
         setEditing(pub);
-        setOk("Form published.");
+        setOk(pub.metaFlowId ? "Form published to WhatsApp." : "Form published locally. Connect WhatsApp and publish again to send it.");
       } else {
-        setEditing(saved);
         setOk("Saved.");
       }
       await refresh();
     } catch (e) {
+      if (e instanceof ApiClientError && (e.status === 409 || (publish && e.status >= 500))) {
+        const latest = await api.get<Form>(`/api/v1/whatsapp-forms/${editing.id}`).catch(() => null);
+        if (latest && !canEditForm(latest)) {
+          setEditing((current) => current?.id === latest.id ? latest : current);
+        }
+      }
       setErr(e instanceof ApiClientError ? e.message : "Unable to save the form.");
     } finally {
       setBusy(false);
@@ -285,7 +322,7 @@ export default function WhatsAppFormsPage() {
                         f.status === "PUBLISHED" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"
                       }`}
                     >
-                      {f.status === "PUBLISHED" ? "Published" : "Draft"}
+                      {formStatusLabel(f)}
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-slate-500">{f.questions.length} fields</p>
@@ -294,18 +331,25 @@ export default function WhatsAppFormsPage() {
                       Published locally — connect the WhatsApp Business API to send.
                     </p>
                   )}
-                  <div className="mt-3 flex items-center gap-3 text-xs">
-                    <button onClick={() => setEditing(f)} className="text-emerald-700 hover:underline">
-                      Edit
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+                    <button onClick={() => setEditing(f)} disabled={busy} className="text-emerald-700 hover:underline disabled:opacity-60">
+                      {canEditForm(f) ? "Edit" : "View"}
                     </button>
+                    {!canEditForm(f) && (
+                      <button onClick={() => void duplicateForm(f)} disabled={busy} className="text-emerald-700 hover:underline disabled:opacity-60">
+                        Duplicate to edit
+                      </button>
+                    )}
                     {f.status === "PUBLISHED" && f.metaFlowId && (
                       <button onClick={() => setSendFor(f)} className="text-slate-700 hover:underline">
                         Send test
                       </button>
                     )}
-                    <button onClick={() => remove(f.id)} className="text-red-600 hover:underline">
-                      Delete
-                    </button>
+                    {canEditForm(f) && (
+                      <button onClick={() => remove(f.id)} className="text-red-600 hover:underline">
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -332,26 +376,50 @@ export default function WhatsAppFormsPage() {
               >
                 Flow JSON
               </button>
-              <button
-                onClick={() => save(false)}
-                disabled={busy}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-              >
-                Save draft
-              </button>
-              <button
-                onClick={() => save(true)}
-                disabled={busy}
-                className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-              >
-                Publish
-              </button>
+              {editorLocked ? (
+                <button
+                  onClick={() => void duplicateForm(editing)}
+                  disabled={busy}
+                  className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  Duplicate to edit
+                </button>
+              ) : (
+                <>
+                  <button
+                    onClick={() => save(false)}
+                    disabled={busy}
+                    className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    Save draft
+                  </button>
+                  <button
+                    onClick={() => save(true)}
+                    disabled={busy}
+                    className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    Publish
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
+          {editorLocked && (
+            <div className="mb-4 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-600">
+              {editing.status === "PUBLISHING" && editing.metaFlowId ? (
+                <p>Meta did not confirm publication. Check Flow ID {editing.metaFlowId} in WhatsApp Manager. Duplicate this form to edit a draft.</p>
+              ) : editing.status === "PUBLISHING" ? (
+                <p>This form is locked while publication is pending. Refresh for the latest status, or duplicate it to edit a draft.</p>
+              ) : (
+                <p>This form is linked to Meta. Duplicate it to edit a draft and keep the original questions and responses together.</p>
+              )}
+            </div>
+          )}
+
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr),340px]">
             {/* builder column */}
-            <div className="min-w-0">
+            <fieldset disabled={editorLocked || busy} className="min-w-0">
               <div className="mb-4 rounded-lg border border-slate-200 border-t-4 border-t-emerald-600 bg-white p-5">
                 <input
                   value={editing.name}
@@ -485,7 +553,7 @@ export default function WhatsAppFormsPage() {
                   ))}
                 </div>
               </div>
-            </div>
+            </fieldset>
 
             {/* live WhatsApp preview */}
             <div>

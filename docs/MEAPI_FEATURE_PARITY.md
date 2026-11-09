@@ -56,21 +56,23 @@ Release order for onboarding: close the finance and agent access gaps, verify an
 
 ## Automations
 
+The signed-in MeAPI workspace showed Chatbots, Rules, Templates, Built-ins, Hours & teams and Auto reminders. The starter library can filter by industry, bot type and language. A template opens a chat preview before the user creates it. The owner workspace had no saved chatbot or rule, so editor and publish behavior were compared against the MeAPI guides. [Builder guide](https://meapi.in/learn/automation/flow-builder-basics/) · [Testing and versions](https://meapi.in/learn/automation/testing-and-versions/)
+
 | Reference capability | NexaFlow surface and status | Remaining acceptance or implementation |
 | --- | --- | --- |
-| Visual flow editor and starter templates | Present. `/flows`, editor, template installer, runtime and analytics. | Verify draft-to-active behavior, flow version comparison and rollback. |
+| Visual flow editor and starter templates | `/flows` has a step palette, central graph, node inspector, starter templates, simulator and analytics. MeAPI also exposes validation, versions, stats and canvas navigation in the editor. | Separate draft and live graph snapshots, align publish with runtime eligibility, pin active runs to a version, and implement version comparison and rollback. |
 | Test flows with a sample message | The simulator previews supported steps and pauses at live dependencies. It leaves execution history for live runs. | Add multi-turn simulated replies, mocked external responses and broader step previews as needed. |
 | Incoming message, keyword, ad referral, first message, outside business hours, unmatched message, tag, deal created, deal stage changed, manual | Present as flow triggers. Inbound precedence is keyword, ad referral, first message, outside business hours, general message, unmatched message, then AI. First message is evaluated per contact and receiving number across closed and open threads. Outside hours uses the workspace schedule when the API accepts the message. | Add holiday overrides and confirm remaining delayed flow behavior with the worker running. Exercise a real click-to-WhatsApp referral. |
-| Form submitted | The visual flow can start from a captured WhatsApp form submission. The saved answers are available as flow variables. | Verify a signed Meta delivery on a real test number and a configured form. |
+| Form submitted | A standalone form submission can start a flow with the saved answers as variables. A submission sent by a waiting chatbot resumes that run. | Add a per-form trigger filter and verify signed Meta delivery on a test number. |
 | WhatsApp opt-in restored | Contacts Re-opt-in requires operator confirmation of customer consent and the current opt-out record. A successful transition starts the flow once. | Add initial opt-in sources with explicit consent capture and exercise live messaging after consent is restored. |
 | Order created and order status changed | A saved NexaFlow order with a linked contact can start a flow. Operators can link a contact from the Orders form. Status changes provide the prior and saved status. | Verify store-generated orders when the commerce connectors are ready. Add a separate provider-confirmed payment event. |
 | No reply, scheduled dates, provider-confirmed payment and incoming webhook | Partial. Several underlying event sources and workers exist. The visual flow trigger catalog does not expose each of these events. | Add the missing triggers, including retry and deduplication checks for external events. |
 | Text, template, media, list, buttons, CTA, product, payment, form, delay, condition, switch, filter and handoff steps | Present in the node registry. Some require external services. | Compare and implement missing media, data, branching and control steps. Validate each with representative inputs and provider tests where applicable. |
 | Welcome and away messages, drips, reminders and business hours | Partial. Conversation automation rules, business-hours configuration, drip and appointment workers exist. | Compare the reference's built-in per-number controls, holiday handling and reminder failure visibility. |
 | AI reply, classification, summaries and knowledge | Present in source. AI nodes, agents and knowledge tools exist. | Verify configured provider, source-backed answers, escalation, consent and usage limits. |
-| WhatsApp Flows and native forms | Present. Create, publish, send and capture results. | Verify Meta approval, correct contact and number, and delivery and answer capture. |
+| WhatsApp Flows and native forms | Create, publish, send and capture responses for a single-screen form. Forms linked to Meta keep their original questions and can be duplicated to start a new draft. The signed-in MeAPI list offered Import from Meta and New form, with a choice of blank and named starters. | Add multi-screen navigation, Meta import, a separate JSON view and Meta sync, contact-field mapping and dynamic endpoint support. Verify Meta approval, number-specific delivery and answer capture. |
 
-Reference [MeAPI automation guide](https://meapi.in/learn/automation/).
+[MeAPI automation guide](https://meapi.in/learn/automation/) · [MeAPI WhatsApp form editor](https://meapi.in/learn/whatsapp-flows/flow-editor/) · [MeAPI form delivery and responses](https://meapi.in/learn/whatsapp-flows/send-and-responses/)
 
 ## Mobile and commerce sequence
 

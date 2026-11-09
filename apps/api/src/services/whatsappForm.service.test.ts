@@ -5,7 +5,9 @@ const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  updateMany: vi.fn(),
   remove: vi.fn(),
+  sync: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -15,6 +17,7 @@ vi.mock("@nexaflow/db", () => ({
       findMany: mocks.findMany,
       create: mocks.create,
       update: mocks.update,
+      updateMany: mocks.updateMany,
       delete: mocks.remove,
     },
   },
@@ -22,12 +25,15 @@ vi.mock("@nexaflow/db", () => ({
 
 // Publishing calls the Meta Flows API; stub it to "not configured" so these
 // unit tests cover the local publish path (Meta sync is tested separately).
-vi.mock("./whatsappFlowsApi.service", () => ({
-  syncFormToMeta: vi.fn().mockResolvedValue({ skipped: "not_configured" }),
+vi.mock("./whatsappFlowsApi.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./whatsappFlowsApi.service")>()),
+  syncFormToMeta: mocks.sync,
 }));
 
+import { MetaFormPublicationUnconfirmed } from "./whatsappFlowsApi.service";
 import {
   createForm,
+  deleteForm,
   normalizeQuestions,
   setFormStatus,
   updateForm,
@@ -50,7 +56,49 @@ function dbForm(overrides: Record<string, unknown> = {}) {
   };
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.sync.mockResolvedValue({ skipped: "not_configured" });
+});
+
+const questions = [{ id: "q1", type: "SHORT_ANSWER", label: "Name", required: true }];
+
+function formStore(initial = dbForm({ questions })) {
+  let current = initial;
+  type Where = {
+    id: string;
+    tenantId: string;
+    metaFlowId?: string | null;
+    status?: string | { in: string[] };
+    AND?: { status: string };
+    updatedAt?: Date;
+  };
+  const matches = (where: Where) =>
+    where.id === current.id && where.tenantId === current.tenantId &&
+    (!("metaFlowId" in where) || where.metaFlowId === current.metaFlowId) &&
+    (!where.status || (typeof where.status === "string" ? where.status === current.status : where.status.in.includes(current.status))) &&
+    (!where.AND || where.AND.status === current.status) &&
+    (!where.updatedAt || where.updatedAt.getTime() === current.updatedAt.getTime());
+  const apply = (data: Record<string, unknown>) => {
+    current = { ...current, ...data, updatedAt: new Date(current.updatedAt.getTime() + 1) };
+    return current;
+  };
+  mocks.findFirst.mockImplementation(({ where }) => matches(where) ? current : null);
+  mocks.update.mockImplementation(async ({ where, data }) => {
+    if (!matches(where)) throw { code: "P2025" };
+    return apply(data);
+  });
+  mocks.updateMany.mockImplementation(async ({ where, data }) => {
+    if (!matches(where)) return { count: 0 };
+    apply(data);
+    return { count: 1 };
+  });
+  mocks.remove.mockImplementation(async ({ where }) => {
+    if (!matches(where)) throw { code: "P2025" };
+    return current;
+  });
+  return () => current;
+}
 
 describe("normalizeQuestions", () => {
   it("drops unknown types and gives choice questions an options array", () => {
@@ -106,27 +154,83 @@ describe("createForm / updateForm / setFormStatus", () => {
     expect(f.questions[0].type).toBe("EMAIL");
   });
 
-  it("editing questions reverts the form to DRAFT", async () => {
-    mocks.findFirst.mockResolvedValue(dbForm({ status: "PUBLISHED" }));
-    mocks.update.mockImplementation((a: { data: Record<string, unknown> }) =>
-      dbForm({ ...a.data }),
-    );
+  it("editing a locally published form reverts it to DRAFT", async () => {
+    formStore(dbForm({ status: "PUBLISHED" }));
     const f = await updateForm("t1", "f1", { questions: [{ type: "SHORT_ANSWER", label: "Q" }] });
     expect(f.status).toBe("DRAFT");
   });
 
   it("refuses to publish an invalid form", async () => {
-    mocks.findFirst.mockResolvedValue(dbForm({ questions: [] }));
+    const form = formStore(dbForm({ questions: [] }));
     await expect(setFormStatus("t1", "f1", true)).rejects.toThrow(/at least one question/i);
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(form().status).toBe("DRAFT");
+    expect(mocks.sync).not.toHaveBeenCalled();
   });
 
-  it("publishes a valid form", async () => {
-    mocks.findFirst.mockResolvedValue(
-      dbForm({ questions: [{ id: "q1", type: "SHORT_ANSWER", label: "Name", required: true }] }),
-    );
-    mocks.update.mockImplementation((a: { data: Record<string, unknown> }) => dbForm({ ...a.data }));
-    const f = await setFormStatus("t1", "f1", true);
-    expect(f.status).toBe("PUBLISHED");
+  it("publishes locally and can later publish a new Meta asset", async () => {
+    formStore();
+    await expect(setFormStatus("t1", "f1", true)).resolves.toMatchObject({ status: "PUBLISHED", metaFlowId: null });
+    mocks.sync.mockResolvedValueOnce({ metaFlowId: "meta-new" });
+    await expect(setFormStatus("t1", "f1", true)).resolves.toMatchObject({ status: "PUBLISHED", metaFlowId: "meta-new" });
+    expect(mocks.sync).toHaveBeenLastCalledWith("t1", expect.objectContaining({ questions }));
+  });
+
+  it.each(["PUBLISHED", "DRAFT"])("protects a Meta-linked %s and its original questions", async (status) => {
+    const form = formStore(dbForm({ status, metaFlowId: "meta-existing", questions }));
+
+    await expect(updateForm("t1", "f1", { name: "Wrong" })).rejects.toMatchObject({ statusCode: 409 });
+    await expect(deleteForm("t1", "f1")).rejects.toMatchObject({ statusCode: 409 });
+    await expect(setFormStatus("t1", "f1", false)).rejects.toMatchObject({ statusCode: 409 });
+    if (status === "PUBLISHED") {
+      await expect(setFormStatus("t1", "f1", true)).resolves.toMatchObject({ metaFlowId: "meta-existing" });
+    } else {
+      await expect(setFormStatus("t1", "f1", true)).rejects.toMatchObject({ statusCode: 409 });
+    }
+
+    expect(form()).toMatchObject({ status, name: "Lead form", metaFlowId: "meta-existing", questions });
+    expect(mocks.sync).not.toHaveBeenCalled();
+  });
+
+  it("holds a tenant-scoped publication claim through the Meta response", async () => {
+    const form = formStore();
+    let finishSync!: (value: { metaFlowId: string }) => void;
+    const providerResult = new Promise<{ metaFlowId: string }>((resolve) => { finishSync = resolve; });
+    mocks.sync.mockReturnValueOnce(providerResult);
+    const publish = setFormStatus("t1", "f1", true);
+    await vi.waitFor(() => expect(mocks.sync).toHaveBeenCalledTimes(1));
+
+    try {
+      expect(form().status).toBe("PUBLISHING");
+      await expect(updateForm("t1", "f1", { questions: [] })).rejects.toMatchObject({ statusCode: 409 });
+      await expect(setFormStatus("t1", "f1", true)).rejects.toMatchObject({ statusCode: 409 });
+      await expect(setFormStatus("t1", "f1", false)).rejects.toMatchObject({ statusCode: 409 });
+      await expect(deleteForm("t1", "f1")).rejects.toMatchObject({ statusCode: 409 });
+      await expect(updateForm("t2", "f1", { name: "Foreign" })).rejects.toMatchObject({ statusCode: 404 });
+    } finally {
+      finishSync({ metaFlowId: "meta-new" });
+    }
+
+    await expect(publish).resolves.toMatchObject({ status: "PUBLISHED", metaFlowId: "meta-new", questions });
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the claim after a Meta rejection and keeps the draft editable", async () => {
+    const form = formStore();
+    mocks.sync.mockRejectedValueOnce(new Error("Meta rejected the form"));
+
+    await expect(setFormStatus("t1", "f1", true)).rejects.toThrow("Meta rejected the form");
+    expect(form()).toMatchObject({ status: "DRAFT", metaFlowId: null, questions });
+    await expect(updateForm("t1", "f1", { name: "Try again" })).resolves.toMatchObject({ name: "Try again" });
+  });
+
+  it("keeps the original locked and retains the Meta ID when publication is unconfirmed", async () => {
+    const form = formStore();
+    mocks.sync.mockRejectedValueOnce(new MetaFormPublicationUnconfirmed("meta-maybe-published"));
+
+    await expect(setFormStatus("t1", "f1", true)).rejects.toMatchObject({ statusCode: 502 });
+    expect(form()).toMatchObject({ status: "PUBLISHING", metaFlowId: "meta-maybe-published", questions });
+    await expect(updateForm("t1", "f1", { questions: [] })).rejects.toMatchObject({ statusCode: 409 });
+    await expect(setFormStatus("t1", "f1", true)).rejects.toMatchObject({ statusCode: 409 });
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
   });
 });

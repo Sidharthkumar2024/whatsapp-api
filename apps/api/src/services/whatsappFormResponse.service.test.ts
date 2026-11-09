@@ -180,11 +180,13 @@ describe("handleFormSubmission", () => {
     expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
   });
 
-  it("resumes a waiting SEND_FORM flow run when flowRunId is set", async () => {
+  it("resumes only the waiting SEND_FORM run for a chatbot submission", async () => {
     mocks.responseFindUnique.mockResolvedValue({
       id: "r1",
       tenantId: "t1",
       formId: "f1",
+      contactId: "c1",
+      conversationId: "conv1",
       flowRunId: "run1",
     });
     mocks.formFindFirst.mockResolvedValue({ questions: QUESTIONS });
@@ -210,6 +212,8 @@ describe("handleFormSubmission", () => {
     expect(ctx.formSubmitted).toBe(true);
     expect(ctx.formAnswers).toEqual({ Name: "Sid", Plan: "Pro" });
     expect(mocks.executeFlowRun).toHaveBeenCalledWith("run1");
+    expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
+    expect(mocks.emitWebhookEvent).toHaveBeenCalledWith("t1", "FORM_SUBMITTED", expect.any(Object));
   });
 
   it("does not resume when the parked node isn't a SEND_FORM node", async () => {
