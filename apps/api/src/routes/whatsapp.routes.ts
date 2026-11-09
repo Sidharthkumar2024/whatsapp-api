@@ -30,6 +30,7 @@ import {
   compensateFailedMessage,
   releasePaidNotification,
 } from "../services/billing.service";
+import { resolveWhatsAppMessageBilling } from "../services/whatsapp/metaBilling";
 import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.service";
 import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
@@ -722,9 +723,9 @@ const configSchema = z.object({
 
 const embeddedSignupSchema = z.object({
   code: z.string().min(8).max(2000),
-  businessId: z.string().trim().min(1).max(120),
-  wabaId: z.string().trim().min(1).max(120),
-  phoneNumberId: z.string().trim().min(1).max(120),
+  businessId: z.string().trim().max(120).regex(/^\d+$/).optional(),
+  wabaId: z.string().trim().max(120).regex(/^\d+$/),
+  phoneNumberId: z.string().trim().max(120).regex(/^\d+$/),
   redirectUri: z.string().url().optional(),
 });
 
@@ -921,10 +922,19 @@ router.post(
   },
 );
 
-// Meta Embedded Signup (T-004). Browser sends the Facebook OAuth code +
-// the WABA / phone / business ids; we exchange for a long-lived access
-// token, persist it (encrypted), subscribe the WABA to our webhook URL,
-// and return a redacted summary.
+router.get(
+  "/embedded-signup/config",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (_req, res, next) => {
+    try {
+      const { getEmbeddedSignupConfig } = await import("../services/metaSignup.service");
+      res.json({ success: true, data: await getEmbeddedSignupConfig() });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.post(
   "/embedded-signup",
   requirePermission(Permissions.WABA_CONFIGURE),
@@ -964,6 +974,46 @@ router.post(
       res.json({ success: true, data: result });
     } catch (err) {
       next(err);
+    }
+  },
+);
+
+router.post(
+  "/config/register",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res, next) => {
+    try {
+      const { phoneNumberId, pin } = z.object({
+        phoneNumberId: z.string().max(120).regex(/^\d+$/),
+        pin: z.string().length(6).regex(/^\d{6}$/),
+      }).parse(req.body);
+      const { registerTenantWhatsAppPhone } = await import("../services/metaSignup.service");
+      const data = await registerTenantWhatsAppPhone(req.tenantId!, phoneNumberId, pin);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "WhatsAppConfig",
+        resourceId: req.tenantId!,
+        newValues: { source: "meta-phone-registration", registered: true },
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/config/meta-billing/recheck",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res, next) => {
+    try {
+      const { recheckTenantMetaBilling } = await import("../services/metaSignup.service");
+      res.json({ success: true, data: await recheckTenantMetaBilling(req.tenantId!) });
+    } catch (error) {
+      next(error);
     }
   },
 );
@@ -1095,10 +1145,12 @@ router.post(
         createdByUserId: req.userId,
         useAi: false,
       });
-      await assertCanAffordMessage(req.tenantId!);
       const config = await getTenantWabaConfig(req.tenantId!);
+      const billing = await resolveWhatsAppMessageBilling(req.tenantId!, config);
+      await assertCanAffordMessage(req.tenantId!, billing);
       await assertCanSend(req.tenantId!, { phoneNumberId: config.phoneNumberId });
       const metaMessageId = await sendWhatsAppText({
+        ...billing,
         tenantId: req.tenantId!,
         phoneNumberId: config.phoneNumberId,
         accessToken: config.accessToken,
@@ -1107,6 +1159,7 @@ router.post(
       });
       await recordSend(req.tenantId!, { phoneNumberId: config.phoneNumberId });
       await debitMessage(req.tenantId!, metaMessageId, {
+        ...billing,
         actorUserId: req.userId,
         reason: "WhatsApp send-text",
       });
@@ -1194,10 +1247,12 @@ router.post(
         createdByUserId: req.userId,
         useAi: false,
       });
-      await assertCanAffordMessage(req.tenantId!);
       const config = await getTenantWabaConfig(req.tenantId!);
+      const billing = await resolveWhatsAppMessageBilling(req.tenantId!, config);
+      await assertCanAffordMessage(req.tenantId!, billing);
       await assertCanSend(req.tenantId!, { phoneNumberId: config.phoneNumberId });
       const metaMessageId = await sendWhatsAppTemplate({
+        ...billing,
         tenantId: req.tenantId!,
         phoneNumberId: config.phoneNumberId,
         accessToken: config.accessToken,
@@ -1208,6 +1263,7 @@ router.post(
       });
       await recordSend(req.tenantId!, { phoneNumberId: config.phoneNumberId });
       await debitMessage(req.tenantId!, metaMessageId, {
+        ...billing,
         actorUserId: req.userId,
         reason: "WhatsApp send-template",
       });

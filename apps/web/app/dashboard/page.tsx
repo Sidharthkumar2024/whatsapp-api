@@ -210,7 +210,7 @@ export default function DashboardPage() {
           <a href="/wallets" className="font-medium underline">
             {t("dashboard.rechargeCredits")}
           </a>
-          {walletAlert.isEmpty ? t("dashboard.sendingBlockedSuffix") : "."}
+          .
         </div>
       )}
 
@@ -517,9 +517,9 @@ function BusinessCards({
           />
           <ModernActionCard
             title="Connect WhatsApp"
-            description="Finish official Meta onboarding and phone setup"
+            description="Connect your number and manage Meta billing"
             icon={<Smartphone className="h-6 w-6" />}
-            href="/channels"
+            href="/whatsapp-settings"
             badge="Official"
           />
           <ModernActionCard

@@ -8,6 +8,7 @@ import {
 } from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { ComplianceScope, enforceCompliance } from "./compliance.service";
 import { resolveSendIdentity } from "./wabaNumber.service";
@@ -183,7 +184,6 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   }
 
   // Gate checks before we mutate Meta state.
-  await assertCanAffordMessage(tenantId);
   // Multi-number inbox: send from the number this thread is bound to when
   // set; otherwise fall back to the tenant's primary credentials.
   const boundIdentity = await resolveSendIdentity(
@@ -191,6 +191,8 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
     conversation.wabaNumberId,
   );
   const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
   const to = conversation.contact.phoneNumber.replace(/^\+/, "");
@@ -199,6 +201,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   const contextMessageId = quoted?.metaMessageId ?? undefined;
   const metaMessageId = input.mediaUrl
     ? await sendWhatsAppMedia({
+        ...billing,
         tenantId,
         phoneNumberId: config.phoneNumberId,
         accessToken: config.accessToken,
@@ -209,6 +212,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
         contextMessageId,
       })
     : await sendWhatsAppText({
+        ...billing,
         tenantId,
         phoneNumberId: config.phoneNumberId,
         accessToken: config.accessToken,
@@ -218,6 +222,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       });
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, {
+    ...billing,
     actorUserId: input.actorUserId,
     reason: input.reason ?? `Conversation reply ${conversation.id}`,
   });
@@ -343,13 +348,15 @@ export async function sendConversationLocation(input: SendConversationLocationIn
   const label = input.name?.trim() || input.address?.trim() || "Location";
   const content = `📍 ${label}\nhttps://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
 
-  await assertCanAffordMessage(tenantId);
   const boundIdentity = await resolveSendIdentity(tenantId, conversation.wabaNumberId);
   const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
   const to = conversation.contact.phoneNumber.replace(/^\+/, "");
   const metaMessageId = await sendWhatsAppLocation({
+    ...billing,
     tenantId,
     phoneNumberId: config.phoneNumberId,
     accessToken: config.accessToken,
@@ -361,6 +368,7 @@ export async function sendConversationLocation(input: SendConversationLocationIn
   });
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, {
+    ...billing,
     actorUserId: input.actorUserId,
     reason: `Conversation location ${conversation.id}`,
   });

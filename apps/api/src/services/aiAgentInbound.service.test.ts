@@ -224,7 +224,7 @@ describe("maybeRunDefaultAgentReply — happy path", () => {
     expect(mocks.debitMessage).toHaveBeenCalledWith(
       "tenant_1",
       "meta_msg_1",
-      { reason: expect.stringContaining("Sales Bot") },
+      { reason: expect.stringContaining("Sales Bot"), metaBillingDirect: false },
     );
 
     const msgData = mocks.messageCreate.mock.calls[0][0].data;

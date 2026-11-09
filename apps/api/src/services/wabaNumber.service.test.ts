@@ -4,7 +4,9 @@ const mocks = vi.hoisted(() => ({
   wabaFindUnique: vi.fn(),
   wabaFindFirst: vi.fn(),
   wabaCreate: vi.fn(),
+  tenantFindFirst: vi.fn(),
   tenantFindUnique: vi.fn(),
+  verifyPhone: vi.fn(),
   encryptToken: vi.fn((s: string) => `enc(${s})`),
   decryptTokenIfNeeded: vi.fn((s: string) => (s?.startsWith("enc(") ? s.slice(4, -1) : s)),
 }));
@@ -16,18 +18,20 @@ vi.mock("@nexaflow/db", () => ({
       findFirst: mocks.wabaFindFirst,
       create: mocks.wabaCreate,
     },
-    tenant: { findUnique: mocks.tenantFindUnique },
+    tenant: { findUnique: mocks.tenantFindUnique, findFirst: mocks.tenantFindFirst },
   },
 }));
 vi.mock("../lib/tokenCrypto", () => ({
   encryptToken: mocks.encryptToken,
   decryptTokenIfNeeded: mocks.decryptTokenIfNeeded,
 }));
+vi.mock("./whatsapp/metaPhoneAccess", () => ({ verifyMetaWhatsAppPhone: mocks.verifyPhone }));
 
 import {
   addNumber,
   resolveSendIdentity,
 } from "./wabaNumber.service";
+import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 
 beforeEach(() => {
   Object.values(mocks).forEach((m) => {
@@ -54,6 +58,31 @@ describe("resolveSendIdentity", () => {
     });
     const result = await resolveSendIdentity("t1", "wn2");
     expect(result).toEqual({ phoneNumberId: "PN-2", accessToken: "secret2" });
+    expect(mocks.tenantFindUnique).not.toHaveBeenCalled();
+  });
+
+  it("uses the verified connection token for the direct Meta primary", async () => {
+    mocks.wabaFindFirst.mockResolvedValue({
+      phoneNumberId: "PN-1",
+      accessToken: "enc(staleMirrorToken)",
+      isPrimary: true,
+      status: "ACTIVE",
+    });
+    mocks.tenantFindUnique.mockResolvedValue({
+      metaBusinessId: stampVerifiedMetaBusinessId("1234"),
+      wabaPhoneNumber: "PN-1",
+      wabaAccessToken: "enc(primaryToken)",
+    });
+
+    await expect(resolveSendIdentity("t1", "wn1")).resolves.toEqual({
+      phoneNumberId: "PN-1",
+      accessToken: "primaryToken",
+    });
+  });
+
+  it("refuses to reroute a conversation bound to a disabled sender", async () => {
+    mocks.wabaFindFirst.mockResolvedValue({ phoneNumberId: "PN-1", status: "DISABLED" });
+    await expect(resolveSendIdentity("t1", "wn1")).rejects.toMatchObject({ statusCode: 400 });
     expect(mocks.tenantFindUnique).not.toHaveBeenCalled();
   });
 
@@ -99,6 +128,7 @@ describe("addNumber", () => {
   it("encrypts the token and creates a non-primary number", async () => {
     mocks.wabaFindUnique.mockResolvedValue(null);
     mocks.tenantFindUnique.mockResolvedValue({ wabaPhoneNumber: "PN-PRIMARY" });
+    mocks.verifyPhone.mockResolvedValue({ id: "PN-9" });
     mocks.wabaCreate.mockResolvedValue({
       id: "wn9",
       phoneNumberId: "PN-9",
@@ -123,5 +153,14 @@ describe("addNumber", () => {
     // View never leaks the encrypted token.
     expect(view).not.toHaveProperty("accessToken");
     expect(view.hasOwnToken).toBe(true);
+  });
+
+  it("does not claim an extra phone without verified Meta access", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ wabaPhoneNumber: "PN-PRIMARY", wabaAccessToken: "enc(primary)" });
+    mocks.verifyPhone.mockRejectedValue(new Error("Meta could not verify access"));
+
+    await expect(addNumber("t1", { phoneNumberId: "PN-OTHER" })).rejects.toThrow(/verify access/);
+    expect(mocks.verifyPhone).toHaveBeenCalledWith({ phoneNumberId: "PN-OTHER", wabaId: null, accessToken: "primary" });
+    expect(mocks.wabaCreate).not.toHaveBeenCalled();
   });
 });

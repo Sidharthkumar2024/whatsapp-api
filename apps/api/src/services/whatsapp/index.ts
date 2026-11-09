@@ -25,6 +25,7 @@ import { decryptTokenIfNeeded } from "../../lib/tokenCrypto";
 import { recordSample } from "../providerRouter.service";
 import { isCircuitOpen } from "../providerCircuit.service";
 import { isRetryableSendError } from "./retry";
+import { resolveWhatsAppMessageBilling, type WhatsAppMessageBilling } from "./metaBilling";
 
 // Factory + back-compat thin wrappers (T-005 steps 1 + 2).
 //
@@ -45,7 +46,7 @@ const ADAPTERS: Partial<Record<WhatsAppProviderKey, WhatsAppProvider>> = {
   [WhatsAppProviderKey.HAPTIK]: haptikProvider,
 };
 
-export interface ProviderSelector {
+export interface ProviderSelector extends WhatsAppMessageBilling {
   tenantId?: string;
   /** WABA phone number id; lets a tenant pin different numbers to
    *  different providers (e.g. a primary BSP + a fallback). */
@@ -146,12 +147,16 @@ export interface ResolvedRoute {
  * costs no extra query on the hot path.
  */
 export async function resolveWhatsAppRoute(
-  selector?: ProviderSelector,
+  selector?: ProviderSelector & { accessToken?: string },
 ): Promise<ResolvedRoute> {
   const tenantId = selector?.tenantId;
   if (!tenantId) return { provider: metaProvider, retryTarget: null };
 
   try {
+    const direct = selector?.metaBillingDirect ??
+      (await resolveWhatsAppMessageBilling(tenantId, selector)).metaBillingDirect;
+    if (direct) return { provider: metaProvider, retryTarget: null };
+
     const row =
       (selector?.phoneNumberId
         ? await prisma.providerRoute.findFirst({
@@ -341,16 +346,12 @@ async function sampledSend<R extends SendResult>(args: {
  * Both attempts record their own ProviderHealthSample, so a primary that is
  * degrading still trips its circuit and stops being chosen at all.
  */
-async function routedSend<R extends SendResult>(args: {
-  tenantId?: string;
-  phoneNumberId?: string;
+async function routedSend<R extends SendResult>(args: ProviderSelector & {
+  accessToken?: string;
   kind: WhatsAppSendKind;
   send: (provider: WhatsAppProvider) => Promise<R>;
 }): Promise<R> {
-  const { provider, retryTarget } = await resolveWhatsAppRoute({
-    tenantId: args.tenantId,
-    phoneNumberId: args.phoneNumberId,
-  });
+  const { provider, retryTarget } = await resolveWhatsAppRoute(args);
 
   const attempt = (p: WhatsAppProvider) =>
     sampledSend({
@@ -387,6 +388,8 @@ export async function sendWhatsAppText(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     kind: WhatsAppSendKind.TEXT,
     send: (provider) =>
       provider.sendText({
@@ -407,6 +410,8 @@ export async function sendWhatsAppTemplate(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     kind: WhatsAppSendKind.TEMPLATE,
     send: (provider) =>
       provider.sendTemplate({
@@ -428,6 +433,8 @@ export async function sendWhatsAppMedia(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     // WhatsAppSendKind has no MEDIA variant; media is a content message, so
     // its provider-health sample is bucketed under TEXT (avoids a migration).
     kind: WhatsAppSendKind.TEXT,
@@ -453,6 +460,8 @@ export async function sendWhatsAppLocation(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     // No LOCATION variant in WhatsAppSendKind; it's a content message, so its
     // provider-health sample is bucketed under TEXT (see sendWhatsAppMedia).
     kind: WhatsAppSendKind.TEXT,
@@ -481,6 +490,8 @@ export async function sendWhatsAppReaction(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     kind: WhatsAppSendKind.TEXT,
     send: (provider) =>
       provider.sendReaction
@@ -505,6 +516,8 @@ export async function sendWhatsAppButtons(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     // No INTERACTIVE variant in WhatsAppSendKind; bucket under TEXT (a
     // content message) to avoid a migration — see sendWhatsAppMedia.
     kind: WhatsAppSendKind.TEXT,
@@ -529,6 +542,8 @@ export async function sendWhatsAppList(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     kind: WhatsAppSendKind.TEXT,
     send: (provider) =>
       provider.sendList({
@@ -553,6 +568,8 @@ export async function sendWhatsAppCtaUrl(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     kind: WhatsAppSendKind.TEXT,
     send: (provider) =>
       provider.sendCtaUrl({
@@ -576,6 +593,8 @@ export async function sendWhatsAppCatalog(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     kind: WhatsAppSendKind.TEXT,
     send: (provider) =>
       provider.sendCatalog({
@@ -597,6 +616,8 @@ export async function sendWhatsAppMpm(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     kind: WhatsAppSendKind.TEXT,
     send: (provider) =>
       provider.sendMpm({
@@ -620,6 +641,8 @@ export async function sendWhatsAppOrderDetails(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     kind: WhatsAppSendKind.TEXT,
     send: (provider) =>
       provider.sendOrderDetails({
@@ -645,6 +668,8 @@ export async function sendWhatsAppFlow(
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
     // No INTERACTIVE variant in WhatsAppSendKind; bucket under TEXT (a
     // content message) to avoid a migration — see sendWhatsAppButtons.
     kind: WhatsAppSendKind.TEXT,

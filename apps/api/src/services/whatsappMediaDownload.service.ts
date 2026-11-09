@@ -1,4 +1,5 @@
 import { storeMedia } from "../lib/mediaStorage";
+import { META_GRAPH_BASE as GRAPH } from "../lib/metaGraph";
 
 // Inbound WhatsApp media pipeline.
 //
@@ -8,8 +9,6 @@ import { storeMedia } from "../lib/mediaStorage";
 // then stored in our public media bucket so the inbox can render it and so the
 // URL is stable. This module is the pure, testable core; the webhook wires it
 // with the number's access token (kept there, where token resolution lives).
-
-const GRAPH = "https://graph.facebook.com/v20.0";
 
 export type InboundMediaKind = "image" | "video" | "audio" | "document" | "sticker";
 

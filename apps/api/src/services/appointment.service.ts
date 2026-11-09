@@ -4,6 +4,7 @@ import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { sendWhatsAppText } from "./whatsapp.service";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { ApiError } from "@nexaflow/shared";
 import {
   getAppointmentQueue,
@@ -91,17 +92,6 @@ async function sendAppointmentMessage(
       console.warn(`[appointments] ${kind} throttled for ${appt.id}: ${gate.reason}`);
       return false; // Don't stamp confirmationSentAt/reminderSentAt; retry next tick.
     }
-    // Wallet pre-check — if the tenant can't afford, leave the appt timer
-    // alone so it retries after a top-up.
-    try {
-      await assertCanAffordMessage(appt.tenantId);
-    } catch (err) {
-      if (err instanceof ApiError && err.statusCode === 402) {
-        console.warn(`[appointments] ${kind} unfunded for ${appt.id}: ${err.message}`);
-        return false;
-      }
-      throw err;
-    }
     const accessToken = decryptTokenIfNeeded(appt.tenant.wabaAccessToken);
     if (!accessToken) {
       console.warn(
@@ -109,7 +99,24 @@ async function sendAppointmentMessage(
       );
       return false;
     }
+    const billing = await resolveWhatsAppMessageBilling(appt.tenantId, {
+      phoneNumberId: appt.tenant.wabaPhoneNumber,
+      accessToken,
+    });
+
+    // Wallet pre-check — if the tenant can't afford, leave the appt timer
+    // alone so it retries after a top-up.
+    try {
+      await assertCanAffordMessage(appt.tenantId, billing);
+    } catch (err) {
+      if (err instanceof ApiError && err.statusCode === 402) {
+        console.warn(`[appointments] ${kind} unfunded for ${appt.id}: ${err.message}`);
+        return false;
+      }
+      throw err;
+    }
     const metaMessageId = await sendWhatsAppText({
+      ...billing,
       tenantId: appt.tenantId,
       phoneNumberId: appt.tenant.wabaPhoneNumber,
       accessToken,
@@ -120,6 +127,7 @@ async function sendAppointmentMessage(
       phoneNumberId: appt.tenant.wabaPhoneNumber,
     });
     await debitMessage(appt.tenantId, metaMessageId, {
+      ...billing,
       reason: `Appointment ${kind} for ${appt.id}`,
     });
     return true;

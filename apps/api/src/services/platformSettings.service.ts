@@ -1,6 +1,8 @@
+import { isIP } from "node:net";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken, decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
 
 // =====================================================================
 // Platform settings (T-050). One admin-configurable row for the platform
@@ -297,6 +299,18 @@ export interface MetaAppCredentials {
   configId: string | null;
 }
 
+export function isConfiguredMetaId(value: string | null): value is string {
+  return value !== null && !/\D/.test(value) && /[1-9]/.test(value);
+}
+
+export function isConfiguredMetaCredential(value: string | null): value is string {
+  return Boolean(
+    value &&
+      !/\s/.test(value) &&
+      !/^(?:your[_-]|replace[_-]|change[_-]?me$|placeholder$|example$|dummy$)/i.test(value),
+  );
+}
+
 /** Meta app-level credentials for Embedded Signup (decrypted secret). */
 export async function getMetaAppCredentials(): Promise<MetaAppCredentials> {
   const row = await loadRow();
@@ -325,8 +339,6 @@ export async function getMetaWebhookVerifyToken(): Promise<string | null> {
 
 // --- SuperAdmin WhatsApp API control plane -------------------------------
 
-const META_GRAPH_BASE =
-  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
 const TOKEN_WARNING_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
 export interface WhatsAppApiOverview {
@@ -364,8 +376,29 @@ export interface WhatsAppApiOverview {
   };
 }
 
+function isPublicHttpsWebhook(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return false;
+    }
+    const host = parsed.hostname.replace(/\.$/, "");
+    if (isIP(host) === 4) {
+      return !/^(?:(?:0|10|127)\.|169\.254\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(host);
+    }
+    if (host.startsWith("[")) {
+      const ipv6 = host.slice(1, -1);
+      return !/^(?:::1?$|::ffff:|f[cd]|fe[89ab])/.test(ipv6);
+    }
+    return host.includes(".") && !/\.(?:localhost|local|test|invalid)$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Redacted platform-wide WhatsApp readiness for the SuperAdmin dashboard.
+ * Redacted WhatsApp configuration check for the SuperAdmin dashboard. Live
+ * app approval, webhook reachability, and delivery require provider checks.
  * No access token, app secret, provider config, or tenant credential leaves
  * this service. All counts are platform-level by design and the route is
  * restricted to SUPER_ADMIN.
@@ -430,24 +463,26 @@ export async function getWhatsAppApiOverview(): Promise<WhatsAppApiOverview> {
 
   const webhookCallbackUrl = `${settings.effective.apiUrl.replace(/\/+$/, "")}/webhooks/whatsapp`;
   const customerSetupUrl = `${settings.effective.webUrl.replace(/\/+$/, "")}/whatsapp-settings`;
-  const webhookHttpsReady =
-    webhookCallbackUrl.startsWith("https://") ||
-    /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(webhookCallbackUrl);
+  const webhookHttpsReady = isPublicHttpsWebhook(webhookCallbackUrl);
+  const appIdConfigured = isConfiguredMetaId(credentials.appId);
+  const appSecretConfigured = isConfiguredMetaCredential(credentials.appSecret);
+  const embeddedSignupConfigured = isConfiguredMetaId(credentials.configId);
+  const webhookVerifyTokenConfigured = isConfiguredMetaCredential(verifyToken);
   const missing: string[] = [];
-  if (!credentials.appId) missing.push("Meta App ID");
-  if (!credentials.appSecret) missing.push("Meta App Secret");
-  if (!credentials.configId) missing.push("Embedded Signup configuration ID");
-  if (!verifyToken) missing.push("Webhook verify token");
+  if (!appIdConfigured) missing.push("Meta App ID");
+  if (!appSecretConfigured) missing.push("Meta App Secret");
+  if (!embeddedSignupConfigured) missing.push("Embedded Signup configuration ID");
+  if (!webhookVerifyTokenConfigured) missing.push("Webhook verify token");
   if (!webhookHttpsReady) missing.push("Public HTTPS webhook URL");
 
   return {
     readiness: {
       status: missing.length === 0 ? "READY" : "ACTION_REQUIRED",
       missing,
-      appIdConfigured: Boolean(credentials.appId),
-      appSecretConfigured: Boolean(credentials.appSecret),
-      embeddedSignupConfigured: Boolean(credentials.configId),
-      webhookVerifyTokenConfigured: Boolean(verifyToken),
+      appIdConfigured,
+      appSecretConfigured,
+      embeddedSignupConfigured,
+      webhookVerifyTokenConfigured,
       webhookHttpsReady,
     },
     endpoints: {

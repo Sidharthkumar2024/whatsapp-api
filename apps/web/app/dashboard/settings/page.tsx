@@ -92,8 +92,15 @@ export default function DashboardSettingsPage() {
           />
           <SettingsLinkCard
             icon={Globe}
-            title="WhatsApp & integrations"
-            description="Connect WhatsApp, webhooks, API keys, and other customer-side integrations."
+            title="WhatsApp connection"
+            description="Connect your WhatsApp number, check its status, and open Meta payment settings."
+            href="/whatsapp-settings"
+            status="Open"
+          />
+          <SettingsLinkCard
+            icon={Globe}
+            title="Integrations"
+            description="Manage connected services, webhooks, and API keys."
             href="/dashboard/integrations"
             status="Open"
           />

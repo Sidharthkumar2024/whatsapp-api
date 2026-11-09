@@ -19,6 +19,7 @@ import type {
 import { emitWebhookEvent } from "../webhook.service";
 import { canSendNow, recordSend } from "../sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "../billing.service";
+import { resolveWhatsAppMessageBilling } from "../whatsapp/metaBilling";
 import { decryptTokenIfNeeded } from "../../lib/tokenCrypto";
 import { pickNextAgent } from "../routing.service";
 import { suggestReplies } from "../ai.service";
@@ -145,8 +146,20 @@ const messageHandler: NodeHandler = {
     }
 
     // Wallet pre-check — soft skip when unfunded so the flow can keep walking.
+    const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+    if (!accessToken) {
+      return {
+        nextNodeId: node.next ?? null,
+        trail: { skipped: "WABA access token failed to decrypt" },
+      };
+    }
+    const billing = await resolveWhatsAppMessageBilling(ctx.tenantId, {
+      phoneNumberId: tenant.wabaPhoneNumber,
+      accessToken,
+    });
+
     try {
-      await assertCanAffordMessage(ctx.tenantId);
+      await assertCanAffordMessage(ctx.tenantId, billing);
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 402) {
         return {
@@ -158,14 +171,8 @@ const messageHandler: NodeHandler = {
     }
 
     try {
-      const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-      if (!accessToken) {
-        return {
-          nextNodeId: node.next ?? null,
-          trail: { skipped: "WABA access token failed to decrypt" },
-        };
-      }
       const metaMessageId = await sendWhatsAppText({
+        ...billing,
         tenantId: ctx.tenantId,
         phoneNumberId: tenant.wabaPhoneNumber,
         accessToken,
@@ -174,6 +181,7 @@ const messageHandler: NodeHandler = {
       });
       await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
       await debitMessage(ctx.tenantId, metaMessageId, {
+        ...billing,
         reason: `Flow MESSAGE node ${node.id}`,
       });
 
@@ -273,8 +281,17 @@ const sendTemplateHandler: NodeHandler = {
       return { nextNodeId: node.next ?? null, trail: { skipped: `throttled: ${gate.reason}` } };
     }
 
+    const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+    if (!accessToken) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: "token decrypt failed" } };
+    }
+    const billing = await resolveWhatsAppMessageBilling(ctx.tenantId, {
+      phoneNumberId: tenant.wabaPhoneNumber,
+      accessToken,
+    });
+
     try {
-      await assertCanAffordMessage(ctx.tenantId);
+      await assertCanAffordMessage(ctx.tenantId, billing);
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 402) {
         return { nextNodeId: node.next ?? null, trail: { skipped: `unfunded: ${err.message}` } };
@@ -283,11 +300,8 @@ const sendTemplateHandler: NodeHandler = {
     }
 
     try {
-      const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-      if (!accessToken) {
-        return { nextNodeId: node.next ?? null, trail: { skipped: "token decrypt failed" } };
-      }
       const metaMessageId = await sendWhatsAppTemplate({
+        ...billing,
         tenantId: ctx.tenantId,
         phoneNumberId: tenant.wabaPhoneNumber,
         accessToken,
@@ -298,6 +312,7 @@ const sendTemplateHandler: NodeHandler = {
       });
       await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
       await debitMessage(ctx.tenantId, metaMessageId, {
+        ...billing,
         reason: `Flow SEND_TEMPLATE node ${node.id}`,
       });
       return {
@@ -659,6 +674,7 @@ async function sendContentNode(
       tenantId: string;
       phoneNumberId: string;
       accessToken: string;
+      metaBillingDirect: boolean;
       to: string;
     }) => Promise<string>;
   },
@@ -684,8 +700,20 @@ async function sendContentNode(
     return { nextNodeId: node.next ?? null, trail: { skipped: `throttled: ${gate.reason}` } };
   }
 
+  const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+  if (!accessToken) {
+    return {
+      nextNodeId: node.next ?? null,
+      trail: { skipped: "WABA access token failed to decrypt" },
+    };
+  }
+  const billing = await resolveWhatsAppMessageBilling(ctx.tenantId, {
+    phoneNumberId: tenant.wabaPhoneNumber,
+    accessToken,
+  });
+
   try {
-    await assertCanAffordMessage(ctx.tenantId);
+    await assertCanAffordMessage(ctx.tenantId, billing);
   } catch (err) {
     if (err instanceof ApiError && err.statusCode === 402) {
       return { nextNodeId: node.next ?? null, trail: { skipped: `unfunded: ${err.message}` } };
@@ -694,14 +722,8 @@ async function sendContentNode(
   }
 
   try {
-    const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-    if (!accessToken) {
-      return {
-        nextNodeId: node.next ?? null,
-        trail: { skipped: "WABA access token failed to decrypt" },
-      };
-    }
     const metaMessageId = await opts.send({
+      ...billing,
       tenantId: ctx.tenantId,
       phoneNumberId: tenant.wabaPhoneNumber,
       accessToken,
@@ -709,6 +731,7 @@ async function sendContentNode(
     });
     await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
     await debitMessage(ctx.tenantId, metaMessageId, {
+      ...billing,
       reason: `Flow ${opts.nodeType} node ${node.id}`,
     });
 
@@ -791,12 +814,9 @@ function makeMediaHandler(
         logContent: caption ?? `[${mediaType}] ${link}`,
         vars: { lastMediaUrl: link },
         trail: { mediaType },
-        send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+        send: (sender) =>
           sendWhatsAppMedia({
-            tenantId,
-            phoneNumberId,
-            accessToken,
-            to,
+            ...sender,
             mediaType,
             link,
             caption,
@@ -841,12 +861,9 @@ const buttonsHandler: NodeHandler = {
       nodeType: "BUTTONS",
       logContent: body,
       trail: { buttons: buttons.length },
-      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+      send: (sender) =>
         sendWhatsAppButtons({
-          tenantId,
-          phoneNumberId,
-          accessToken,
-          to,
+          ...sender,
           body,
           buttons,
           header,
@@ -893,12 +910,9 @@ const listHandler: NodeHandler = {
       nodeType: "LIST",
       logContent: body,
       trail: { rows: rows.length },
-      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+      send: (sender) =>
         sendWhatsAppList({
-          tenantId,
-          phoneNumberId,
-          accessToken,
-          to,
+          ...sender,
           body,
           buttonLabel,
           rows,
@@ -932,12 +946,9 @@ const ctaUrlHandler: NodeHandler = {
       nodeType: "CTA_URL",
       logContent: `${body} (${displayText} → ${url})`,
       trail: { url },
-      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+      send: (sender) =>
         sendWhatsAppCtaUrl({
-          tenantId,
-          phoneNumberId,
-          accessToken,
-          to,
+          ...sender,
           body,
           displayText,
           url,
@@ -970,12 +981,9 @@ const catalogHandler: NodeHandler = {
       nodeType: "CATALOG",
       logContent: body,
       trail: { catalog: true },
-      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+      send: (sender) =>
         sendWhatsAppCatalog({
-          tenantId,
-          phoneNumberId,
-          accessToken,
-          to,
+          ...sender,
           body,
           thumbnailProductId,
           footer,
@@ -1035,12 +1043,9 @@ const productListHandler: NodeHandler = {
       nodeType: "PRODUCT_LIST",
       logContent: `[Product list: ${products.length} items]`,
       trail: { productList: true, count: products.length },
-      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+      send: (sender) =>
         sendWhatsAppMpm({
-          tenantId,
-          phoneNumberId,
-          accessToken,
-          to,
+          ...sender,
           headerText,
           body,
           footer,
@@ -1125,8 +1130,7 @@ const apiControlledMessageHandler: NodeHandler = {
       logContent: messageText,
       vars: { apiMessage: messageText },
       trail: { apiControlled: true },
-      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
-        sendWhatsAppText({ tenantId, phoneNumberId, accessToken, to, body: messageText }),
+      send: (sender) => sendWhatsAppText({ ...sender, body: messageText }),
     });
   },
 };
@@ -1175,12 +1179,9 @@ const paymentHandler: NodeHandler = {
       nodeType: "PAYMENT",
       logContent: body,
       trail: { payment: true, items: items.length },
-      send: ({ tenantId, phoneNumberId, accessToken, to }) =>
+      send: (sender) =>
         sendWhatsAppOrderDetails({
-          tenantId,
-          phoneNumberId,
-          accessToken,
-          to,
+          ...sender,
           body,
           footer,
           referenceId,

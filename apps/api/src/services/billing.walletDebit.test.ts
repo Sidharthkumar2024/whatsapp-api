@@ -63,6 +63,14 @@ function wallet(overrides: Partial<Record<string, unknown>> = {}) {
 }
 
 describe("assertCanAffordMessage", () => {
+  it("skips the NexaFlow wallet for a direct Meta send even when wallet billing is enabled", async () => {
+    const billing = { metaBillingDirect: true };
+    await expect(assertCanAffordMessage("t1", billing)).resolves.toBeUndefined();
+    await debitMessage("t1", "wamid.direct", billing);
+    expect(mocks.walletFindUnique).not.toHaveBeenCalled();
+    expect(mocks.adjustWalletIdempotent).not.toHaveBeenCalled();
+  });
+
   it("no-ops when billing is disabled — no query, no throw", async () => {
     process.env.WALLET_BILLING_ENABLED = "false";
     await expect(assertCanAffordMessage("t1")).resolves.toBeUndefined();

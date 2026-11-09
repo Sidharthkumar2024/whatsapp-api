@@ -99,7 +99,7 @@ describe("getOnboardingStatus", () => {
     });
     status = await getOnboardingStatus("tenant_1");
     expect(status.steps[1].done).toBe(true);
-    expect(status.steps[1].detail).toBe("Connection active");
+    expect(status.steps[1].detail).toBe("WhatsApp account linked. Review setup in WhatsApp settings.");
   });
 
   it("contacts step done with proper pluralization", async () => {

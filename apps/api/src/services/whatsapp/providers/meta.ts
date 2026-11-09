@@ -1,4 +1,5 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { META_GRAPH_BASE } from "../../../lib/metaGraph";
 import type {
   SendButtonsArgs,
   SendCatalogArgs,
@@ -25,9 +26,6 @@ import type {
 // services/whatsapp.service.ts behavior, behind the WhatsAppProvider
 // interface. No changes to the wire format; this is a pure refactor so
 // existing tenants and recorded `Message.metaMessageId`s stay valid.
-
-const META_GRAPH_BASE =
-  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
 
 interface MetaSendResponse {
   messages?: Array<{ id: string }>;

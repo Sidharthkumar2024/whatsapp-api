@@ -15,7 +15,7 @@ const questions = [
   },
   {
     q: "Are WhatsApp and AI usage included?",
-    a: "Plan limits include workspace access and AI allowances. WhatsApp provider charges, extra AI credits, image generation, and overages can be priced separately through wallet and add-on controls.",
+    a: "If you connect through Meta, Meta charges the payment method on your WhatsApp Business Account. Manage it in WhatsApp Manager. Your NexaFlow subscription and optional wallet services are billed separately.",
   },
   {
     q: "Do you support partners and white-label agencies?",

@@ -7,10 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   routeFindFirst: vi.fn(),
   healthGroupBy: vi.fn(),
+  tenantFindUnique: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
+    tenant: { findUnique: mocks.tenantFindUnique },
     providerRoute: {
       findFirst: mocks.routeFindFirst,
     },
@@ -28,6 +30,7 @@ vi.mock("@nexaflow/db", () => ({
 }));
 
 import { resetCircuitCache } from "../providerCircuit.service";
+import { stampVerifiedMetaBusinessId } from "../../lib/metaDirectBilling";
 
 describe("whatsapp factory", () => {
   beforeEach(() => {
@@ -43,6 +46,38 @@ describe("whatsapp factory", () => {
     const provider = await getWhatsAppProvider();
     expect(provider.key).toBe("meta");
     expect(mocks.routeFindFirst).not.toHaveBeenCalled();
+  });
+
+  it("pins the matched customer Meta credentials and preserves routing for other senders", async () => {
+    const { resolveWhatsAppRoute } = await import("./index");
+    mocks.tenantFindUnique.mockResolvedValue({
+      metaBusinessId: stampVerifiedMetaBusinessId("1234"),
+      wabaId: "waba1",
+      wabaPhoneNumber: "phone1",
+      wabaAccessToken: "customer-token",
+    });
+    mocks.routeFindFirst.mockResolvedValue({ providerKey: "GUPSHUP" });
+
+    const selector = { tenantId: "tenant1", phoneNumberId: "phone1", accessToken: "customer-token" };
+    const direct = await resolveWhatsAppRoute(selector);
+    expect(direct.provider.key).toBe("meta");
+    expect(direct.retryTarget).toBeNull();
+    expect(mocks.tenantFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "tenant1" } }));
+    expect(mocks.routeFindFirst).not.toHaveBeenCalled();
+
+    const otherNumber = await resolveWhatsAppRoute({ ...selector, phoneNumberId: "phone2" });
+    const otherToken = await resolveWhatsAppRoute({ ...selector, accessToken: "other-token" });
+    expect(otherNumber.provider.key).toBe("gupshup");
+    expect(otherToken.provider.key).toBe("gupshup");
+
+    mocks.tenantFindUnique.mockResolvedValue({
+      metaBusinessId: "1234",
+      wabaId: "waba1",
+      wabaPhoneNumber: "phone1",
+      wabaAccessToken: "customer-token",
+    });
+    const legacy = await resolveWhatsAppRoute(selector);
+    expect(legacy.provider.key).toBe("gupshup");
   });
 
   it("returns Meta when the tenant has no ProviderRoute row", async () => {

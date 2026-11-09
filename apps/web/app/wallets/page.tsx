@@ -231,7 +231,7 @@ const CUSTOMER_WALLET_TYPES: Array<{
     key: "WHATSAPP_USAGE",
     label: "WhatsApp Usage Wallet",
     shortLabel: "WhatsApp",
-    description: "Broadcasts, chat replies, templates, and Meta message spend.",
+    description: "NexaFlow-billed WhatsApp services. Manage direct Meta charges in WhatsApp Manager.",
     accent: "from-emerald-500 to-teal-500",
   },
   {

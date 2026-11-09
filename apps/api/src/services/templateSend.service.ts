@@ -19,6 +19,7 @@ import { sendWhatsAppTemplate } from "./whatsapp";
 import { getTenantWabaConfig } from "./conversationSend.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import {
   ComplianceScope,
   assertComplianceAllowed,
@@ -116,11 +117,13 @@ export async function sendTemplateToPhone(
     createdByUserId: args.actorUserId,
     useAi: false,
   });
-  await assertCanAffordMessage(args.tenantId);
   const config = await getTenantWabaConfig(args.tenantId);
+  const billing = await resolveWhatsAppMessageBilling(args.tenantId, config);
+  await assertCanAffordMessage(args.tenantId, billing);
   await assertCanSend(args.tenantId, { phoneNumberId: config.phoneNumberId });
 
   const metaMessageId = await sendWhatsAppTemplate({
+    ...billing,
     tenantId: args.tenantId,
     phoneNumberId: config.phoneNumberId,
     accessToken: config.accessToken,
@@ -131,6 +134,7 @@ export async function sendTemplateToPhone(
   });
   await recordSend(args.tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(args.tenantId, metaMessageId, {
+    ...billing,
     actorUserId: args.actorUserId,
     reason: args.reason ?? "WhatsApp template send (API)",
   });

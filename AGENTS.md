@@ -92,6 +92,12 @@ Track scale architecture in `docs/10M_SCALE_ARCHITECTURE.md`.
 - **Razorpay/Stripe**: Payment processing
 - **AWS S3**: File storage (media, templates)
 
+### Direct Meta WhatsApp Billing
+
+- Customers connect their primary number in `/whatsapp-settings` through the platform's Meta Tech Provider Embedded Signup configuration. The API verifies the selected business account and phone, encrypts the token, and subscribes the webhook.
+- Customers register the phone with their Meta two-step PIN and manage the payment method in WhatsApp Manager. The settings page can recheck Meta's messaging eligibility and show payment errors when Meta reports one.
+- Sends using the verified primary number and its stored credentials go directly to Meta. They skip NexaFlow's message wallet and provider failover. Legacy and manually configured connections, platform-sent notifications, and AI usage keep their existing billing rules.
+
 ---
 
 ## 📊 Database Schema (Key Models)

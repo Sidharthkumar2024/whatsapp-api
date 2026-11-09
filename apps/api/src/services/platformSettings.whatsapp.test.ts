@@ -34,6 +34,7 @@ beforeEach(() => {
   delete process.env.META_APP_SECRET;
   delete process.env.META_CONFIG_ID;
   delete process.env.META_WEBHOOK_VERIFY_TOKEN;
+  delete process.env.WHATSAPP_WEBHOOK_TOKEN;
   delete process.env.META_GRAPH_BASE_URL;
   delete process.env.API_URL;
   delete process.env.WEB_URL;
@@ -45,7 +46,7 @@ describe("SuperAdmin WhatsApp API overview", () => {
       webUrl: "https://app.example.com",
       apiUrl: "https://api.example.com",
       metaAppId: "123456",
-      metaConfigId: "config-1",
+      metaConfigId: "789012",
       metaWebhookVerifyToken: null,
       metaWebhookVerifyTokenCiphertext: "enc(verify-token)",
       metaAppSecretCiphertext: "enc(app-secret)",
@@ -97,6 +98,54 @@ describe("SuperAdmin WhatsApp API overview", () => {
     expect(JSON.stringify(result)).not.toContain("verify-token");
   });
 
+  it.each([
+    "http://api.example.com",
+    "http://localhost:3001",
+    "https://api.localhost:3001",
+    "https://127.0.0.2:3001",
+    "https://[::1]:3001",
+    "https://192.168.0.1:3001",
+  ])("displays the callback at %s without marking it public HTTPS", async (apiUrl) => {
+    mocks.platformFindUnique.mockResolvedValue(null);
+    process.env.API_URL = apiUrl;
+    process.env.META_APP_ID = "123456";
+    process.env.META_APP_SECRET = "app-secret";
+    process.env.META_CONFIG_ID = "789012";
+    process.env.META_WEBHOOK_VERIFY_TOKEN = "verify-token";
+
+    const service = await fresh();
+    const result = await service.getWhatsAppApiOverview();
+
+    expect(result.readiness).toMatchObject({
+      status: "ACTION_REQUIRED",
+      webhookHttpsReady: false,
+      missing: ["Public HTTPS webhook URL"],
+    });
+    expect(result.endpoints.webhookCallbackUrl).toBe(`${apiUrl}/webhooks/whatsapp`);
+  });
+
+  it("reports invalid IDs and placeholder credentials as missing", async () => {
+    mocks.platformFindUnique.mockResolvedValue(null);
+    process.env.API_URL = "https://api.example.com";
+    process.env.META_APP_ID = "invalid-app";
+    process.env.META_APP_SECRET = "your_meta_app_secret";
+    process.env.META_CONFIG_ID = "your_meta_embedded_signup_config_id";
+    process.env.WHATSAPP_WEBHOOK_TOKEN = "your_webhook_verification_token";
+
+    const service = await fresh();
+    const result = await service.getWhatsAppApiOverview();
+
+    expect(result.readiness).toEqual({
+      status: "ACTION_REQUIRED",
+      appIdConfigured: false,
+      appSecretConfigured: false,
+      embeddedSignupConfigured: false,
+      webhookVerifyTokenConfigured: false,
+      webhookHttpsReady: true,
+      missing: ["Meta App ID", "Meta App Secret", "Embedded Signup configuration ID", "Webhook verify token"],
+    });
+  });
+
   it("tests the saved Meta app without returning the app secret", async () => {
     mocks.platformFindUnique.mockResolvedValue({
       metaAppId: "123456",
@@ -116,7 +165,7 @@ describe("SuperAdmin WhatsApp API overview", () => {
       connected: true,
       appId: "123456",
       appName: "NexaFlow WhatsApp",
-      graphApiBase: "https://graph.facebook.com/v20.0",
+      graphApiBase: "https://graph.facebook.com/v25.0",
     });
     const requestInit = fetchImpl.mock.calls[0][1] as RequestInit;
     expect(requestInit.headers).toEqual({

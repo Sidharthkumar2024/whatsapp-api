@@ -1,6 +1,7 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { META_GRAPH_BASE as GRAPH_BASE } from "../lib/metaGraph";
 import { buildFlowJson } from "./whatsappFlowJson";
 import type { FormPublic } from "./whatsappForm.service";
 
@@ -10,8 +11,6 @@ import type { FormPublic } from "./whatsappForm.service";
 // syncFormToMeta returns { skipped: "not_configured" } so publishing still works
 // locally. Network calls use global fetch (Node 18+).
 // =====================================================================
-
-const GRAPH_BASE = process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
 
 export interface FlowsConfig {
   wabaId: string;

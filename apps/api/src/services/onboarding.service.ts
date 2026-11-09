@@ -128,13 +128,13 @@ export async function getOnboardingStatus(
       key: "connect_whatsapp",
       title: "Connect WhatsApp Business",
       description:
-        "Link a WABA + phone number so the platform can send and receive messages.",
+        "Connect your number through Meta, then add your payment method in WhatsApp Manager for Meta's messaging charges.",
       ctaHref: "/whatsapp-settings",
       ctaLabel: whatsappConnected ? "Manage connection" : "Connect now",
       done: whatsappConnected,
       detail: whatsappConnected
-        ? "Connection active"
-        : "Required before any messages can be sent",
+        ? "WhatsApp account linked. Review setup in WhatsApp settings."
+        : "Connect your WhatsApp Business account to get started",
     },
     {
       key: "import_contacts",

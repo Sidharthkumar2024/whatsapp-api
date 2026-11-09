@@ -1,6 +1,8 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken, decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { parseVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
+import { verifyMetaWhatsAppPhone } from "./whatsapp/metaPhoneAccess";
 
 // =====================================================================
 // Multi-number inbox (T-035). A tenant can run several WABA phone numbers
@@ -169,7 +171,7 @@ export async function addNumber(
   // Guard against colliding with the tenant's own primary (mirror not yet made).
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
-    select: { wabaPhoneNumber: true },
+    select: { wabaPhoneNumber: true, wabaId: true, wabaAccessToken: true },
   });
   if (tenant?.wabaPhoneNumber === phoneNumberId) {
     throw new ApiError(
@@ -179,16 +181,30 @@ export async function addNumber(
     );
   }
 
+  const legacyOwner = await prisma.tenant.findFirst({
+    where: { id: { not: tenantId }, wabaPhoneNumber: phoneNumberId },
+    select: { id: true },
+  });
+  if (legacyOwner) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "This WhatsApp phone is already connected to another workspace.");
+  }
+
+  const suppliedToken = input.accessToken?.trim();
+  const accessToken = suppliedToken || decryptTokenIfNeeded(tenant?.wabaAccessToken);
+  if (!accessToken) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter a Meta access token that can manage this WhatsApp phone number.");
+  }
+  const wabaId = input.wabaId?.trim() || (suppliedToken ? null : tenant?.wabaId ?? null);
+  const verifiedPhone = await verifyMetaWhatsAppPhone({ phoneNumberId, wabaId, accessToken });
+
   const created = await prisma.wabaNumber.create({
     data: {
       tenantId,
       phoneNumberId,
-      displayPhoneNumber: input.displayPhoneNumber?.trim() || null,
+      displayPhoneNumber: input.displayPhoneNumber?.trim() || verifiedPhone.display_phone_number || null,
       label: input.label?.trim() || null,
-      wabaId: input.wabaId?.trim() || null,
-      accessToken: input.accessToken?.trim()
-        ? encryptToken(input.accessToken.trim())
-        : null,
+      wabaId,
+      accessToken: suppliedToken ? encryptToken(suppliedToken) : null,
       isPrimary: false,
       status: "ACTIVE",
     },
@@ -306,23 +322,32 @@ export async function resolveSendIdentity(
 
   const number = await prisma.wabaNumber.findFirst({
     where: { id: wabaNumberId, tenantId },
-    select: { phoneNumberId: true, accessToken: true, isPrimary: true },
+    select: { phoneNumberId: true, accessToken: true, isPrimary: true, status: true },
   });
   if (!number) return null;
+  if (number.status === "DISABLED") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The WhatsApp number for this conversation is disabled.");
+  }
 
   // Own token wins; otherwise reuse the tenant's primary token.
   let token: string | null = null;
   if (number.accessToken) {
     token = decryptTokenIfNeeded(number.accessToken);
   }
-  if (!token) {
+  if (!token || number.isPrimary) {
     const tenant = await prisma.tenant.findUnique({
       where: { id: tenantId },
-      select: { wabaAccessToken: true },
+      select: { wabaAccessToken: true, wabaPhoneNumber: true, metaBusinessId: true },
     });
-    token = tenant?.wabaAccessToken
-      ? decryptTokenIfNeeded(tenant.wabaAccessToken)
-      : null;
+    // Embedded Signup owns the primary credentials. A mirror token must not
+    // change the route or billing for that number.
+    const directPrimary = tenant?.wabaPhoneNumber === number.phoneNumberId &&
+      parseVerifiedMetaBusinessId(tenant.metaBusinessId);
+    if (!token || directPrimary) {
+      token = tenant?.wabaAccessToken
+        ? decryptTokenIfNeeded(tenant.wabaAccessToken)
+        : null;
+    }
   }
   if (!token) return null;
 

@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
+    tenant: { findUnique: vi.fn().mockResolvedValue(null) },
     whatsAppForm: { findFirst: mocks.formFindFirst },
     contact: { findFirst: mocks.contactFindFirst },
     conversation: {

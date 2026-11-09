@@ -4,6 +4,7 @@ import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow
 import { sendWhatsAppFlow } from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { resolveSendIdentity } from "./wabaNumber.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 
@@ -163,9 +164,10 @@ export async function sendFormMessage(
   }
 
   // Gate checks before we mutate Meta state.
-  await assertCanAffordMessage(tenantId);
   const boundIdentity = await resolveSendIdentity(tenantId, wabaNumberId);
   const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
   // Create the correlation row BEFORE sending: a webhook racing the response
@@ -187,6 +189,7 @@ export async function sendFormMessage(
   let metaMessageId: string;
   try {
     metaMessageId = await sendWhatsAppFlow({
+      ...billing,
       tenantId,
       phoneNumberId: config.phoneNumberId,
       accessToken: config.accessToken,
@@ -205,6 +208,7 @@ export async function sendFormMessage(
 
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, {
+    ...billing,
     actorUserId: input.actorUserId,
     reason: input.reason ?? `WhatsApp form ${formId}`,
   });

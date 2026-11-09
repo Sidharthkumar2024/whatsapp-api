@@ -19,6 +19,7 @@ import {
 import { specToWhere, type SegmentFilterSpec } from "./segment.service";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { ApiError } from "@nexaflow/shared";
 import {
   ComplianceScope,
@@ -386,6 +387,13 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
     return;
   }
 
+  const billing = await resolveWhatsAppMessageBilling(
+    campaign.tenantId,
+    !reviewConfig || reviewConfig.ownership === "CUSTOMER_OWNED"
+      ? { phoneNumberId, accessToken }
+      : undefined,
+  );
+
   const compliance = await runComplianceCheck({
     tenantId: campaign.tenantId,
     scope: ComplianceScope.CAMPAIGN,
@@ -453,7 +461,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       // campaign (don't fail individual messages) so the remaining contacts
       // can be picked up after a top-up.
       try {
-        await assertCanAffordMessage(campaign.tenantId);
+        await assertCanAffordMessage(campaign.tenantId, billing);
       } catch (err) {
         if (err instanceof ApiError && err.statusCode === 402) {
           throttled = contacts.length - (sent + failed);
@@ -464,6 +472,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       }
 
       const metaMessageId = await sendWhatsAppTemplate({
+        ...billing,
         tenantId:
           reviewConfig?.ownership === "NEXAFLOW_OWNED"
             ? undefined
@@ -478,6 +487,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       acceptedMessageId = metaMessageId;
       await recordSend(campaign.tenantId, throttleOpts);
       await debitMessage(campaign.tenantId, metaMessageId, {
+        ...billing,
         reason: reviewCampaign
           ? `Ask for Reviews ${campaign.id}`
           : `Campaign ${campaign.id}`,
@@ -582,6 +592,12 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       ? decryptTokenIfNeeded(campaign.tenant.wabaAccessToken)
       : null);
   if (!phoneNumberId || !accessToken) return void (await clear());
+  const billing = await resolveWhatsAppMessageBilling(
+    campaign.tenantId,
+    !reviewConfig || reviewConfig.ownership === "CUSTOMER_OWNED"
+      ? { phoneNumberId, accessToken }
+      : undefined,
+  );
 
   // Claim the one allowed retry before reading recipients. Losing a retry on
   // a process crash is safer than sending duplicate review requests; an
@@ -609,13 +625,14 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     }
     if (!gate.allowed) break; // throttle exhausted — stop this pass
     try {
-      await assertCanAffordMessage(campaign.tenantId);
+      await assertCanAffordMessage(campaign.tenantId, billing);
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 402) break; // unfunded — stop
       throw err;
     }
     try {
       const metaMessageId = await sendWhatsAppTemplate({
+        ...billing,
         tenantId:
           reviewConfig?.ownership === "NEXAFLOW_OWNED"
             ? undefined
@@ -630,6 +647,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       acceptedMessageId = metaMessageId;
       await recordSend(campaign.tenantId, throttleOpts);
       await debitMessage(campaign.tenantId, metaMessageId, {
+        ...billing,
         reason: `Campaign ${campaign.id} retry`,
       });
       await recordCampaignMessage(campaign, contact.id, {

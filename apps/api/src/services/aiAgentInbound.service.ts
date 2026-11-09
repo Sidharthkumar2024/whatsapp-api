@@ -5,6 +5,7 @@ import { getDefaultAgent } from "./aiAgent.service";
 import { sendWhatsAppText } from "./whatsapp";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { dispatchAgentTool } from "./aiAgentTool.service";
 
@@ -174,15 +175,6 @@ export async function maybeRunDefaultAgentReply(
   if (!gate.allowed) {
     return { fired: false, reason: "skipped_throttled", agentId: agent.id };
   }
-  try {
-    await assertCanAffordMessage(input.tenantId);
-  } catch (err) {
-    if (err instanceof ApiError && err.statusCode === 402) {
-      return { fired: false, reason: "skipped_unfunded", agentId: agent.id };
-    }
-    throw err;
-  }
-
   const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
   if (!accessToken) {
     return {
@@ -191,10 +183,25 @@ export async function maybeRunDefaultAgentReply(
       agentId: agent.id,
     };
   }
+  const billing = await resolveWhatsAppMessageBilling(input.tenantId, {
+    phoneNumberId: tenant.wabaPhoneNumber,
+    accessToken,
+  });
+
+  try {
+    await assertCanAffordMessage(input.tenantId, billing);
+  } catch (err) {
+    if (err instanceof ApiError && err.statusCode === 402) {
+      return { fired: false, reason: "skipped_unfunded", agentId: agent.id };
+    }
+    throw err;
+  }
+
 
   let metaMessageId: string;
   try {
     metaMessageId = await sendWhatsAppText({
+      ...billing,
       tenantId: input.tenantId,
       phoneNumberId: tenant.wabaPhoneNumber,
       accessToken,
@@ -208,6 +215,7 @@ export async function maybeRunDefaultAgentReply(
 
   await recordSend(input.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
   await debitMessage(input.tenantId, metaMessageId, {
+    ...billing,
     reason: `AI agent auto-reply (${agent.name})`,
   });
 

@@ -3,6 +3,7 @@ import { MessageDirection, MessageStatus } from "@nexaflow/shared";
 import { sendWhatsAppText } from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { getTenantWabaConfig } from "./conversationSend.service";
 
 // =====================================================================
@@ -163,8 +164,9 @@ export async function maybeSendMissedCallTextBack(
   if (contact.optedOut) return { sent: false, reason: "contact opted out" };
 
   // Affordability + throttle before we touch Meta.
+  const billing = await resolveWhatsAppMessageBilling(input.tenantId, waba);
   try {
-    await assertCanAffordMessage(input.tenantId);
+    await assertCanAffordMessage(input.tenantId, billing);
   } catch {
     return { sent: false, reason: "insufficient balance" };
   }
@@ -175,6 +177,7 @@ export async function maybeSendMissedCallTextBack(
   }
 
   const metaMessageId = await sendWhatsAppText({
+    ...billing,
     tenantId: input.tenantId,
     phoneNumberId: waba.phoneNumberId,
     accessToken: waba.accessToken,
@@ -183,6 +186,7 @@ export async function maybeSendMissedCallTextBack(
   });
   await recordSend(input.tenantId, { phoneNumberId: waba.phoneNumberId });
   await debitMessage(input.tenantId, metaMessageId, {
+    ...billing,
     reason: `Missed-call text-back to ${withPlus}`,
   });
 

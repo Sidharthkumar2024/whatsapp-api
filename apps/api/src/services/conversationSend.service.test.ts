@@ -65,6 +65,7 @@ vi.mock("./compliance.service", () => ({
 vi.mock("../lib/tokenCrypto", () => ({ decryptTokenIfNeeded: mocks.decryptTokenIfNeeded }));
 
 import { sendConversationReply } from "./conversationSend.service";
+import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 
 function happyPath() {
   mocks.convFindFirst.mockResolvedValue({
@@ -104,7 +105,7 @@ describe("sendConversationReply", () => {
       actorUserId: "u1",
     });
     expect(mocks.enforceCompliance).toHaveBeenCalledOnce();
-    expect(mocks.assertCanAffordMessage).toHaveBeenCalledWith("t1");
+    expect(mocks.assertCanAffordMessage).toHaveBeenCalledWith("t1", { metaBillingDirect: false });
     expect(mocks.assertCanSend).toHaveBeenCalledWith("t1", { phoneNumberId: "PNID" });
     // phone number is sent without the leading "+"
     expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(
@@ -114,6 +115,23 @@ describe("sendConversationReply", () => {
     expect(mocks.debitMessage).toHaveBeenCalledWith("t1", "wamid.123", expect.any(Object));
     expect(res.metaMessageId).toBe("wamid.123");
     expect(res.message.id).toBe("m1");
+  });
+
+  it("uses the same direct Meta billing decision for routing and wallet handling", async () => {
+    happyPath();
+    mocks.tenantFindUnique.mockResolvedValue({
+      id: "t1",
+      metaBusinessId: stampVerifiedMetaBusinessId("1234"),
+      wabaId: "WABA",
+      wabaPhoneNumber: "PNID",
+      wabaAccessToken: "enc",
+    });
+
+    await sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "hello" });
+
+    expect(mocks.assertCanAffordMessage).toHaveBeenCalledWith("t1", { metaBillingDirect: true });
+    expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(expect.objectContaining({ metaBillingDirect: true }));
+    expect(mocks.debitMessage).toHaveBeenCalledWith("t1", "wamid.123", expect.objectContaining({ metaBillingDirect: true }));
   });
 
   it("skips compliance when enforceComplianceCheck=false", async () => {

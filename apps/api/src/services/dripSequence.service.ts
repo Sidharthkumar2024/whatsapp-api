@@ -19,6 +19,7 @@ import { normalizeRecipientNumbers } from "./broadcastRecipients.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
+import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import {
   ComplianceScope,
   complianceStopMessage,
@@ -549,10 +550,15 @@ export async function processEnrollment(enrollmentId: string): Promise<void> {
     return;
   }
 
+  const billing = await resolveWhatsAppMessageBilling(enrollment.tenantId, {
+    phoneNumberId: tenant.wabaPhoneNumber,
+    accessToken,
+  });
+
   // Billing — if the wallet won't cover the cost, mark FAILED rather
   // than retry forever (operator will see lastError and recharge).
   try {
-    await assertCanAffordMessage(enrollment.tenantId);
+    await assertCanAffordMessage(enrollment.tenantId, billing);
   } catch (err) {
     await prisma.dripEnrollment.update({
       where: { id: enrollment.id },
@@ -568,6 +574,7 @@ export async function processEnrollment(enrollmentId: string): Promise<void> {
   let metaMessageId: string | null = null;
   try {
     metaMessageId = await sendWhatsAppTemplate({
+      ...billing,
       tenantId: enrollment.tenantId,
       phoneNumberId: tenant.wabaPhoneNumber,
       accessToken,
@@ -578,6 +585,7 @@ export async function processEnrollment(enrollmentId: string): Promise<void> {
     });
     await recordSend(enrollment.tenantId, throttleOpts);
     await debitMessage(enrollment.tenantId, metaMessageId, {
+      ...billing,
       reason: `DripSequence ${enrollment.sequence.id} step ${enrollment.currentStep + 1}`,
     });
   } catch (err) {

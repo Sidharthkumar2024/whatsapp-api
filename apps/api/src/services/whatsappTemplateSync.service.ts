@@ -9,6 +9,7 @@ import {
   type TemplateStatusSyncJobData,
 } from "../lib/queue";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { mapMetaTemplate } from "./whatsappTemplate.service";
 
 // ===========================================================================
@@ -22,8 +23,6 @@ import { mapMetaTemplate } from "./whatsappTemplate.service";
 // leave a template stuck in SUBMITTED forever.
 // ===========================================================================
 
-const META_GRAPH_BASE =
-  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
 const SWEEP_INTERVAL_MS = Number(
   process.env.TEMPLATE_STATUS_SYNC_INTERVAL_MS ?? `${12 * 60 * 60 * 1000}`,
 ); // every 12h by default

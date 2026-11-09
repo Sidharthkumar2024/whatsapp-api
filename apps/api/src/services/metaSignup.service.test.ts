@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 
 // T-004 — exercise the Embedded Signup orchestrator with fetch mocked.
 // The encryption + persist path uses the real tokenCrypto + a mocked
@@ -6,14 +7,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   tenantFindUnique: vi.fn(),
+  tenantFindFirst: vi.fn(),
   tenantUpdate: vi.fn(),
+  tenantUpdateMany: vi.fn(),
+  numberFindUnique: vi.fn(),
+  numberUpdateMany: vi.fn(),
+  numberCreate: vi.fn(),
+  platformFindUnique: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
+    $transaction: mocks.transaction,
+    platformSetting: { findUnique: mocks.platformFindUnique },
     tenant: {
       findUnique: mocks.tenantFindUnique,
       update: mocks.tenantUpdate,
+      updateMany: mocks.tenantUpdateMany,
     },
   },
 }));
@@ -22,19 +33,25 @@ describe("metaSignup.service", () => {
   const originalFetch = global.fetch;
   const env = process.env;
   const fetchMock = vi.fn();
+  const businessId = "100000000001";
 
   beforeEach(() => {
     global.fetch = fetchMock as unknown as typeof fetch;
     process.env = {
       ...env,
-      META_APP_ID: "test_app_id",
+      META_APP_ID: "100000000010",
       META_APP_SECRET: "test_app_secret",
+      META_CONFIG_ID: "100000000020",
       TENANT_TOKEN_ENCRYPTION_KEY:
         "test-kek-with-enough-entropy-for-hkdf-12345",
     };
     fetchMock.mockReset();
-    mocks.tenantFindUnique.mockReset();
-    mocks.tenantUpdate.mockReset();
+    vi.resetAllMocks();
+    mocks.platformFindUnique.mockResolvedValue(null);
+    mocks.transaction.mockImplementation((callback) => callback({
+      tenant: { findFirst: mocks.tenantFindFirst, update: mocks.tenantUpdate },
+      wabaNumber: { findUnique: mocks.numberFindUnique, updateMany: mocks.numberUpdateMany, create: mocks.numberCreate },
+    }));
   });
 
   afterEach(() => {
@@ -49,7 +66,15 @@ describe("metaSignup.service", () => {
     });
   }
 
-  it("happy path: exchange → subscribe → persist encrypted token", async () => {
+  function queueVerifiedAssets(phoneNumberId = "phone_3") {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { id: "waba_2", owner_business_info: { id: businessId } }))
+      .mockResolvedValueOnce(jsonResponse(200, { data: [{ id: phoneNumberId, display_phone_number: "+919000000000" }] }));
+  }
+
+  const signupInput = { code: "code_xyz", wabaId: "waba_2", phoneNumberId: "phone_3" };
+
+  it("verifies the owner and number, claims the phone, and persists the encrypted token before subscribing", async () => {
     fetchMock
       .mockResolvedValueOnce(
         jsonResponse(200, {
@@ -57,25 +82,21 @@ describe("metaSignup.service", () => {
           token_type: "bearer",
           expires_in: 60 * 60 * 24 * 60,
         }),
-      )
-      .mockResolvedValueOnce(jsonResponse(200, { success: true }));
+      );
+    queueVerifiedAssets();
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true }));
     mocks.tenantFindUnique.mockResolvedValue({ id: "t_1" });
     mocks.tenantUpdate.mockImplementation(async ({ data }) => data);
 
     const { completeEmbeddedSignup } = await import("./metaSignup.service");
     const result = await completeEmbeddedSignup({
       tenantId: "t_1",
-      input: {
-        code: "code_xyz",
-        businessId: "biz_1",
-        wabaId: "waba_2",
-        phoneNumberId: "phone_3",
-      },
+      input: signupInput,
     });
 
     expect(result).toMatchObject({
       tenantId: "t_1",
-      metaBusinessId: "biz_1",
+      metaBusinessId: businessId,
       wabaId: "waba_2",
       phoneNumberId: "phone_3",
       webhookSubscribed: true,
@@ -87,9 +108,49 @@ describe("metaSignup.service", () => {
     const updateCall = mocks.tenantUpdate.mock.calls[0][0];
     expect(updateCall.data.wabaAccessToken).not.toContain("EAAlonglivedtoken");
     expect(updateCall.data.wabaAccessToken.startsWith("v1:")).toBe(true);
-    expect(updateCall.data.metaBusinessId).toBe("biz_1");
+    expect(updateCall.data.metaBusinessId).toBe(stampVerifiedMetaBusinessId(businessId));
     expect(updateCall.data.wabaId).toBe("waba_2");
     expect(updateCall.data.wabaPhoneNumber).toBe("phone_3");
+    expect(mocks.numberCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "t_1", phoneNumberId: "phone_3", isPrimary: true, accessToken: null }) });
+    expect(mocks.numberUpdateMany).toHaveBeenCalledWith({
+      where: { tenantId: "t_1", isPrimary: true, phoneNumberId: { not: "phone_3" } },
+      data: { isPrimary: false, status: "DISABLED" },
+    });
+    expect(mocks.tenantUpdate.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[3]);
+    expect(mocks.tenantUpdateMany).toHaveBeenCalledWith({ where: expect.objectContaining({ id: "t_1", wabaAccessToken: updateCall.data.wabaAccessToken }), data: { wabaLastSyncError: null } });
+  });
+
+  it("exposes the app and login configuration IDs only", async () => {
+    const { getEmbeddedSignupConfig } = await import("./metaSignup.service");
+    await expect(getEmbeddedSignupConfig()).resolves.toEqual({ appId: "100000000010", configId: "100000000020" });
+    process.env.META_CONFIG_ID = "invalid-config";
+    await expect(getEmbeddedSignupConfig()).resolves.toBeNull();
+    delete process.env.META_CONFIG_ID;
+    await expect(getEmbeddedSignupConfig()).resolves.toBeNull();
+  });
+
+  it("rejects an owner mismatch or phone outside the selected account before writing or subscribing", async () => {
+    const { completeEmbeddedSignup } = await import("./metaSignup.service");
+    mocks.tenantFindUnique.mockResolvedValue({ id: "t_1" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "token" }));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { id: "waba_2", owner_business_info: { id: "100000000002" } }));
+    await expect(completeEmbeddedSignup({ tenantId: "t_1", input: { ...signupInput, businessId } })).rejects.toMatchObject({ statusCode: 400 });
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "token" }));
+    queueVerifiedAssets("different_phone");
+    await expect(completeEmbeddedSignup({ tenantId: "t_1", input: signupInput })).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.every(([url]) => !String(url).includes("subscribed_apps"))).toBe(true);
+  });
+
+  it("refuses an existing cross-tenant phone claim before subscribing to Meta", async () => {
+    const { completeEmbeddedSignup } = await import("./metaSignup.service");
+    mocks.tenantFindUnique.mockResolvedValue({ id: "t_1" });
+    mocks.numberFindUnique.mockResolvedValue({ id: "n_1", tenantId: "t_2" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "token" }));
+    queueVerifiedAssets();
+    await expect(completeEmbeddedSignup({ tenantId: "t_1", input: signupInput })).rejects.toMatchObject({ statusCode: 409 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
   });
 
   it("refuses to start when META_APP_ID / META_APP_SECRET are placeholder values", async () => {
@@ -145,25 +206,16 @@ describe("metaSignup.service", () => {
   });
 
   it("persists the token even when the subscribe step fails (operator can retry)", async () => {
-    fetchMock
-      .mockResolvedValueOnce(
-        jsonResponse(200, { access_token: "EAA_okay_token_a1b2" }),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse(500, { error: { message: "internal" } }),
-      );
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "EAA_okay_token_a1b2" }));
+    queueVerifiedAssets();
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: false }));
     mocks.tenantFindUnique.mockResolvedValue({ id: "t_1" });
     mocks.tenantUpdate.mockImplementation(async ({ data }) => data);
 
     const { completeEmbeddedSignup } = await import("./metaSignup.service");
     const result = await completeEmbeddedSignup({
       tenantId: "t_1",
-      input: {
-        code: "code_xyz",
-        businessId: "biz_1",
-        wabaId: "waba_2",
-        phoneNumberId: "phone_3",
-      },
+      input: { ...signupInput, businessId },
     });
 
     expect(result.webhookSubscribed).toBe(false);
@@ -171,6 +223,8 @@ describe("metaSignup.service", () => {
     // subscribe step, not the whole onboarding.
     const updateCall = mocks.tenantUpdate.mock.calls[0][0];
     expect(updateCall.data.wabaAccessToken.startsWith("v1:")).toBe(true);
+    expect(updateCall.data.wabaLastSyncError).toMatch(/Webhook subscription needs attention/);
+    expect(mocks.tenantUpdateMany).not.toHaveBeenCalled();
   });
 
   it("rejects 404 when the tenant doesn't exist", async () => {
@@ -189,6 +243,57 @@ describe("metaSignup.service", () => {
       }),
     ).rejects.toMatchObject({ statusCode: 404 });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  const connectedTenant = { metaBusinessId: stampVerifiedMetaBusinessId(businessId), wabaId: "waba_2", wabaPhoneNumber: "phone_3", wabaAccessToken: "saved_token" };
+
+  it("registers only the saved primary number with the provided PIN", async () => {
+    const { registerTenantWhatsAppPhone } = await import("./metaSignup.service");
+    mocks.tenantFindUnique.mockResolvedValue(connectedTenant);
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true }));
+    await expect(registerTenantWhatsAppPhone("t_1", "phone_3", "012345")).resolves.toEqual({ registered: true });
+    expect(mocks.tenantFindUnique.mock.calls[0][0].where).toEqual({ id: "t_1" });
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/phone_3\/register$/), expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ messaging_product: "whatsapp", pin: "012345" }),
+      headers: { Authorization: "Bearer saved_token", "Content-Type": "application/json" },
+    }));
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale registration form without sending the PIN to Meta", async () => {
+    const { registerTenantWhatsAppPhone } = await import("./metaSignup.service");
+    mocks.tenantFindUnique.mockResolvedValue(connectedTenant);
+
+    await expect(registerTenantWhatsAppPhone("t_1", "previous_phone", "012345"))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("requires old browser-stamped connections to reconnect before using direct setup", async () => {
+    const { registerTenantWhatsAppPhone, recheckTenantMetaBilling } = await import("./metaSignup.service");
+    mocks.tenantFindUnique.mockResolvedValue({ ...connectedTenant, metaBusinessId: businessId });
+    await expect(registerTenantWhatsAppPhone("t_1", "phone_3", "012345")).rejects.toMatchObject({ statusCode: 400 });
+    await expect(recheckTenantMetaBilling("t_1")).rejects.toMatchObject({ statusCode: 400 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports payment errors only from the connected WABA and stays unknown without a conclusive signal", async () => {
+    const { recheckTenantMetaBilling } = await import("./metaSignup.service");
+    mocks.tenantFindUnique.mockResolvedValue(connectedTenant);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { id: "waba_2", health_status: { can_send_message: "BLOCKED", entities: [{ id: "waba_2", entity_type: "WABA", errors: [{ error_code: 141006, error_description: "raw provider text" }] }] } }))
+      .mockResolvedValueOnce(jsonResponse(200, { id: "waba_2", health_status: { can_send_message: "BLOCKED", entities: [{ id: businessId, entity_type: "BUSINESS", errors: [{ error_code: 141006 }] }] } }))
+      .mockResolvedValueOnce(jsonResponse(200, { id: "waba_2", health_status: { can_send_message: "BLOCKED", entities: [{ id: "phone_3", entity_type: "PHONE_NUMBER", errors: [{ error_code: "131042" }] }] } }))
+      .mockResolvedValueOnce(jsonResponse(200, { id: "waba_2", health_status: { can_send_message: "BLOCKED", entities: [{ id: "other_waba", entity_type: "WABA", errors: [{ error_code: 141006 }] }] } }))
+      .mockResolvedValueOnce(jsonResponse(200, { id: "waba_2", health_status: { can_send_message: "AVAILABLE" } }))
+      .mockResolvedValueOnce(jsonResponse(403, { error: { code: 200 } }));
+    await expect(recheckTenantMetaBilling("t_1")).resolves.toEqual({ status: "action_required", errorCode: "141006" });
+    await expect(recheckTenantMetaBilling("t_1")).resolves.toEqual({ status: "action_required", errorCode: "141006" });
+    await expect(recheckTenantMetaBilling("t_1")).resolves.toEqual({ status: "action_required", errorCode: "131042" });
+    await expect(recheckTenantMetaBilling("t_1")).resolves.toEqual({ status: "unknown" });
+    await expect(recheckTenantMetaBilling("t_1")).resolves.toEqual({ status: "available" });
+    await expect(recheckTenantMetaBilling("t_1")).resolves.toEqual({ status: "unknown" });
   });
 
   // ---- syncWhatsAppBusinessProfile (T-004 follow-up) -------------------

@@ -24,9 +24,7 @@ import {
 } from "../services/whatsappTemplate.service";
 import { syncTemplatesFromMeta } from "../services/whatsappTemplateSync.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
-
-const META_GRAPH_BASE =
-  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
