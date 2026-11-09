@@ -6,7 +6,7 @@ import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
 import { showPlatformLink } from "../lib/platformNavigation";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
 import { SignInNotice } from "./SignInNotice";
 import { platformAppHref } from "../lib/platformOrigins";
@@ -116,25 +116,22 @@ const ALL_DASHBOARD_ROLES: RoleName[] = [
 
 const BUSINESS_NAV_GROUPS = [
   {
-    label: "Quick links",
+    label: "Overview",
     items: [
       { href: "/dashboard", label: "Home" },
-      { href: "/dashboard/inbox", label: "Inbox" },
-      { href: "/onboarding", label: "WhatsApp setup" },
       { href: "/reports/overview", label: "Reports" },
     ],
   },
   {
-    label: "Campaign",
+    label: "Messaging",
     items: [
+      { href: "/dashboard/inbox", label: "Inbox" },
       { href: "/dashboard/campaigns", label: "Campaigns" },
-      { href: "/broadcast", label: "Broadcast" },
-      { href: "/dashboard/workflow-builder", label: "Drip campaign" },
       { href: "/dashboard/templates", label: "Templates" },
     ],
   },
   {
-    label: "Contacts & leads",
+    label: "Audience",
     items: [
       { href: "/dashboard/contacts", label: "Contacts" },
       { href: "/contact-groups", label: "Contact groups" },
@@ -144,40 +141,33 @@ const BUSINESS_NAV_GROUPS = [
     ],
   },
   {
-    label: "Lead Magnets",
-    items: [
-      { href: "/chat-widgets", label: "Website widget" },
-      { href: "/qr-codes", label: "QR code" },
-      { href: "/whatsapp-forms", label: "WhatsApp forms" },
-    ],
-  },
-  {
     label: "Automation",
     items: [
       { href: "/chatbot", label: "Chatbot" },
       { href: "/flows", label: "Flows" },
+      { href: "/dashboard/workflow-builder", label: "Drip sequences" },
+      { href: "/whatsapp-forms", label: "WhatsApp forms" },
       { href: "/settings/custom-attributes", label: "Form fields" },
     ],
   },
   {
-    label: "More",
+    label: "Grow & connect",
     items: [
-      { href: "/commerce", label: "E-Commerce" },
+      { href: "/commerce", label: "Commerce" },
       { href: "/dashboard/integrations", label: "Integrations" },
-      { href: "/dashboard/wallet", label: "Payments" },
+      { href: "/chat-widgets", label: "Website widget" },
+      { href: "/qr-codes", label: "QR codes" },
     ],
   },
   {
-    label: "Account",
+    label: "Workspace",
     items: [
-      { href: "/channels", label: "Setup" },
+      { href: "/whatsapp-settings", label: "WhatsApp setup" },
+      { href: "/settings/teams", label: "Team" },
       { href: "/dashboard/billing", label: "Billing" },
       { href: "/dashboard/analytics", label: "Message analytics" },
-      { href: "/audit-logs", label: "API logs" },
+      { href: "/developer", label: "Developer" },
       { href: "/webhooks", label: "Webhooks" },
-      { href: "/developer", label: "Meta Direct APIs" },
-      { href: "/whatsapp-settings", label: "WhatsApp numbers" },
-      { href: "/settings/teams", label: "Team" },
       { href: "/dashboard/settings", label: "Settings" },
       { href: "/dashboard/support", label: "Support" },
     ],
@@ -308,7 +298,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: BUSINESS_ROLES,
         feature: "campaigns",
         product: "campaigns",
-        activeRoutes: ["/campaigns"],
+        activeRoutes: ["/campaigns", "/broadcast"],
       },
       {
         href: "/broadcast",
@@ -554,6 +544,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "WhatsApp numbers",
         icon: Smartphone,
         roles: ["BUSINESS_ADMIN"],
+        activeRoutes: ["/onboarding"],
       },
       {
         href: "/dashboard/settings",
@@ -955,7 +946,7 @@ const BOTTOM_NAV_ITEMS = [
   "/dashboard/inbox",
   "/dashboard/campaigns",
   "/dashboard/contacts",
-  "/dashboard/wallet",
+  "/dashboard/billing",
 ];
 
 function cn(...classes: Array<string | false | null | undefined>) {
@@ -1277,9 +1268,7 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* Upgrade card (editorial design) — a customer upsell. Hidden when
-          collapsed and never shown to platform admins. */}
-      {!collapsed && user.role !== "SUPER_ADMIN" && (
+      {!collapsed && user.role === "WHITE_LABEL_ADMIN" && (
         <div className="px-3 pb-2">
           <Link
             href={platformAppHref("/dashboard/billing")}
@@ -1509,6 +1498,13 @@ export function Topbar({
   const { t } = useI18n();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const searchDialog = useRef<HTMLDialogElement>(null);
+  const openSearch = useCallback(() => {
+    const dialog = searchDialog.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    setSearchOpen(true);
+  }, []);
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const uniqueItems = Array.from(
@@ -1523,15 +1519,18 @@ export function Topbar({
   }, [navItems, searchQuery]);
 
   useEffect(() => {
-    if (!searchOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSearchOpen(false);
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        openSearch();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [searchOpen]);
+  }, [openSearch]);
 
-  const closeSearch = () => {
+  const closeSearch = () => searchDialog.current?.close();
+  const resetSearch = () => {
     setSearchOpen(false);
     setSearchQuery("");
   };
@@ -1559,26 +1558,20 @@ export function Topbar({
 
         <button
           type="button"
-          onClick={() => setSearchOpen(true)}
+          onClick={openSearch}
+          aria-label="Search pages and tools"
           aria-haspopup="dialog"
-          className="hidden min-w-[15rem] items-center gap-2 rounded-xl border border-[#e4e4eb] bg-[#f8f8fb] px-3 py-2 text-left text-sm text-[#747481] transition hover:border-[#cbc9ec] hover:bg-white lg:flex"
+          aria-expanded={searchOpen}
+          aria-keyshortcuts="Control+K Meta+K"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[#e4e4eb] bg-[#f8f8fb] text-left text-sm text-[#626572] transition hover:border-[#cbc9ec] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6] lg:w-auto lg:min-w-[15rem] lg:justify-start lg:px-3"
         >
           <Search className="h-4 w-4 text-[#9696a3]" />
-          <span className="flex-1">Search pages and tools</span>
-          <span className="rounded-md border border-[#dedee7] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#8b8b97]">
-            Menu
-          </span>
+          <span className="hidden flex-1 lg:inline">Search pages</span>
+          <kbd className="hidden rounded-md border border-[#dedee7] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#626572] lg:inline">
+            Ctrl / ⌘ K
+          </kbd>
         </button>
 
-        {user.role === "BUSINESS_ADMIN" && navItems.some((item) => item.href === "/dashboard/wallet") && (
-          <Link
-            href={platformAppHref("/dashboard/wallet")}
-            className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#e4e4eb] bg-white px-3 text-xs font-semibold text-[#5c5c68] transition hover:bg-[#f4f4f8]"
-          >
-            <WalletCards className="h-4 w-4" aria-hidden="true" />
-            Wallet
-          </Link>
-        )}
         {user.role === "WHITE_LABEL_ADMIN" && (
           <>
             <Link
@@ -1600,14 +1593,6 @@ export function Topbar({
           </>
         )}
 
-        <button
-          type="button"
-          aria-label="Notifications"
-          className="hidden h-10 w-10 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#5c5c68] hover:bg-[#f4f4f8] md:inline-flex"
-        >
-          <Bell className="h-4 w-4" />
-        </button>
-
         <LocaleSwitcher
           onLocaleChange={onLocaleChange}
           disabled={languageLocked}
@@ -1625,20 +1610,14 @@ export function Topbar({
         <UserMenu user={user} signOut={signOut} />
       </div>
 
-      {searchOpen && (
-        <div className="fixed inset-0 z-[70] flex items-start justify-center px-4 pt-[10vh]">
-          <button
-            type="button"
-            aria-label="Close page search"
-            onClick={closeSearch}
-            className="absolute inset-0 bg-[#111827]/45 backdrop-blur-sm"
-          />
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="Search pages and tools"
-            className="relative w-full max-w-xl overflow-hidden rounded-3xl border border-white/70 bg-white shadow-[0_32px_100px_rgba(15,23,42,.28)]"
-          >
+      <dialog
+        ref={searchDialog}
+        onClose={resetSearch}
+        onClick={(event) => { if (event.target === event.currentTarget) closeSearch(); }}
+        aria-label="Search pages and tools"
+        className="fixed inset-x-0 top-[10dvh] bottom-auto mx-auto w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-2xl border border-[#e4e4eb] bg-white shadow-2xl backdrop:bg-[#111827]/45 backdrop:backdrop-blur-sm"
+      >
+        <div>
             <div className="flex items-center gap-3 border-b border-[#e8edf3] px-5 py-4">
               <Search className="h-5 w-5 text-[#5c52d6]" />
               <input
@@ -1675,9 +1654,6 @@ export function Topbar({
                       <span className="block text-sm font-semibold text-[#182333]">
                         {translatedNavLabel(t, item.label)}
                       </span>
-                      <span className="block truncate text-xs text-[#8a98a8]">
-                        {item.href}
-                      </span>
                     </span>
                     <ChevronRight className="h-4 w-4 text-[#aab4bf] group-hover:text-[#5c52d6]" />
                   </Link>
@@ -1695,9 +1671,8 @@ export function Topbar({
                 </div>
               )}
             </div>
-          </section>
         </div>
-      )}
+      </dialog>
     </header>
   );
 }
@@ -1752,9 +1727,10 @@ export function BottomNav({
   activeHref: string | null;
 }) {
   const { t } = useI18n();
+  if (items.length === 0) return null;
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e4e4eb] bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(18,18,26,0.08)] backdrop-blur md:hidden">
-      <div className="mx-auto grid h-16 max-w-md grid-cols-5">
+    <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e4e4eb] bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(18,18,26,0.08)] backdrop-blur md:hidden">
+      <div className="mx-auto grid h-16 max-w-md auto-cols-fr grid-flow-col">
         {items.map((item) => {
           const Icon = item.icon;
           const active = item.href === activeHref;
@@ -1777,7 +1753,7 @@ export function BottomNav({
                 )}
               />
               <span className="max-w-full truncate">
-                {t(navKey(item.label)).split(" ")[0]}
+                {translatedNavLabel(t, item.label)}
               </span>
             </Link>
           );

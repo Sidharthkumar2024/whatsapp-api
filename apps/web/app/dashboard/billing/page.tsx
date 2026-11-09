@@ -349,6 +349,15 @@ export default function DashboardBillingPage() {
       {billing?.templateDeliveryFees && (billing.templateDeliveryFees.enabled || billing.templateDeliveryFees.deliveredCount > 0) && (
         <TemplateDeliveryFeeSummary fees={billing.templateDeliveryFees} />
       )}
+      <section aria-labelledby="billing-history-heading" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <div>
+          <h2 id="billing-history-heading" className="text-base font-semibold text-slate-950">Payment history</h2>
+          <p className="mt-1 text-sm text-slate-600">View Nexa Flow transactions and invoices. Manage Meta messaging payments in WhatsApp Manager.</p>
+        </div>
+        <a href="/dashboard/wallet" className="inline-flex min-h-10 items-center rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700">
+          View payment history
+        </a>
+      </section>
     </DashboardShell>
   );
 }
@@ -375,9 +384,6 @@ function TemplateDeliveryFeeSummary({ fees }: { fees: TemplateDeliveryFees }) {
             Chatbot messages and failed sends are excluded. Meta messaging charges are separate.
           </p>
         </div>
-        <a href="/dashboard/wallet" className="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-          View Wallet
-        </a>
       </div>
       <dl className="mt-4 grid gap-3 sm:grid-cols-3">
         {totals.map(({ label, value }) => (

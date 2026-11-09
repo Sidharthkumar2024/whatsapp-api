@@ -2,9 +2,27 @@
 // zod schema inline so the test stays fast — no Express graph or
 // Prisma client imported.
 
-import { describe, expect, it } from "vitest";
+import express, { type NextFunction, type Request, type Response } from "express";
+import type { Server } from "node:http";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { WalletType } from "@nexaflow/shared";
+import { ApiError, UserRole, WalletType } from "@nexaflow/shared";
+import customerWallets from "./customer-wallets.routes";
+
+const mocks = vi.hoisted(() => ({
+  findWallet: vi.fn(), ensureWallet: vi.fn(), stripeRecharge: vi.fn(), razorpayRecharge: vi.fn(), bankRecharge: vi.fn(),
+}));
+vi.mock("@nexaflow/db", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@nexaflow/db")>(),
+  prisma: { wallet: { findUnique: mocks.findWallet } },
+}));
+vi.mock("../middleware/auth", () => ({
+  requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
+  requireTenantScope: (_req: Request, _res: Response, next: NextFunction) => next(),
+}));
+vi.mock("../services/wallet.service", () => ({ ensureWallet: mocks.ensureWallet, updateWalletSettings: vi.fn() }));
+vi.mock("../services/paymentOrder.service", () => ({ initiateStripeRecharge: mocks.stripeRecharge, initiateRazorpayRecharge: mocks.razorpayRecharge }));
+vi.mock("../services/rechargeRequest.service", () => ({ createRechargeRequest: mocks.bankRecharge, listRechargeRequests: vi.fn() }));
 
 const rechargeSchema = z.object({
   amount: z.number().int().positive(),
@@ -102,5 +120,66 @@ describe("rechargeSchema", () => {
     expect("tenantId" in parsed).toBe(false);
     expect("walletId" in parsed).toBe(false);
     expect("status" in parsed).toBe(false);
+  });
+});
+
+describe("Customer AI wallet retirement", () => {
+  let server: Server;
+  let base: string;
+  const primaryWallet = { id: "whatsapp-wallet", type: WalletType.WHATSAPP_USAGE };
+  const existingAiWallet = { id: "ai-wallet", type: WalletType.AI_CREDIT, balanceCredits: 42 };
+
+  beforeAll(async () => {
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      Object.assign(req, { userId: "customer", tenantId: "tenant-a", userRole: UserRole.BUSINESS_ADMIN });
+      next();
+    });
+    app.use("/wallets", customerWallets);
+    app.use((error: ApiError, _req: Request, res: Response, _next: NextFunction) => {
+      res.status(error.statusCode ?? 500).json({ message: error.message });
+    });
+    await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Wallet test server failed to start.");
+    base = `http://127.0.0.1:${address.port}/wallets`;
+  });
+
+  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.ensureWallet.mockResolvedValue(primaryWallet);
+    mocks.findWallet.mockResolvedValue(null);
+  });
+
+  it("keeps existing balances readable without provisioning a new customer AI wallet", async () => {
+    const first = await fetch(base);
+    expect(first.status).toBe(200);
+    expect((await first.json()).data).toEqual({ wallets: [primaryWallet], primaryWallet, aiWallet: null });
+    expect(mocks.ensureWallet).toHaveBeenCalledTimes(1);
+    expect(mocks.ensureWallet).toHaveBeenCalledWith("tenant-a", WalletType.WHATSAPP_USAGE);
+    expect(mocks.findWallet).toHaveBeenCalledWith({ where: { tenantId_type: { tenantId: "tenant-a", type: WalletType.AI_CREDIT } } });
+
+    mocks.findWallet.mockResolvedValue(existingAiWallet);
+    const legacy = await fetch(base);
+    expect((await legacy.json()).data).toEqual({ wallets: [primaryWallet, existingAiWallet], primaryWallet, aiWallet: existingAiWallet });
+  });
+
+  it.each([
+    ["/recharge", { gateway: "RAZORPAY", idempotencyKey: "wallet-fixture-razorpay" }],
+    ["/recharge", { gateway: "STRIPE", idempotencyKey: "wallet-fixture-stripe" }],
+    ["/recharge-requests", { reference: "wallet-fixture-transfer" }],
+  ])("rejects a new customer AI top-up at %s before creating a payment", async (path, options) => {
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount: 5000, walletType: WalletType.AI_CREDIT, ...options }),
+    });
+    expect(response.status).toBe(403);
+    expect(mocks.stripeRecharge).not.toHaveBeenCalled();
+    expect(mocks.razorpayRecharge).not.toHaveBeenCalled();
+    expect(mocks.bankRecharge).not.toHaveBeenCalled();
   });
 });

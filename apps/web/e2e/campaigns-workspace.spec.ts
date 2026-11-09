@@ -1,0 +1,178 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const campaign = {
+  id: "campaign-a", name: "Appointment offer", type: "BROADCAST", status: "SCHEDULED",
+  scheduledFor: "2099-11-10T12:00:00Z", createdAt: "2026-11-10T12:00:00Z",
+  sentCount: 0, totalContacts: 12, deliveredCount: 0, readCount: 0, failedCount: 0,
+  template: { id: "template-a", name: "appointment_offer" },
+};
+const sequence = {
+  id: "sequence-a", name: "Manual follow-up", status: "ACTIVE", trigger: "MANUAL",
+  steps: [{ delayHours: 24, templateId: "template-a" }], _count: { enrollments: 0 },
+};
+
+async function mockMarketing(page: Page, baseURL: string) {
+  const origin = new URL(baseURL).origin;
+  const mutations: Array<{ path: string; method: string; body: unknown }> = [];
+  await page.addInitScript(() => localStorage.setItem("nx_access", "mock-marketing-access"));
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith("/api/v1/")) {
+      if (url.origin === origin) await route.continue();
+      else await route.abort();
+      return;
+    }
+    const headers = {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (request.method() !== "GET") mutations.push({ path: url.pathname, method: request.method(), body: request.postDataJSON() });
+    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    const failure = (message: string) => route.fulfill({ status: 503, headers, json: { success: false, error: { code: "SERVICE_UNAVAILABLE", message } } });
+    switch (url.pathname) {
+      case "/api/v1/auth/me":
+        return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role: "BUSINESS_ADMIN" } });
+      case "/api/v1/campaigns":
+        return success(request.method() === "POST" ? { id: "new-campaign" } : [
+          campaign, { ...campaign, id: "review-campaign", name: "Salon review", type: "REVIEW_REQUEST", status: "COMPLETED" },
+        ]);
+      case "/api/v1/campaigns/new-campaign/send":
+        return failure("Queue is temporarily unavailable.");
+      case "/api/v1/contact-groups":
+        return success([{ id: "group-a", name: "VIP clients", memberCount: 12 }]);
+      case "/api/v1/templates":
+        return success([
+          { id: "template-a", name: "appointment_offer", bodyText: "Hi {{1}}, an offer for your next appointment.", language: "en_US", category: "MARKETING", status: "APPROVED" },
+          { id: "template-pending", name: "pending_offer", status: "PENDING" },
+        ]);
+      case "/api/v1/drip-sequences":
+        return success(request.method() === "POST" ? { id: "new-sequence" } : [
+          sequence, { ...sequence, id: "sequence-draft", name: "Empty draft", status: "DRAFT", steps: [] },
+        ]);
+      case "/api/v1/drip-sequences/sequence-a":
+        return success({ ...sequence, steps: [{ ...sequence.steps[0], languageCode: "en_GB", bodyParams: ["Existing guest"] }] });
+      case "/api/v1/drip-sequences/sequence-a/enroll-numbers":
+        return success({ requested: 2, enrolled: 1 });
+      case "/api/v1/drip-sequences/sequence-a/enrollments":
+        return success([]);
+      default:
+        return route.fulfill({ headers, status: 404, json: { success: false, error: { code: "NOT_FOUND", message: "Outside this fixture." } } });
+    }
+  });
+  return mutations;
+}
+
+test("the legacy Broadcast route shares Campaigns reporting and starts filtered", async ({ page, baseURL }) => {
+  await mockMarketing(page, baseURL!);
+  await page.goto("/broadcast");
+  await expect(page.getByRole("heading", { name: "Campaigns", exact: true })).toBeVisible();
+  const type = page.getByLabel("Campaign type");
+  await expect(type).toHaveValue("broadcast");
+  await expect(page.getByText("Appointment offer", { exact: true })).toBeVisible();
+  await expect(page.getByText("Salon review", { exact: true })).toBeHidden();
+  await type.selectOption("all");
+  await expect(page.getByText("Salon review", { exact: true })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search campaigns" }).fill("nonmatching");
+  await expect(page.getByText("No campaigns match these filters.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByText("Appointment offer", { exact: true })).toBeVisible();
+});
+
+test("broadcast review preserves the saved draft after a failed queue request", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/broadcast/create");
+  await page.getByLabel("Broadcast name").fill("Quarterly offer");
+  await page.getByRole("radio", { name: "Send now" }).check();
+  await page.getByRole("button", { name: "Continue to audience" }).click();
+  await page.getByLabel("Contact group", { exact: true }).selectOption("group-a");
+  await page.getByRole("button", { name: "Continue to message" }).click();
+  const template = page.getByLabel("Approved WhatsApp template");
+  await expect(template.getByRole("option", { name: /pending_offer/ })).toHaveCount(0);
+  await template.selectOption("template-a");
+  await page.getByLabel("Message value {{1}}").fill("Guest");
+  await expect(page.getByText("Hi Guest, an offer for your next appointment.")).toBeVisible();
+  await page.getByRole("button", { name: "Continue to review" }).click();
+  const queue = page.getByRole("button", { name: "Queue broadcast" });
+  await expect(queue).toBeDisabled();
+  expect(mutations).toEqual([]);
+  await page.getByRole("checkbox", { name: /I reviewed the audience/ }).check();
+  await queue.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Queue is temporarily unavailable." })).toContainText("The draft is saved.");
+  await expect(queue).toBeDisabled();
+  expect(mutations).toEqual([
+    { path: "/api/v1/campaigns", method: "POST", body: { name: "Quarterly offer", type: "BROADCAST", templateId: "template-a", audience: { groupIds: ["group-a"], bodyParams: ["Guest"] } } },
+    { path: "/api/v1/campaigns/new-campaign/send", method: "POST", body: {} },
+  ]);
+  await expect(page.getByRole("link", { name: "Open campaigns" })).toHaveAttribute("href", "/dashboard/campaigns");
+});
+
+test.describe("broadcast timing", () => {
+  test.use({ timezoneId: "Asia/Kolkata" });
+
+  test("a scheduled broadcast saves local time as UTC and skips immediate dispatch", async ({ page, baseURL }) => {
+    const mutations = await mockMarketing(page, baseURL!);
+    await page.goto("/broadcast/create");
+    await page.getByLabel("Broadcast name").fill("Scheduled offer");
+    await page.getByRole("radio", { name: "Schedule", exact: true }).check();
+    await page.getByLabel("Date and time").fill("2099-11-12T09:30");
+    await expect(page.getByText(/Times use your browser time zone/)).toContainText(/Asia\/(Kolkata|Calcutta)/);
+    await page.getByRole("button", { name: "Continue to audience" }).click();
+    await page.getByRole("radio", { name: "Paste numbers or upload CSV" }).check();
+    await page.getByLabel("Recipient phone numbers").fill("+12025550101\n+1 (202) 555-0101\ninvalid");
+    await expect(page.getByText(/1 unique number/)).toContainText("1 duplicate removed");
+    await page.getByRole("button", { name: "Continue to message" }).click();
+    await page.getByLabel("Approved WhatsApp template").selectOption("template-a");
+    await page.getByLabel("Message value {{1}}").fill("Guest");
+    await page.getByRole("button", { name: "Continue to review" }).click();
+    await page.getByRole("checkbox", { name: /I reviewed the audience/ }).check();
+    await page.getByRole("button", { name: "Schedule broadcast" }).click();
+    await expect.poll(() => mutations).toEqual([{
+      path: "/api/v1/campaigns", method: "POST", body: {
+        name: "Scheduled offer", type: "BROADCAST", templateId: "template-a",
+        audience: { numbers: ["+12025550101"], bodyParams: ["Guest"] },
+        scheduledFor: "2099-11-12T04:00:00.000Z",
+      },
+    }]);
+    await expect(page).toHaveURL(/\/dashboard\/campaigns$/, { timeout: 10_000 });
+  });
+});
+
+test("drip CSV enrollment is available only after activation and displays the server result", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/dashboard/workflow-builder");
+  await expect(page.getByRole("heading", { name: "Drip sequences" })).toBeVisible();
+  const emptyDraft = page.locator("article").filter({ hasText: "Empty draft" });
+  await expect(emptyDraft.getByRole("button", { name: "Activate" })).toBeDisabled();
+  await expect(emptyDraft.getByRole("button", { name: "Enroll contacts" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Enroll contacts" }).click();
+  const dialog = page.getByRole("dialog", { name: "Enroll contacts" });
+  await dialog.getByLabel("Contact CSV").setInputFiles({
+    name: "contacts.csv", mimeType: "text/csv", buffer: Buffer.from("name,phone\nOne,+12025550101\nTwo,+12025550102\nAgain,+12025550101"),
+  });
+  await expect(dialog.getByText(/2 unique numbers/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Enroll contacts" }).click();
+  await expect(page.getByText("Enrollment processed for 1 of 2 submitted numbers.")).toBeVisible();
+  expect(mutations).toEqual([
+    { path: "/api/v1/drip-sequences/sequence-a/enroll-numbers", method: "POST", body: { numbers: ["+12025550101", "+12025550102"] } },
+  ]);
+});
+
+test("drip step edits preserve the saved language and template values", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/drip-sequences/sequence-a/edit");
+  const messageValue = page.getByLabel("Message value {{1}}");
+  await expect(messageValue).toHaveValue("Existing guest");
+  await expect(page.getByText("Delay before this message")).toBeVisible();
+  await page.getByRole("spinbutton", { name: "Delay value" }).fill("2");
+  await page.getByRole("button", { name: "Save sequence" }).click();
+  await expect(page).toHaveURL(/\/drip-sequences$/);
+  expect(mutations).toEqual([{
+    path: "/api/v1/drip-sequences/sequence-a",
+    method: "PATCH",
+    body: { steps: [{ delayHours: 48, templateId: "template-a", languageCode: "en_GB", bodyParams: ["Existing guest"] }] },
+  }]);
+});

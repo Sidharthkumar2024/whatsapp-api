@@ -5,11 +5,7 @@ import type { AuthUserPublic } from "@nexaflow/shared";
 import { showPlatformLink } from "../../src/lib/platformNavigation";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import {
-  api,
-  fetchCustomerProductAccess,
-  type CustomerProductAccessResponse,
-} from "../../src/lib/api";
+import { api } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
 import {
   billingIntentHref,
@@ -17,24 +13,19 @@ import {
   type BillingIntent,
 } from "../../src/lib/billingIntent";
 import { PUBLIC_BRAND } from "../../src/lib/brand";
-import {
-  ModernStatCard,
-  ModernActionCard,
-} from "../../src/components/ui/ModernUI";
+import { platformAppHref } from "../../src/lib/platformOrigins";
+import { ModernActionCard } from "../../src/components/ui/ModernUI";
 import {
   Users,
   Megaphone,
   MessageSquare,
-  Zap,
   Bot,
-  BarChart3,
-  Star,
+  FileText,
   Building2,
   CreditCard,
   HeartPulse,
   LifeBuoy,
   Smartphone,
-  UserPlus,
 } from "lucide-react";
 
 interface DashboardSummary {
@@ -88,8 +79,6 @@ export default function DashboardPage() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [onboarding, setOnboarding] = useState<OnboardingSummary | null>(null);
   const [onboardingLoading, setOnboardingLoading] = useState(true);
-  const [marketplace, setMarketplace] =
-    useState<CustomerProductAccessResponse | null>(null);
   const [billingIntent, setBillingIntent] = useState<BillingIntent>({
     billing: false,
     plan: null,
@@ -105,7 +94,7 @@ export default function DashboardPage() {
       .get<DashboardSummary>("/api/v1/analytics/summary")
       .then(setSummary)
       .catch(() => setSummary(null));
-    if (user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") {
+    if (user.role === "BUSINESS_ADMIN") {
       // Onboarding banner — fetch the same status the /onboarding page
       // uses, just trimmed for the dashboard's needs.
       api
@@ -113,9 +102,6 @@ export default function DashboardPage() {
         .then(setOnboarding)
         .catch(() => setOnboarding(null))
         .finally(() => setOnboardingLoading(false));
-      fetchCustomerProductAccess()
-        .then(setMarketplace)
-        .catch(() => setMarketplace(null));
     }
   }, [user]);
 
@@ -124,6 +110,8 @@ export default function DashboardPage() {
   }
 
   const businessWorkspace = user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD";
+  const canManageWorkspace = user.role === "BUSINESS_ADMIN";
+  const nextStep = canManageWorkspace ? onboarding?.steps.find((step) => !step.done) : undefined;
 
   return (
     <DashboardShell
@@ -133,7 +121,7 @@ export default function DashboardPage() {
       signOut={signOut}
     >
       {businessWorkspace ? (
-        <BusinessDashboardHeader name={user.name.split(" ")[0]} />
+        <BusinessDashboardHeader name={user.name.split(" ")[0]} nextStep={nextStep} />
       ) : (
       <header className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
@@ -156,7 +144,7 @@ export default function DashboardPage() {
       </header>
       )}
 
-      {billingIntent.billing && user.role !== "SUPER_ADMIN" && (
+      {billingIntent.billing && (canManageWorkspace || user.role === "WHITE_LABEL_ADMIN") && (
         <div className="mb-6 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <div className="font-medium">
             {billingIntent.plan
@@ -182,9 +170,10 @@ export default function DashboardPage() {
       {businessWorkspace && (
         <BusinessCards
           summary={summary}
-          marketplace={marketplace}
+          canManageWorkspace={canManageWorkspace}
           onboarding={onboarding}
           onboardingLoading={onboardingLoading}
+          nextStep={nextStep}
         />
       )}
       {user.role === "AGENT" && (
@@ -316,8 +305,10 @@ function PlanQuotaBar({
   );
 }
 
-function BusinessDashboardHeader({ name }: { name: string }) {
+function BusinessDashboardHeader({ name, nextStep }: { name: string; nextStep?: OnboardingSummary["steps"][number] }) {
   const { t } = useI18n();
+  const nextHref = nextStep?.ctaHref ?? "/inbox";
+  const nextIsInbox = nextHref === "/inbox" || nextHref === "/dashboard/inbox";
   return (
     <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
@@ -327,214 +318,177 @@ function BusinessDashboardHeader({ name }: { name: string }) {
         </h1>
         <p className="mt-2 text-sm text-slate-600">{t("dashboard.subtitleBusiness")}</p>
       </div>
-      <a
-        href="/dashboard/inbox"
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:border-[#c6c2ef] hover:text-[#5147c3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6] focus-visible:ring-offset-2 sm:w-auto"
-      >
-        <MessageSquare aria-hidden="true" className="h-4 w-4" />
-        Open inbox
-      </a>
+      <div className="flex flex-wrap items-center gap-3">
+        {!nextIsInbox && (
+          <a href={platformAppHref("/inbox")} className="rounded-lg px-2 py-2 text-sm font-semibold text-[#5147c3] hover:underline">
+            Open inbox
+          </a>
+        )}
+        <a
+          href={platformAppHref(nextHref)}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#5147c3] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#40369e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6] focus-visible:ring-offset-2"
+        >
+          {nextIsInbox && <MessageSquare aria-hidden="true" className="h-4 w-4" />}
+          {nextStep?.ctaLabel ?? "Open inbox"}
+        </a>
+      </div>
     </header>
   );
 }
 
+const dailyTools = [
+  { title: "Templates", description: "Create and review approved messages", href: "/templates", icon: FileText },
+  { title: "Contacts", description: "Add, import and organize your audience", href: "/dashboard/contacts", icon: Users },
+  { title: "Campaigns", description: "Create and track broadcasts", href: "/dashboard/campaigns", icon: Megaphone },
+  { title: "Chatbots", description: "Build automated conversations", href: "/flows", icon: Bot },
+];
+
 function BusinessCards({
   summary,
-  marketplace,
+  canManageWorkspace,
   onboarding,
   onboardingLoading,
+  nextStep,
 }: {
   summary: DashboardSummary | null;
-  marketplace: CustomerProductAccessResponse | null;
+  canManageWorkspace: boolean;
   onboarding: OnboardingSummary | null;
   onboardingLoading: boolean;
+  nextStep?: OnboardingSummary["steps"][number];
 }) {
   const { t } = useI18n();
   const totals = summary?.totals;
   const quota = summary?.sendQuota;
   const plan = summary?.planQuotas;
-  const whatsappSaved = onboarding?.steps.find((step) => step.key === "connect_whatsapp")?.done;
+  const activity = [
+    { title: t("dashboard.openConversations"), value: totals?.activeConversations },
+    { title: "Messages this month", value: totals?.messagesMonth },
+    { title: t("dashboard.contacts"), value: totals?.contacts },
+  ];
   return (
     <>
-      <BusinessActivationCard onboarding={onboarding} loading={onboardingLoading} />
+      {canManageWorkspace && <BusinessActivationCard onboarding={onboarding} loading={onboardingLoading} nextStep={nextStep} />}
 
-      <section className="mt-8" aria-labelledby="business-activity-heading">
-        <h2 id="business-activity-heading" className="mb-3 text-lg font-semibold text-slate-900">Workspace activity</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <ModernStatCard
-            title={t("dashboard.contacts")}
-            value={totals?.contacts?.toLocaleString() ?? "—"}
-            icon={<Users className="h-6 w-6" />}
-            gradient="from-indigo-600 to-violet-600"
-            subtitle={totals?.messagesMonth === undefined
-              ? undefined
-              : `${totals.messagesMonth.toLocaleString()} messages this month`}
-          />
-          <ModernStatCard
-            title={t("dashboard.campaigns")}
-            value={totals?.campaigns?.toLocaleString() ?? "—"}
-            icon={<Megaphone className="h-6 w-6" />}
-            gradient="from-indigo-600 to-violet-600"
-          />
-          <ModernStatCard
-            title={t("dashboard.openConversations")}
-            value={totals?.activeConversations?.toLocaleString() ?? "—"}
-            icon={<MessageSquare className="h-6 w-6" />}
-            gradient="from-indigo-600 to-violet-600"
-            subtitle={totals?.leads === undefined
-              ? undefined
-              : `${totals.leads.toLocaleString()} leads in pipeline`}
-          />
+      <section className="mt-7" aria-labelledby="business-tools-heading">
+        <h2 id="business-tools-heading" className="text-lg font-semibold text-slate-900">Daily tools</h2>
+        <div className="mt-3 grid grid-cols-2 gap-2.5 xl:grid-cols-4">
+          {dailyTools.map(({ title, description, href, icon: Icon }) => (
+            <a key={href} href={href} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 transition hover:border-[#c6c2ef] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6] sm:p-3">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#eeedff] text-[#5147c3]">
+                <Icon aria-hidden="true" className="h-4 w-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-slate-900">{title}</span>
+                <span className="hidden text-xs leading-relaxed text-slate-600 sm:block">{description}</span>
+              </span>
+            </a>
+          ))}
         </div>
       </section>
 
-      <section className="mt-8" aria-labelledby="business-tools-heading">
-        <h2 id="business-tools-heading" className="text-lg font-semibold text-slate-900">Workspace tools</h2>
-        <p className="mt-1 text-sm text-slate-600">Manage your WhatsApp number, contacts and customer conversations.</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <ModernActionCard
-            title={whatsappSaved ? "WhatsApp Settings" : "Connect WhatsApp"}
-            description={whatsappSaved ? "Review your saved number and Meta billing settings" : "Connect your number and manage Meta billing"}
-            icon={<Smartphone className="h-6 w-6" />}
-            href="/whatsapp-settings"
-          />
-          <ModernActionCard
-            title="Add Contacts"
-            description="Import or manually add new contacts"
-            icon={<Users className="h-6 w-6" />}
-            href="/dashboard/contacts"
-          />
-          <ModernActionCard
-            title="Create Campaign"
-            description="Create a broadcast with an approved template"
-            icon={<Megaphone className="h-6 w-6" />}
-            href="/dashboard/campaigns"
-          />
-          <ModernActionCard
-            title="Chatbot Builder"
-            description="Design automated conversation flows"
-            icon={<Bot className="h-6 w-6" />}
-            href="/flows"
-          />
-          <ModernActionCard
-            title="View Analytics"
-            description="Track performance and insights"
-            icon={<BarChart3 className="h-6 w-6" />}
-            href="/dashboard/analytics"
-          />
-          <ModernActionCard
-            title="Automation Flows"
-            description="Set up drip campaigns and workflows"
-            icon={<Zap className="h-6 w-6" />}
-            href="/drip-sequences"
-          />
-          <ModernActionCard
-            title="Manage Team"
-            description="Invite members, assign roles, shifts, and capacity"
-            icon={<UserPlus className="h-6 w-6" />}
-            href="/settings/teams"
-          />
-          <ModernActionCard
-            title="Ask for Reviews"
-            description="Send consented customers a review destination on WhatsApp"
-            icon={<Star className="h-6 w-6" />}
-            href="/review-requests"
-          />
+      <section className="mt-7" aria-labelledby="business-activity-heading">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 id="business-activity-heading" className="text-lg font-semibold text-slate-900">Workspace activity</h2>
+          <a href="/dashboard/analytics" className="text-sm font-semibold text-[#5147c3] hover:underline">View analytics</a>
         </div>
+        <dl className="grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white">
+          {activity.map(({ title, value }) => (
+            <div key={title} className="min-w-0 p-3 sm:p-4">
+              <dt className="text-xs font-medium text-slate-600">{title}</dt>
+              <dd className="mt-1 break-words text-xl font-semibold text-slate-900 sm:text-2xl">{value?.toLocaleString() ?? "—"}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
-      {quota && (
-        <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between text-sm">
-            <div>
+      {(quota || plan) && (
+        <details className="mt-7 rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-900">Plan usage and sending limits</summary>
+          {quota && (
+            <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
+              <div className="flex items-center justify-between text-sm">
+                <div>
+                  <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    {t("dashboard.sendQuotaTitle")}
+                  </div>
+                  <div className="mt-1 font-medium">
+                    {quota.monthlyUsed.toLocaleString()}
+                    <span className="ml-2 text-slate-500">
+                      {quota.monthlySafetyCapEnabled && quota.monthlyQuota !== null
+                        ? `/ ${quota.monthlyQuota.toLocaleString()} ${t("dashboard.thisMonth")}`
+                        : t("dashboard.thisMonth")}
+                    </span>
+                  </div>
+                </div>
+                {quota.monthlySafetyCapEnabled && quota.percentUsed !== null ? (
+                  <div
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                      quota.percentUsed >= 90
+                        ? "bg-red-50 text-red-700"
+                        : quota.percentUsed >= 70
+                          ? "bg-amber-50 text-amber-700"
+                          : "bg-emerald-50 text-emerald-700"
+                    }`}
+                  >
+                    {t("dashboard.percentUsedBadge", { pct: quota.percentUsed })}
+                  </div>
+                ) : (
+                  <div className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
+                    {t("dashboard.noPlanMessageCap")}
+                  </div>
+                )}
+              </div>
+              {quota.monthlySafetyCapEnabled && quota.percentUsed !== null ? (
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={`h-full ${
+                      quota.percentUsed >= 90
+                        ? "bg-red-500"
+                        : quota.percentUsed >= 70
+                          ? "bg-amber-500"
+                          : "bg-emerald-500"
+                    }`}
+                    style={{ width: `${Math.min(100, quota.percentUsed)}%` }}
+                  />
+                </div>
+              ) : null}
+              <p className="mt-2 text-[11px] text-slate-500">
+                {t("dashboard.perSecondNote", { limit: quota.perSecondLimit })}
+              </p>
+            </section>
+          )}
+
+          {plan && (
+            <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
               <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                {t("dashboard.sendQuotaTitle")}
+                {t("dashboard.planUsage")}
               </div>
-              <div className="mt-1 font-medium">
-                {quota.monthlyUsed.toLocaleString()}
-                <span className="ml-2 text-slate-500">
-                  {quota.monthlySafetyCapEnabled && quota.monthlyQuota !== null
-                    ? `/ ${quota.monthlyQuota.toLocaleString()} ${t("dashboard.thisMonth")}`
-                    : t("dashboard.thisMonth")}
-                </span>
+              <div className="mt-4 space-y-3">
+                <PlanQuotaBar
+                  label={t("dashboard.contacts")}
+                  used={plan.contacts.used}
+                  limit={plan.contacts.limit}
+                />
+                <PlanQuotaBar
+                  label={t("dashboard.campaigns")}
+                  used={plan.campaigns.used}
+                  limit={plan.campaigns.limit}
+                />
+                <PlanQuotaBar
+                  label={t("dashboard.agentSeats")}
+                  used={plan.agentSeats.used}
+                  limit={plan.agentSeats.limit}
+                />
               </div>
-            </div>
-            {quota.monthlySafetyCapEnabled && quota.percentUsed !== null ? (
-              <div
-                className={`rounded-full px-2 py-0.5 text-xs ${
-                  quota.percentUsed >= 90
-                    ? "bg-red-50 text-red-700"
-                    : quota.percentUsed >= 70
-                      ? "bg-amber-50 text-amber-700"
-                      : "bg-emerald-50 text-emerald-700"
-                }`}
-              >
-                {t("dashboard.percentUsedBadge", { pct: quota.percentUsed })}
-              </div>
-            ) : (
-              <div className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
-                {t("dashboard.noPlanMessageCap")}
-              </div>
-            )}
-          </div>
-          {quota.monthlySafetyCapEnabled && quota.percentUsed !== null ? (
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className={`h-full ${
-                  quota.percentUsed >= 90
-                    ? "bg-red-500"
-                    : quota.percentUsed >= 70
-                      ? "bg-amber-500"
-                      : "bg-emerald-500"
-                }`}
-                style={{ width: `${Math.min(100, quota.percentUsed)}%` }}
-              />
-            </div>
-          ) : null}
-          <p className="mt-2 text-[11px] text-slate-500">
-            {t("dashboard.perSecondNote", { limit: quota.perSecondLimit })}
-          </p>
-        </section>
+            </section>
+          )}
+        </details>
       )}
 
-      {plan && (
-        <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            {t("dashboard.planUsage")}
-          </div>
-          <div className="mt-4 space-y-3">
-            <PlanQuotaBar
-              label={t("dashboard.contacts")}
-              used={plan.contacts.used}
-              limit={plan.contacts.limit}
-            />
-            <PlanQuotaBar
-              label={t("dashboard.campaigns")}
-              used={plan.campaigns.used}
-              limit={plan.campaigns.limit}
-            />
-            <PlanQuotaBar
-              label={t("dashboard.agentSeats")}
-              used={plan.agentSeats.used}
-              limit={plan.agentSeats.limit}
-            />
-          </div>
-        </section>
-      )}
-
-      {marketplace ? (
-        <MarketplaceSummaryCard marketplace={marketplace} />
-      ) : (
-        <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-5">
-          <div>
-            <h2 className="font-semibold text-slate-950">Product marketplace</h2>
-            <p className="mt-1 text-sm text-slate-600">Open the marketplace to check product access and add-ons.</p>
-          </div>
-          <a href="/dashboard/products" className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-            View all products
-          </a>
-        </section>
-      )}
+      <nav aria-label="Workspace resources" className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-slate-600">
+        {canManageWorkspace && <a href="/dashboard/billing" className="hover:text-[#5147c3] hover:underline">Subscription</a>}
+        <a href="/dashboard/products" className="hover:text-[#5147c3] hover:underline">Product marketplace</a>
+      </nav>
     </>
   );
 }
@@ -542,219 +496,53 @@ function BusinessCards({
 function BusinessActivationCard({
   onboarding,
   loading,
+  nextStep,
 }: {
   onboarding: OnboardingSummary | null;
   loading: boolean;
+  nextStep?: OnboardingSummary["steps"][number];
 }) {
-  const nextStep = onboarding?.steps.find((step) => !step.done);
-  const whatsappStep = onboarding?.steps.find((step) => step.key === "connect_whatsapp");
-  const primaryHref = onboarding?.completed ? "/whatsapp-settings" : (nextStep?.ctaHref ?? "/onboarding");
-  const primaryLabel = onboarding?.completed ? "Review WhatsApp settings" : (nextStep?.ctaLabel ?? "Open setup checklist");
-  const completed = onboarding?.completedSteps ?? 0;
-  const total = onboarding?.totalSteps ?? 0;
-  const progress = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
-
+  const whatsappSaved = onboarding?.steps.find((step) => step.key === "connect_whatsapp")?.done;
+  const heading = nextStep?.title ?? (onboarding?.completed ? "Setup checklist complete" : "WhatsApp setup");
   return (
-    <section aria-labelledby="business-setup-heading" className="overflow-hidden rounded-2xl border border-[#dedee8] bg-white shadow-sm">
-      <div className="grid gap-5 bg-[#211d40] px-5 py-5 text-white sm:px-6 sm:py-6 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,.55fr)] lg:items-center">
-        <div>
-          <p className="nx-mono text-[10px] font-semibold text-[#c6c0ff]">WhatsApp setup</p>
-          <h2 id="business-setup-heading" className="nx-display mt-2 text-xl sm:text-2xl" style={{ color: "inherit" }}>
-            {onboarding?.completed ? "Your setup checklist is complete" : (nextStep?.title ?? "Set up WhatsApp for your business")}
-          </h2>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#dedcf0]">
-            {onboarding?.completed
-              ? "Review your number registration and Meta billing before sending messages."
-              : (nextStep?.description ?? "Use the setup checklist to prepare your number, contacts and first message.")}
-          </p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <a
-              href={primaryHref}
-              className="inline-flex w-full items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#292447] transition hover:bg-[#eeedff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#211d40] sm:w-auto"
-            >
-              {primaryLabel}
-            </a>
-            {primaryHref !== "/onboarding" && (
-              <a href="/onboarding" className="text-sm font-medium text-[#e5e1ff] underline-offset-4 hover:underline">
-                View full checklist
-              </a>
-            )}
-          </div>
-        </div>
-        <div className="rounded-xl border border-white/15 bg-white/5 p-4">
+    <section aria-labelledby="business-setup-heading" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#dedee8] bg-white px-4 py-4 sm:px-5">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[#eeedff] text-[#5147c3]">
+          <Smartphone aria-hidden="true" className="h-5 w-5" />
+        </span>
+        <div className="min-w-0">
+          <h2 id="business-setup-heading" className="text-base font-semibold text-slate-900">{heading}</h2>
           {onboarding ? (
             <>
-              <p className="text-xs font-medium text-[#dedcf0]">Checklist progress</p>
-              <p className="mt-1 text-lg font-semibold">{completed} of {total} steps complete</p>
-              {total > 0 && (
-                <div
-                  className="mt-3 h-2 overflow-hidden rounded-full bg-white/15"
-                  role="progressbar"
-                  aria-label="Workspace checklist"
-                  aria-valuemin={0}
-                  aria-valuemax={total}
-                  aria-valuenow={Math.min(completed, total)}
-                >
-                  <div className="h-full rounded-full bg-[#a99fff]" style={{ width: `${progress}%` }} />
+              <p className="mt-1 text-sm text-slate-600">
+                {nextStep?.description ?? (whatsappSaved ? "Number setup saved. Check registration and Meta billing in WhatsApp settings." : "Review your setup checklist.")}
+              </p>
+              {!onboarding.completed && (
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium">
+                  {onboarding.totalSteps > 0 && (
+                    <span className="text-[#5147c3]">{onboarding.completedSteps} of {onboarding.totalSteps} steps complete</span>
+                  )}
+                  {typeof whatsappSaved === "boolean" && (
+                    <span className={whatsappSaved ? "text-emerald-800" : "text-amber-800"}>
+                      {whatsappSaved ? "Number setup saved" : "Number setup pending"}
+                    </span>
+                  )}
                 </div>
-              )}
-              {whatsappStep && (
-                <p className="mt-3 flex items-center gap-2 text-xs text-[#dedcf0]">
-                  <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${whatsappStep.done ? "bg-emerald-300" : "bg-amber-300"}`} />
-                  {whatsappStep.done ? "Number setup saved" : "WhatsApp number pending"}
-                </p>
               )}
             </>
           ) : (
-            <p role="status" className="text-sm text-[#dedcf0]">
+            <p role="status" className="mt-1 text-sm text-slate-600">
               {loading ? "Checking setup progress…" : "Setup progress unavailable."}
             </p>
           )}
         </div>
       </div>
-      {onboarding && !onboarding.completed && (
-        <ol className="grid gap-2 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
-          {onboarding.steps.map((step, index) => (
-            <li key={step.key} className="min-w-0">
-              <a
-                href={step.ctaHref}
-                className={`flex h-full items-center gap-3 rounded-xl border px-3 py-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6] ${
-                  step.done
-                    ? "border-emerald-100 bg-emerald-50/70 text-emerald-900 hover:border-emerald-300"
-                    : step.key === nextStep?.key
-                      ? "border-[#ccc6ff] bg-[#f3f1ff] text-[#342a8c] hover:border-[#8a7be8]"
-                      : "border-slate-200 bg-white text-slate-700 hover:border-[#c9c2f8]"
-                }`}
-              >
-                <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${step.done ? "bg-emerald-700 text-white" : "bg-[#eeedff] text-[#5147c3]"}`}>
-                  {step.done ? "✓" : index + 1}
-                </span>
-                <span className="min-w-0">
-                  <span className="block">{step.title}</span>
-                  <span className="mt-0.5 block font-medium text-slate-600">
-                    {step.done ? "Done" : step.key === nextStep?.key ? "Up next" : "To do"}
-                  </span>
-                </span>
-              </a>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
-
-function MarketplaceSummaryCard({
-  marketplace,
-}: {
-  marketplace: CustomerProductAccessResponse | null;
-}) {
-  const products = marketplace?.products.filter((product) => product.key !== "wallet") ?? [];
-  const enabledProducts = products.filter((product) => product.enabled);
-  const disabledProducts = products.filter((product) => !product.enabled);
-  const paidAddOns = enabledProducts.flatMap((product) =>
-    (product.addOns ?? [])
-      .filter((addOn) => addOn.key !== "extra_ai_credits")
-      .map((addOn) => ({ ...addOn, productName: product.name })),
-  );
-  const categoryCounts = enabledProducts.reduce<Record<string, number>>(
-    (acc, product) => {
-      acc[product.category] = (acc[product.category] ?? 0) + 1;
-      return acc;
-    },
-    {},
-  );
-
-  return (
-    <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            Product marketplace
-          </div>
-          <h2 className="mt-1 text-lg font-semibold text-slate-950">
-            Enabled modules and add-ons
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Your navigation is filtered from this product access list.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
-            {enabledProducts.length} enabled
-            {disabledProducts.length > 0
-              ? ` · ${disabledProducts.length} disabled`
-              : ""}
-          </div>
-          <a
-            href="/dashboard/products"
-            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-          >
-            View all products
-          </a>
-        </div>
-      </div>
-
-      {marketplace ? (
-        <>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {enabledProducts.slice(0, 8).map((product) => (
-              <a
-                key={product.key}
-                href={product.routeHref ?? "/dashboard"}
-                className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-3 transition hover:border-emerald-200 hover:bg-emerald-50"
-              >
-                <div className="truncate text-sm font-semibold text-slate-950">
-                  {product.name}
-                </div>
-                <div className="mt-1 text-xs text-slate-500">
-                  {product.category}
-                </div>
-              </a>
-            ))}
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-2">
-            {Object.entries(categoryCounts).map(([category, count]) => (
-              <span
-                key={category}
-                className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600"
-              >
-                {category}: {count}
-              </span>
-            ))}
-          </div>
-
-          {paidAddOns.length > 0 && (
-            <div className="mt-5 rounded-lg border border-slate-100 bg-slate-50 p-3">
-              <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                Available add-ons
-              </div>
-              <div className="mt-2 grid gap-2 md:grid-cols-2">
-                {paidAddOns.slice(0, 4).map((addOn) => (
-                  <div
-                    key={`${addOn.productName}:${addOn.key}`}
-                    className="rounded-lg bg-white px-3 py-2 text-sm shadow-sm"
-                  >
-                    <div className="font-semibold text-slate-950">
-                      {addOn.name}
-                    </div>
-                    <div className="mt-1 text-xs text-slate-500">
-                      {addOn.productName} ·{" "}
-                      {formatCurrencyFromPaisa(addOn.priceInPaisa)}/
-                      {addOn.billingCycle}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="mt-4 rounded-lg border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
-          Product access is loading or unavailable.
-        </div>
-      )}
+      <a
+        href={onboarding?.completed ? "/whatsapp-settings" : "/onboarding"}
+        className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-800 hover:border-[#c6c2ef] hover:text-[#5147c3]"
+      >
+        {onboarding?.completed ? "WhatsApp settings" : "View checklist"}
+      </a>
     </section>
   );
 }

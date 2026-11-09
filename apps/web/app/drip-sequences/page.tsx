@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CreateDripModal } from "./CreateDripModal";
+import { CreateDripModal, EnrollDripModal } from "./CreateDripModal";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -103,9 +103,12 @@ export default function DripSequencesPage() {
   const router = useRouter();
   const [sequences, setSequences] = useState<DripSequence[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [enrolling, setEnrolling] = useState<DripSequence | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [enrollmentsById, setEnrollmentsById] = useState<
@@ -165,6 +168,9 @@ export default function DripSequencesPage() {
   }
 
   async function patchStatus(id: string, status: Status) {
+    if (updatingId) return;
+    setUpdatingId(id);
+    setErr(null);
     try {
       await api.patch(`/api/v1/drip-sequences/${id}`, { status });
       await refresh();
@@ -174,6 +180,8 @@ export default function DripSequencesPage() {
           ? e.message
           : "Failed to update sequence status.",
       );
+    } finally {
+      setUpdatingId(null);
     }
   }
 
@@ -216,49 +224,52 @@ export default function DripSequencesPage() {
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Drip Campaign
+            Drip sequences
           </h1>
-          <nav className="mt-1 text-xs text-slate-400">
-            WhatsApp <span className="px-1">•</span>
-            <span className="text-slate-600">Drip Campaign</span>
-          </nav>
+          <p className="mt-1 max-w-xl text-sm text-slate-600">Send a series of approved WhatsApp templates, with a delay between messages, after each contact enrolls.</p>
+          <Link href="/dashboard/campaigns" className="mt-2 inline-block text-sm font-semibold text-[#5c52d6] hover:underline">View one-time broadcasts in Campaigns</Link>
         </div>
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+          className="rounded-xl bg-[#5c52d6] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#4e45c4]"
         >
-          + Create Campaign
+          Create sequence
         </button>
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="mb-4 flex flex-wrap justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {err}
+          <button type="button" onClick={() => void refresh()} className="font-semibold underline">Refresh sequences</button>
         </div>
       )}
+
+      {notice && <p role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
       <div className="mb-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
         <span className="text-slate-400">🔍</span>
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search campaigns..."
+          aria-label="Search drip sequences"
+          placeholder="Search sequences…"
           className="w-full text-sm focus:outline-none"
         />
       </div>
 
       <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
         <div className="grid grid-cols-[2fr,1fr,1fr,1fr,1fr] gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3 text-[11px] font-medium uppercase tracking-wide text-slate-400">
-          <span>Campaign Name</span>
-          <span className="text-center">Number Of Messages</span>
-          <span className="text-center">Times Initiated</span>
+          <span>Sequence</span>
+          <span className="text-center">Steps</span>
+          <span className="text-center">Enrollments</span>
           <span className="text-center">Status</span>
           <span className="text-center">Actions</span>
         </div>
-        {visible.length === 0 && !busy && (
-          <div className="px-4 py-10 text-center text-sm text-slate-500">
-            No drip campaigns yet. Click <strong>Create Campaign</strong> to build one.
+        {busy && <p role="status" className="p-6 text-center text-sm text-slate-600">Loading drip sequences…</p>}
+        {visible.length === 0 && !busy && !err && (
+          <div className="px-4 py-10 text-center text-sm text-slate-600">
+            {q ? "No sequences match your search." : "No drip sequences yet. Create a draft and add approved templates for each step."}
           </div>
         )}
         {visible.length > 0 && (
@@ -269,13 +280,15 @@ export default function DripSequencesPage() {
               return (
                 <article key={seq.id} className="px-4 py-3">
                   <div className="grid grid-cols-[2fr,1fr,1fr,1fr,1fr] items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => toggleExpand(seq.id)}
-                      className="truncate text-left font-semibold text-blue-600 hover:underline"
-                    >
-                      {seq.name}
-                    </button>
+                    <div className="min-w-0">
+                      <button type="button" aria-expanded={expanded} onClick={() => toggleExpand(seq.id)}
+                        className="block max-w-full truncate text-left font-semibold text-[#5c52d6] hover:underline">
+                        {seq.name}
+                      </button>
+                      <p className="mt-1 break-words text-xs text-slate-600">
+                        {seq.trigger === "TAG_ADDED" ? `Tag added: ${seq.triggerTag}` : seq.trigger === "CONTACT_CREATED" ? "Contact created" : "Manual enrollment"}
+                      </p>
+                    </div>
                     <div className="text-center">
                       <span className="inline-block min-w-[3rem] rounded-md bg-blue-50 px-3 py-1.5 text-center tabular-nums text-blue-700">
                         {seq.steps.length}
@@ -292,35 +305,24 @@ export default function DripSequencesPage() {
                         onClick={() =>
                           void patchStatus(seq.id, seq.status === "ACTIVE" ? "PAUSED" : "ACTIVE")
                         }
-                        disabled={seq.status === "ARCHIVED"}
-                        aria-label="Toggle status"
-                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition ${
-                          seq.status === "ACTIVE" ? "bg-emerald-500" : "bg-slate-300"
-                        } disabled:opacity-40`}
+                        disabled={updatingId !== null || seq.status === "ARCHIVED" || (seq.status !== "ACTIVE" && seq.steps.length === 0)}
+                        title={seq.steps.length === 0 ? "Add a message step before activating" : undefined}
+                        className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                       >
-                        <span
-                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
-                            seq.status === "ACTIVE" ? "translate-x-4" : "translate-x-0.5"
-                          }`}
-                        />
+                        {updatingId === seq.id ? "Saving…" : seq.status === "ACTIVE" ? "Pause" : seq.status === "PAUSED" ? "Resume" : "Activate"}
                       </button>
                     </div>
-                    <div className="flex items-center justify-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
                       <Link
                         href={`/drip-sequences/${seq.id}/edit`}
-                        title="Edit steps"
-                        className="grid h-7 w-7 place-items-center rounded-md bg-amber-50 text-amber-600 hover:bg-amber-100"
+                        className="rounded-md px-2 py-1 text-xs font-semibold text-[#5c52d6] hover:bg-[#eeecff]"
                       >
-                        ✎
+                        Edit steps
                       </Link>
-                      {seq.status !== "ACTIVE" && seq.status !== "ARCHIVED" && (
-                        <button
-                          type="button"
-                          onClick={() => void patchStatus(seq.id, "ACTIVE")}
-                          title="Activate"
-                          className="grid h-7 w-7 place-items-center rounded-md bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
-                        >
-                          ▶
+                      {seq.status === "ACTIVE" && seq.trigger === "MANUAL" && seq.steps.length > 0 && (
+                        <button type="button" onClick={() => setEnrolling(seq)}
+                          className="rounded-md px-2 py-1 text-xs font-semibold text-[#5c52d6] hover:bg-[#eeecff]">
+                          Enroll contacts
                         </button>
                       )}
                       <button
@@ -465,6 +467,17 @@ export default function DripSequencesPage() {
           </div>
         )}
       </section>
+
+      {enrolling && (
+        <EnrollDripModal sequenceId={enrolling.id} name={enrolling.name} onClose={() => setEnrolling(null)}
+          onEnrolled={({ requested, enrolled }) => {
+            setNotice(`Enrollment processed for ${enrolled.toLocaleString()} of ${requested.toLocaleString()} submitted numbers.`);
+            void loadEnrollments(enrolling.id);
+            setEnrolling(null);
+            void refresh();
+          }}
+        />
+      )}
 
       {showCreate && (
         <CreateDripModal

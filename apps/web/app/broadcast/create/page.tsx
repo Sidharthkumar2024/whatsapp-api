@@ -1,16 +1,6 @@
 "use client";
 
-// Create Broadcast — 5-step wizard (modeled on the reference design):
-//   1. Broadcast Name
-//   2. Recipients (upload / paste numbers)
-//   3. Message Template (pick an approved template)
-//   4. Advanced config (allow duplicates, labels)
-//   5. Send / Schedule
-//
-// A broadcast is a Campaign of type BROADCAST: this posts the cleaned audience
-// (raw numbers) to POST /api/v1/campaigns, then optionally /:id/send.
-
-import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -46,33 +36,34 @@ const BTN_ICON: Record<string, string> = {
   OTP: "🔑 ",
 };
 
-const STEPS = [
-  { key: "name", label: "Broadcast Name" },
-  { key: "recipients", label: "Recipients Numbers" },
-  { key: "template", label: "Message Template" },
-  { key: "advanced", label: "Advanced Settings" },
-  { key: "send", label: "Send / Schedule Broadcast" },
-] as const;
+const STEPS = ["Details", "Audience", "Message", "Review"] as const;
+const CAMPAIGNS_PATH = "/dashboard/campaigns";
+const MAX_RECIPIENTS = 100_000;
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
-/** Parse a CSV/pasted blob into normalized recipient numbers (client preview). */
-function parseNumbers(blob: string, allowDuplicates: boolean): string[] {
-  const tokens = blob
-    .split(/[\r\n,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const t of tokens) {
-    const hasPlus = t.startsWith("+");
-    const digits = t.replace(/\D/g, "");
-    if (digits.length < 7 || digits.length > 15) continue;
-    if (!allowDuplicates) {
-      if (seen.has(digits)) continue;
-      seen.add(digits);
+interface ContactGroup {
+  id: string;
+  name: string;
+  memberCount: number;
+}
+
+function parseNumbers(blob: string) {
+  const unique = new Map<string, string>();
+  let invalid = 0;
+  let duplicates = 0;
+  for (const token of blob.split(/[\r\n,;]+/)) {
+    const value = token.trim().replace(/^"|"$/g, "");
+    if (!value || /^(phone(?: number)?|mobile(?: number)?|whatsapp(?: number)?|number)$/i.test(value)) continue;
+    const digits = value.replace(/\D/g, "");
+    if (!/^\+?[\d\s().-]+$/.test(value) || digits.length < 7 || digits.length > 15) {
+      invalid += 1;
+    } else if (unique.has(digits)) {
+      duplicates += 1;
+    } else {
+      unique.set(digits, value.startsWith("+") ? `+${digits}` : digits);
     }
-    out.push(hasPlus ? `+${digits}` : digits);
   }
-  return out;
+  return { numbers: [...unique.values()], invalid, duplicates };
 }
 
 function parseLocalScheduleTime(value: string): Date | null {
@@ -83,22 +74,18 @@ function parseLocalScheduleTime(value: string): Date | null {
   return wallClock.toISOString().slice(0, 16) === value ? date : null;
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 function templateVariables(template: TemplateLite | null): number[] {
   return [...new Set(Array.from((template?.bodyText ?? "").matchAll(/\{\{\s*(\d+)\s*\}\}/g), (match) => Number(match[1])))].sort((a, b) => a - b);
 }
 
-function renderBody(text: string, values: string[]): string {
-  return escapeHtml(text)
-    .replace(
-      /\{\{\s*(\d+)\s*\}\}/g,
-      (_, variable: string) => values[Number(variable) - 1]?.trim()
-        ? escapeHtml(values[Number(variable) - 1])
-        : `<span class="rounded bg-amber-100 px-1 text-amber-800">{{${variable}}}</span>`,
-    )
-    .replace(/\n/g, "<br/>");
+function MessagePreviewBody({ body, values }: { body: string; values: string[] }) {
+  return <div className="whitespace-pre-wrap break-words">
+    {body.split(/(\{\{\s*\d+\s*\}\})/).map((part, index) => {
+      const variable = part.match(/^\{\{\s*(\d+)\s*\}\}$/);
+      if (!variable) return part;
+      return values[Number(variable[1]) - 1]?.trim() || <mark key={index} className="rounded bg-amber-100 px-1 text-amber-800">{part}</mark>;
+    })}
+  </div>;
 }
 
 function TemplateVariableFields({ variables, values, onChange }: { variables: number[]; values: string[]; onChange: (values: string[]) => void }) {
@@ -117,7 +104,7 @@ function TemplateVariableFields({ variables, values, onChange }: { variables: nu
               next[number - 1] = event.target.value;
               onChange(next);
             }}
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            className="nx-input mt-1 min-h-11"
           />
         </label>
       ))}
@@ -136,8 +123,12 @@ export default function CreateBroadcastPage() {
   const [name, setName] = useState("");
   const [rawNumbers, setRawNumbers] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
-  const [allowDuplicates, setAllowDuplicates] = useState<"Yes" | "No">("No");
-  const [labels, setLabels] = useState("");
+  const [audienceMode, setAudienceMode] = useState<"group" | "numbers">("group");
+  const [groups, setGroups] = useState<ContactGroup[]>([]);
+  const [groupId, setGroupId] = useState("");
+  const [groupState, setGroupState] = useState<"loading" | "ready" | "error">("loading");
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileLoading, setFileLoading] = useState(false);
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
   const [templateId, setTemplateId] = useState("");
   const [valuesA, setValuesA] = useState<string[]>([]);
@@ -146,28 +137,55 @@ export default function CreateBroadcastPage() {
   const [valuesB, setValuesB] = useState<string[]>([]);
   const [allocationA, setAllocationA] = useState(50);
   const [previewVariant, setPreviewVariant] = useState<"A" | "B">("A");
-  const [picking, setPicking] = useState(false);
-  const [sendMode, setSendMode] = useState<"now" | "schedule">("now");
+  const [templateState, setTemplateState] = useState<"loading" | "ready" | "error">("loading");
+  const [sendMode, setSendMode] = useState<"now" | "schedule" | "draft">("draft");
+  const [confirmed, setConfirmed] = useState(false);
   const [scheduleAt, setScheduleAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!user) return;
-    void (async () => {
-      try {
-        const rows = await api.get<TemplateLite[]>("/api/v1/templates");
-        setTemplates(rows.filter((t) => t.status === "APPROVED"));
-      } catch {
-        setTemplates([]);
-      }
-    })();
-  }, [user]);
+  const [savedDraft, setSavedDraft] = useState(false);
+  const submission = useRef(false);
+  const activeHeading = useRef<HTMLHeadingElement>(null);
+  const userId = user?.id;
 
-  const numbers = useMemo(
-    () => parseNumbers(rawNumbers, allowDuplicates === "Yes"),
-    [rawNumbers, allowDuplicates],
-  );
+  const loadTemplates = useCallback(async (signal?: AbortSignal) => {
+    setTemplateState("loading");
+    try {
+      const rows = await api.get<TemplateLite[]>("/api/v1/templates", { signal });
+      if (!signal?.aborted) {
+        setTemplates(rows.filter((template) => template.status === "APPROVED"));
+        setTemplateState("ready");
+      }
+    } catch {
+      if (!signal?.aborted) setTemplateState("error");
+    }
+  }, []);
+
+  const loadGroups = useCallback(async (signal?: AbortSignal) => {
+    setGroupState("loading");
+    try {
+      const rows = await api.get<ContactGroup[]>("/api/v1/contact-groups", { signal });
+      if (!signal?.aborted) {
+        setGroups(rows);
+        setGroupState("ready");
+      }
+    } catch {
+      if (!signal?.aborted) setGroupState("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    const controller = new AbortController();
+    void loadTemplates(controller.signal);
+    void loadGroups(controller.signal);
+    return () => controller.abort();
+  }, [loadGroups, loadTemplates, userId]);
+
+  const { numbers, invalid, duplicates } = useMemo(() => parseNumbers(rawNumbers), [rawNumbers]);
+  const selectedGroup = groups.find((group) => group.id === groupId);
+  const audienceSize = audienceMode === "numbers" ? numbers.length : (selectedGroup?.memberCount ?? 0);
   const selectedTemplate = useMemo(
     () => templates.find((t) => t.id === templateId) ?? null,
     [templates, templateId],
@@ -185,62 +203,72 @@ export default function CreateBroadcastPage() {
   const scheduleDate = parseLocalScheduleTime(scheduleAt);
   const scheduleValid = scheduleDate !== null && scheduleDate.getTime() > Date.now();
 
-  function onFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  async function onFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setRawNumbers(String(reader.result ?? ""));
+    setFileError(null);
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setFileError("Choose a one-column CSV under 4 MB.");
+      return;
+    }
+    setFileLoading(true);
+    try {
+      const contents = await file.text();
+      if (contents.split(/\r?\n/).some((line) => line.includes(",") || line.includes(";"))) {
+        setFileError("Upload a CSV with one phone-number column. For multiple columns, copy the phone numbers and paste them below.");
+        return;
+      }
+      setRawNumbers(contents);
       setFileName(file.name);
-    };
-    reader.readAsText(file);
+    } catch {
+      setFileError("The file could not be read. Try again or paste the numbers.");
+    } finally {
+      setFileLoading(false);
+    }
   }
 
+  const audienceValid = audienceMode === "numbers"
+    ? !fileLoading && numbers.length > 0 && numbers.length <= MAX_RECIPIENTS
+    : groupState === "ready" && audienceSize > 0;
   const stepValid = [
-    name.trim().length > 0,
-    numbers.length > 0,
-    Boolean(selectedTemplate) && valuesAComplete,
-    !abEnabled ||
-      (numbers.length >= 2 &&
-        Boolean(selectedTemplateB) && valuesBComplete &&
-        templateBId !== templateId),
-    sendMode === "now" || scheduleValid,
+    name.trim().length > 0 && (sendMode !== "schedule" || scheduleValid),
+    audienceValid,
+    templateState === "ready" && Boolean(selectedTemplate) && valuesAComplete &&
+      (!abEnabled || (audienceSize >= 2 && Boolean(selectedTemplateB) && valuesBComplete && templateBId !== templateId)),
+    sendMode === "draft" || confirmed,
   ];
   const canContinue = stepValid[step];
 
-  async function submit() {
+  function goToStep(next: number) {
+    setConfirmed(false);
     setErr(null);
-    if (!name.trim()) return setErr("Broadcast name is required.");
-    if (numbers.length === 0)
-      return setErr("Upload at least one valid recipient number.");
-    if (!selectedTemplate || !valuesAComplete) return setErr("Choose an approved template and fill in each message value.");
-    if (abEnabled && numbers.length < 2)
-      return setErr("An A/B test needs at least two valid recipients.");
-    if (abEnabled && (!selectedTemplateB || templateBId === templateId || !valuesBComplete))
-      return setErr("Choose a different approved template and fill in each message value for Variant B.");
+    setStep(next);
+    requestAnimationFrame(() => activeHeading.current?.focus());
+  }
+
+  async function submit() {
+    if (submission.current || savedDraft) return;
     let scheduledFor: string | undefined;
     if (sendMode === "schedule") {
       if (!scheduleDate || scheduleDate.getTime() <= Date.now()) {
-        return setErr("Choose a valid date and time in the future.");
+        goToStep(0);
+        setErr("Choose a valid date and time in the future.");
+        return;
       }
       scheduledFor = scheduleDate.toISOString();
     }
 
+    if (!stepValid.every(Boolean)) return;
+    submission.current = true;
     setBusy(true);
+    setErr(null);
+    let draftCreated = false;
     try {
-      const audience = {
-        numbers,
-        allowDuplicates: allowDuplicates === "Yes",
-        labels: labels
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-      };
+      const audience = audienceMode === "group" ? { groupIds: [groupId] } : { numbers };
+      let dispatchPath: string;
       if (abEnabled) {
-        const experiment = await api.post<{
-          groupId: string;
-          variants: Array<{ id: string }>;
-        }>("/api/v1/campaigns/experiments", {
+        const experiment = await api.post<{ variants: Array<{ id: string }> }>("/api/v1/campaigns/experiments", {
           name: name.trim(),
           templateAId: templateId,
           templateBId,
@@ -250,12 +278,10 @@ export default function CreateBroadcastPage() {
           audience,
           scheduledFor,
         });
-        if (sendMode === "now" && experiment.variants[0]) {
-          await api.post(
-            `/api/v1/campaigns/${experiment.variants[0].id}/experiment/send`,
-            {},
-          );
-        }
+        draftCreated = true;
+        const variant = experiment.variants[0];
+        if (!variant) throw new Error("The experiment was saved, but no variant was returned.");
+        dispatchPath = `/api/v1/campaigns/${variant.id}/experiment/send`;
       } else {
         const created = await api.post<{ id: string }>("/api/v1/campaigns", {
           name: name.trim(),
@@ -264,16 +290,17 @@ export default function CreateBroadcastPage() {
           audience: { ...audience, bodyParams: variablesA.map((number) => valuesA[number - 1].trim()) },
           scheduledFor,
         });
-        if (sendMode === "now") {
-          await api.post(`/api/v1/campaigns/${created.id}/send`, {});
-        }
+        draftCreated = true;
+        dispatchPath = `/api/v1/campaigns/${created.id}/send`;
       }
-      router.push("/campaigns");
-    } catch (e) {
-      setErr(
-        e instanceof ApiClientError ? e.message : "Failed to create broadcast.",
-      );
+      if (sendMode === "now") await api.post(dispatchPath, {});
+      router.push(CAMPAIGNS_PATH);
+    } catch (error) {
+      setSavedDraft(draftCreated);
+      setErr(error instanceof ApiClientError ? error.message : "The broadcast could not be submitted.");
+    } finally {
       setBusy(false);
+      submission.current = false;
     }
   }
 
@@ -284,197 +311,163 @@ export default function CreateBroadcastPage() {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6">
-        <nav className="mb-1 text-xs text-slate-400">
-          <Link href="/campaigns" className="hover:text-slate-600">
-            WhatsApp
-          </Link>{" "}
-          / <span className="text-slate-600">Create Broadcast</span>
-        </nav>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          WhatsApp Create Broadcast
-        </h1>
+        <Link href={CAMPAIGNS_PATH} className="text-sm font-semibold text-[#5c52d6] hover:underline">Back to campaigns</Link>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight">Create broadcast</h1>
+        <p className="mt-1 text-sm text-slate-600">Send an approved WhatsApp template to a selected audience.</p>
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {err}
+        <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          {savedDraft && <p className="mb-1 font-semibold">The draft is saved. Check Campaigns before sending again.</p>}
+          <p>{err}</p>
+          {savedDraft && <Link href={CAMPAIGNS_PATH} className="mt-2 inline-block font-semibold underline">Open campaigns</Link>}
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[220px,1fr,300px]">
-        {/* Stepper */}
-        <ol className="space-y-1">
-          {STEPS.map((s, i) => {
-            const done = i < step && stepValid[i];
-            const active = i === step;
-            return (
-              <li key={s.key}>
-                <button
-                  type="button"
-                  onClick={() => i <= step && setStep(i)}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left"
-                >
-                  <span
-                    className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-semibold ${
-                      done
-                        ? "bg-emerald-500 text-white"
-                        : active
-                          ? "bg-blue-500 text-white"
-                          : "bg-slate-200 text-slate-500"
-                    }`}
-                  >
-                    {done ? "✓" : i + 1}
-                  </span>
-                  <span
-                    className={`text-xs ${active ? "font-semibold text-slate-800" : "text-slate-500"}`}
-                  >
-                    {s.label}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+      <ol aria-label="Broadcast steps" className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {STEPS.map((label, index) => (
+          <li key={label}>
+            <button type="button" disabled={index > step || busy || savedDraft}
+              aria-current={index === step ? "step" : undefined}
+              onClick={() => goToStep(index)}
+              className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold ${index === step ? "border-[#bdb8f2] bg-[#eeecff] text-[#4236a5]" : "border-slate-200 bg-white text-slate-600"} disabled:cursor-default`}>
+              <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white text-xs text-[#5c52d6]">{index < step && stepValid[index] ? "✓" : index + 1}</span>
+              {label}
+            </button>
+          </li>
+        ))}
+      </ol>
 
-        {/* Step body */}
-        <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-          {step === 0 && (
-            <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">
-                Broadcast Name
-              </h2>
-              <input
-                value={name}
-                maxLength={120}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Broadcast Name"
-                className="mt-4 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
-          )}
-
-          {step === 1 && (
-            <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">
-                Upload Your Recipient Numbers
-              </h2>
-              <label className="mt-4 block cursor-pointer rounded-md border border-dashed border-emerald-400 bg-emerald-50 px-3 py-3 text-sm font-medium text-emerald-700 hover:bg-emerald-100">
-                ⬆ Upload CSV
-                <input
-                  type="file"
-                  accept=".csv,text/csv,text/plain"
-                  onChange={onFile}
-                  className="hidden"
-                />
-              </label>
-              {fileName && (
-                <p className="mt-1 text-[11px] text-slate-400">{fileName}</p>
-              )}
-              <div className="mt-3 text-left">
-                <span className="text-[11px] font-medium text-slate-500">
-                  Or paste numbers (one per line)
-                </span>
-                <textarea
-                  rows={4}
-                  value={rawNumbers}
-                  onChange={(e) => {
-                    setRawNumbers(e.target.value);
-                    setFileName(null);
-                  }}
-                  placeholder={"+919812345678\n15551234567"}
-                  className="mt-1 w-full rounded-md border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <p className="mt-2 text-xs font-medium text-slate-600">
-                {numbers.length.toLocaleString()} valid recipient
-                {numbers.length === 1 ? "" : "s"}
-              </p>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">
-                Choose Your Message Template
-              </h2>
-              {!picking && !selectedTemplate && (
-                <button
-                  type="button"
-                  onClick={() => setPicking(true)}
-                  className="mt-4 rounded-md border border-violet-300 bg-violet-50 px-4 py-2 text-sm font-medium text-violet-800 hover:bg-violet-100"
-                >
-                  ⊹ Choose Message Template
-                </button>
-              )}
-              {(picking || selectedTemplate) && (
-                <div className="mt-4 text-left">
-                  <select
-                    value={templateId}
-                    onChange={(e) => {
-                      setTemplateId(e.target.value);
-                      setValuesA([]);
-                      setTemplateBId((current) =>
-                        current === e.target.value ? "" : current,
-                      );
-                      setPicking(false);
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <section aria-labelledby="broadcast-step" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <h2 ref={activeHeading} id="broadcast-step" tabIndex={-1} className="text-lg font-semibold text-slate-900">{STEPS[step]}</h2>
+          <fieldset disabled={busy || savedDraft} className="mt-4 min-w-0 space-y-4">
+            {step === 0 && (
+              <>
+                <label className="block text-sm font-semibold text-slate-700">
+                  Broadcast name
+                  <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} className="nx-input mt-1 min-h-11" placeholder="e.g. December appointment offer" />
+                </label>
+                <p className="text-xs text-slate-600">This name is only visible to your team.</p>
+                <fieldset className="space-y-2 rounded-xl border border-slate-200 px-3 pb-3">
+                  <legend className="px-1 text-sm font-semibold text-slate-700">When should it go out?</legend>
+                  {([["draft", "Save as draft"], ["now", "Send now"], ["schedule", "Schedule"]] as const).map(([value, label]) => (
+                    <label key={value} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-sm text-slate-700 hover:bg-slate-50">
+                      <input type="radio" name="broadcast-timing" checked={sendMode === value} onChange={() => setSendMode(value)} className="accent-[#5c52d6]" />
+                      {label}
+                    </label>
+                  ))}
+              {sendMode === "schedule" && (
+                <div className="mt-3">
+                  <label className="block text-sm font-medium text-slate-700" htmlFor="broadcast-schedule">
+                    Date and time
+                  </label>
+                  <input
+                    id="broadcast-schedule"
+                    type="datetime-local"
+                    value={scheduleAt}
+                    aria-describedby="broadcast-schedule-hint"
+                    aria-invalid={Boolean(scheduleAt) && !scheduleValid}
+                    onChange={(event) => {
+                      setScheduleAt(event.target.value);
+                      setErr(null);
                     }}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="">Select an approved template…</option>
-                    {templates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.language}) · {t.category}
-                      </option>
-                    ))}
-                  </select>
-                  <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} />
-                  {templates.length === 0 && (
-                    <p className="mt-2 text-[11px] text-amber-700">
-                      No approved templates yet.{" "}
-                      <Link href="/templates/create" className="underline">
-                        Create one
-                      </Link>{" "}
-                      and get it approved first.
+                    className="nx-input mt-1 min-h-11"
+                  />
+                  <p id="broadcast-schedule-hint" className="mt-2 text-xs text-slate-600">
+                    Times use your browser time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                  </p>
+                  {scheduleValid && scheduleDate && (
+                    <p className="mt-1 text-xs font-medium text-slate-700">
+                      Scheduled for {scheduleDate.toLocaleString(undefined, {
+                        month: "short", day: "numeric", year: "numeric",
+                        hour: "numeric", minute: "2-digit", timeZoneName: "shortOffset",
+                      })}.
                     </p>
+                  )}
+                  {scheduleAt && !scheduleValid && (
+                    <p className="mt-1 text-xs text-rose-700">Choose a valid date and time in the future.</p>
                   )}
                 </div>
               )}
-            </div>
-          )}
+                </fieldset>
+              </>
+            )}
 
-          {step === 3 && (
-            <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">
-                Advanced Config
-              </h2>
-              <div className="mt-4 space-y-3 text-left">
-                <label className="block text-xs font-medium text-slate-600">
-                  Labels (comma-separated)
-                  <input
-                    value={labels}
-                    onChange={(e) => setLabels(e.target.value)}
-                    placeholder="promo, q2-sale"
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs font-medium text-slate-600">
-                  Allow Duplicates
-                  <select
-                    value={allowDuplicates}
-                    onChange={(e) =>
-                      setAllowDuplicates(e.target.value as "Yes" | "No")
-                    }
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="No">No</option>
-                    <option value="Yes">Yes</option>
-                  </select>
-                </label>
-                <p className="text-[11px] text-slate-400">
-                  {allowDuplicates === "No"
-                    ? "Duplicate numbers will be collapsed to one message each."
-                    : "Duplicate numbers will each receive the message."}
-                </p>
+            {step === 1 && (
+              <>
+                <p className="text-sm text-slate-600">Choose recipients who agreed to receive WhatsApp messages from your business. Contacts who opted out are skipped.</p>
+                <fieldset className="space-y-2">
+                  <legend className="sr-only">Audience source</legend>
+                  <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                    <input type="radio" name="broadcast-audience" checked={audienceMode === "group"} onChange={() => setAudienceMode("group")} className="accent-[#5c52d6]" />
+                    Saved contact group
+                  </label>
+                  <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                    <input type="radio" name="broadcast-audience" checked={audienceMode === "numbers"} onChange={() => setAudienceMode("numbers")} className="accent-[#5c52d6]" />
+                    Paste numbers or upload CSV
+                  </label>
+                </fieldset>
+                {audienceMode === "group" ? (
+                  <div>
+                    {groupState === "loading" ? <p role="status" className="text-sm text-slate-600">Loading contact groups…</p>
+                      : groupState === "error" ? <p role="alert" className="text-sm text-red-700">Contact groups could not be loaded. <button type="button" onClick={() => void loadGroups()} className="underline">Try again</button></p>
+                      : groups.length ? (
+                        <div>
+                          <label htmlFor="broadcast-contact-group" className="block text-sm font-semibold text-slate-700">Contact group</label>
+                          <select id="broadcast-contact-group" value={groupId} onChange={(event) => setGroupId(event.target.value)} className="nx-input mt-1 min-h-11">
+                            <option value="">Select a group</option>
+                            {groups.map((group) => <option key={group.id} value={group.id} disabled={!group.memberCount}>{group.name} · {group.memberCount.toLocaleString()} contacts</option>)}
+                          </select>
+                        </div>
+                      ) : <p className="text-sm text-slate-600">You have no contact groups yet. <Link href="/contact-groups" className="font-semibold text-[#5c52d6] underline">Manage contact groups</Link></p>}
+                    {selectedGroup && <p className="mt-2 text-xs text-slate-600">This count includes all group members. Eligibility is checked before sending.</p>}
+                  </div>
+                ) : (
+                  <>
+                    <label className="block text-sm font-semibold text-slate-700">
+                      Recipient phone numbers
+                      <textarea rows={5} value={rawNumbers} onChange={(event) => { setRawNumbers(event.target.value); setFileName(null); setFileError(null); }}
+                        aria-describedby="broadcast-numbers-hint" placeholder={"+919812345678\n+15551234567"} className="nx-input mt-1 w-full py-2 font-mono" />
+                    </label>
+                    <p id="broadcast-numbers-hint" className="text-xs text-slate-600">Include the country code. Separate numbers with a new line or comma.</p>
+                    <label className="block text-sm font-semibold text-slate-700">
+                      Upload one-column CSV
+                      <input type="file" accept=".csv,text/csv,text/plain" onChange={(event) => void onFile(event)} disabled={fileLoading}
+                        className="mt-1 block max-w-full text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[#eeecff] file:px-3 file:py-2 file:font-semibold file:text-[#4236a5]" />
+                    </label>
+                    {fileLoading && <p role="status" className="text-sm text-slate-600">Reading file…</p>}
+                    {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
+                    {fileName && <p className="text-xs text-slate-600">Loaded {fileName}</p>}
+                    <p role="status" className="text-sm font-medium text-slate-700">
+                      {numbers.length.toLocaleString()} unique {numbers.length === 1 ? "number" : "numbers"}
+                      {duplicates > 0 && ` · ${duplicates.toLocaleString()} ${duplicates === 1 ? "duplicate" : "duplicates"} removed`}
+                      {invalid > 0 && ` · ${invalid.toLocaleString()} invalid ${invalid === 1 ? "entry" : "entries"} skipped`}
+                    </p>
+                    {numbers.length > MAX_RECIPIENTS && <p role="alert" className="text-sm text-red-700">Use at most 100,000 numbers per broadcast.</p>}
+                  </>
+                )}
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                {templateState === "loading" ? <p role="status" className="text-sm text-slate-600">Loading approved templates…</p>
+                  : templateState === "error" ? <p role="alert" className="text-sm text-red-700">Templates could not be loaded. <button type="button" onClick={() => void loadTemplates()} className="underline">Try again</button></p>
+                  : templates.length ? (
+                    <>
+                      <label className="block text-sm font-semibold text-slate-700">
+                        Approved WhatsApp template
+                        <select value={templateId} onChange={(event) => {
+                          setTemplateId(event.target.value);
+                          setValuesA([]);
+                          if (templateBId === event.target.value) { setTemplateBId(""); setValuesB([]); }
+                        }} className="nx-input mt-1 min-h-11">
+                          <option value="">Select an approved template</option>
+                          {templates.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.language} · {template.category}</option>)}
+                        </select>
+                      </label>
+                      <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} />
                 <div className="rounded-2xl border border-[#dedbea] bg-[#f8f7ff] p-4">
                   <label className="flex cursor-pointer items-start justify-between gap-4">
                     <span>
@@ -507,7 +500,7 @@ export default function CreateBroadcastPage() {
                             setTemplateBId(event.target.value);
                             setValuesB([]);
                           }}
-                          className="nx-input mt-1"
+                          className="nx-input mt-1 min-h-11"
                         >
                           <option value="">
                             Select a different approved template…
@@ -540,7 +533,7 @@ export default function CreateBroadcastPage() {
                           <span>Variant B · {100 - allocationA}%</span>
                         </span>
                       </label>
-                      {numbers.length < 2 ? (
+                      {audienceSize < 2 ? (
                         <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
                           Add at least two recipients to run an experiment.
                         </p>
@@ -548,133 +541,45 @@ export default function CreateBroadcastPage() {
                     </div>
                   ) : null}
                 </div>
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div className="mx-auto max-w-md text-center">
-              <h2 className="text-lg font-semibold text-slate-800">
-                Send Broadcast
-              </h2>
-              <div className="mt-4 flex items-center justify-center gap-6 text-sm">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    checked={sendMode === "now"}
-                    onChange={() => setSendMode("now")}
-                  />
-                  Send now
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    checked={sendMode === "schedule"}
-                    onChange={() => setSendMode("schedule")}
-                  />
-                  Schedule broadcast
-                </label>
-              </div>
-              {sendMode === "schedule" && (
-                <div className="mt-3">
-                  <label className="block text-sm font-medium text-slate-700" htmlFor="broadcast-schedule">
-                    Date and time
-                  </label>
-                  <input
-                    id="broadcast-schedule"
-                    type="datetime-local"
-                    value={scheduleAt}
-                    aria-describedby="broadcast-schedule-hint"
-                    aria-invalid={Boolean(scheduleAt) && !scheduleValid}
-                    onChange={(event) => {
-                      setScheduleAt(event.target.value);
-                      setErr(null);
-                    }}
-                    className="mt-1 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                  <p id="broadcast-schedule-hint" className="mt-2 text-xs text-slate-600">
-                    Times use your browser time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
-                  </p>
-                  {scheduleValid && scheduleDate && (
-                    <p className="mt-1 text-xs font-medium text-slate-700">
-                      Scheduled for {scheduleDate.toLocaleString(undefined, {
-                        month: "short", day: "numeric", year: "numeric",
-                        hour: "numeric", minute: "2-digit", timeZoneName: "shortOffset",
-                      })}.
-                    </p>
-                  )}
-                  {scheduleAt && !scheduleValid && (
-                    <p className="mt-1 text-xs text-rose-700">Choose a valid date and time in the future.</p>
-                  )}
-                </div>
-              )}
-              <div className="mt-5 rounded-md bg-slate-50 p-3 text-left text-xs text-slate-600">
-                <div>
-                  <span className="font-medium">Name:</span> {name || "—"}
-                </div>
-                <div>
-                  <span className="font-medium">Recipients:</span>{" "}
-                  {numbers.length.toLocaleString()}
-                </div>
-                <div>
-                  <span className="font-medium">Template A:</span>{" "}
-                  {selectedTemplate?.name ?? "—"}
-                </div>
-                {abEnabled ? (
-                  <>
-                    <div>
-                      <span className="font-medium">Template B:</span>{" "}
-                      {selectedTemplateB?.name ?? "—"}
-                    </div>
-                    <div>
-                      <span className="font-medium">Split:</span> {allocationA}%
-                      / {100 - allocationA}%
-                    </div>
-                  </>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                onClick={() => void submit()}
-                disabled={busy || !canContinue}
-                className="mt-5 rounded-md bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                {busy
-                  ? sendMode === "now" ? "Sending…" : "Scheduling…"
-                  : sendMode === "now"
-                    ? "Send Broadcast"
-                    : "Schedule Broadcast"}
-              </button>
-            </div>
-          )}
-
-          {/* Prev / Next */}
-          <div className="mt-6 flex items-center justify-center gap-6">
-            <button
-              type="button"
-              onClick={() => setStep((s) => Math.max(0, s - 1))}
-              disabled={step === 0}
-              className="grid h-9 w-9 place-items-center rounded-full border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40"
-              aria-label="Back"
-            >
-              ‹
-            </button>
-            {step < STEPS.length - 1 && (
-              <button
-                type="button"
-                onClick={() => canContinue && setStep((s) => s + 1)}
-                disabled={!canContinue}
-                className="grid h-9 w-9 place-items-center rounded-full border border-blue-400 text-blue-600 hover:bg-blue-50 disabled:opacity-40"
-                aria-label="Next"
-              >
-                ›
-              </button>
+                    </>
+                  ) : <p className="text-sm text-slate-600">An approved template is required. <Link href="/templates/create" className="font-semibold text-[#5c52d6] underline">Create a template</Link> and submit it to Meta for approval.</p>}
+              </>
             )}
+
+            {step === 3 && (
+              <>
+                <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2">
+                  <div><dt className="text-xs font-semibold text-slate-600">Broadcast</dt><dd className="mt-1 break-words text-slate-900">{name.trim()}</dd></div>
+                  <div><dt className="text-xs font-semibold text-slate-600">Audience</dt><dd className="mt-1 break-words text-slate-900">{audienceMode === "group" ? selectedGroup?.name : `${audienceSize.toLocaleString()} unique numbers`}</dd></div>
+                  <div><dt className="text-xs font-semibold text-slate-600">Template{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplate?.name}</dd></div>
+                  <div><dt className="text-xs font-semibold text-slate-600">Timing</dt><dd className="mt-1 text-slate-900">{sendMode === "schedule" ? scheduleDate?.toLocaleString() : sendMode === "now" ? "Queue immediately" : "Save without sending"}</dd></div>
+                  {abEnabled && <div><dt className="text-xs font-semibold text-slate-600">Template B and split</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplateB?.name} · {allocationA}% A / {100 - allocationA}% B</dd></div>}
+                </dl>
+                {sendMode !== "draft" && (
+                  <label className="flex items-start gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
+                    <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 accent-[#5c52d6]" />
+                    I reviewed the audience, message, and timing and confirm that these recipients agreed to receive WhatsApp messages.
+                  </label>
+                )}
+                {sendMode !== "draft" && <p className="text-xs text-slate-600">Queueing or scheduling a broadcast does not confirm delivery. Check Campaigns for the results.</p>}
+              </>
+            )}
+          </fieldset>
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+            {step > 0 ? <button type="button" disabled={busy || savedDraft} onClick={() => goToStep(step - 1)} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Back</button>
+              : <Link href={CAMPAIGNS_PATH} className="text-sm font-semibold text-slate-600 hover:underline">Cancel</Link>}
+            <button type="button" disabled={!canContinue || busy || savedDraft} onClick={() => step < STEPS.length - 1 ? goToStep(step + 1) : void submit()}
+              className="rounded-xl bg-[#5c52d6] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4e45c4] disabled:cursor-not-allowed disabled:opacity-50">
+              {step < STEPS.length - 1 ? `Continue to ${STEPS[step + 1].toLowerCase()}`
+                : busy ? "Submitting…"
+                  : sendMode === "now" ? "Queue broadcast" : sendMode === "schedule" ? "Schedule broadcast" : "Save draft"}
+            </button>
           </div>
         </section>
 
         {/* Phone preview */}
-        <aside className="lg:sticky lg:top-4 lg:self-start">
+        <aside aria-label="Message preview" className="xl:sticky xl:top-4 xl:self-start">
           <div className="rounded-xl border border-slate-200 bg-slate-100 p-4 shadow-sm">
             <div className="mb-2 text-center text-[10px] font-medium uppercase tracking-wide text-slate-400">
               {abEnabled ? (
@@ -684,6 +589,7 @@ export default function CreateBroadcastPage() {
                       key={variant}
                       type="button"
                       onClick={() => setPreviewVariant(variant)}
+                      aria-pressed={previewVariant === variant}
                       className={`rounded-md px-3 py-1 text-[10px] font-bold ${
                         previewVariant === variant
                           ? "bg-[#5c52d6] text-white"
@@ -719,19 +625,12 @@ export default function CreateBroadcastPage() {
                               : "📄  Document"}
                         </div>
                       )}
-                    <div
-                      dangerouslySetInnerHTML={{
-                        __html: renderBody(previewTemplate.bodyText, previewVariant === "B" && abEnabled ? valuesB : valuesA),
-                      }}
-                    />
+                    <MessagePreviewBody body={previewTemplate.bodyText} values={previewVariant === "B" && abEnabled ? valuesB : valuesA} />
                     {previewTemplate.footerText && (
                       <div className="mt-1 text-[11px] text-slate-400">
                         {previewTemplate.footerText}
                       </div>
                     )}
-                    <div className="mt-1 text-right text-[9px] text-slate-400">
-                      12:30 PM
-                    </div>
                   </div>
                   {previewTemplate.buttons &&
                     previewTemplate.buttons.length > 0 && (

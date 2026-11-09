@@ -57,6 +57,14 @@ interface ConvoListItem {
   }>;
 }
 
+export interface InboxNumberOption {
+  id: string;
+  label: string | null;
+  displayPhoneNumber: string | null;
+  isPrimary: boolean;
+  status: "ACTIVE" | "DISABLED";
+}
+
 interface ReplyToSnippet {
   id: string;
   content: string;
@@ -329,10 +337,14 @@ export function WhatsAppInbox({
   user,
   agentPortal,
   numberId,
+  numberOptions,
+  onNumberChange,
 }: {
   user: AuthUserPublic;
   agentPortal: boolean;
   numberId?: string;
+  numberOptions: InboxNumberOption[];
+  onNumberChange: (numberId: string) => void;
 }) {
   const { dark, toggle } = useTheme();
   const [assignment, setAssignment] = useState<Assignment>("all");
@@ -367,6 +379,21 @@ export function WhatsAppInbox({
   // Contact-details panel (the ported power tools). Keyed per-conversation so
   // switching threads never shows another contact's AI output.
   const [panelOpen, setPanelOpen] = useState(false);
+  const detailsButtonRef = useRef<HTMLButtonElement>(null);
+  const closeDetailsButtonRef = useRef<HTMLButtonElement>(null);
+  const closeDetails = useCallback(() => {
+    setPanelOpen(false);
+    detailsButtonRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (!panelOpen) return;
+    closeDetailsButtonRef.current?.focus();
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) closeDetails();
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [panelOpen, closeDetails]);
   const [chatbotUpdateId, setChatbotUpdateId] = useState<string | null>(null);
   const [sentiment, setSentiment] = useState<Sentiment | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -795,6 +822,7 @@ export function WhatsAppInbox({
     <div className="relative -m-4 flex h-[calc(100vh-4rem)] overflow-hidden rounded-none border border-[#e4e4eb] bg-white text-[#17171f] shadow-[0_1px_2px_rgba(18,18,26,.03)] dark:border-[#2a3942] dark:bg-[#111b21] dark:text-[#e9edef] sm:-m-6 md:m-0 md:h-[calc(100vh-8rem)] md:rounded-[20px]">
       {/* ---------------- Left pane: conversation list ---------------- */}
       <aside
+        aria-label="Chat list"
         className={`flex w-full shrink-0 flex-col border-r border-[#e9edef] dark:border-[#2a3942] md:w-[360px] ${
           selectedId ? "hidden md:flex" : "flex"
         }`}
@@ -841,10 +869,38 @@ export function WhatsAppInbox({
           </div>
         </div>
 
-        {numberId && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ececf1] px-4 py-2 text-xs dark:border-[#2a3942]">
-            <span className="font-medium">Chats for this WhatsApp number</span>
-            <a href={platformAppHref("/inbox")} className="font-semibold underline underline-offset-2">All chats</a>
+        {(numberOptions.length > 0 || numberId) && (
+          <div className="space-y-2 border-b border-[#ececf1] px-4 py-2.5 text-xs dark:border-[#2a3942]">
+            {numberOptions.length > 0 && (
+              <label className="flex items-center gap-2">
+                <span className="shrink-0 font-medium">WhatsApp number</span>
+                <select
+                  value={numberId ?? ""}
+                  onChange={(event) => onNumberChange(event.target.value)}
+                  className="min-w-0 flex-1 rounded-lg border border-[#dedee8] bg-white px-2.5 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6] dark:border-[#384751] dark:bg-[#202c33]"
+                >
+                  <option value="">All numbers</option>
+                  {numberId && !numberOptions.some(({ id }) => id === numberId) && (
+                    <option value={numberId} disabled>Unavailable number</option>
+                  )}
+                  {numberOptions.map((number, index) => {
+                    const name = [number.label, number.displayPhoneNumber].filter(Boolean).join(" · ");
+                    return (
+                      <option key={number.id} value={number.id}>
+                        {name || (number.isPrimary ? "Primary number" : `Number ${index + 1}`)}
+                        {number.status === "DISABLED" ? " (disabled)" : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
+            {numberId && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[#667781] dark:text-[#b7c2c9]">
+                <span>Chats for this WhatsApp number</span>
+                <a href={platformAppHref("/inbox")} className="font-semibold underline underline-offset-2">All chats</a>
+              </div>
+            )}
           </div>
         )}
 
@@ -855,14 +911,16 @@ export function WhatsAppInbox({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search or start a new chat"
+              type="search"
+              aria-label="Search chats"
+              placeholder="Search chats"
               className="w-full bg-transparent text-sm outline-none placeholder:text-[#8696a0]"
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1 border-b border-[#e9edef] px-3 pb-2 text-xs dark:border-[#2a3942]">
-            {!agentPortal && (["all", "mine", "unassigned"] as Assignment[]).map((k) => (
+            {!agentPortal && user.role !== "AGENT" && (["all", "mine", "unassigned"] as Assignment[]).map((k) => (
               <button
                 type="button"
                 key={k}
@@ -987,9 +1045,9 @@ export function WhatsAppInbox({
             <div className="flex items-center gap-3 bg-[#f0f2f5] px-4 py-2.5 dark:bg-[#202c33]">
               <button
                 type="button"
-                onClick={() => setSelection(null)}
+                onClick={() => { setPanelOpen(false); setSelection(null); }}
                 className="nx-icon-button -ml-2 md:hidden"
-                aria-label="Back"
+                aria-label="Back to chats"
               >
                 <ArrowLeft className="h-5 w-5" />
               </button>
@@ -1033,18 +1091,20 @@ export function WhatsAppInbox({
                 </span>
               )}
               <button
+                ref={detailsButtonRef}
                 type="button"
                 onClick={() => setPanelOpen((v) => !v)}
                 aria-label="Contact details"
                 aria-expanded={panelOpen}
-                title="Contact details + AI tools"
-                className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl transition ${
+                aria-controls={panelOpen ? "inbox-contact-details" : undefined}
+                className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition ${
                   panelOpen
                     ? "bg-[#00a884] text-white"
                     : "text-[#54656f] hover:bg-black/5 dark:text-[#8696a0] dark:hover:bg-white/10"
                 }`}
               >
-                <Info className="h-4 w-4" />
+                <Info aria-hidden="true" className="h-4 w-4" />
+                Details
               </button>
             </div>
 
@@ -1453,12 +1513,15 @@ export function WhatsAppInbox({
           WhatsApp surfaces contact info and the editorial Business Panel mockup
           surfaces its "AI summary / Convert to lead" card. */}
       {selectedConvo && panelOpen && (
-        <aside aria-label="Contact details" className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e9edef] bg-white shadow-lg dark:border-[#2a3942] dark:bg-[#111b21] lg:static lg:shadow-none">
+        <>
+          <div aria-hidden="true" onClick={closeDetails} className="absolute inset-0 z-20 bg-slate-950/25 lg:hidden" />
+          <aside id="inbox-contact-details" aria-label="Contact details" className="absolute inset-y-0 right-0 z-30 flex w-full max-w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e9edef] bg-white shadow-lg dark:border-[#2a3942] dark:bg-[#111b21] lg:static lg:z-auto lg:shadow-none">
           <div className="flex items-center justify-between bg-[#f0f2f5] px-4 py-2.5 dark:bg-[#202c33]">
             <span className="text-sm font-semibold">Contact details</span>
             <button
+              ref={closeDetailsButtonRef}
               type="button"
-              onClick={() => setPanelOpen(false)}
+              onClick={closeDetails}
               aria-label="Close details"
               className="text-lg text-[#54656f] hover:opacity-70 dark:text-[#8696a0]"
             >
@@ -1738,7 +1801,8 @@ export function WhatsAppInbox({
               </ul>
             )}
           </div>
-        </aside>
+          </aside>
+        </>
       )}
 
       {showFollowUp && selectedConvo && (

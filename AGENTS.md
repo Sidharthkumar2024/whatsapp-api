@@ -114,6 +114,12 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - Delivery callbacks for stored messages verify the sender, preserve status across duplicate and out-of-order receipts, and refresh the Inbox over realtime or polling. The composer separates Sent, Delivered, Read and Failed states.
 - Assigned agents and workspace managers can pause visual chatbot runs and AI auto-replies per WhatsApp conversation. The pause leaves manual replies and separate workspace automation rules available. Workspace managers can load customer activity scoped to the selected conversation's contact and their role.
 
+### Customer Portal Navigation
+
+- Home prioritizes the next setup step or Inbox. Business Admins can switch numbers within Inbox and see the next action in WhatsApp Setup. Manual connection, diagnostics and number management remain available in Advanced settings.
+- Campaigns owns the shared listing and the Details, Audience, Message and Review creation flow. Legacy Broadcast links still work. Drip sequences live under Automation and accept CSV enrollment once a manual sequence is active.
+- Business customers find payment history through Billing. The customer UI omits the AI Credit Wallet, and customer recharge endpoints reject new AI top-ups. Existing AI balances, paid orders, ledgers, usage controls and finance access are retained.
+
 ### Scheduled Chatbot Flows
 
 - A published, active flow with the scheduled date trigger can run once for a selected primary-number WhatsApp conversation. The editor shows scheduled runs and can cancel them before the worker claims them.

@@ -18,6 +18,7 @@ import {
   ApiError,
   ErrorCodes,
   Permissions,
+  UserRole,
   WalletType,
 } from "@nexaflow/shared";
 import {
@@ -63,10 +64,11 @@ import {
 const router = Router();
 router.use(requireAuth, requireTenantScope);
 
-const customerWalletTypes = [
-  WalletType.WHATSAPP_USAGE,
-  WalletType.AI_CREDIT,
-] as const;
+function requireAvailableRechargeWallet(role: RequestWithAuth["userRole"], walletType: WalletType): void {
+  if (role === UserRole.BUSINESS_ADMIN && walletType === WalletType.AI_CREDIT) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "AI wallet top-ups are no longer available in the customer portal.");
+  }
+}
 
 const ledgerQuerySchema = z.object({
   walletType: z.nativeEnum(WalletType).optional(),
@@ -128,22 +130,19 @@ router.get(
   requirePermission(Permissions.WALLET_VIEW),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const wallets = await Promise.all(
-        customerWalletTypes.map((walletType) =>
-          ensureWallet(req.tenantId!, walletType),
-        ),
-      );
+      const tenantId = req.tenantId!;
+      const [primaryWallet, aiWallet] = await Promise.all([
+        ensureWallet(tenantId, WalletType.WHATSAPP_USAGE),
+        req.userRole === UserRole.BUSINESS_ADMIN
+          ? prisma.wallet.findUnique({ where: { tenantId_type: { tenantId, type: WalletType.AI_CREDIT } } })
+          : ensureWallet(tenantId, WalletType.AI_CREDIT),
+      ]);
       res.json({
         success: true,
         data: {
-          wallets,
-          primaryWallet:
-            wallets.find(
-              (wallet) => wallet.type === WalletType.WHATSAPP_USAGE,
-            ) ?? wallets[0],
-          aiWallet:
-            wallets.find((wallet) => wallet.type === WalletType.AI_CREDIT) ??
-            null,
+          wallets: aiWallet ? [primaryWallet, aiWallet] : [primaryWallet],
+          primaryWallet,
+          aiWallet,
         },
       });
     } catch (err) {
@@ -158,6 +157,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = rechargeSchema.parse(req.body);
+      requireAvailableRechargeWallet(req.userRole, body.walletType);
 
       const result =
         body.gateway === "STRIPE"
@@ -508,6 +508,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = rechargeRequestCreateSchema.parse(req.body);
+      requireAvailableRechargeWallet(req.userRole, body.walletType);
       const created = await createRechargeRequest({
         tenantId: req.tenantId!,
         amount: body.amount,

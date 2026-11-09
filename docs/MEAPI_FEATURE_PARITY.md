@@ -57,6 +57,18 @@ The signed-in MeAPI owner workspace showed WhatsApp Numbers, Agents & roles, Sub
 
 Delivery acceptance covers signed callbacks received after a message is stored. Durable replay for earlier receipts and retaining the original sender for callbacks that arrive after a number replacement remain open.
 
+### Customer portal refresh
+
+| Flow | Reference checks | Nexa Flow changes |
+| --- | --- | --- |
+| Home and navigation | Opened Home through page search. Inspected the setup checklist, Inbox, new campaign, analytics and plan shortcuts. | Home shows the owner's next setup action and daily tools. Page search works from the keyboard and on mobile. The menu has one Campaigns entry and one WhatsApp setup entry. |
+| Inbox and number setup | Opened Inbox, inspected its unread filter, and checked the number card action menu, layout controls and health shortcuts. | Business Admins can switch numbers in Inbox. Contact details works on mobile. Setup separates connection, registration and Meta payment. Advanced controls sit behind disclosures. |
+| Campaign and Broadcast | Walked through Details and Audience in an unsaved wizard and confirmed that Message blocks progression without a template. | Campaigns and Broadcast share the listing. The wizard has four steps, saved groups, uploaded or pasted numbers, template preview and explicit send confirmation. A failed send request does not create a second draft. |
+| Drip | Opened the unsaved New drip sequence form from Automation and closed it. | Drip sequences sit under Automation. The list distinguishes manual and automatic triggers. Active manual sequences accept CSV enrollment and show the result. |
+| Billing | Compared the subscription and direct Meta payment guides. | Billing links to payment history. Business customers no longer see or purchase AI wallet credits. Finance retains historical balances and transactions. WhatsApp usage fees paid to Meta stay separate. |
+
+Signed-in inspection covered visible controls and reversible navigation. Live delivery, number migration and repeating campaigns require separate acceptance. [MeAPI panel tour](https://meapi.in/learn/getting-started/panel-tour/) · [Campaigns](https://meapi.in/learn/campaigns/campaigns/) · [Drip sequences](https://meapi.in/learn/automation/built-ins/) · [Number management](https://meapi.in/learn/connect/manage-numbers/)
+
 ### Number actions and acceptance
 
 The reference audit distinguishes visible controls, dialogs opened during review and operations verified against a provider. The production MeAPI number was used for navigation and inspection.

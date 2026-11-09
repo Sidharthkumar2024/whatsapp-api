@@ -1,17 +1,49 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { platformWebHost, type AuthUserPublic } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
-import { WhatsAppInbox } from "../../src/components/WhatsAppInbox";
+import { WhatsAppInbox, type InboxNumberOption } from "../../src/components/WhatsAppInbox";
+import { api } from "../../src/lib/api";
+import { navigatePlatform, platformAppHref } from "../../src/lib/platformOrigins";
 
 function InboxConversationView({ user, agentPortal }: { user: AuthUserPublic; agentPortal: boolean }) {
   const params = useSearchParams();
-  const numberId = user.role === "BUSINESS_ADMIN" ? params?.get("number") || undefined : undefined;
-  return <WhatsAppInbox key={numberId ?? "all-chats"} user={user} agentPortal={agentPortal} numberId={numberId} />;
+  const router = useRouter();
+  const canChooseNumber = user.role === "BUSINESS_ADMIN";
+  const tenantId = user.tenantId;
+  const numberId = canChooseNumber ? params?.get("number") || undefined : undefined;
+  const [loadedNumbers, setLoadedNumbers] = useState<{ tenantId: string; items: InboxNumberOption[] } | null>(null);
+  const numberOptions = loadedNumbers?.tenantId === tenantId ? loadedNumbers.items : [];
+
+  useEffect(() => {
+    if (!canChooseNumber || !tenantId) return;
+    const controller = new AbortController();
+    void api.get<InboxNumberOption[]>("/api/v1/whatsapp/numbers", { signal: controller.signal })
+      .then((items) => { if (!controller.signal.aborted) setLoadedNumbers({ tenantId, items }); })
+      .catch(() => { if (!controller.signal.aborted) setLoadedNumbers(null); });
+    return () => controller.abort();
+  }, [canChooseNumber, tenantId]);
+
+  function chooseNumber(nextNumberId: string) {
+    if (!canChooseNumber || (nextNumberId && !numberOptions.some(({ id }) => id === nextNumberId))) return;
+    const query = nextNumberId ? `?${new URLSearchParams({ number: nextNumberId })}` : "";
+    navigatePlatform(platformAppHref(`/inbox${query}`), router.push);
+  }
+
+  return (
+    <WhatsAppInbox
+      key={numberId ?? "all-chats"}
+      user={user}
+      agentPortal={agentPortal}
+      numberId={numberId}
+      numberOptions={canChooseNumber ? numberOptions : []}
+      onNumberChange={chooseNumber}
+    />
+  );
 }
 
 // WhatsApp-styled inbox: a two-pane chat (conversation list + message thread

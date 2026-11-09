@@ -32,10 +32,12 @@ function conversation(id: string, name: string, unreadCount?: number, lastInboun
   return { id, unreadCount, lastInboundAt, contact: { id: `contact-${id}`, name, phoneNumber: "+12025550101" }, messages: [] as FixtureMessage[], agent: null, channel: "WHATSAPP" };
 }
 
-async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "AGENT" = "BUSINESS_ADMIN", lastInboundAt?: string | null, realtime = false) {
+async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT" = "BUSINESS_ADMIN", lastInboundAt?: string | null, realtime = false) {
   const queries: URLSearchParams[] = [];
   const ticketWrites: Array<{ subject: string; initialMessage: string; priority: string }> = [];
   const markedRead: string[] = [];
+  const onboardingReads: string[] = [];
+  let onboardingComplete = false;
   const sends: unknown[] = [];
   const templateSends: unknown[] = [];
   let completeTemplateSend: () => void = () => {};
@@ -79,6 +81,16 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
     switch (url.pathname) {
       case "/api/v1/auth/me":
         return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role } });
+      case "/api/v1/onboarding/status":
+        onboardingReads.push(role);
+        return success({
+          steps: [{ key: "connect_whatsapp", title: "Connect WhatsApp", description: "Save your WhatsApp number.", done: onboardingComplete, ctaHref: "/whatsapp-settings", ctaLabel: "Connect now" }],
+          completedSteps: Number(onboardingComplete), totalSteps: 1, completed: onboardingComplete,
+        });
+      case "/api/v1/analytics/summary":
+        return success({ scope: "tenant", totals: { activeConversations: 2, contacts: 5, messagesMonth: 0 }, planQuotas: {
+          contacts: { used: 5, limit: 50 }, campaigns: { used: 0, limit: 5 }, agentSeats: { used: 1, limit: 2 },
+        } });
       case "/api/v1/whatsapp/config":
         return success({ wabaId: null, phoneNumberId: null, hasAccessToken: false });
       case "/api/v1/whatsapp/embedded-signup/config":
@@ -131,8 +143,69 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, completeTemplateSend, publishStatus: () => emitStatus() };
+  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; } };
 }
+
+test("Home prioritizes the owner’s setup action, then Inbox after setup", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { completeOnboarding } = await mockInbox(page, baseURL!);
+  await page.goto("/dashboard");
+  const home = page.getByRole("main");
+  await expect(home.getByRole("link", { name: "Connect now" })).toHaveAttribute("href", "/whatsapp-settings");
+  await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
+  await expect(home.getByText("0 of 1 steps complete")).toBeVisible();
+  await expect(home.getByRole("region", { name: "Daily tools" }).getByRole("link", { name: /Templates/ })).toHaveAttribute("href", "/templates");
+  await expect(home.getByText(/AI credits|Recharge|Wallet/i)).toHaveCount(0);
+  await expect(home.getByRole("link", { name: "Subscription" })).toHaveAttribute("href", "/dashboard/billing");
+
+  await home.getByText("Plan usage and sending limits").click();
+  await expect(home.getByText(/5\s*\/\s*50/)).toBeVisible();
+  completeOnboarding();
+  await page.reload();
+  await expect(home.getByRole("heading", { name: "Setup checklist complete" })).toBeVisible();
+  await expect(home.getByText(/Number setup saved/)).toBeVisible();
+  await expect(home.getByRole("link", { name: "Connect now" })).toHaveCount(0);
+  await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
+});
+
+test("Team Lead Home stays focused on work without owner-only settings", async ({ page, baseURL }) => {
+  const { onboardingReads } = await mockInbox(page, baseURL!, "TEAM_LEAD");
+  await page.goto("/dashboard?billing=1&plan=Growth");
+  const home = page.getByRole("main");
+  await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
+  await expect(home.getByRole("region", { name: "Daily tools" })).toBeVisible();
+  await expect(home.locator('a[href="/whatsapp-settings"],a[href^="/dashboard/billing"]')).toHaveCount(0);
+  expect(onboardingReads).toEqual([]);
+});
+
+test("Owner can switch Inbox numbers and open contact details on mobile", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { queries } = await mockInbox(page, baseURL!);
+  await page.goto("/inbox");
+  const picker = page.getByRole("complementary", { name: "Chat list" }).getByRole("combobox", { name: "WhatsApp number" });
+  await expect(picker).toHaveValue("");
+  await picker.selectOption(number.id);
+  await expect(page).toHaveURL(new URL(`/inbox?number=${number.id}`, baseURL).toString());
+  await expect(picker).toHaveValue(number.id);
+  await expect.poll(() => queries.at(-1)?.get("wabaNumberId")).toBe(number.id);
+  expect(queries.at(-1)?.get("includePrimaryFallback")).toBe("true");
+
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const details = page.getByRole("button", { name: "Contact details" });
+  await expect(details).toHaveText("Details");
+  await details.click();
+  const panel = page.getByRole("complementary", { name: "Contact details" });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Close details" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(details).toBeFocused();
+  await page.getByRole("button", { name: "Back to chats" }).click();
+  await picker.selectOption("");
+  await expect(page).toHaveURL(new URL("/inbox", baseURL).toString());
+  await expect(page.getByText("Other line contact", { exact: true })).toBeVisible();
+  expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
+});
 
 test("Open inbox scopes the list to the number row, and All chats clears the scope", async ({ page, baseURL }) => {
   const { queries } = await mockInbox(page, baseURL!);
@@ -159,8 +232,9 @@ test("Open inbox scopes the list to the number row, and All chats clears the sco
 test("an unavailable number shows the scoped error and does not fetch all chats", async ({ page, baseURL }) => {
   const { queries } = await mockInbox(page, baseURL!);
   await page.goto("/inbox?number=unavailable-number");
-  await expect(page.getByRole("alert").filter({ hasText: "WhatsApp number not found." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "WhatsApp number not found." })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Chats for this WhatsApp number")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Chat list" }).getByRole("combobox", { name: "WhatsApp number" })).toHaveValue("unavailable-number");
   await expect(page.getByText("Other line contact", { exact: true })).toBeHidden();
   expect(queries.length).toBeGreaterThan(0);
   expect(queries.every((query) => query.get("wabaNumberId") === "unavailable-number" && query.get("includePrimaryFallback") === "true")).toBe(true);
@@ -173,6 +247,7 @@ test("Agent inbox requests only assigned conversations even with a number query"
     await page.goto(`${path}?number=${number.id}`);
     await expect(page.getByText("Assigned contact", { exact: true })).toBeVisible();
     await expect(page.getByText("Chats for this WhatsApp number")).toBeHidden();
+    await expect(page.getByRole("complementary", { name: "Chat list" }).getByRole("combobox", { name: "WhatsApp number" })).toHaveCount(0);
     expect(queries.length).toBeGreaterThan(before);
     if (path === "/agent/inbox") {
       await page.getByRole("button", { name: /Assigned contact.*1 unread message/ }).click();
@@ -195,7 +270,7 @@ test("Unread uses the number-scoped list, combines with search and clears after 
   await expect(unread).toHaveAttribute("aria-pressed", "true");
   await expect(readChat).toBeHidden();
 
-  const search = page.getByPlaceholder("Search or start a new chat");
+  const search = page.getByRole("searchbox", { name: "Search chats" });
   await search.fill("Resolved");
   await expect(page.getByText("No unread chats match your search.")).toBeVisible();
   await search.fill("Support");

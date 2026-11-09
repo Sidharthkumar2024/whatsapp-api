@@ -38,7 +38,7 @@ type AnswerRequest =
 const answerFallback = {
   no_answer: "The product guides do not have enough information to answer this question. Browse the guides or open a support ticket.",
   unavailable: "AI answers are unavailable right now. You can still search the guides or open a support ticket.",
-  credits_required: "Your workspace needs AI credits for this answer. Guide search and support tickets are still available.",
+  credits_required: "AI answers are unavailable for this workspace. You can search the guides or open a support ticket.",
 };
 
 function AnswerCard({ request }: { request: AnswerRequest }) {
@@ -121,13 +121,13 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
           type="button"
           onClick={() => void askAi()}
           disabled={asking || question.length < 3}
-          aria-describedby="support-ai-credits"
+          aria-describedby="support-ai-usage"
           className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#80937b] bg-white px-3 py-2 text-sm font-semibold text-[#34571b] hover:bg-[#e7efd9] disabled:opacity-50"
         >
           <Sparkles aria-hidden="true" className="h-4 w-4" /> {asking ? "Asking AI…" : "Ask AI"}
         </button>
-        <p id="support-ai-credits" className="max-w-md text-xs leading-5 text-[#475940]">
-          AI requests may use workspace AI credits. Your question and product guides go to the AI provider. Leave out passwords, keys, and customer details.
+        <p id="support-ai-usage" className="max-w-md text-xs leading-5 text-[#475940]">
+          Your question and product guides go to the AI provider. Requests may use an existing workspace balance. Leave out passwords, keys, and customer details.
         </p>
       </div>
       {answer?.question === question && <AnswerCard request={answer} />}

@@ -41,8 +41,8 @@ type HealthCheck =
 
 const emptyForm = { phoneNumberId: "", displayPhoneNumber: "", label: "", accessToken: "" };
 const numbersPath = "/api/v1/whatsapp/numbers";
-const buttonClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
-const primaryButtonClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-[#34571b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#274313] disabled:opacity-50";
+const buttonClass = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
+const primaryButtonClass = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-[#34571b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#274313] disabled:opacity-50";
 const fieldClass = "mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
 
 function numberPath(id: string) {
@@ -69,8 +69,7 @@ function matchesNumber(number: WabaNumber, query: string) {
     Boolean(number.displayPhoneNumber?.replace(/\D/g, "").includes(digits));
 }
 
-function HealthResult({ check }: { check: HealthCheck | undefined }) {
-  if (!check) return <p className="text-xs text-slate-600">Meta health has not been checked.</p>;
+function HealthResult({ check }: { check: HealthCheck }) {
   if (check.state === "checking") return <p role="status" className="text-xs text-slate-600">Checking Meta health…</p>;
   if (check.state === "error") return <p role="alert" className="text-xs text-red-700">{check.message}</p>;
 
@@ -241,12 +240,12 @@ export function WabaNumbersPanel() {
   const slotLabel = (capacity?.limit ?? capacity?.used) === 1 ? "number slot" : "number slots";
 
   return (
-    <section aria-labelledby="inbox-numbers-heading" className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+    <section id="whatsapp-numbers" aria-labelledby="inbox-numbers-heading" className="scroll-mt-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 id="inbox-numbers-heading" className="text-lg font-semibold text-slate-950">WhatsApp numbers</h2>
           <p className="mt-1 max-w-xl text-sm text-slate-600">
-            Manage the numbers in your shared inbox. Workspace status controls routing. Use Health check to read what Meta reports for a number.
+            Open the inbox or check Meta health for a specific number.
           </p>
         </div>
         <button
@@ -322,7 +321,7 @@ export function WabaNumbersPanel() {
         </form>
       )}
 
-      {numbers && numbers.length > 0 && (
+      {numbers && (numbers.length > 1 || search) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <label className="flex w-full max-w-sm items-center gap-2 rounded-lg border border-slate-300 px-3 sm:w-auto">
             <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-500" />
@@ -374,11 +373,6 @@ export function WabaNumbersPanel() {
                       </span>
                     </div>
                     {number.label && number.displayPhoneNumber && <p className="mt-1 text-sm text-slate-700">{number.displayPhoneNumber}</p>}
-                    <dl className="mt-2 space-y-1 text-xs text-slate-600">
-                      <div className="flex flex-wrap gap-x-1.5"><dt>Phone number ID</dt><dd className="break-all font-mono text-slate-800">{number.phoneNumberId}</dd></div>
-                      {number.wabaId && <div className="flex flex-wrap gap-x-1.5"><dt>WhatsApp Business Account ID</dt><dd className="break-all font-mono text-slate-800">{number.wabaId}</dd></div>}
-                      <div className="flex flex-wrap gap-x-1.5"><dt>Credentials</dt><dd className="text-slate-800">{number.isPrimary ? "Primary connection" : number.hasOwnToken ? "Number-specific token" : "Uses primary connection"}</dd></div>
-                    </dl>
                   </div>
                   <div className="flex flex-wrap items-start gap-2">
                     <a href={platformAppHref(`/inbox?number=${encodeURIComponent(number.id)}`)} className={buttonClass}>
@@ -389,16 +383,6 @@ export function WabaNumbersPanel() {
                     </button>
                     <button type="button" onClick={() => { setRename({ id: number.id, label: number.label ?? "" }); setError(null); }}
                       disabled={busy || editingLabel} className={buttonClass}>Rename</button>
-                    {!number.isPrimary && (active || disabled) && (
-                      <button type="button" disabled={busy || check?.state === "checking"}
-                        onClick={() => void updateNumber(number, { status: active ? "DISABLED" : "ACTIVE" })} className={buttonClass}>
-                        {active ? "Disable" : "Enable"}
-                      </button>
-                    )}
-                    {!number.isPrimary && (
-                      <button type="button" disabled={busy || check?.state === "checking"}
-                        onClick={() => void remove(number)} className={`${buttonClass} border-red-200 text-red-700 hover:bg-red-50`}>Remove</button>
-                    )}
                   </div>
                 </div>
                 {editingLabel && rename && (
@@ -413,17 +397,39 @@ export function WabaNumbersPanel() {
                     <button type="button" disabled={busy} onClick={() => { setRename(null); setError(null); }} className={buttonClass}>Cancel</button>
                   </form>
                 )}
-                <div className="mt-3 border-t border-slate-200 pt-3">
-                  <HealthResult check={check} />
-                  {check && check.state !== "checking" && isWorkspaceNumberId(number.id) && (
-                    <a
-                      href={platformAppHref(`/dashboard/support?${numberHealthReportParam}=${number.id}`)}
-                      className={`${buttonClass} mt-3`}
-                    >
-                      Report this
-                    </a>
+                {check && (
+                  <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                    <HealthResult check={check} />
+                    {check.state !== "checking" && isWorkspaceNumberId(number.id) && (
+                      <a
+                        href={platformAppHref(`/dashboard/support?${numberHealthReportParam}=${number.id}`)}
+                        className={`${buttonClass} mt-3`}
+                      >
+                        Report this
+                      </a>
+                    )}
+                  </div>
+                )}
+                <details className="mt-3 border-t border-slate-200 pt-3">
+                  <summary className="cursor-pointer text-xs font-semibold text-slate-700">Number settings</summary>
+                  <dl className="mt-2 space-y-1 text-xs text-slate-600">
+                    <div className="flex flex-wrap gap-x-1.5"><dt>Phone number ID</dt><dd className="break-all font-mono text-slate-800">{number.phoneNumberId}</dd></div>
+                    {number.wabaId && <div className="flex flex-wrap gap-x-1.5"><dt>WhatsApp Business Account ID</dt><dd className="break-all font-mono text-slate-800">{number.wabaId}</dd></div>}
+                    <div className="flex flex-wrap gap-x-1.5"><dt>Credentials</dt><dd className="text-slate-800">{number.isPrimary ? "Primary connection" : number.hasOwnToken ? "Number-specific token" : "Uses primary connection"}</dd></div>
+                  </dl>
+                  {!number.isPrimary && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {(active || disabled) && (
+                        <button type="button" disabled={busy || check?.state === "checking"}
+                          onClick={() => void updateNumber(number, { status: active ? "DISABLED" : "ACTIVE" })} className={buttonClass}>
+                          {active ? "Disable" : "Enable"}
+                        </button>
+                      )}
+                      <button type="button" disabled={busy || check?.state === "checking"}
+                        onClick={() => void remove(number)} className={`${buttonClass} border-red-200 text-red-700 hover:bg-red-50`}>Remove</button>
+                    </div>
                   )}
-                </div>
+                </details>
               </li>
             );
           })}

@@ -1245,14 +1245,14 @@ export default function WalletsPage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6">
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5c52d6]">
-          {canSelfRecharge ? "Billing · Wallet" : "Platform finance"}
+          {canSelfRecharge ? "Billing" : "Platform finance"}
         </p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950">
-          {canSelfRecharge ? "Wallet & billing" : "Wallets"}
+          {canSelfRecharge ? "Payment history & wallet" : "Wallets"}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           {canSelfRecharge
-            ? "Add funds, review usage and invoices, and keep your WhatsApp balance ready for every campaign."
+            ? "Review Nexa Flow wallet activity and invoices. Meta bills messaging on your directly connected number separately."
             : "Manage partner and customer credits with a complete transaction ledger."}
         </p>
       </header>
@@ -1342,7 +1342,7 @@ export default function WalletsPage() {
         <main className="space-y-6">
           {selected && (
             <>
-              <section className="grid gap-4 md:grid-cols-2">
+              {!canSelfRecharge && <section className="grid gap-4 md:grid-cols-2">
                 {CUSTOMER_WALLET_TYPES.map((meta) => {
                   const wallet = walletFor(selected, meta.key);
                   const isActive = selectedWalletType === meta.key;
@@ -1401,7 +1401,7 @@ export default function WalletsPage() {
                     </button>
                   );
                 })}
-              </section>
+              </section>}
 
               <section className="grid gap-4 md:grid-cols-4">
                 <StatCard

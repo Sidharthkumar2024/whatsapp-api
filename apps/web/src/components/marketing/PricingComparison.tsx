@@ -63,7 +63,7 @@ const rows: ComparisonRow[] = [
   {
     label: "AI usage",
     kind: "text",
-    value: () => "Separate AI wallet when available",
+    value: () => "AI tools when configured",
   },
   {
     label: "Chatbot and workflow automation",

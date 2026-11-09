@@ -11,6 +11,8 @@ const pro = { ...basePlan, id: "plan-pro", name: "PRO", displayName: "Pro", pric
 const plans = [free, growth, pro];
 
 const templateFees = { enabled: false, feeInPaisa: 8, deliveredCount: 16, assessedInPaisa: 128, settledInPaisa: 64 };
+const whatsappWallet = { id: "wallet-whatsapp", type: "WHATSAPP_USAGE", status: "ACTIVE", billingMode: "PREPAID", balanceCredits: 32, creditLimit: 0, lowBalanceThreshold: 10, autoRechargeEnabled: false };
+const oldAiWallet = { ...whatsappWallet, id: "wallet-ai", type: "AI_CREDIT", balanceCredits: 42 };
 
 async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promise<void>; submit?: Promise<void>; fees?: typeof templateFees } = {}) {
   const origin = new URL(baseURL).origin;
@@ -51,6 +53,14 @@ async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promi
         const requestedPlan = plans.find((plan) => plan.id === body.planId)!;
         return success({ status: "requested", requestedPlan, message: `Plan change requested for ${requestedPlan.displayName}.` });
       }
+      case "/api/v1/wallets":
+        return success({ items: [{ tenant: { id: "fixture", name: "Workspace fixture", type: "BUSINESS" }, wallet: whatsappWallet, wallets: [whatsappWallet, oldAiWallet] }] });
+      case "/api/v1/customer/wallets":
+        return success({ wallets: [whatsappWallet, oldAiWallet], primaryWallet: whatsappWallet, aiWallet: oldAiWallet });
+      case "/api/v1/customer/wallets/ledger":
+        return success({ items: [] });
+      case "/api/v1/customer/wallets/invoices":
+        return success([]);
       default:
         return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture." } } });
     }
@@ -122,7 +132,7 @@ test("Billing shows exact INR template delivery fees and retains totals when pau
   for (const [label, value] of [["Eligible templates delivered", "16"], ["Fees assessed", "₹1.28"], ["Fees settled", "₹0.64"]]) {
     await expect(summary.getByText(label, { exact: true }).locator("..")).toContainText(value);
   }
-  await expect(summary.getByRole("link", { name: "View Wallet" })).toHaveAttribute("href", "/dashboard/wallet");
+  await expect(page.getByRole("link", { name: "View payment history" })).toHaveAttribute("href", "/dashboard/wallet");
   await expect(summary.getByRole("button")).toHaveCount(0);
 
   fees.enabled = false;
@@ -130,4 +140,31 @@ test("Billing shows exact INR template delivery fees and retains totals when pau
   await expect(summary.getByText("New template delivery fees are paused", { exact: true })).toBeVisible();
   await expect(summary.getByText("Fees assessed", { exact: true }).locator("..")).toContainText("₹1.28");
   expect(requests).toEqual([]);
+});
+
+test("customer menu and Billing expose payment history without AI credit purchase", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockPlans(page, baseURL!);
+  await page.goto("/dashboard/billing");
+  await expect(page.getByRole("navigation", { name: "Quick navigation" }).getByRole("link", { name: "Billing" })).toBeVisible();
+  const openSearch = page.getByRole("button", { name: "Search pages and tools" });
+  await expect(openSearch).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Search pages and tools" });
+  await expect(search).toBeVisible();
+  const query = search.getByRole("textbox");
+  await expect(query).toBeFocused();
+  await query.fill("drip");
+  await expect(search.getByRole("link", { name: "Drip sequences" })).toHaveAttribute("href", "/dashboard/workflow-builder");
+  await query.fill("wallet");
+  await expect(search.getByText("No matching page")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).not.toBeVisible();
+  await expect(page.getByRole("button", { name: "Notifications" })).toHaveCount(0);
+  await expect(page.getByText("Unlock AI Receptionist")).toHaveCount(0);
+  await page.getByRole("link", { name: "View payment history" }).click();
+  await expect(page.getByRole("heading", { name: "Payment history & wallet" })).toBeVisible();
+  await expect(page.getByText("WhatsApp Usage Wallet ledger")).toBeVisible();
+  await expect(page.getByText("AI Credit Wallet")).toHaveCount(0);
+  await expect(page.getByText("Buy credits")).toHaveCount(0);
 });

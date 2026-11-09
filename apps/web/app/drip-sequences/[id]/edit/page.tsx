@@ -44,12 +44,13 @@ interface TemplateLite {
   name: string;
   language: string;
   status: string;
+  bodyText?: string;
 }
 
 interface SequenceDetail {
   id: string;
   name: string;
-  steps: Array<{ delayHours: number; templateId: string; languageCode?: string }>;
+  steps: Array<{ delayHours: number; templateId: string; languageCode?: string; bodyParams?: string[] }>;
 }
 
 interface DripNodeData {
@@ -57,6 +58,7 @@ interface DripNodeData {
   templateId: string;
   templateName: string;
   templateLanguage: string;
+  bodyParams: string[];
   delayValue: number;
   delayUnit: DelayUnit;
 }
@@ -71,6 +73,11 @@ function toHours(value: number, unit: DelayUnit): number {
 }
 
 const nodeData = (n: RFNode): DripNodeData => n.data as unknown as DripNodeData;
+
+function bodyVariableCount(template: TemplateLite | undefined) {
+  return new Set(Array.from((template?.bodyText ?? "").matchAll(/\{\{\s*(\d+)\s*\}\}/g), (match) => Number(match[1]))).size;
+}
+
 
 // Derive the linear send order: walk the connected chain from its single root;
 // fall back to top-to-bottom vertical position if it isn't one clean chain.
@@ -184,7 +191,8 @@ export default function DripBuilderPage() {
               messageName: "",
               templateId: s.templateId,
               templateName: tmpl?.name ?? "",
-              templateLanguage: tmpl?.language ?? "",
+              templateLanguage: s.languageCode || tmpl?.language || "",
+              bodyParams: s.bodyParams ?? [],
               delayValue: value,
               delayUnit: unit,
             },
@@ -202,7 +210,7 @@ export default function DripBuilderPage() {
         setRfEdges(edges);
         setSelectedId(nodes[0]?.id ?? null);
       } catch (e) {
-        setErr(e instanceof ApiClientError ? e.message : "Failed to load campaign.");
+        setErr(e instanceof ApiClientError ? e.message : "Failed to load sequence.");
       }
     })();
   }, [user, id]);
@@ -242,6 +250,7 @@ export default function DripBuilderPage() {
         templateId: "",
         templateName: "",
         templateLanguage: "",
+        bodyParams: [],
         delayValue: 0,
         delayUnit: "Hours",
       },
@@ -268,7 +277,7 @@ export default function DripBuilderPage() {
 
   function selectTemplate(templateId: string) {
     const t = templates.find((x) => x.id === templateId);
-    patchSelected({ templateId, templateName: t?.name ?? "", templateLanguage: t?.language ?? "" });
+    patchSelected({ templateId, templateName: t?.name ?? "", templateLanguage: t?.language ?? "", bodyParams: [] });
   }
 
   function deleteSelected() {
@@ -288,21 +297,31 @@ export default function DripBuilderPage() {
       .filter((n): n is RFNode => Boolean(n));
     if (ordered.length === 0) return setErr("Add at least one message node.");
     const data = ordered.map(nodeData);
-    if (data.some((d) => !d.templateId)) {
-      return setErr("Every message node needs a template selected.");
+    if (data.some((step) => templates.find((template) => template.id === step.templateId)?.status !== "APPROVED")) {
+      return setErr("Choose an approved WhatsApp template for every message step.");
+    }
+    if (data.some((step) => {
+      const count = bodyVariableCount(templates.find((template) => template.id === step.templateId));
+      return Array.from({ length: count }, (_, index) => step.bodyParams[index]).some((value) => !value?.trim());
+    })) {
+      return setErr("Fill in every message value before saving.");
+    }
+    if (data.length > 20 || data.some((step) => toHours(step.delayValue, step.delayUnit) > 24 * 30)) {
+      return setErr("Use at most 20 message steps and a delay of at most 30 days per step.");
     }
     const payloadSteps = data.map((d) => ({
       delayHours: toHours(d.delayValue, d.delayUnit),
       templateId: d.templateId,
       languageCode: d.templateLanguage || "en_US",
+      ...(d.bodyParams.length > 0 ? { bodyParams: d.bodyParams } : {}),
     }));
     setBusy(true);
     try {
       await api.patch(`/api/v1/drip-sequences/${id}`, { steps: payloadSteps });
-      setNotice("Campaign saved.");
+      setNotice("Sequence saved.");
       router.push("/drip-sequences");
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to save campaign.");
+      setErr(e instanceof ApiClientError ? e.message : "Failed to save sequence.");
       setBusy(false);
     }
   }
@@ -318,12 +337,12 @@ export default function DripBuilderPage() {
           <nav className="mb-1 text-xs text-slate-400">
             WhatsApp <span className="px-1">•</span>
             <Link href="/drip-sequences" className="hover:text-slate-600">
-              Drip Campaign
+              Drip sequences
             </Link>{" "}
             <span className="px-1">•</span>
             <span className="text-slate-600">Visual Builder</span>
           </nav>
-          <h1 className="text-2xl font-semibold tracking-tight">{name || "Drip Campaign"}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{name || "Drip sequence"}</h1>
         </div>
         <div className="flex items-center gap-2">
           {dirty && (
@@ -337,13 +356,14 @@ export default function DripBuilderPage() {
             disabled={busy}
             className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
           >
-            {busy ? "Saving…" : "☁ Save Campaign"}
+            {busy ? "Saving…" : "Save sequence"}
           </button>
         </div>
       </header>
 
       {(err || notice) && (
         <div
+          role={err ? "alert" : "status"}
           className={`mb-4 rounded-md px-3 py-2 text-sm ${
             err
               ? "border border-red-200 bg-red-50 text-red-700"
@@ -414,24 +434,38 @@ export default function DripBuilderPage() {
                   className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
                 >
                   <option value="">Select template…</option>
-                  {templates.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.language}){t.status !== "APPROVED" ? ` · ${t.status}` : ""}
+                  {templates.filter((template) => template.status === "APPROVED" || template.id === selectedData.templateId).map((template) => (
+                    <option key={template.id} value={template.id} disabled={template.status !== "APPROVED"}>
+                      {template.name} ({template.language}){template.status !== "APPROVED" ? ` · ${template.status}` : ""}
                     </option>
                   ))}
                 </select>
               </label>
+              {Array.from({ length: bodyVariableCount(templates.find((template) => template.id === selectedData.templateId)) }, (_, index) => (
+                <label key={index} className="block text-xs font-medium text-slate-600">
+                  {`Message value {{${index + 1}}}`}
+                  <input value={selectedData.bodyParams[index] ?? ""} maxLength={400} className="nx-input mt-1"
+                    onChange={(event) => {
+                      const bodyParams = [...selectedData.bodyParams];
+                      bodyParams[index] = event.target.value;
+                      patchSelected({ bodyParams });
+                    }} />
+                </label>
+              ))}
               <div>
-                <span className="text-xs font-medium text-slate-600">Delay After This Message</span>
+                <span className="text-xs font-medium text-slate-600">Delay before this message</span>
                 <div className="mt-1 grid grid-cols-2 gap-2">
                   <input
                     type="number"
+                    aria-label="Delay value"
                     min={0}
+                    max={selectedData.delayUnit === "Days" ? 30 : 720}
                     value={selectedData.delayValue}
                     onChange={(e) => patchSelected({ delayValue: Number(e.target.value) })}
                     className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
                   />
                   <select
+                    aria-label="Delay unit"
                     value={selectedData.delayUnit}
                     onChange={(e) => patchSelected({ delayUnit: e.target.value as DelayUnit })}
                     className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
