@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { NEXTEDLY_ORIGINS, UserRole } from "@nexaflow/shared";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NEXADLY_ORIGINS, NEXTEDLY_ORIGINS, UserRole } from "@nexaflow/shared";
 import { getPlatformRedirect } from "./platformRedirect";
-import { inboxDestination, loginHref, platformAppHref, signupHref } from "./platformOrigins";
+import { inboxDestination, loginHref, navigatePlatform, platformAppHref, signupHref } from "./platformOrigins";
+import { resolveApiBase } from "./apiBase";
 
 const redirect = (host: string, path: string, query = "") =>
   getPlatformRedirect(host, path, new URLSearchParams(query))?.href;
@@ -16,6 +17,26 @@ describe("Nextedly routing", () => {
     expect(redirect("whatsapp.nextedly.com", "/agent/inbox")).toBe("https://inbox.nextedly.com/agent/inbox");
     expect(redirect("inbox.nextedly.com", "/agent/tasks")).toBe("https://whatsapp.nextedly.com/agent/tasks");
     expect(redirect("inbox.nextedly.com", "/inbox")).toBeUndefined();
+  });
+
+  it("routes the real Nexadly DNS family without sending users or API calls to the legacy family", () => {
+    expect(redirect("nexadly.com", "/whatsapp")).toBe("https://whatsapp.nexadly.com/");
+    expect(redirect("whatsapp.nexadly.com", "/login", "continue=inbox&token=secret")).toBe("https://login.nexadly.com/login?continue=inbox");
+    expect(redirect("login.nexadly.com", "/")).toBe("https://login.nexadly.com/login");
+    expect(redirect("signup.nexadly.com", "/")).toBe("https://signup.nexadly.com/signup");
+    expect(redirect("inbox.nexadly.com", "/")).toBe("https://inbox.nexadly.com/inbox");
+    expect(redirect("inbox.nexadly.com", "/agent/tasks")).toBe("https://whatsapp.nexadly.com/agent/tasks");
+    expect(redirect("whatsapp.nexadly.com.evil.test", "/signup")).toBeUndefined();
+    expect(signupHref("/signup", NEXADLY_ORIGINS.whatsapp)).toBe("https://signup.nexadly.com/signup");
+    expect(platformAppHref("/inbox", NEXADLY_ORIGINS.login)).toBe("https://inbox.nexadly.com/inbox");
+    const replace = vi.fn();
+    vi.stubGlobal("window", { location: { origin: NEXADLY_ORIGINS.whatsapp, replace } });
+    vi.stubEnv("NEXT_PUBLIC_API_URL", NEXTEDLY_ORIGINS.api);
+    expect(resolveApiBase()).toBe(NEXADLY_ORIGINS.api);
+    navigatePlatform(`${NEXTEDLY_ORIGINS.login}/login`, vi.fn());
+    expect(replace).not.toHaveBeenCalled();
+    navigatePlatform(`${NEXADLY_ORIGINS.login}/login`, vi.fn());
+    expect(replace).toHaveBeenCalledWith("https://login.nexadly.com/login");
   });
 
   it("leaves local, custom and corporate hosts intact and omits auth credentials from redirects", () => {
@@ -37,4 +58,9 @@ describe("Nextedly routing", () => {
     expect(inboxDestination(UserRole.BUSINESS_ADMIN, true)).toBe("/inbox");
     expect(inboxDestination(UserRole.WHITE_LABEL_ADMIN, true)).toBeNull();
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });

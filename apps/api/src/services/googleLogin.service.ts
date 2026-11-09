@@ -5,6 +5,7 @@ import { ApiError, ErrorCodes, UserRole, AuthTokens } from "@nexaflow/shared";
 import { encryptToken, decryptToken } from "../lib/tokenCrypto";
 import { authService } from "./auth.service";
 import { getRedis, storeRefreshToken } from "../lib/redis";
+import { splitBrowserNamespace } from "../lib/webOrigins";
 
 // =====================================================================
 // "Sign in with Google" (SSO login) — SuperAdmin-managed and independent
@@ -138,6 +139,11 @@ export const newGoogleLoginSecret = (): string => randomBytes(32).toString("base
 
 type GoogleLoginPurpose = "oauth" | "link" | "link-complete" | "handoff" | "2fa";
 
+function googleLoginStepKey(purpose: GoogleLoginPurpose, key: string): string {
+  const prefix = splitBrowserNamespace() === "nexadly" ? "auth:google:nexadly" : "auth:google";
+  return `${prefix}:${purpose}:${googleLoginProof(key)}`;
+}
+
 export async function saveGoogleLoginStep<T>(
   purpose: GoogleLoginPurpose,
   key: string,
@@ -145,7 +151,7 @@ export async function saveGoogleLoginStep<T>(
   ttl = STATE_TTL,
 ): Promise<void> {
   const redis = await getRedis();
-  await redis.set(`auth:google:${purpose}:${googleLoginProof(key)}`, JSON.stringify(data), { EX: ttl });
+  await redis.set(googleLoginStepKey(purpose, key), JSON.stringify(data), { EX: ttl });
 }
 
 export async function readGoogleLoginStep<T>(
@@ -154,7 +160,7 @@ export async function readGoogleLoginStep<T>(
   consume = true,
 ): Promise<T | null> {
   const redis = await getRedis();
-  const redisKey = `auth:google:${purpose}:${googleLoginProof(key)}`;
+  const redisKey = googleLoginStepKey(purpose, key);
   const data = consume ? await redis.getDel(redisKey) : await redis.get(redisKey);
   return data ? JSON.parse(data) as T : null;
 }

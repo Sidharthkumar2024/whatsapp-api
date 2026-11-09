@@ -10,7 +10,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
 Usage:
-  deploy-release.sh init-env ABS_ENV_FILE WEB_HOST API_HOST [no-www|legacy-www|nextedly]
+  deploy-release.sh init-env ABS_ENV_FILE WEB_HOST API_HOST [no-www|legacy-www|nexadly|nextedly]
   deploy-release.sh check|deploy|verify ABS_ENV_FILE [COMPOSE_PROJECT]
 
 Run from a reviewed release on a dedicated Linux VPS. The environment file
@@ -36,12 +36,16 @@ validate_hosts() {
   [[ ${#web_host} -le 253 && "$web_host" =~ $domain ]] || fail 'The web hostname must be a lowercase DNS name.'
   [[ ${#api_host} -le 253 && "$api_host" =~ $domain ]] || fail 'The API hostname must be a lowercase DNS name.'
   [[ "$web_host" != "$api_host" ]] || fail 'Use separate web and API hostnames.'
+  split_domain=
   case "$site_profile" in
-    nextedly.caddy)
-      [[ "$web_host" = whatsapp.nextedly.com && "$api_host" = api.nextedly.com && "$split_origins" = true ]] ||
-        fail 'The Nextedly profile requires the exact Nextedly web/API hosts and split origins enabled.' ;;
+    nexadly.caddy|nextedly.caddy)
+      split_domain="${site_profile%.caddy}.com"
+      [[ "$web_host" = "whatsapp.$split_domain" && "$api_host" = "api.$split_domain" && "$split_origins" = true ]] ||
+        fail "The split profile requires whatsapp.$split_domain, api.$split_domain, and split origins enabled." ;;
     no-www.caddy|legacy-www.caddy)
-      [[ "$split_origins" = false ]] || fail 'Split origins require the Nextedly profile.' ;;
+      [[ "$split_origins" = false ]] || fail 'Split origins require a branded split profile.'
+      [[ ! "$web_host" =~ ^(whatsapp|login|signup|inbox)\.(nexadly|nextedly)\.com$ ]] ||
+        fail 'Use the corresponding branded split profile for this web hostname.' ;;
     *) fail 'Unknown Caddy site profile.' ;;
   esac
   [[ "$site_profile" != legacy-www.caddy || "$api_host" != "www.$web_host" ]] ||
@@ -55,7 +59,7 @@ if [[ "$operation" = init-env ]]; then
   [[ $# = 4 || $# = 5 ]] || { usage >&2; exit 2; }
   require_external_env "$2"
   web_host=$3 api_host=$4 site_profile="${5:-no-www}.caddy" split_origins=false
-  [[ "$site_profile" != nextedly.caddy ]] || split_origins=true
+  case "$site_profile" in nexadly.caddy|nextedly.caddy) split_origins=true ;; esac
   validate_hosts
   [[ ! -e "$env_file" ]] || fail 'The environment file already exists.'
   postgres_secret=$(openssl rand -hex 32)
@@ -123,10 +127,10 @@ verify_https() {
   probe_https "https://$web_host/"
   probe_https "https://$api_host/api/v1/ready"
   probe_https "https://$api_host/api/v1/pricing/plans"
-  if [[ "$site_profile" = nextedly.caddy ]]; then
-    probe_https https://login.nextedly.com/login
-    probe_https https://signup.nextedly.com/signup
-    probe_https https://inbox.nextedly.com/inbox
+  if [[ -n "$split_domain" ]]; then
+    probe_https "https://login.$split_domain/login"
+    probe_https "https://signup.$split_domain/signup"
+    probe_https "https://inbox.$split_domain/inbox"
   else
     probe_https "https://$web_host/login"
   fi

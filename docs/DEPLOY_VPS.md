@@ -21,9 +21,9 @@ For a checkout already on the server, pass `--checkout /path/to/clean-checkout` 
 
 Point the intended web and API hostnames at the VPS public IP. Use an `A` record for IPv4 and an `AAAA` record only if IPv6 reaches this VPS. Check existing records at those exact names, including conflicting aliases and stale IPv6. For the initial direct Caddy setup in Cloudflare, use DNS only. Verify resolution before the HTTPS checks. [Caddy automatic HTTPS requirements](https://caddyserver.com/docs/automatic-https#overview)
 
-Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias for the web host. The Nextedly split profile uses these five records, all pointing to the same VPS:
+Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias for the web host. The `nexadly` split profile uses these five records, all pointing to the same VPS:
 
-| Record name in the Nextedly zone | Service |
+| Record name in the `nexadly.com` zone | Service |
 |---|---|
 | `whatsapp` | Landing, Business, Super Admin, Partner and Agent workspace |
 | `login` | Sign-in and password reset |
@@ -31,11 +31,11 @@ Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias
 | `inbox` | WhatsApp Inbox, including the Agent variant |
 | `api` | Express, realtime, provider callbacks and the browser session |
 
-The corporate `nextedly.com` and `www` sites stay independently hosted. Add a WhatsApp navigation link to `https://whatsapp.nextedly.com/` in the corporate site. The Nextedly profile serves the five exact subdomains above.
+The corporate `nexadly.com` and `www.nexadly.com` sites stay independently hosted. Add a WhatsApp navigation link to `https://whatsapp.nexadly.com/` in the corporate site. Existing deployments on `nextedly.com` can still use the `nextedly` split profile with their original hostnames.
 
 ## Initialize the stack
 
-From the staged release on the VPS, generate a private environment file once. Replace `whatsapp.example.com` and `api.example.com` with the selected hostnames. For Nextedly, use `whatsapp.nextedly.com`, `api.nextedly.com` and `nextedly` as the profile.
+From the staged release on the VPS, generate a private environment file once. Replace `whatsapp.example.com` and `api.example.com` with the selected hostnames. For Nexadly, use `whatsapp.nexadly.com`, `api.nexadly.com` and `nexadly` as the profile.
 
 ```bash
 cd /opt/nexaflow/releases/<full-release-commit>

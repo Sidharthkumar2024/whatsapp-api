@@ -59,7 +59,6 @@ vi.mock("../services/googleLogin.service", async (original) => ({
   ...await original<typeof import("../services/googleLogin.service")>(),
   getActiveGoogleLoginCreds: async () => ({ clientId: "login-client", clientSecret: "fake", allowedDomains: "" }),
   isGoogleLoginEnabled: async () => true,
-  getLoginRedirectUri: () => "http://localhost:3201/api/v1/auth/google/callback",
   exchangeCodeForGoogleUser: fixture.exchange,
   issueTokensForUser: fixture.issue,
 }));
@@ -90,13 +89,14 @@ vi.mock("@nexaflow/db", () => {
 
 const { default: router } = await import("./google-auth.routes");
 const { googleLoginProof } = await import("../services/googleLogin.service");
-const { ApiError } = await import("@nexaflow/shared");
+const { ApiError, NEXADLY_ORIGINS, NEXTEDLY_ORIGINS } = await import("@nexaflow/shared");
 let server: Server;
 let base: string;
 
 beforeAll(async () => {
   vi.stubEnv("WEB_URL", "http://localhost:3202");
   const app = express();
+  app.set("trust proxy", 1);
   app.use(express.json(), express.urlencoded({ extended: false }));
   app.use("/api/v1/auth/google", router);
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) =>
@@ -113,6 +113,8 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "false");
+  vi.stubEnv("API_URL", "http://localhost:3201");
   fixture.accounts.clear();
   fixture.redis.clear();
   fixture.exchange.mockReset().mockResolvedValue({
@@ -130,15 +132,16 @@ beforeEach(() => {
 
 const verifier = "A".repeat(43);
 const challenge = googleLoginProof(verifier);
+const apiHostHeader = () => ({ "X-Forwarded-Host": new URL(process.env.API_URL!).hostname });
 const post = (path: string, data: object, bearer?: string, headers: Record<string, string> = {}) =>
   fetch(base + path, {
     method: "POST", redirect: "manual",
-    headers: { "Content-Type": "application/json", ...(bearer && { Authorization: `Bearer ${bearer}` }), ...headers },
+    headers: { ...apiHostHeader(), "Content-Type": "application/json", ...(bearer && { Authorization: `Bearer ${bearer}` }), ...headers },
     body: JSON.stringify(data),
   });
 
 async function startLogin() {
-  const response = await fetch(base + "/start?" + new URLSearchParams({ challenge }), { redirect: "manual" });
+  const response = await fetch(base + "/start?" + new URLSearchParams({ challenge }), { redirect: "manual", headers: apiHostHeader() });
   if (response.status !== 303) throw new Error(await response.text());
   return response;
 }
@@ -150,7 +153,7 @@ function callback(start: Response, withCookie = true) {
   expect(auth.searchParams.get("code_challenge_method")).toBe("S256");
   return fetch(base + "/callback?" + new URLSearchParams({
     state: auth.searchParams.get("state")!, code: "provider-code",
-  }), { redirect: "manual", headers: withCookie ? { Cookie: cookie } : {} });
+  }), { redirect: "manual", headers: { ...apiHostHeader(), ...(withCookie && { Cookie: cookie }) } });
 }
 
 function handoff(response: Response) {
@@ -240,21 +243,36 @@ describe("Google sign-in over HTTP", () => {
     expect((await post("/2fa-resend", { pendingToken: data.pendingToken })).status).toBe(200);
   });
 
-  it("keeps the hosted handoff out of the redirect and requires the login origin and cookie", async () => {
+  it.each([
+    { family: "nexadly", origins: NEXADLY_ORIGINS, foreign: NEXTEDLY_ORIGINS },
+    { family: "nextedly", origins: NEXTEDLY_ORIGINS, foreign: NEXADLY_ORIGINS },
+  ])("binds the $family hosted handoff to its API host, login origin and cookie", async ({ family, origins, foreign }) => {
     vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
-    vi.stubEnv("API_URL", "https://api.nextedly.com");
-    try {
-      fixture.accounts.set("google_oidc:google-sub", { id: "confirmed", userId: fixture.userB.id });
-      const response = await callback(await startLogin());
-      expect(response.headers.get("location")).toBe("https://login.nextedly.com/auth/google/callback");
-      const cookie = response.headers.getSetCookie().find((entry) => entry.startsWith("__Host-nextedly-google-handoff="))!;
-      expect(cookie).toContain("HttpOnly; Secure; SameSite=Strict");
-      const Cookie = cookie.split(";")[0];
-      expect((await post("/complete", { verifier }, undefined, { Origin: "https://login.nextedly.com" })).status).toBe(401);
-      expect((await post("/complete", { verifier }, undefined, { Origin: "https://evil.nextedly.com", Cookie })).status).toBe(401);
-      expect((await post("/complete", { verifier }, undefined, { Origin: "https://login.nextedly.com", Cookie })).status).toBe(200);
-    } finally {
-      vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "false");
-    }
+    vi.stubEnv("API_URL", origins.api);
+    fixture.accounts.set("google_oidc:google-sub", { id: "confirmed", userId: fixture.userB.id });
+    const start = await startLogin();
+    expect(new URL(start.headers.get("location")!).searchParams.get("redirect_uri")).toBe(`${origins.api}/api/v1/auth/google/callback`);
+    const response = await callback(start);
+    expect(response.headers.get("location")).toBe(`${origins.login}/auth/google/callback`);
+    const cookie = response.headers.getSetCookie().find((entry) => entry.startsWith(`__Host-${family}-google-handoff=`))!;
+    expect(cookie).toContain("HttpOnly; Secure; SameSite=Strict");
+    expect(cookie).not.toContain("Domain=");
+    const Cookie = cookie.split(";")[0];
+    expect((await post("/complete", { verifier }, undefined, { Origin: origins.login })).status).toBe(401);
+    expect((await post("/complete", { verifier }, undefined, { Origin: foreign.login, Cookie })).status).toBe(401);
+    expect((await post("/complete", { verifier }, undefined, { Origin: origins.login, Cookie, "X-Forwarded-Host": new URL(foreign.api).hostname })).status).toBe(403);
+    expect((await post("/complete", { verifier }, undefined, { Origin: origins.login, Cookie })).status).toBe(200);
+  });
+
+  it("keeps OAuth state isolated when deployments share Redis", async () => {
+    vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
+    vi.stubEnv("API_URL", NEXTEDLY_ORIGINS.api);
+    fixture.accounts.set("google_oidc:google-sub", { id: "confirmed", userId: fixture.userB.id });
+    const legacy = await startLogin();
+    vi.stubEnv("API_URL", NEXADLY_ORIGINS.api);
+    expect((await callback(legacy)).headers.get("location")).toBe(`${NEXADLY_ORIGINS.login}/login?error=google_state`);
+    expect(fixture.exchange).not.toHaveBeenCalled();
+    vi.stubEnv("API_URL", NEXTEDLY_ORIGINS.api);
+    expect((await callback(legacy)).headers.get("location")).toBe(`${NEXTEDLY_ORIGINS.login}/auth/google/callback`);
   });
 });

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 
 // T-070: E2E test for the auth flow — signup → verify-email → login →
@@ -250,6 +250,7 @@ vi.mock("../lib/redis", () => redisMocks);
 // ---------------------------------------------------------------------------
 
 let lastVerifyUrl: string | null = null;
+let lastResetUrl: string | null = null;
 
 vi.mock("../services/email.service", () => ({
   sendEmail: vi.fn(async () => {}),
@@ -257,7 +258,10 @@ vi.mock("../services/email.service", () => ({
     lastVerifyUrl = verifyUrl;
     return { to: _to, subject: "verify", html: "" };
   }),
-  buildPasswordResetEmail: vi.fn(() => ({ to: "", subject: "", html: "" })),
+  buildPasswordResetEmail: vi.fn((to: string, resetUrl: string) => {
+    lastResetUrl = resetUrl;
+    return { to, subject: "reset", html: "" };
+  }),
   buildWelcomeEmail: vi.fn(() => ({ to: "", subject: "", html: "" })),
 }));
 
@@ -315,9 +319,11 @@ beforeEach(() => {
   blacklistedJtis.clear();
   loginFailCounts.clear();
   lastVerifyUrl = null;
+  lastResetUrl = null;
   vi.clearAllMocks();
   planModel.findFirst.mockReset().mockResolvedValue(freePlan);
 });
+afterEach(() => vi.unstubAllEnvs());
 
 async function post(path: string, body: unknown) {
   const res = await fetch(`${baseUrl}${path}`, {
@@ -337,6 +343,15 @@ const SIGNUP_BODY = {
 };
 
 describe("auth E2E: signup → verify → login → refresh → logout", () => {
+  it("sends signup verification and password reset links to the configured Nexadly hosts", async () => {
+    vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
+    vi.stubEnv("API_URL", "https://api.nexadly.com");
+    expect((await post("/signup", SIGNUP_BODY)).status).toBe(201);
+    expect(lastVerifyUrl).toMatch(/^https:\/\/signup\.nexadly\.com\/verify-email\?token=/);
+    expect((await post("/request-password-reset", { email: SIGNUP_BODY.email })).status).toBe(200);
+    expect(lastResetUrl).toMatch(/^https:\/\/login\.nexadly\.com\/reset-password\?token=/);
+  });
+
   it("walks the full happy path with real JWTs and real bcrypt hashes", async () => {
     // 1. Signup — creates a PENDING_EMAIL_VERIFICATION user + tenant,
     //    sends (mocked) a verification email.

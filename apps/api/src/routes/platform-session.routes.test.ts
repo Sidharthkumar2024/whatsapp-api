@@ -37,8 +37,7 @@ vi.mock("../lib/realtime", () => ({ disconnectPlatformSession: fixture.disconnec
 const { default: router } = await import("./platform-session.routes");
 const { authMiddleware, requireAuth } = await import("../middleware/auth");
 const { authService } = await import("../services/auth.service");
-const { ApiError, NEXTEDLY_ORIGINS, UserRole } = await import("@nexaflow/shared");
-const host = "api.nextedly.com";
+const { ApiError, NEXADLY_ORIGINS, NEXTEDLY_ORIGINS, UserRole } = await import("@nexaflow/shared");
 let server: Server;
 let base: string;
 
@@ -75,7 +74,7 @@ afterAll(async () => {
 function post(path: string, origin: string, headers: Record<string, string> = {}, body: object = {}) {
   return fetch(base + "/session/" + path, {
     method: "POST",
-    headers: { "X-Forwarded-Host": host, Origin: origin, "Content-Type": "application/json", ...headers },
+    headers: { "X-Forwarded-Host": new URL(process.env.API_URL!).hostname, Origin: origin, "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -87,7 +86,7 @@ function activeTokens(refreshUserId = fixture.user.id) {
   return { jti, refreshToken, Authorization: "Bearer " + access };
 }
 
-describe("Nextedly platform session", () => {
+describe("split platform session", () => {
   it("establishes a host-only browser cookie and revokes cross-origin access on logout", async () => {
     const tokens = activeTokens();
     const signIn = await post("establish", NEXTEDLY_ORIGINS.login, { Authorization: tokens.Authorization }, { refreshToken: tokens.refreshToken });
@@ -139,5 +138,34 @@ describe("Nextedly platform session", () => {
     const { Authorization } = activeTokens();
     expect((await post("access", NEXTEDLY_ORIGINS.inbox)).status).toBe(403);
     expect((await fetch(base + "/private", { headers: { Authorization } })).status).toBe(204);
+  });
+
+  it("uses isolated Nexadly cookies and storage even when both families share Redis", async () => {
+    const tokens = activeTokens();
+    const establish = (origin: string) => post("establish", origin, { Authorization: tokens.Authorization }, { refreshToken: tokens.refreshToken });
+    const legacy = await establish(NEXTEDLY_ORIGINS.login);
+    const legacyCookie = legacy.headers.get("set-cookie")!.split(";")[0];
+    const { data: legacyAccess } = await legacy.json();
+    vi.stubEnv("API_URL", NEXADLY_ORIGINS.api);
+
+    expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie: legacyCookie })).status).toBe(403);
+    expect((await post("access", NEXADLY_ORIGINS.inbox, { "X-Forwarded-Host": new URL(NEXTEDLY_ORIGINS.api).hostname })).status).toBe(403);
+    expect((await post("access", NEXADLY_ORIGINS.inbox, { Cookie: legacyCookie.replace("nextedly-session", "nexadly-session") })).status).toBe(401);
+    expect((await fetch(base + "/private", { headers: { Authorization: "Bearer " + legacyAccess.accessToken } })).status).toBe(401);
+
+    const nexadlyTokens = activeTokens();
+    const signIn = await post("establish", NEXADLY_ORIGINS.login, { Authorization: nexadlyTokens.Authorization }, { refreshToken: nexadlyTokens.refreshToken });
+    expect(signIn.status).toBe(200);
+    const cookie = signIn.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/^__Host-nexadly-session=/);
+    expect(cookie).toContain("HttpOnly; Secure; SameSite=Strict");
+    expect(cookie).not.toContain("Domain=");
+    const Cookie = cookie.split(";")[0];
+    expect((await post("access", NEXADLY_ORIGINS.inbox, { Cookie })).status).toBe(200);
+    expect((await post("logout", NEXADLY_ORIGINS.whatsapp, { Cookie })).status).toBe(200);
+    expect((await post("access", NEXADLY_ORIGINS.inbox, { Cookie })).status).toBe(401);
+
+    vi.stubEnv("API_URL", NEXTEDLY_ORIGINS.api);
+    expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie: legacyCookie })).status).toBe(200);
   });
 });

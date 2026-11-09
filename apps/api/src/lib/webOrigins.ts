@@ -1,22 +1,34 @@
-import { NEXTEDLY_ORIGINS } from "@nexaflow/shared";
+import { NEXADLY_ORIGINS, platformOriginsFor } from "@nexaflow/shared";
+
+export function getSplitWebOrigins() {
+  const apiOrigin = process.env.API_URL;
+  if (process.env.NEXTEDLY_SPLIT_ORIGINS !== "true" || !apiOrigin) return null;
+  const origins = platformOriginsFor(apiOrigin);
+  return origins?.api === apiOrigin ? origins : null;
+}
 
 export function splitOriginsEnabled(): boolean {
-  return process.env.NEXTEDLY_SPLIT_ORIGINS === "true" && process.env.API_URL === NEXTEDLY_ORIGINS.api;
+  return getSplitWebOrigins() !== null;
+}
+
+export function splitBrowserNamespace(): "nexadly" | "nextedly" | null {
+  const origins = getSplitWebOrigins();
+  if (!origins) return null;
+  return origins.home === NEXADLY_ORIGINS.home ? "nexadly" : "nextedly";
 }
 
 function legacyWebOrigin(): string {
   return (process.env.WEB_URL || process.env.WEB_BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
 }
 
-export const loginWebOrigin = () => splitOriginsEnabled() ? NEXTEDLY_ORIGINS.login : legacyWebOrigin();
-export const signupWebOrigin = () => splitOriginsEnabled() ? NEXTEDLY_ORIGINS.signup : legacyWebOrigin();
-export const workspaceWebOrigin = () => splitOriginsEnabled() ? NEXTEDLY_ORIGINS.whatsapp : legacyWebOrigin();
+export const loginWebOrigin = () => getSplitWebOrigins()?.login ?? legacyWebOrigin();
+export const signupWebOrigin = () => getSplitWebOrigins()?.signup ?? legacyWebOrigin();
+export const workspaceWebOrigin = () => getSplitWebOrigins()?.whatsapp ?? legacyWebOrigin();
 
 export function getAllowedWebOrigins(): string[] {
   const origins = [legacyWebOrigin(), ...(process.env.WEB_ORIGINS ?? "").split(",")];
-  if (splitOriginsEnabled()) {
-    origins.push(NEXTEDLY_ORIGINS.home, NEXTEDLY_ORIGINS.whatsapp, NEXTEDLY_ORIGINS.login, NEXTEDLY_ORIGINS.signup, NEXTEDLY_ORIGINS.inbox);
-  }
+  const split = getSplitWebOrigins();
+  if (split) origins.push(split.home, split.whatsapp, split.login, split.signup, split.inbox);
   return [...new Set(origins.map((origin) => origin.trim()).filter((origin) => {
     try {
       const url = new URL(origin);

@@ -1,0 +1,4 @@
+# The Nexadly corporate apex and its www site are independently hosted.
+login.nexadly.com, signup.nexadly.com, inbox.nexadly.com {
+	import split-web
+}

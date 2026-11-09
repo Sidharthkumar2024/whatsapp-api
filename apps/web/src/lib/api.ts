@@ -1,6 +1,6 @@
 import type { ApiResponse, AuthTokens, AuthUserPublic } from "@nexaflow/shared";
 import { resolveApiBase } from "./apiBase";
-import { NEXTEDLY_ORIGINS } from "@nexaflow/shared";
+import { platformWebHost } from "@nexaflow/shared";
 import { currentWebOrigin, isPlatformSessionOrigin } from "./platformOrigins";
 
 export const API_BASE = resolveApiBase();
@@ -167,7 +167,7 @@ export async function getBrowserAccessToken(force = false): Promise<string | nul
 }
 
 export async function saveSignInTokens(tokens: AuthTokens): Promise<void> {
-  if (currentWebOrigin() !== NEXTEDLY_ORIGINS.login) {
+  if (platformWebHost(currentWebOrigin()) !== "login") {
     tokenStore.set(tokens);
     return;
   }

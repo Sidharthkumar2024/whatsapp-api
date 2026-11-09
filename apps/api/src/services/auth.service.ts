@@ -7,7 +7,7 @@ export interface TokenPayload {
   userId: string;
   role: UserRole;
   tenantId?: string;
-  /** Redis-bound browser session for the split Nextedly web origins. */
+  /** Redis-bound browser session for the configured split web origins. */
   platformSessionId?: string;
   /**
    * Impersonation claims (set only when a SUPER_ADMIN started an

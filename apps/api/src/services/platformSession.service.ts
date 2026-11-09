@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getRedis, isRefreshTokenActive, revokeRefreshToken } from "../lib/redis";
+import { splitBrowserNamespace } from "../lib/webOrigins";
 
-export const PLATFORM_SESSION_COOKIE = "__Host-nextedly-session";
 export const PLATFORM_SESSION_TTL = 24 * 60 * 60;
 
 interface SessionRecord {
@@ -9,19 +9,29 @@ interface SessionRecord {
   refreshId: string;
 }
 
-const sessionKey = (id: string) => `auth:nextedly-session:${id}`;
 const hashCookie = (secret: string) => createHash("sha256").update(secret).digest("base64url");
 
+export function platformSessionCookieName(): string {
+  return `__Host-${splitBrowserNamespace() ?? "nextedly"}-session`;
+}
+
+function sessionKey(id: string): string | null {
+  const namespace = splitBrowserNamespace();
+  return namespace ? `auth:${namespace}-session:${id}` : null;
+}
+
 export function platformSessionId(cookieHeader: string | undefined): string | null {
-  const prefix = `${PLATFORM_SESSION_COOKIE}=`;
+  const prefix = `${platformSessionCookieName()}=`;
   const matches = (cookieHeader ?? "").split(";").map((part) => part.trim()).filter((part) => part.startsWith(prefix));
   const secret = matches.length === 1 ? matches[0].slice(prefix.length) : "";
   return /^[A-Za-z0-9_-]{43}$/.test(secret) ? hashCookie(secret) : null;
 }
 
 export async function readPlatformSession(id: string): Promise<SessionRecord | null> {
+  const key = sessionKey(id);
+  if (!key) return null;
   const redis = await getRedis();
-  const value = await redis.get(sessionKey(id));
+  const value = await redis.get(key);
   return value ? JSON.parse(value) as SessionRecord : null;
 }
 
@@ -33,14 +43,18 @@ export async function isPlatformSessionActive(id: string, userId: string): Promi
 export async function createPlatformSession(userId: string, refreshId: string, ttl: number) {
   const secret = randomBytes(32).toString("base64url");
   const id = hashCookie(secret);
+  const key = sessionKey(id);
+  if (!key) throw new Error("Browser sessions require configured split web origins.");
   const redis = await getRedis();
-  await redis.set(sessionKey(id), JSON.stringify({ userId, refreshId }), { EX: ttl });
+  await redis.set(key, JSON.stringify({ userId, refreshId }), { EX: ttl });
   return { secret, id };
 }
 
 export async function endPlatformSession(id: string, preservedRefreshId?: string): Promise<void> {
+  const key = sessionKey(id);
+  if (!key) return;
   const redis = await getRedis();
-  const value = await redis.getDel(sessionKey(id));
+  const value = await redis.getDel(key);
   if (!value) return;
   const session = JSON.parse(value) as SessionRecord;
   if (session.refreshId !== preservedRefreshId) await revokeRefreshToken(session.refreshId);

@@ -1,4 +1,4 @@
-import { NEXTEDLY_ORIGINS, nextedlyWebHost, type NextedlyWebHost, type UserRole } from "@nexaflow/shared";
+import { platformOriginsFor, platformWebHost, type NextedlyWebHost, type UserRole } from "@nexaflow/shared";
 
 const routeUnder = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
 
@@ -15,8 +15,9 @@ export function currentWebOrigin(): string {
 
 export function platformHref(path: string, target: NextedlyWebHost, origin = currentWebOrigin()): string {
   if (!path.startsWith("/") || path.startsWith("//") || /[\\\s]/.test(path)) return "/";
-  const host = nextedlyWebHost(origin);
-  return host && host !== target ? new URL(path, NEXTEDLY_ORIGINS[target]).href : path;
+  const family = platformOriginsFor(origin);
+  const host = platformWebHost(origin);
+  return family && host && host !== target ? new URL(path, family[target]).href : path;
 }
 
 export const signupHref = (path = "/signup", origin = currentWebOrigin()) => platformHref(path, "signup", origin);
@@ -35,11 +36,14 @@ export function inboxDestination(role: UserRole, requested: boolean): string | n
 }
 
 export function isPlatformSessionOrigin(origin = currentWebOrigin()): boolean {
-  return origin === NEXTEDLY_ORIGINS.login || origin === NEXTEDLY_ORIGINS.whatsapp || origin === NEXTEDLY_ORIGINS.inbox;
+  const host = platformWebHost(origin);
+  return host === "login" || host === "whatsapp" || host === "inbox";
 }
 
 export function navigatePlatform(href: string, navigate: (path: string) => void): void {
   if (href.startsWith("https://")) {
-    if (nextedlyWebHost(new URL(href).origin)) window.location.replace(href);
+    const url = new URL(href);
+    if (!url.username && !url.password && platformWebHost(url.origin) &&
+        platformOriginsFor(url.origin) === platformOriginsFor(currentWebOrigin())) window.location.replace(href);
   } else if (href.startsWith("/") && !href.startsWith("//") && !href.includes("\\")) navigate(href);
 }

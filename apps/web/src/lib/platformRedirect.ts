@@ -1,11 +1,13 @@
-import { NEXTEDLY_ORIGINS, nextedlyWebHost, type NextedlyWebHost } from "@nexaflow/shared";
+import { platformOriginsFor, platformWebHost, type NextedlyWebHost } from "@nexaflow/shared";
 import { platformPathHost } from "./platformOrigins";
 
 const rootPaths = { login: "/login", signup: "/signup", inbox: "/inbox" } as const;
 
 export function getPlatformRedirect(hostHeader: string | null, path: string, query: URLSearchParams): URL | null {
-  const host = nextedlyWebHost(`https://${hostHeader?.toLowerCase() ?? ""}`);
-  if (!host || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null;
+  const origin = `https://${hostHeader?.toLowerCase() ?? ""}`;
+  const family = platformOriginsFor(origin);
+  const host = platformWebHost(origin);
+  if (!family || !host || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null;
 
   let target: NextedlyWebHost | null = platformPathHost(path);
   let destinationPath = path;
@@ -24,7 +26,7 @@ export function getPlatformRedirect(hostHeader: string | null, path: string, que
   }
   if (!target || (target === host && destinationPath === path)) return null;
 
-  const destination = new URL(destinationPath, NEXTEDLY_ORIGINS[target]);
+  const destination = new URL(destinationPath, family[target]);
   for (const [key, value] of query) {
     if (!/^(?:token|access_?token|refresh_?token|session_?id|session_?token|password|code|state|ticket|verifier|pending_?token)$/i.test(key)) {
       destination.searchParams.append(key, value);

@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { NEXTEDLY_ORIGINS } from "@nexaflow/shared";
+import { platformWebHost } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
@@ -22,7 +22,7 @@ export default function InboxPage() {
   });
   const Shell = agentPortal ? AgentShell : DashboardShell;
   const needsAgentInbox = !agentPortal && user?.role === "AGENT" &&
-    typeof window !== "undefined" && window.location.origin === NEXTEDLY_ORIGINS.inbox;
+    typeof window !== "undefined" && platformWebHost(window.location.origin) === "inbox";
   useEffect(() => {
     if (needsAgentInbox) router.replace(`/agent/inbox${window.location.search}`);
   }, [needsAgentInbox, router]);

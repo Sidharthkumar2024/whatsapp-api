@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, TenantStatus, UserRole, UserStatus } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { loginWebOrigin, splitOriginsEnabled, workspaceWebOrigin } from "../lib/webOrigins";
+import { getSplitWebOrigins, loginWebOrigin, splitBrowserNamespace, splitOriginsEnabled, workspaceWebOrigin } from "../lib/webOrigins";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { authService } from "../services/auth.service";
 import { CONFIRMED_GOOGLE_PROVIDER } from "../services/connectedAccounts.service";
@@ -35,7 +35,7 @@ const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const linkInput = z.object({ password: z.string().min(1).max(1024), challenge: opaque });
 
 const authApi = () => getLoginRedirectUri().replace(/\/callback$/, "");
-const hostedHandoffCookie = "__Host-nextedly-google-handoff";
+const hostedHandoffCookie = () => `__Host-${splitBrowserNamespace() ?? "nextedly"}-google-handoff`;
 const hostedHandoffOptions = { secure: true, httpOnly: true, sameSite: "strict" as const, path: "/" };
 
 const accountSelect = {
@@ -90,16 +90,20 @@ function loginError(res: Response, code: string, flow?: Purpose): void {
 function redirectHandoff(res: Response, ticket: string, link: boolean): void {
   const callback = `${link ? workspaceWebOrigin() : loginWebOrigin()}/auth/google/callback`;
   if (splitOriginsEnabled()) {
-    res.cookie(hostedHandoffCookie, ticket, { ...hostedHandoffOptions, maxAge: 60_000 });
+    res.cookie(hostedHandoffCookie(), ticket, { ...hostedHandoffOptions, maxAge: 60_000 });
     res.redirect(`${callback}${link ? "?link=1" : ""}`);
     return;
   }
   res.redirect(`${callback}#${new URLSearchParams({ ticket, ...(link && { link: "1" }) })}`);
 }
 
-router.use((_req, res, next) => {
+router.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
   res.set("Referrer-Policy", "no-referrer");
+  const origins = getSplitWebOrigins();
+  if (origins && req.hostname !== new URL(origins.api).hostname) {
+    return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Google sign-in must use the platform API host."));
+  }
   next();
 });
 
@@ -285,7 +289,7 @@ function parseHandoff(req: Request, link: boolean) {
     return { ticket, verifier };
   }
   if (req.get("Origin") !== (link ? workspaceWebOrigin() : loginWebOrigin())) throw invalidSignIn();
-  const cookie = opaque.safeParse(cookieSecret(req, hostedHandoffCookie));
+  const cookie = opaque.safeParse(cookieSecret(req, hostedHandoffCookie()));
   if (!cookie.success) throw invalidSignIn();
   return { ticket: cookie.data, verifier };
 }
@@ -300,7 +304,7 @@ router.post("/link/complete", requireAuth, async (req: RequestWithAuth, res: Res
     const creds = await getActiveGoogleLoginCreds();
     if (!proof || !creds || proof.link.userId !== req.userId ||
         proof.link.tenantId !== (req.tenantId ?? null)) throw invalidSignIn();
-    if (splitOriginsEnabled()) res.clearCookie(hostedHandoffCookie, hostedHandoffOptions);
+    if (splitOriginsEnabled()) res.clearCookie(hostedHandoffCookie(), hostedHandoffOptions);
     const { link, identity } = proof;
     const user = await prisma.user.findUnique({
       where: { id: link.userId },
@@ -351,7 +355,7 @@ router.post("/complete", async (req: Request, res: Response, next: NextFunction)
     const { ticket, verifier } = parseHandoff(req, false);
     const identity = await readGoogleLoginStep<ConfirmedIdentity>("handoff", ticket + googleLoginProof(verifier));
     const user = await accountForSignIn(identity);
-    if (splitOriginsEnabled()) res.clearCookie(hostedHandoffCookie, hostedHandoffOptions);
+    if (splitOriginsEnabled()) res.clearCookie(hostedHandoffCookie(), hostedHandoffOptions);
     if (user.twoFactorEnabled) {
       await maybeSendLoginOtp(user.id);
       const pendingToken = newGoogleLoginSecret();

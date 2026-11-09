@@ -1,12 +1,5 @@
 # The existing corporate apex is independent. The optional site list serves
 # only the Nextedly sign-in, signup and inbox surfaces on this deployment.
 login.nextedly.com, signup.nextedly.com, inbox.nextedly.com {
-	import common
-	@authPages path /login /login/* /signup /signup/* /verify-email /reset-password /auth/google/callback
-	header @authPages Referrer-Policy "no-referrer"
-	reverse_proxy {$WEB_UPSTREAM} {
-		health_uri /
-		health_interval 10s
-		health_timeout 3s
-	}
+	import split-web
 }

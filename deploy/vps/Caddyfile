@@ -30,7 +30,18 @@
 	}
 }
 
-# The generic deployment does not request certificates for Nextedly subdomains.
+(split-web) {
+	import common
+	@authPages path /login /login/* /signup /signup/* /verify-email /reset-password /auth/google/callback
+	header @authPages Referrer-Policy "no-referrer"
+	reverse_proxy {$WEB_UPSTREAM} {
+		health_uri /
+		health_interval 10s
+		health_timeout 3s
+	}
+}
+
+# Generic deployments only request certificates for their configured hosts.
 import sites/{$CADDY_SPLIT_SITES:legacy-www.caddy}
 
 # -----------------------------------------------------------------------------

@@ -1,24 +1,24 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
-import { ApiError, ErrorCodes, NEXTEDLY_ORIGINS, TenantStatus, UserRole, UserStatus } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, TenantStatus, UserRole, UserStatus } from "@nexaflow/shared";
 import { requireAuth, type RequestWithAuth } from "../middleware/auth";
 import { isRefreshTokenActive } from "../lib/redis";
 import { disconnectPlatformSession } from "../lib/realtime";
-import { splitOriginsEnabled } from "../lib/webOrigins";
+import { getSplitWebOrigins } from "../lib/webOrigins";
 import { authService } from "../services/auth.service";
-import { PLATFORM_SESSION_COOKIE, PLATFORM_SESSION_TTL, createPlatformSession, endPlatformSession, platformSessionId, readPlatformSession } from "../services/platformSession.service";
+import { PLATFORM_SESSION_TTL, createPlatformSession, endPlatformSession, platformSessionCookieName, platformSessionId, readPlatformSession } from "../services/platformSession.service";
 
 const router = Router();
 const cookieOptions = { secure: true, httpOnly: true, sameSite: "strict" as const, path: "/" };
-const sessionOrigins = new Set<string>([NEXTEDLY_ORIGINS.login, NEXTEDLY_ORIGINS.whatsapp, NEXTEDLY_ORIGINS.inbox]);
-const apiHost = new URL(NEXTEDLY_ORIGINS.api).hostname;
 const unavailable = () => new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Your browser session expired. Please sign in again.");
 
 router.use((req, res, next) => {
   res.set("Cache-Control", "no-store");
   res.vary("Origin");
-  if (!splitOriginsEnabled() || req.hostname !== apiHost || !sessionOrigins.has(req.get("Origin") ?? "")) {
+  const origins = getSplitWebOrigins();
+  if (!origins || req.hostname !== new URL(origins.api).hostname ||
+      ![origins.login, origins.whatsapp, origins.inbox].includes(req.get("Origin") ?? "")) {
     return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Browser session origin is not allowed."));
   }
   next();
@@ -26,8 +26,8 @@ router.use((req, res, next) => {
 
 router.post("/establish", requireAuth, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    if (req.get("Origin") !== NEXTEDLY_ORIGINS.login || req.impersonating || !req.userId || !req.userRole) {
-      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Sign in from the Nextedly login page.");
+    if (req.get("Origin") !== getSplitWebOrigins()?.login || req.impersonating || !req.userId || !req.userRole) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Sign in from the platform login page.");
     }
     const { refreshToken } = z.object({ refreshToken: z.string().min(1).max(2048) }).parse(req.body);
     const refresh = authService.verifyRefreshToken(refreshToken);
@@ -40,7 +40,7 @@ router.post("/establish", requireAuth, async (req: RequestWithAuth, res: Respons
       disconnectPlatformSession(oldId);
     }
     const session = await createPlatformSession(req.userId, refresh.jti, ttl);
-    res.cookie(PLATFORM_SESSION_COOKIE, session.secret, { ...cookieOptions, maxAge: ttl * 1000 });
+    res.cookie(platformSessionCookieName(), session.secret, { ...cookieOptions, maxAge: ttl * 1000 });
     res.json({ success: true, data: { accessToken: authService.generateAccessToken(req.userId, req.userRole, req.tenantId, session.id) } });
   } catch (err) {
     next(err);
@@ -71,7 +71,7 @@ router.post("/logout", async (req: Request, res: Response, next: NextFunction) =
       await endPlatformSession(id);
       disconnectPlatformSession(id);
     }
-    res.clearCookie(PLATFORM_SESSION_COOKIE, cookieOptions);
+    res.clearCookie(platformSessionCookieName(), cookieOptions);
     res.json({ success: true, data: { loggedOut: true } });
   } catch (err) {
     next(err);

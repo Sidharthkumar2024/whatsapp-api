@@ -113,11 +113,11 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 
 - The platform configures the login OAuth client in `/google-login-config`. `API_URL` determines the exact Google callback URI, and `WEB_URL` determines the web origin where the Google button and browser handoff are supported. Use HTTPS in deployed environments and allow the configured web origin in API CORS when web and API origins differ.
 - Existing active accounts link Google in **Security → Connected accounts** after confirming their current password. Sign-in follows the linked Google subject and the account's existing tenant, role, and two-factor requirements. Earlier email-matched connections require reconnection.
-- Google sign-in is available on the canonical login origin. In split-domain mode it uses `login.nextedly.com`. Accounts using email two-factor authentication require a working production email transport.
+- Google sign-in is available on the canonical login origin. The Nexadly split deployment uses `login.nexadly.com`. Accounts using email two-factor authentication require a working production email transport.
 
 ### Nextedly web and public signup
 
-- The opt-in split deployment serves marketing and dashboards on `whatsapp.nextedly.com`, sign-in on `login.nextedly.com`, signup and email verification on `signup.nextedly.com`, and inbox routes on `inbox.nextedly.com`. The existing corporate site can link to the WhatsApp landing page. See [the VPS guide](docs/DEPLOY_VPS.md) for the domains and activation flags.
+- The Nexadly split deployment serves marketing and dashboards on `whatsapp.nexadly.com`, sign-in on `login.nexadly.com`, signup and email verification on `signup.nexadly.com`, and inbox routes on `inbox.nexadly.com`. The existing corporate site can link to the WhatsApp landing page. The legacy `nextedly.com` profile remains available. See [the VPS guide](docs/DEPLOY_VPS.md) for the domains and activation flags.
 - Direct public signup requires the zero-price `STARTER` catalog entry. It creates a Free subscription and applies that plan's limits. A paid plan chosen from pricing is an upgrade intent until the authorized Billing workflow activates it. The verification email preserves the requested plan.
 
 ### Automation and partner reporting
