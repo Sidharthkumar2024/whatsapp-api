@@ -66,6 +66,8 @@ services:
       # CORS — must match the web origin. Set by bootstrap.sh to
       # https://${DOMAIN_WEB} (or set WEB_URL manually to override).
       WEB_URL: ${WEB_URL:-https://${DOMAIN_WEB}}
+      # Public origin for OAuth callbacks, including Google sign-in.
+      API_URL: https://${DOMAIN_API}
       # Wired by the compose network
       DATABASE_URL: postgresql://nexaflow:${POSTGRES_PASSWORD}@postgres:5432/nexaflow
       REDIS_URL: redis://redis:6379
@@ -143,6 +145,9 @@ services:
     # Reuses the image built by the `api` service above (no separate build).
     image: nexaflow-api:local
     restart: unless-stopped
+    # Worker mode has no HTTP listener. Verify job consumption in staging.
+    healthcheck:
+      disable: true
     environment:
       # Same env as api except APP_MODE flips to worker. The 8 BullMQ
       # workers (campaign, appointment, flow, SLA, webhook retry, lead

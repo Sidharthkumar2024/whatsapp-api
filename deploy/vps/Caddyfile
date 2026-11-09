@@ -11,21 +11,25 @@
 # Reusable defaults — shared headers + log config — for both vhosts.
 (common) {
 	encode gzip zstd
-	header_up X-Forwarded-Proto {scheme}
-	header_up X-Forwarded-For {remote_host}
-	header_up X-Real-IP {remote_host}
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	header X-Content-Type-Options "nosniff"
 	header Referrer-Policy "no-referrer-when-downgrade"
 	log {
 		output stdout
-		format json
+		format filter {
+			wrap json
+			request>uri query {
+				delete code
+				delete state
+				delete hub.verify_token
+			}
+		}
 		level INFO
 	}
 }
 
 # -----------------------------------------------------------------------------
-# API — api.medscrub.in
+# API hostname
 # -----------------------------------------------------------------------------
 {$DOMAIN_API} {
 	import common
@@ -35,21 +39,18 @@
 	# auth-related routes that mistakenly accept GETs.
 	header X-Frame-Options "DENY"
 
+	# Caddy supplies forwarded headers and handles WebSocket upgrades.
 	reverse_proxy {$API_UPSTREAM} {
 		# Health-check the API upstream every 10s. Caddy returns 502
 		# automatically if /live stops responding.
 		health_uri /live
 		health_interval 10s
 		health_timeout 3s
-
-		# WebSocket support for Socket.io realtime layer.
-		header_up Connection {>Connection}
-		header_up Upgrade {>Upgrade}
 	}
 }
 
 # -----------------------------------------------------------------------------
-# Web — medscrub.in + www.medscrub.in
+# Web hostname and www redirect
 #
 # Two-line block at the top sends www → apex (cleaner SEO, single canonical
 # host). Caddy issues one cert covering both names automatically.

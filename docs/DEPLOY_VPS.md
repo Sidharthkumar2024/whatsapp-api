@@ -11,8 +11,15 @@ Everything runs on one VPS. No Vercel. No managed Postgres. No managed Redis.
 | Redis 7 | VPS Docker | Volume-persisted, AOF on |
 | Reverse proxy + auto-SSL | VPS Docker | Caddy 2 serves both domains, Let's Encrypt |
 
-The deploy is **idempotent**: re-running `bootstrap.sh` pulls latest code,
-rebuilds the web image, restarts the stack, and keeps your env file intact.
+## First staging deployment
+
+Use a dedicated host or a separate deployment where the existing proxy can route both staging hostnames. Confirm the SSH host fingerprint, authorized user, DNS names and release commit before changing the host. The examples below reference a previous deployment. The legacy `bootstrap.sh` assumes a dedicated host, checks out `main`, resets its checkout and configures the host firewall.
+
+1. Check out the intended commit. Put the staging environment file outside the checkout with mode `0600`. Use a URL-safe PostgreSQL password, distinct secrets and separate staging volumes. Confirm the web, API and `www` alias DNS names match the Caddyfile. For an installation that only has a web subdomain, omit the `www` alias and redirect from its Caddy config.
+2. Use `deploy/vps/docker-compose.prod.yml` with the staging environment file and an explicit Compose project name. Run `config --quiet`, build the API and web images, and validate the mounted Caddyfile with the Compose service environment.
+3. Start PostgreSQL and Redis with `up -d --wait postgres redis`. On a **new disposable staging database**, run `run --rm --no-deps api node node_modules/prisma/build/index.js db push --skip-generate --schema packages/db/prisma/schema.prisma`. Stop if that command fails. Production data requires a backup and a rehearsed migration baseline as described in [the migration guide](../MIGRATIONS.md).
+4. Start API, worker, web and Caddy. Confirm public HTTPS for `/login`, `/live` and `/api/v1/ready`, then use a staging-only account to check portal access. Verify that a harmless job is consumed by the worker. For Meta, verify the challenge and signed webhook processing on `/webhooks/whatsapp` with a test number.
+5. Register `https://<api-hostname>/api/v1/auth/google/callback` as the Google Web application's redirect URI. Enter the client ID and secret in the Super Admin Google Login configuration and test with an account linked under Security.
 
 ---
 
