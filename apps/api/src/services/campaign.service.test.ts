@@ -11,9 +11,11 @@ const mocks = vi.hoisted(() => ({
   campaignComplianceCheck: vi.fn(),
   canSendNow: vi.fn(),
   messageFindMany: vi.fn(),
+  contactCreateMany: vi.fn(),
   contactFindMany: vi.fn(),
   groupMemberFindMany: vi.fn(),
   complianceEscalationFindUnique: vi.fn(),
+  getTenantFeatures: vi.fn(),
 }));
 
 vi.mock("../lib/queue", () => ({
@@ -35,10 +37,13 @@ vi.mock("./sendThrottle.service", async (importOriginal) => ({
   canSendNow: mocks.canSendNow,
 }));
 
+vi.mock("./features.service", () => ({ getTenantFeatures: mocks.getTenantFeatures }));
+
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     campaign: {
       findMany: mocks.prismaCampaignFindMany,
+      findFirst: mocks.campaignFindFirst,
       findUnique: mocks.campaignFindUnique,
       update: mocks.campaignUpdate,
       updateMany: mocks.campaignUpdateMany,
@@ -47,6 +52,7 @@ vi.mock("@nexaflow/db", () => ({
       findMany: mocks.messageFindMany,
     },
     contact: {
+      createMany: mocks.contactCreateMany,
       findMany: mocks.contactFindMany,
     },
     contactGroupMember: {
@@ -62,13 +68,18 @@ vi.mock("@nexaflow/db", () => ({
       findUnique: vi.fn().mockResolvedValue(null),
     },
     $transaction: (fn: (tx: unknown) => unknown) => fn({
-      campaign: { updateMany: mocks.campaignUpdateMany, findFirst: mocks.campaignFindFirst },
+      campaign: {
+        updateMany: mocks.campaignUpdateMany,
+        findFirst: mocks.campaignFindFirst,
+        findMany: mocks.prismaCampaignFindMany,
+      },
       auditLog: { create: mocks.auditLogCreate },
     }),
   },
   ConversationChannel: { WHATSAPP: "WHATSAPP", WEBCHAT: "WEBCHAT", INSTAGRAM: "INSTAGRAM", FACEBOOK: "FACEBOOK" },
   ComplianceEscalationStage: { NONE: "NONE", WARN: "WARN", THROTTLE: "THROTTLE", BLOCK: "BLOCK", SUSPEND: "SUSPEND" },
   TemplateStatus: { APPROVED: "APPROVED" },
+  TenantStatus: { ACTIVE: "ACTIVE" },
   CampaignType: {
     BROADCAST: "BROADCAST",
     REVIEW_REQUEST: "REVIEW_REQUEST",
@@ -103,10 +114,6 @@ vi.mock("@nexaflow/db", () => ({
     BLOCK: "BLOCK",
   },
 }));
-
-// scanScheduledCampaigns isn't exported by name, but enqueueCampaign is.
-// We invoke it directly. Tests below verify producer side; the worker
-// processor is the same `dispatchCampaign(id)` covered indirectly elsewhere.
 
 describe("campaign template readiness", () => {
   const bodyText = "Hi {{1}}, our festive offer is {{2}}. Terms apply.";
@@ -181,6 +188,18 @@ describe("campaign audience resolution", () => {
     expect(mocks.contactFindMany.mock.calls.map(([query]) => query.where)).toEqual([
       where, { ...where, tags: { hasSome: ["vip"] } },
     ]);
+  });
+
+  it("rechecks opted-out, unreachable and other-channel contacts when resolving CSV recipients", async () => {
+    const { resolveAudience } = await import("./campaign.service");
+    mocks.contactFindMany.mockResolvedValue([]);
+    await resolveAudience("t1", { numbers: ["+12025550101", "+12025550101"] });
+    expect(mocks.contactFindMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: "t1", phoneNumber: { in: ["+12025550101"] }, optedOut: false, whatsappReachable: true, channel: "WHATSAPP",
+      },
+      select: { id: true, phoneNumber: true },
+    });
   });
 });
 
@@ -266,13 +285,133 @@ describe("campaign execution claims", () => {
   });
 });
 
+describe("recurring broadcast dispatch", () => {
+  const seriesId = "a".repeat(24);
+  const actor = { campaignId: "run-1", tenantId: "tenant-a", userId: "owner-a", ipAddress: "127.0.0.1", userAgent: "test" };
+  const recurrence = { seriesId, frequency: "DAILY" as const, totalRuns: 3, runNumber: 1, timeZone: "Asia/Kolkata", stoppedAt: null, skippedAt: null };
+
+  beforeEach(() => vi.resetAllMocks());
+
+  it("scopes stopping to scheduled siblings, preserving original send times and allowing a claimed run to finish", async () => {
+    const { stopCampaignSchedule } = await import("./campaign.service");
+    const { encodeCampaignRecurrence, readCampaignRecurrence } = await import("./campaignRecurrence.service");
+    const run2 = encodeCampaignRecurrence({ ...recurrence, runNumber: 2 });
+    const run3 = encodeCampaignRecurrence({ ...recurrence, runNumber: 3 });
+    mocks.campaignFindFirst.mockResolvedValue({ runEvery: encodeCampaignRecurrence(recurrence) });
+    mocks.prismaCampaignFindMany.mockResolvedValue([{ id: "run-2", runEvery: run2 }, { id: "run-3", runEvery: run3 }]);
+    mocks.campaignUpdateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+
+    await stopCampaignSchedule(actor);
+
+    expect(mocks.prismaCampaignFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: actor.tenantId, runEvery: { startsWith: `recurring:v1:${seriesId}:` }, status: "SCHEDULED" },
+    }));
+    expect(mocks.campaignUpdateMany).toHaveBeenCalledTimes(2);
+    const [{ data, where }] = mocks.campaignUpdateMany.mock.calls[1];
+    expect(where).toEqual({ id: "run-3", tenantId: actor.tenantId, status: "SCHEDULED", runEvery: run3 });
+    expect(data).toEqual({ status: "PAUSED", runEvery: expect.any(String) });
+    const stopped = readCampaignRecurrence(data.runEvery);
+    expect(stopped).toMatchObject({ runNumber: 3, stoppedAt: expect.any(String) });
+    expect(mocks.auditLogCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
+      newValues: JSON.stringify({ seriesId, stoppedAt: stopped?.stoppedAt, stoppedRuns: 1 }),
+    }) });
+  });
+
+  it("requeues pre-claim failures through the scanner without retrying the same worker job", async () => {
+    const { scanScheduledCampaigns } = await import("./campaign.service");
+    const { encodeCampaignRecurrence } = await import("./campaignRecurrence.service");
+    const scheduledFor = new Date(Date.now() - 1);
+    mocks.prismaCampaignFindMany
+      .mockResolvedValueOnce([{ id: "run-1", scheduledFor, runEvery: encodeCampaignRecurrence(recurrence) }])
+      .mockResolvedValueOnce([{ id: "one-time", scheduledFor, runEvery: null }]);
+
+    await scanScheduledCampaigns();
+
+    const recurring = { runEvery: { startsWith: "recurring:v1:" } };
+    expect(mocks.prismaCampaignFindMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: expect.objectContaining(recurring),
+    }));
+    expect(mocks.prismaCampaignFindMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      where: expect.objectContaining({ OR: [{ runEvery: null }, { NOT: recurring }] }),
+    }));
+    expect(mocks.queueAdd).toHaveBeenNthCalledWith(1, "dispatch",
+      { campaignId: "run-1", kind: "scheduled", scheduledFor: scheduledFor.getTime() },
+      { jobId: `scheduled-run-1-${scheduledFor.getTime()}`, attempts: 1, removeOnComplete: true, removeOnFail: true },
+    );
+    expect(mocks.queueAdd).toHaveBeenNthCalledWith(2, "dispatch",
+      { campaignId: "one-time", kind: "scheduled", scheduledFor: scheduledFor.getTime() },
+      { jobId: `scheduled-one-time-${scheduledFor.getTime()}` },
+    );
+  });
+
+  it("ignores stale and manual jobs and records an overdue occurrence without starting any provider work", async () => {
+    const { dispatchCampaign } = await import("./campaign.service");
+    const { encodeCampaignRecurrence, readCampaignRecurrence, RECURRING_CAMPAIGN_GRACE_MS } = await import("./campaignRecurrence.service");
+    const due = Date.now() - RECURRING_CAMPAIGN_GRACE_MS - 1;
+    const snapshot = { id: "run-1", tenantId: actor.tenantId, status: "SCHEDULED", updatedAt: new Date(due) };
+    mocks.campaignFindUnique.mockResolvedValue({ ...snapshot, scheduledFor: new Date(due), runEvery: encodeCampaignRecurrence(recurrence) });
+
+    await dispatchCampaign(snapshot.id, { kind: "manual" });
+    await dispatchCampaign(snapshot.id, { kind: "resume" });
+    await dispatchCampaign(snapshot.id, { kind: "scheduled", scheduledFor: due - 1 });
+    expect(mocks.campaignUpdateMany).not.toHaveBeenCalled();
+    await dispatchCampaign(snapshot.id, { kind: "scheduled", scheduledFor: due });
+
+    expect(mocks.campaignUpdateMany).toHaveBeenCalledWith({
+      where: snapshot,
+      data: { status: "FAILED", runEvery: expect.any(String) },
+    });
+    const skipped = readCampaignRecurrence(mocks.campaignUpdateMany.mock.calls[0][0].data.runEvery);
+    expect(skipped).toMatchObject({ runNumber: 1, skippedAt: expect.any(String), stoppedAt: null });
+    expect(mocks.complianceEscalationFindUnique).not.toHaveBeenCalled();
+    expect(mocks.canSendNow).not.toHaveBeenCalled();
+  });
+
+  it("resolves group membership again for each separate run and claims only its own snapshot", async () => {
+    const { dispatchCampaign } = await import("./campaign.service");
+    const { encodeCampaignRecurrence } = await import("./campaignRecurrence.service");
+    const due = Date.now() - 60_000;
+    const first = { id: "run-1", tenantId: actor.tenantId, status: "SCHEDULED", updatedAt: new Date(due) };
+    const next = { ...first, id: "run-2" };
+    const campaign = {
+      scheduledFor: new Date(due), type: "BROADCAST", targetContacts: '{"groupIds":["group-1"]}',
+      template: { id: "template-1", status: "APPROVED", bodyText: "hello" },
+      tenant: { status: "ACTIVE", wabaPhoneNumber: "mock-sender", wabaAccessToken: "mock-token" },
+    };
+    mocks.campaignFindUnique
+      .mockResolvedValueOnce({ ...campaign, ...first, runEvery: encodeCampaignRecurrence(recurrence) })
+      .mockResolvedValueOnce({ ...campaign, ...next, runEvery: encodeCampaignRecurrence({ ...recurrence, runNumber: 2 }) });
+    mocks.campaignFindFirst.mockResolvedValue(null);
+    mocks.getTenantFeatures.mockResolvedValue({ campaigns: true });
+    mocks.complianceEscalationFindUnique.mockResolvedValue(null);
+    mocks.campaignComplianceCheck.mockResolvedValue({ decision: { allowed: true } });
+    mocks.groupMemberFindMany
+      .mockResolvedValueOnce([{ contactId: "contact-1" }])
+      .mockResolvedValueOnce([{ contactId: "contact-2" }]);
+    mocks.contactFindMany
+      .mockResolvedValueOnce([{ id: "contact-1", phoneNumber: "+12025550101" }])
+      .mockResolvedValueOnce([{ id: "contact-2", phoneNumber: "+12025550102" }]);
+    mocks.messageFindMany.mockResolvedValue([]);
+    mocks.campaignUpdateMany.mockResolvedValue({ count: 0 });
+
+    await dispatchCampaign(first.id, { kind: "scheduled", scheduledFor: due });
+    await dispatchCampaign(next.id, { kind: "scheduled", scheduledFor: due });
+
+    expect(mocks.contactFindMany.mock.calls.map(([query]) => query.where.id.in)).toEqual([["contact-1"], ["contact-2"]]);
+    expect(mocks.messageFindMany.mock.calls.map(([query]) => query.where.campaignId)).toEqual([first.id, next.id]);
+    expect(mocks.campaignUpdateMany.mock.calls.map(([query]) => query.where)).toEqual([first, next]);
+    expect(mocks.canSendNow).not.toHaveBeenCalled();
+  });
+});
+
 describe("stopping a scheduled campaign", () => {
   const actor = { campaignId: "campaign-1", tenantId: "workspace-a", userId: "owner-a", ipAddress: "127.0.0.1", userAgent: "test" };
 
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => vi.resetAllMocks());
 
   it("pauses only a still-scheduled campaign and audits the change", async () => {
     const { stopCampaignSchedule } = await import("./campaign.service");
+    mocks.campaignFindFirst.mockResolvedValueOnce({ runEvery: null });
     mocks.campaignUpdateMany.mockResolvedValueOnce({ count: 1 });
 
     await stopCampaignSchedule(actor);
@@ -286,7 +425,7 @@ describe("stopping a scheduled campaign", () => {
     }) });
   });
 
-  it.each([["already started", { id: actor.campaignId }, 409], ["another tenant", null, 404]])(
+  it.each([["already started", { runEvery: null }, 409], ["another tenant", null, 404]])(
     "refuses a stop when the campaign is %s",
     async (_reason, current, statusCode) => {
       const { stopCampaignSchedule } = await import("./campaign.service");
@@ -294,7 +433,7 @@ describe("stopping a scheduled campaign", () => {
       mocks.campaignFindFirst.mockResolvedValueOnce(current);
 
       await expect(stopCampaignSchedule(actor)).rejects.toMatchObject({ statusCode });
-      expect(mocks.campaignFindFirst).toHaveBeenCalledWith({ where: { id: actor.campaignId, tenantId: actor.tenantId }, select: { id: true } });
+      expect(mocks.campaignFindFirst).toHaveBeenCalledWith({ where: { id: actor.campaignId, tenantId: actor.tenantId }, select: { runEvery: true } });
       expect(mocks.auditLogCreate).not.toHaveBeenCalled();
     },
   );

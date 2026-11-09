@@ -17,6 +17,13 @@ import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertCampaignQuota } from "../services/quota.service";
 import {
+  campaignRecurrenceSchema,
+  createRecurringCampaign,
+  exposeCampaignRecurrences,
+  readCampaignRecurrence,
+  recurringCampaignDates,
+} from "../services/campaignRecurrence.service";
+import {
   campaignTemplateIssue,
   enqueueCampaign,
   enqueueCampaignResume,
@@ -69,7 +76,13 @@ const createSchema = z.object({
   templateId: z.string().cuid(),
   audience: audienceSchema,
   scheduledFor: scheduledForSchema,
-});
+  recurrence: campaignRecurrenceSchema.optional(),
+}).refine(
+  ({ recurrence, scheduledFor, type }) => !recurrence || Boolean(scheduledFor && type === CampaignType.BROADCAST),
+  { message: "A repeating broadcast needs a future first send time.", path: ["recurrence"] },
+);
+const requireCampaignSend = requirePermission(Permissions.CAMPAIGN_SEND);
+const recurrenceEnabled = () => process.env.CAMPAIGN_RECURRENCE_ENABLED === "true";
 
 const experimentCreateSchema = z.object({
   name: z.string().min(1).max(120),
@@ -90,27 +103,41 @@ router.get(
     try {
       const campaigns = await prisma.campaign.findMany({
         where: { tenantId: req.tenantId },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { scheduledFor: "asc" }, { id: "asc" }],
         include: { template: { select: { id: true, name: true } } },
       });
-      res.json({ success: true, data: campaigns });
+      res.json({ success: true, data: exposeCampaignRecurrences(campaigns) });
     } catch (err) {
       next(err);
     }
   },
 );
 
+router.get(
+  "/capabilities",
+  requirePermission(Permissions.CAMPAIGN_CREATE, Permissions.CAMPAIGN_SEND),
+  (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, data: { recurrenceEnabled: recurrenceEnabled() } });
+  },
+);
+
 router.post(
   "/",
   requirePermission(Permissions.CAMPAIGN_CREATE),
+  (req: RequestWithAuth, res, next) =>
+    req.body?.recurrence === undefined ? next() : requireCampaignSend(req, res, next),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
+      if (body.recurrence && !recurrenceEnabled()) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Repeating broadcasts are unavailable.");
+      }
 
       // Gate on the tenant's campaignLimit before the template lookup
       // + compliance pass. The dashboard PlanQuotaBar shows this
       // number; the API has to honor it.
-      await assertCampaignQuota(req.tenantId!);
+      if (!body.recurrence) await assertCampaignQuota(req.tenantId!);
 
       const template = await prisma.whatsAppTemplate.findFirst({
         where: { id: body.templateId, tenantId: req.tenantId },
@@ -152,33 +179,37 @@ router.post(
       const totalContacts =
         (cleanNumbers?.length ?? 0) + (body.audience.contactIds?.length ?? 0);
 
-      const campaign = await prisma.campaign.create({
-        data: {
-          tenantId: req.tenantId!,
-          name: body.name,
-          description: body.description,
-          type: body.type,
-          status,
-          templateId: template.id,
-          targetContacts: JSON.stringify(audience),
-          totalContacts,
-          scheduledFor,
-        },
-      });
-
-      await logAudit({
+      if (body.recurrence && !(audience.contactIds?.length || audience.groupIds?.length || audience.tags?.length || audience.numbers?.length)) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose recipients for this repeating broadcast.");
+      }
+      const campaignInput = {
         tenantId: req.tenantId!,
-        userId: req.userId!,
-        action: "CREATE",
-        resource: "Campaign",
-        resourceId: campaign.id,
-        newValues: { name: campaign.name, status: campaign.status },
-        ...extractRequestMeta(req),
-      });
+        name: body.name,
+        description: body.description,
+        type: body.type,
+        templateId: template.id,
+        targetContacts: JSON.stringify(audience),
+      };
+      const actor = { userId: req.userId!, ...extractRequestMeta(req) };
+      const campaign = body.recurrence && scheduledFor
+        ? await createRecurringCampaign(
+            campaignInput, recurringCampaignDates(scheduledFor, body.recurrence), body.recurrence, actor,
+          )
+        : await prisma.campaign.create({ data: { ...campaignInput, status, totalContacts, scheduledFor } });
+      if (!body.recurrence) {
+        await logAudit({
+          tenantId: req.tenantId!,
+          ...actor,
+          action: "CREATE",
+          resource: "Campaign",
+          resourceId: campaign.id,
+          newValues: { name: campaign.name, status: campaign.status },
+        });
+      }
 
       res.status(201).json({
         success: true,
-        data: campaign,
+        data: body.recurrence ? exposeCampaignRecurrences([campaign])[0] : campaign,
         meta: {
           compliance: {
             verdict: complianceCheck.verdict,
@@ -411,6 +442,9 @@ router.post(
       if (!campaign) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
       }
+      if (readCampaignRecurrence(campaign.runEvery)) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "Repeating broadcasts send only on their scheduled dates.");
+      }
       if (campaign.type !== CampaignType.REVIEW_REQUEST) {
         const issue = campaignTemplateIssue(campaign.template, parseAudience(campaign.targetContacts).bodyParams);
         if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
@@ -465,6 +499,9 @@ router.delete(
       });
       if (!campaign) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
+      }
+      if (readCampaignRecurrence(campaign.runEvery)) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "Stop future runs to keep this broadcast's history.");
       }
       if (
         campaign.status === CampaignStatus.RUNNING ||

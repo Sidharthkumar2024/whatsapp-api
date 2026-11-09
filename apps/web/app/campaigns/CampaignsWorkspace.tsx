@@ -27,6 +27,19 @@ interface Campaign {
   scheduledFor?: string | null;
   failedCount?: number;
   template: { id: string; name: string };
+  recurrence?: {
+    seriesId: string;
+    frequency: "DAILY" | "WEEKLY";
+    totalRuns: number;
+    timeZone: string;
+    runNumber: number;
+    stoppedAt: string | null;
+    skippedAt?: string | null;
+  } | null;
+}
+
+function displayCampaignStatus(campaign: Campaign) {
+  return campaign.recurrence?.skippedAt ? "SKIPPED" : campaign.status;
 }
 
 const EXPERIMENT_METRICS = [
@@ -110,7 +123,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
   const query = search.trim().toLowerCase();
   const visibleCampaigns = campaigns.filter((campaign) =>
     (view === "all" || campaign.type === "BROADCAST") &&
-    (!status || campaign.status === status) &&
+    (!status || displayCampaignStatus(campaign) === status) &&
     (!query || campaign.name.toLowerCase().includes(query) || campaign.template?.name.toLowerCase().includes(query)),
   );
 
@@ -224,16 +237,25 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
   }
 
   async function stopSchedule(campaign: Campaign) {
-    if (campaignAction || !confirm("Stop this scheduled send? You can send the campaign manually later.")) return;
+    const recurring = Boolean(campaign.recurrence);
+    const confirmation = recurring
+      ? "Stop all future runs of this broadcast? A run already in progress can still send."
+      : "Stop this scheduled send? You can send the campaign manually later.";
+    if (campaignAction || !confirm(confirmation)) return;
     setCampaignAction({ id: campaign.id, kind: "stop" });
     setErr(null);
     setNotice(null);
     try {
       await api.post(`/api/v1/campaigns/${campaign.id}/stop-schedule`);
-      setCampaigns((current) => current.map((row) => row.id === campaign.id
-        ? { ...row, status: "PAUSED", scheduledFor: null }
-        : row));
-      setNotice("Scheduled send stopped. The campaign is paused and can be sent manually.");
+      if (recurring) {
+        await refresh();
+        setNotice("Future runs stopped. Results from previous runs are still available.");
+      } else {
+        setCampaigns((current) => current.map((row) => row.id === campaign.id
+          ? { ...row, status: "PAUSED", scheduledFor: null }
+          : row));
+        setNotice("Scheduled send stopped. The campaign is paused and can be sent manually.");
+      }
     } catch (error) {
       await refresh();
       setErr(error instanceof ApiClientError ? error.message : "Unable to stop the scheduled send.");
@@ -346,7 +368,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
           Status
           <select value={status} onChange={(event) => setStatus(event.target.value)} className="nx-input mt-1">
             <option value="">All statuses</option>
-            {["DRAFT", "SCHEDULED", "RUNNING", "PAUSED", "COMPLETED", "FAILED"].map((value) => (
+            {["DRAFT", "SCHEDULED", "RUNNING", "PAUSED", "COMPLETED", "FAILED", "SKIPPED"].map((value) => (
               <option key={value} value={value}>{value[0] + value.slice(1).toLowerCase()}</option>
             ))}
           </select>
@@ -455,6 +477,11 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                   <td className="px-4 py-3 font-medium">
                     <div className="flex flex-wrap items-center gap-2">
                       <span>{c.name}</span>
+                      {c.recurrence && (
+                        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                          {c.recurrence.frequency === "DAILY" ? "Daily" : "Weekly"} · Run {c.recurrence.runNumber} of {c.recurrence.totalRuns}
+                        </span>
+                      )}
                       {c.abTestGroupId ? (
                         <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700">
                           A/B · {c.variantId} · {c.abAllocationPercent}%
@@ -472,8 +499,9 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                   </td>
                   <td className="px-4 py-3">
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">
-                      {c.status}
+                      {displayCampaignStatus(c)}
                     </span>
+                    {c.recurrence?.skippedAt && <span className="mt-1 block text-xs text-slate-600">Send window elapsed</span>}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {c.sentCount} / {c.totalContacts || (c.status === "DRAFT" || c.status === "SCHEDULED" ? "—" : 0)}
@@ -482,13 +510,23 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                   <td className="px-4 py-3 text-right">{c.readCount}</td>
                   <td className="px-4 py-3 text-right">{c.failedCount ?? 0}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-500">
-                    {c.status === "SCHEDULED" && c.scheduledFor ? (
+                    {c.recurrence && c.scheduledFor ? (
+                      <>
+                        <span className="block text-xs font-medium text-slate-700">
+                          {c.recurrence.stoppedAt && c.status === "PAUSED" ? "Stopped" : c.status === "SCHEDULED" ? "Scheduled" : "Scheduled for"}
+                        </span>
+                        <time dateTime={c.scheduledFor}>{new Date(c.scheduledFor).toLocaleString(undefined, {
+                          timeZone: c.recurrence.timeZone,
+                        })}</time>
+                        <span className="block text-xs">{c.recurrence.timeZone}</span>
+                      </>
+                    ) : c.status === "SCHEDULED" && c.scheduledFor ? (
                       <><span className="block text-xs font-medium text-slate-700">Scheduled</span><time dateTime={c.scheduledFor}>{new Date(c.scheduledFor).toLocaleString()}</time></>
                     ) : <time dateTime={c.createdAt}>{new Date(c.createdAt).toLocaleDateString()}</time>}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex flex-wrap justify-end gap-2">
-                      {(c.status === "DRAFT" || c.status === "SCHEDULED" || c.status === "PAUSED") && (
+                      {!c.recurrence && (c.status === "DRAFT" || c.status === "SCHEDULED" || c.status === "PAUSED") && (
                         <button
                           type="button"
                           disabled={campaignAction !== null}
@@ -499,14 +537,14 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                             : c.status === "PAUSED" ? "Resume now" : t("campaigns.sendNow")}
                         </button>
                       )}
-                      {c.status === "SCHEDULED" && (
+                      {c.status === "SCHEDULED" && !c.recurrence?.stoppedAt && (
                         <button
                           type="button"
                           disabled={campaignAction !== null}
                           onClick={() => void stopSchedule(c)}
                           className="rounded-md border border-amber-300 px-3 py-1 text-xs text-amber-900 hover:bg-amber-50"
                         >
-                          {campaignAction?.id === c.id && campaignAction.kind === "stop" ? "Stopping…" : "Stop schedule"}
+                          {campaignAction?.id === c.id && campaignAction.kind === "stop" ? "Stopping…" : c.recurrence ? "Stop future runs" : "Stop schedule"}
                         </button>
                       )}
                       {(c.status === "COMPLETED" || c.status === "RUNNING") &&

@@ -129,6 +129,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - Campaigns owns the shared listing and the Details, Audience, Message and Review creation flow. Legacy Broadcast links still work. Drip sequences live under Automation and accept CSV enrollment once a manual sequence is active.
 - Team Leads can read saved WhatsApp templates and preview starters. Template management follows the template submission permission. Approval predictions for edited text keep the unsaved draft and leave the saved template's score intact.
 - Operators with campaign-send permission can stop a scheduled send before the worker claims it. The campaign stays paused for manual resumption. Scheduled jobs carry their original send time and cannot dispatch a paused campaign.
+- When recurring broadcasts are enabled, authorized operators can schedule 2–12 daily or weekly runs in the browser's time zone. Each run checks its audience again and records its own results. Stop future runs preserves completed history and lets an already claimed run finish. The VPS flag defaults off; see [the deployment guide](docs/DEPLOY_VPS.md#enable-recurring-broadcasts).
 - Business customers find payment history through Billing. The customer UI omits the AI Credit Wallet, and customer recharge endpoints reject new AI top-ups. Existing AI balances, paid orders, ledgers, usage controls and finance access are retained.
 
 ### Scheduled Chatbot Flows

@@ -73,6 +73,12 @@ For the launch comparison checked November 10, 2026, [MeAPI's published prices](
 
 Keep `WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED=false` on the VPS until the Meta callback and INR settlement are accepted. The option records an 8-paise platform fee assessment once per eligible delivered template on a verified primary number. Billing displays assessed and settled totals separately. Recording a delivery does not debit the wallet. Leave the same setting on both the API and worker so campaign sends and webhook processing agree.
 
+### Enable recurring broadcasts
+
+Deploy the web, API and every campaign worker from a release that understands recurring broadcasts before setting `CAMPAIGN_RECURRENCE_ENABLED=true` in the VPS environment file. Recreate the API after editing the environment and verify that an authorized test workspace can open Campaigns → New broadcast → Schedule → Repeat. Test delivery with an approved Meta test number and opted-in recipients before opening the feature to customers.
+
+Setting the flag to false blocks creation of new recurring broadcasts. Previously scheduled runs continue. Before rolling back to a worker or API from before recurrence support, disable creation, stop every pending series, and wait for already claimed runs to finish. Confirm no recurring run remains scheduled or running. Older workers cannot apply the recurring send window or series controls.
+
 ## Upgrades and recovery
 
 ### Persist WhatsApp attachments

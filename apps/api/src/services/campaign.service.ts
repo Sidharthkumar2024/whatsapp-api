@@ -5,6 +5,7 @@ import {
   ConversationChannel,
   ComplianceEscalationStage,
   TemplateStatus,
+  TenantStatus,
   type Campaign,
   type Prisma,
 } from "@nexaflow/db";
@@ -23,6 +24,14 @@ import { specToWhere, type SegmentFilterSpec } from "./segment.service";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
+import { getTenantFeatures } from "./features.service";
+import {
+  CAMPAIGN_RECURRENCE_PREFIX,
+  encodeCampaignRecurrence,
+  readCampaignRecurrence,
+  recurringSeriesScope,
+  RECURRING_CAMPAIGN_GRACE_MS,
+} from "./campaignRecurrence.service";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { variableNumbers } from "./whatsappTemplate.service";
 import {
@@ -131,6 +140,7 @@ export async function resolveAudience(
           phoneNumber: { in: chunk },
           optedOut: false,
           whatsappReachable: true,
+          channel: ConversationChannel.WHATSAPP,
         },
         select: { id: true, phoneNumber: true },
       });
@@ -307,8 +317,9 @@ function dispatchSnapshotScope(campaign: CampaignDispatchSnapshot): Prisma.Campa
 export async function claimCampaignDispatch(
   campaign: CampaignDispatchSnapshot,
   totalContacts: number,
+  db: Pick<Prisma.TransactionClient, "campaign"> = prisma,
 ): Promise<boolean> {
-  const claimed = await prisma.campaign.updateMany({
+  const claimed = await db.campaign.updateMany({
     where: dispatchSnapshotScope(campaign),
     data: {
       status: CampaignStatus.RUNNING,
@@ -325,13 +336,39 @@ export async function stopCampaignSchedule(args: {
   const { campaignId, tenantId, userId, ipAddress, userAgent } = args;
   const scope = { id: campaignId, tenantId };
   await prisma.$transaction(async (tx) => {
+    const current = await tx.campaign.findFirst({ where: scope, select: { runEvery: true } });
+    if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
+    const recurrence = readCampaignRecurrence(current.runEvery);
+    if (recurrence) {
+      const candidates = await tx.campaign.findMany({
+        where: { ...recurringSeriesScope(tenantId, recurrence.seriesId), status: CampaignStatus.SCHEDULED },
+        select: { id: true, runEvery: true },
+        orderBy: { id: "asc" },
+      });
+      const stoppedAt = new Date().toISOString();
+      let stoppedRuns = 0;
+      for (const candidate of candidates) {
+        const occurrence = readCampaignRecurrence(candidate.runEvery);
+        if (!occurrence) continue;
+        const result = await tx.campaign.updateMany({
+          where: { id: candidate.id, tenantId, status: CampaignStatus.SCHEDULED, runEvery: candidate.runEvery },
+          data: { status: CampaignStatus.PAUSED, runEvery: encodeCampaignRecurrence({ ...occurrence, stoppedAt }) },
+        });
+        stoppedRuns += result.count;
+      }
+      if (!stoppedRuns) throw new ApiError(ErrorCodes.CONFLICT, 409, "This broadcast has no future runs to stop.");
+      await tx.auditLog.create({ data: {
+        tenantId, userId, ipAddress, userAgent,
+        action: "UPDATE", resource: "Campaign", resourceId: campaignId,
+        newValues: JSON.stringify({ seriesId: recurrence.seriesId, stoppedAt, stoppedRuns }),
+      } });
+      return;
+    }
     const stopped = await tx.campaign.updateMany({
       where: { ...scope, status: CampaignStatus.SCHEDULED },
       data: { status: CampaignStatus.PAUSED, scheduledFor: null },
     });
     if (!stopped.count) {
-      const current = await tx.campaign.findFirst({ where: scope, select: { id: true } });
-      if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
       throw new ApiError(ErrorCodes.CONFLICT, 409, "The campaign is no longer scheduled.");
     }
     await tx.auditLog.create({ data: {
@@ -358,12 +395,24 @@ export async function claimCampaignRetry(
 
 type DispatchIntent = { kind: "manual" | "resume" } | { kind: "scheduled"; scheduledFor: number };
 
+function runningRecurringCampaign(
+  tenantId: string, seriesId: string,
+  db: Pick<Prisma.TransactionClient, "campaign"> = prisma,
+) {
+  return db.campaign.findFirst({
+    where: { ...recurringSeriesScope(tenantId, seriesId), status: CampaignStatus.RUNNING },
+    select: { id: true },
+  });
+}
+
 export async function dispatchCampaign(campaignId: string, intent: DispatchIntent = { kind: "manual" }): Promise<void> {
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId },
     include: { template: true, tenant: true },
   });
   if (!campaign) return;
+  const recurrence = readCampaignRecurrence(campaign.runEvery);
+  if (recurrence && (intent.kind !== "scheduled" || recurrence.stoppedAt)) return;
   switch (intent.kind) {
     case "scheduled":
       if (campaign.status !== CampaignStatus.SCHEDULED ||
@@ -378,6 +427,26 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
   }
   const setPreflightStatus = (status: typeof CampaignStatus.FAILED | typeof CampaignStatus.PAUSED) =>
     prisma.campaign.updateMany({ where: dispatchSnapshotScope(campaign), data: { status } });
+
+  const skipMissedOccurrence = async () => {
+    if (!recurrence || intent.kind !== "scheduled" || Date.now() - intent.scheduledFor < RECURRING_CAMPAIGN_GRACE_MS) return false;
+    await prisma.campaign.updateMany({
+      where: dispatchSnapshotScope(campaign),
+      data: {
+        status: CampaignStatus.FAILED,
+        runEvery: encodeCampaignRecurrence({ ...recurrence, skippedAt: new Date().toISOString() }),
+      },
+    });
+    return true;
+  };
+  if (recurrence) {
+    if (await skipMissedOccurrence()) return;
+    if (await runningRecurringCampaign(campaign.tenantId, recurrence.seriesId)) return;
+    if (campaign.tenant.status !== TenantStatus.ACTIVE || !(await getTenantFeatures(campaign.tenantId)).campaigns) {
+      await setPreflightStatus(CampaignStatus.FAILED);
+      return;
+    }
+  }
 
   // Compliance escalation ladder: BLOCK and SUSPEND stages refuse new
   // campaign dispatch (SUSPEND also blocks all requests at the auth layer,
@@ -484,7 +553,14 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
     campaign.status === CampaignStatus.PAUSED && campaign.startedAt
       ? campaign.totalContacts
       : contacts.length;
-  if (!(await claimCampaignDispatch(campaign, totalContacts))) return;
+  if (await skipMissedOccurrence()) return;
+  const claimed = recurrence
+    ? await prisma.$transaction(async (tx) => {
+        if (await runningRecurringCampaign(campaign.tenantId, recurrence.seriesId, tx)) return false;
+        return claimCampaignDispatch(campaign, totalContacts, tx);
+      }, { isolationLevel: "Serializable" })
+    : await claimCampaignDispatch(campaign, totalContacts);
+  if (!claimed) return;
 
   let sent = 0;
   let failed = 0;
@@ -576,7 +652,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
 
   // Schedule one automatic retry pass when some sends failed and we haven't
   // already retried. The retry scan re-dispatches only the failed recipients.
-  const shouldRetry = failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
+  const shouldRetry = !recurrence && failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
   const nextRetryAt = shouldRetry
     ? new Date(Date.now() + RETRY_DELAY_MS)
     : null;
@@ -613,7 +689,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       where: { id: campaign.id },
       data: { nextRetryAt: null },
     });
-  if (campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
+  if (readCampaignRecurrence(campaign.runEvery) || campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
   const reviewCampaign = isReviewCampaign(campaign);
   const deliveryFee = !reviewCampaign && DELIVERY_FEE_CAMPAIGN_TYPES.has(campaign.type)
     ? { templateId: campaign.template.id, source: "CAMPAIGN" as const }
@@ -770,22 +846,32 @@ export async function enqueueCampaignResume(campaignId: string): Promise<void> {
   );
 }
 
-async function scanScheduledCampaigns(): Promise<number> {
-  const due = await prisma.campaign.findMany({
-    where: {
-      status: CampaignStatus.SCHEDULED,
-      scheduledFor: { lte: new Date() },
-    },
-    select: { id: true, scheduledFor: true },
+export async function scanScheduledCampaigns(): Promise<number> {
+  const now = new Date();
+  const scan = (filter: Prisma.CampaignWhereInput) => prisma.campaign.findMany({
+    where: { status: CampaignStatus.SCHEDULED, scheduledFor: { lte: now }, ...filter },
+    select: { id: true, scheduledFor: true, runEvery: true },
     orderBy: [{ scheduledFor: "asc" }, { id: "asc" }],
     take: 100,
   });
+  // A retained failed one-time BullMQ job can occupy its own scan batch.
+  // Give recoverable series their own batch so they can still get queued.
+  const recurring = { runEvery: { startsWith: CAMPAIGN_RECURRENCE_PREFIX } };
+  const batches = await Promise.all([
+    scan(recurring),
+    scan({ OR: [{ runEvery: null }, { NOT: recurring }] }),
+  ]);
+  const due = batches.flat();
   const queue = getCampaignQueue();
   for (const c of due) {
     if (!c.scheduledFor) continue;
     const scheduledFor = c.scheduledFor.getTime();
+    const occurrence = readCampaignRecurrence(c.runEvery);
     await queue.add("dispatch", { campaignId: c.id, kind: "scheduled", scheduledFor }, {
       jobId: makeBullJobId("scheduled", c.id, scheduledFor),
+      // A scan can recover pre-claim failures or waiting occurrences. After a
+      // claim, the database state prevents a stalled job from sending again.
+      ...(occurrence && { attempts: 1, removeOnComplete: true, removeOnFail: true }),
     });
   }
   return due.length;

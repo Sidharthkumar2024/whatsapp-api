@@ -6,6 +6,7 @@ const campaign = {
   sentCount: 0, totalContacts: 12, deliveredCount: 0, readCount: 0, failedCount: 0,
   template: { id: "template-a", name: "appointment_offer" },
 };
+const repeatSeries = { seriesId: "repeat-a", frequency: "WEEKLY", totalRuns: 4, timeZone: "Asia/Kolkata", stoppedAt: null as string | null, skippedAt: null as string | null };
 const sequence = {
   id: "sequence-a", name: "Manual follow-up", status: "ACTIVE", trigger: "MANUAL",
   steps: [{ delayHours: 24, templateId: "template-a" }], _count: { enrollments: 0 },
@@ -24,9 +25,19 @@ const savedTemplate = {
   successRate: null,
 };
 
-async function mockMarketing(page: Page, baseURL: string, role = "BUSINESS_ADMIN") {
+async function mockMarketing(page: Page, baseURL: string, {
+  role = "BUSINESS_ADMIN",
+  includeRepeatSeries = false,
+  recurrenceCapability = true,
+}: { role?: string; includeRepeatSeries?: boolean; recurrenceCapability?: boolean | null } = {}) {
   const origin = new URL(baseURL).origin;
   let campaignRow: Omit<typeof campaign, "scheduledFor"> & { scheduledFor: string | null } = campaign;
+  let repeatRows = includeRepeatSeries ? [
+    { ...campaign, id: "repeat-1", name: "Weekly appointment offer", status: "COMPLETED", sentCount: 12, deliveredCount: 9, recurrence: { ...repeatSeries, runNumber: 1 } },
+    { ...campaign, id: "repeat-2", name: "Weekly appointment offer", status: "FAILED", scheduledFor: "2099-11-17T12:00:00Z", recurrence: { ...repeatSeries, runNumber: 2, skippedAt: "2099-11-17T14:00:00Z" } },
+    { ...campaign, id: "repeat-3", name: "Weekly appointment offer", scheduledFor: "2099-11-24T12:00:00Z", recurrence: { ...repeatSeries, runNumber: 3 } },
+    { ...campaign, id: "repeat-4", name: "Weekly appointment offer", scheduledFor: "2099-12-01T12:00:00Z", recurrence: { ...repeatSeries, runNumber: 4 } },
+  ] : [];
   const mutations: Array<{ path: string; method: string; body: unknown }> = [];
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-marketing-access"));
   await page.route("**/*", async (route) => {
@@ -49,13 +60,23 @@ async function mockMarketing(page: Page, baseURL: string, role = "BUSINESS_ADMIN
     switch (url.pathname) {
       case "/api/v1/auth/me":
         return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role } });
+      case "/api/v1/campaigns/capabilities":
+        return recurrenceCapability === null ? failure("Campaign capabilities unavailable.") : success({ recurrenceEnabled: recurrenceCapability });
       case "/api/v1/campaigns":
         return success(request.method() === "POST" ? { id: "new-campaign" } : [
           campaignRow, { ...campaign, id: "review-campaign", name: "Salon review", type: "REVIEW_REQUEST", status: "COMPLETED" },
+          ...repeatRows,
         ]);
       case "/api/v1/campaigns/campaign-a/stop-schedule":
         campaignRow = { ...campaign, status: "PAUSED", scheduledFor: null };
         return success({ status: campaignRow.status });
+      case "/api/v1/campaigns/repeat-3/stop-schedule":
+        repeatRows = repeatRows.map((row) => ({
+          ...row,
+          status: row.status === "SCHEDULED" ? "PAUSED" : row.status,
+          recurrence: { ...row.recurrence, stoppedAt: "2099-11-20T00:00:00Z" },
+        }));
+        return success({ status: "PAUSED" });
       case "/api/v1/campaigns/new-campaign/send":
         return failure("Queue is temporarily unavailable.");
       case "/api/v1/contact-groups":
@@ -102,7 +123,7 @@ test("the legacy Broadcast route shares Campaigns reporting and starts filtered"
 });
 
 test("Team Lead can read saved templates and starter previews without forbidden controls", async ({ page, baseURL }) => {
-  const mutations = await mockMarketing(page, baseURL!, "TEAM_LEAD");
+  const mutations = await mockMarketing(page, baseURL!, { role: "TEAM_LEAD" });
   await page.goto("/templates");
   await expect(page.getByLabel(/^Body \(required/)).toHaveValue(savedTemplate.bodyText);
   await expect(page.getByLabel(/^Body \(required/)).toHaveAttribute("readonly");
@@ -161,6 +182,39 @@ test("a workspace operator can stop a scheduled send without queuing a broadcast
   expect(mutations).toEqual([{ path: "/api/v1/campaigns/campaign-a/stop-schedule", method: "POST", body: null }]);
 });
 
+test("stopping a recurring broadcast stops future runs and keeps results from completed runs", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!, { includeRepeatSeries: true });
+  await page.goto("/campaigns");
+  const firstRun = page.getByRole("row").filter({ hasText: "Run 1 of 4" });
+  const secondRun = page.getByRole("row").filter({ hasText: "Run 2 of 4" });
+  const thirdRun = page.getByRole("row").filter({ hasText: "Run 3 of 4" });
+  const fourthRun = page.getByRole("row").filter({ hasText: "Run 4 of 4" });
+  const stopSeries = thirdRun.getByRole("button", { name: "Stop future runs" });
+  await expect(secondRun).toContainText("SKIPPED");
+  await expect(secondRun).toContainText("Send window elapsed");
+  await expect(thirdRun).toContainText("Asia/Kolkata");
+  await expect(thirdRun.getByRole("button", { name: /Send now/i })).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await stopSeries.click();
+  await expect(stopSeries).toBeVisible();
+  expect(mutations).toEqual([]);
+
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("Stop all future runs");
+    await dialog.accept();
+  });
+  await stopSeries.click();
+  await expect(page.getByText(/Future runs stopped/)).toBeVisible();
+  await expect(firstRun).toContainText("COMPLETED");
+  await expect(firstRun.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  await expect(secondRun).toContainText("SKIPPED");
+  for (const row of [thirdRun, fourthRun]) {
+    await expect(row).toContainText("PAUSED");
+    await expect(row.getByRole("button", { name: /Stop future runs|Resume now/ })).toHaveCount(0);
+  }
+  expect(mutations).toEqual([{ path: "/api/v1/campaigns/repeat-3/stop-schedule", method: "POST", body: null }]);
+});
+
 test("broadcast review preserves the saved draft after a failed queue request", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
   await page.goto("/broadcast/create");
@@ -192,6 +246,21 @@ test("broadcast review preserves the saved draft after a failed queue request", 
 test.describe("broadcast timing", () => {
   test.use({ timezoneId: "Asia/Kolkata" });
 
+  for (const capability of [false, null]) {
+    test(`one-time scheduling remains available when recurring schedules are ${capability === null ? "unavailable" : "disabled"}`, async ({ page, baseURL }) => {
+      const mutations = await mockMarketing(page, baseURL!, { recurrenceCapability: capability });
+      const capabilityResponse = page.waitForResponse((response) => response.url().endsWith("/api/v1/campaigns/capabilities") && response.request().method() === "GET");
+      await page.goto("/broadcast/create");
+      await capabilityResponse;
+      await page.getByLabel("Broadcast name").fill("One-time only");
+      await page.getByRole("radio", { name: "Schedule", exact: true }).check();
+      await page.getByLabel("Date and time").fill("2099-11-12T09:30");
+      await expect(page.getByRole("checkbox", { name: "Repeat this broadcast" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Continue to audience" })).toBeEnabled();
+      expect(mutations).toEqual([]);
+    });
+  }
+
   test("a scheduled broadcast saves local time as UTC and skips immediate dispatch", async ({ page, baseURL }) => {
     const mutations = await mockMarketing(page, baseURL!);
     await page.goto("/broadcast/create");
@@ -199,6 +268,7 @@ test.describe("broadcast timing", () => {
     await page.getByRole("radio", { name: "Schedule", exact: true }).check();
     await page.getByLabel("Date and time").fill("2099-11-12T09:30");
     await expect(page.getByText(/Times use your browser time zone/)).toContainText(/Asia\/(Kolkata|Calcutta)/);
+    await expect(page.getByRole("checkbox", { name: "Repeat this broadcast" })).not.toBeChecked();
     await page.getByRole("button", { name: "Continue to audience" }).click();
     await page.getByRole("radio", { name: "Paste numbers or upload CSV" }).check();
     await page.getByLabel("Recipient phone numbers").fill("+12025550101\n+1 (202) 555-0101\ninvalid");
@@ -218,6 +288,76 @@ test.describe("broadcast timing", () => {
     }]);
     await expect(page).toHaveURL(/\/dashboard\/campaigns$/, { timeout: 10_000 });
   });
+
+  test("a recurring broadcast reviews exact run times, requires a finite count, and schedules without sending now", async ({ page, baseURL }) => {
+    const mutations = await mockMarketing(page, baseURL!);
+    await page.goto("/broadcast/create");
+    await page.getByLabel("Broadcast name").fill("Three daily offers");
+    await page.getByRole("radio", { name: "Schedule", exact: true }).check();
+    await page.getByLabel("Date and time").fill("2099-11-12T09:30");
+    await page.getByRole("checkbox", { name: "Repeat this broadcast" }).check();
+    const next = page.getByRole("button", { name: "Continue to audience" });
+    const count = page.getByLabel("Total runs");
+    await expect(next).toBeDisabled();
+    for (const invalid of ["1", "13", "2.5"]) {
+      await count.fill(invalid);
+      await expect(next).toBeDisabled();
+    }
+    await count.fill("3");
+    await page.getByLabel("Repeat frequency").selectOption("DAILY");
+    await next.click();
+    await expect(page.getByText(/Current group membership and recipient eligibility/)).toBeVisible();
+    await page.getByRole("radio", { name: "Paste numbers or upload CSV" }).check();
+    await expect(page.getByText(/Each run uses the same list/)).toBeVisible();
+    await page.getByRole("radio", { name: "Saved contact group" }).check();
+    await page.getByLabel("Contact group", { exact: true }).selectOption("group-a");
+    await page.getByRole("button", { name: "Continue to message" }).click();
+    await expect(page.getByRole("checkbox", { name: "A/B experiment" })).toHaveCount(0);
+    await page.getByLabel("Approved WhatsApp template").selectOption("template-a");
+    await page.getByLabel("Message value {{1}}").fill("Guest");
+    await page.getByRole("button", { name: "Continue to review" }).click();
+    await expect(page.getByText("Daily at the same local time · 3 total runs")).toBeVisible();
+    const runTimes = page.locator("details").filter({ hasText: /Upcoming runs/ });
+    await runTimes.locator("summary").click();
+    await expect(runTimes.locator("time")).toHaveCount(3);
+    await expect(runTimes.locator("time").last()).toHaveAttribute("datetime", "2099-11-14T04:00:00.000Z");
+    const schedule = page.getByRole("button", { name: "Schedule recurring broadcast" });
+    await expect(schedule).toBeDisabled();
+    expect(mutations).toEqual([]);
+    await page.getByRole("checkbox", { name: /I reviewed the audience/ }).check();
+    await schedule.click();
+    await expect(page).toHaveURL(/\/dashboard\/campaigns$/);
+    expect(mutations).toEqual([{
+      path: "/api/v1/campaigns", method: "POST", body: {
+        name: "Three daily offers", type: "BROADCAST", templateId: "template-a",
+        audience: { groupIds: ["group-a"], bodyParams: ["Guest"] },
+        scheduledFor: "2099-11-12T04:00:00.000Z",
+        recurrence: { frequency: "DAILY", totalRuns: 3, timeZone: expect.stringMatching(/^Asia\/(Kolkata|Calcutta)$/) },
+      },
+    }]);
+  });
+});
+
+test("a recurring broadcast cannot schedule a run at a skipped daylight-saving time", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ timezoneId: "America/New_York", baseURL });
+  try {
+    const page = await context.newPage();
+    await mockMarketing(page, baseURL!);
+    await page.goto("/broadcast/create");
+    await page.getByLabel("Broadcast name").fill("DST boundary");
+    await page.getByRole("radio", { name: "Schedule", exact: true }).check();
+    // March 8, 2099 is the second Sunday in March, when 02:30 does not exist here.
+    await page.getByLabel("Date and time").fill("2099-03-07T02:30");
+    await page.getByRole("checkbox", { name: "Repeat this broadcast" }).check();
+    await page.getByLabel("Repeat frequency").selectOption("DAILY");
+    await page.getByLabel("Total runs").fill("2");
+    await expect(page.getByText(/A run lands at a time skipped by daylight saving/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue to audience" })).toBeDisabled();
+    await page.getByLabel("Date and time").fill("2099-03-07T03:30");
+    await expect(page.getByRole("button", { name: "Continue to audience" })).toBeEnabled();
+  } finally {
+    await context.close();
+  }
 });
 
 test("drip CSV enrollment is available only after activation and displays the server result", async ({ page, baseURL }) => {

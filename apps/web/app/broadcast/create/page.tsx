@@ -40,6 +40,10 @@ const STEPS = ["Details", "Audience", "Message", "Review"] as const;
 const CAMPAIGNS_PATH = "/dashboard/campaigns";
 const MAX_RECIPIENTS = 100_000;
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const MIN_REPEAT_RUNS = 2;
+const MAX_REPEAT_RUNS = 12;
+const REPEAT_FREQUENCIES = { DAILY: "Daily", WEEKLY: "Weekly" } as const;
+type RepeatFrequency = keyof typeof REPEAT_FREQUENCIES;
 
 interface ContactGroup {
   id: string;
@@ -72,6 +76,23 @@ function parseLocalScheduleTime(value: string): Date | null {
   // The browser normalizes nonexistent wall-clock times during a DST jump.
   const wallClock = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
   return wallClock.toISOString().slice(0, 16) === value ? date : null;
+}
+
+function formatScheduleTime(date: Date) {
+  return date.toLocaleString(undefined, {
+    month: "short", day: "numeric", year: "numeric",
+    hour: "numeric", minute: "2-digit", timeZoneName: "shortOffset",
+  });
+}
+
+function repeatDates(firstLocalTime: string, frequency: RepeatFrequency, totalRuns: number) {
+  const calendarTime = new Date(`${firstLocalTime}Z`);
+  const stepDays = frequency === "DAILY" ? 1 : 7;
+  return Array.from({ length: totalRuns }, () => {
+    const runTime = parseLocalScheduleTime(calendarTime.toISOString().slice(0, 16));
+    calendarTime.setUTCDate(calendarTime.getUTCDate() + stepDays);
+    return runTime;
+  });
 }
 
 function templateVariables(template: TemplateLite | null): number[] {
@@ -141,6 +162,10 @@ export default function CreateBroadcastPage() {
   const [sendMode, setSendMode] = useState<"now" | "schedule" | "draft">("draft");
   const [confirmed, setConfirmed] = useState(false);
   const [scheduleAt, setScheduleAt] = useState("");
+  const [recurrenceEnabledFor, setRecurrenceEnabledFor] = useState<string | null>(null);
+  const [repeat, setRepeat] = useState(false);
+  const [frequency, setFrequency] = useState<RepeatFrequency>("WEEKLY");
+  const [repeatRuns, setRepeatRuns] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -148,6 +173,7 @@ export default function CreateBroadcastPage() {
   const submission = useRef(false);
   const activeHeading = useRef<HTMLHeadingElement>(null);
   const userId = user?.id;
+  const recurrenceEnabled = recurrenceEnabledFor === userId;
 
   const loadTemplates = useCallback(async (signal?: AbortSignal) => {
     setTemplateState("loading");
@@ -180,6 +206,14 @@ export default function CreateBroadcastPage() {
     const controller = new AbortController();
     void loadTemplates(controller.signal);
     void loadGroups(controller.signal);
+    void api.get<{ recurrenceEnabled: boolean }>("/api/v1/campaigns/capabilities", {
+      signal: controller.signal,
+      cache: "no-store",
+    }).then(({ recurrenceEnabled }) => {
+      if (!controller.signal.aborted) setRecurrenceEnabledFor(recurrenceEnabled === true ? userId : null);
+    }).catch(() => {
+      if (!controller.signal.aborted) setRecurrenceEnabledFor(null);
+    });
     return () => controller.abort();
   }, [loadGroups, loadTemplates, userId]);
 
@@ -202,6 +236,15 @@ export default function CreateBroadcastPage() {
   const valuesBComplete = variablesB.every((number, index) => number === index + 1 && valuesB[number - 1]?.trim());
   const scheduleDate = parseLocalScheduleTime(scheduleAt);
   const scheduleValid = scheduleDate !== null && scheduleDate.getTime() > Date.now();
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const isRecurring = sendMode === "schedule" && repeat;
+  const totalRuns = Number(repeatRuns);
+  const repeatRunsValid = Number.isInteger(totalRuns) && totalRuns >= MIN_REPEAT_RUNS && totalRuns <= MAX_REPEAT_RUNS;
+  const scheduledRuns = isRecurring && scheduleValid && repeatRunsValid ? repeatDates(scheduleAt, frequency, totalRuns) : [];
+  const hasSkippedRunTime = scheduledRuns.includes(null);
+  const nextAudienceCheck = audienceMode === "group"
+    ? "Current group membership and recipient eligibility are checked before each run."
+    : "Each run uses the same list and checks recipient eligibility again before sending.";
 
   async function onFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -232,7 +275,7 @@ export default function CreateBroadcastPage() {
     ? !fileLoading && numbers.length > 0 && numbers.length <= MAX_RECIPIENTS
     : groupState === "ready" && audienceSize > 0;
   const stepValid = [
-    name.trim().length > 0 && (sendMode !== "schedule" || scheduleValid),
+    name.trim().length > 0 && (sendMode !== "schedule" || scheduleValid) && (!isRecurring || (recurrenceEnabled && repeatRunsValid && !hasSkippedRunTime)),
     audienceValid,
     templateState === "ready" && Boolean(selectedTemplate) && valuesAComplete &&
       (!abEnabled || (audienceSize >= 2 && Boolean(selectedTemplateB) && valuesBComplete && templateBId !== templateId)),
@@ -289,6 +332,7 @@ export default function CreateBroadcastPage() {
           templateId,
           audience: { ...audience, bodyParams: variablesA.map((number) => valuesA[number - 1].trim()) },
           scheduledFor,
+          ...(isRecurring ? { recurrence: { frequency, totalRuns, timeZone } } : {}),
         });
         draftCreated = true;
         dispatchPath = `/api/v1/campaigns/${created.id}/send`;
@@ -353,7 +397,10 @@ export default function CreateBroadcastPage() {
                   <legend className="px-1 text-sm font-semibold text-slate-700">When should it go out?</legend>
                   {([["draft", "Save as draft"], ["now", "Send now"], ["schedule", "Schedule"]] as const).map(([value, label]) => (
                     <label key={value} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-sm text-slate-700 hover:bg-slate-50">
-                      <input type="radio" name="broadcast-timing" checked={sendMode === value} onChange={() => setSendMode(value)} className="accent-[#5c52d6]" />
+                      <input type="radio" name="broadcast-timing" checked={sendMode === value} onChange={() => {
+                        setSendMode(value);
+                        if (value !== "schedule") setRepeat(false);
+                      }} className="accent-[#5c52d6]" />
                       {label}
                     </label>
                   ))}
@@ -375,19 +422,65 @@ export default function CreateBroadcastPage() {
                     className="nx-input mt-1 min-h-11"
                   />
                   <p id="broadcast-schedule-hint" className="mt-2 text-xs text-slate-600">
-                    Times use your browser time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                    Times use your browser time zone ({timeZone}).
                   </p>
                   {scheduleValid && scheduleDate && (
                     <p className="mt-1 text-xs font-medium text-slate-700">
-                      Scheduled for {scheduleDate.toLocaleString(undefined, {
-                        month: "short", day: "numeric", year: "numeric",
-                        hour: "numeric", minute: "2-digit", timeZoneName: "shortOffset",
-                      })}.
+                      Scheduled for {formatScheduleTime(scheduleDate)}.
                     </p>
                   )}
                   {scheduleAt && !scheduleValid && (
                     <p className="mt-1 text-xs text-rose-700">Choose a valid date and time in the future.</p>
                   )}
+                  {recurrenceEnabled && <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+                      <input type="checkbox" checked={repeat} onChange={(event) => {
+                        const enabled = event.target.checked;
+                        setRepeat(enabled);
+                        if (enabled) {
+                          setAbEnabled(false);
+                          setPreviewVariant("A");
+                        }
+                      }} className="accent-[#5c52d6]" />
+                      Repeat this broadcast
+                    </label>
+                    {isRecurring && (
+                      <>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="block text-sm font-medium text-slate-700">
+                            Repeat frequency
+                            <select value={frequency} onChange={(event) => setFrequency(event.target.value === "DAILY" ? "DAILY" : "WEEKLY")} className="nx-input mt-1 min-h-11">
+                              <option value="DAILY">Daily</option>
+                              <option value="WEEKLY">Weekly</option>
+                            </select>
+                          </label>
+                          <label className="block text-sm font-medium text-slate-700">
+                            Total runs
+                            <input
+                              type="number"
+                              min={MIN_REPEAT_RUNS}
+                              max={MAX_REPEAT_RUNS}
+                              step={1}
+                              required
+                              value={repeatRuns}
+                              onChange={(event) => setRepeatRuns(event.target.value)}
+                              aria-describedby="broadcast-repeat-hint"
+                              aria-invalid={Boolean(repeatRuns) && !repeatRunsValid}
+                              className="nx-input mt-1 min-h-11"
+                            />
+                          </label>
+                        </div>
+                        <p id="broadcast-repeat-hint" className="text-xs text-slate-600">
+                          Choose {MIN_REPEAT_RUNS}–{MAX_REPEAT_RUNS} runs, including the first send. Each run counts toward your campaign allowance.
+                        </p>
+                        {hasSkippedRunTime && (
+                          <p role="alert" className="text-xs text-rose-700">
+                            A run lands at a time skipped by daylight saving. Choose a different time.
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>}
                 </div>
               )}
                 </fieldset>
@@ -397,6 +490,7 @@ export default function CreateBroadcastPage() {
             {step === 1 && (
               <>
                 <p className="text-sm text-slate-600">Choose recipients who agreed to receive WhatsApp messages from your business. Contacts who opted out are skipped.</p>
+                {isRecurring && <p className="text-sm text-slate-600">{nextAudienceCheck}</p>}
                 <fieldset className="space-y-2">
                   <legend className="sr-only">Audience source</legend>
                   <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
@@ -468,6 +562,9 @@ export default function CreateBroadcastPage() {
                         </select>
                       </label>
                       <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} />
+                {isRecurring ? (
+                  <p className="text-xs text-slate-600">Recurring broadcasts use one template. A/B experiments are available for one-time broadcasts.</p>
+                ) : (
                 <div className="rounded-2xl border border-[#dedbea] bg-[#f8f7ff] p-4">
                   <label className="flex cursor-pointer items-start justify-between gap-4">
                     <span>
@@ -541,6 +638,7 @@ export default function CreateBroadcastPage() {
                     </div>
                   ) : null}
                 </div>
+                )}
                     </>
                   ) : <p className="text-sm text-slate-600">An approved template is required. <Link href="/templates/create" className="font-semibold text-[#5c52d6] underline">Create a template</Link> and submit it to Meta for approval.</p>}
               </>
@@ -552,9 +650,29 @@ export default function CreateBroadcastPage() {
                   <div><dt className="text-xs font-semibold text-slate-600">Broadcast</dt><dd className="mt-1 break-words text-slate-900">{name.trim()}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-600">Audience</dt><dd className="mt-1 break-words text-slate-900">{audienceMode === "group" ? selectedGroup?.name : `${audienceSize.toLocaleString()} unique numbers`}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-600">Template{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplate?.name}</dd></div>
-                  <div><dt className="text-xs font-semibold text-slate-600">Timing</dt><dd className="mt-1 text-slate-900">{sendMode === "schedule" ? scheduleDate?.toLocaleString() : sendMode === "now" ? "Queue immediately" : "Save without sending"}</dd></div>
+                  <div>
+                    <dt className="text-xs font-semibold text-slate-600">{isRecurring ? "First run" : "Timing"}</dt>
+                    <dd className="mt-1 text-slate-900">
+                      {sendMode === "schedule" ? scheduleDate?.toLocaleString() : sendMode === "now" ? "Queue immediately" : "Save without sending"}
+                      {isRecurring && <span className="block text-xs text-slate-600">{timeZone}</span>}
+                    </dd>
+                  </div>
+                  {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{REPEAT_FREQUENCIES[frequency]} at the same local time · {totalRuns} total runs</dd></div>}
                   {abEnabled && <div><dt className="text-xs font-semibold text-slate-600">Template B and split</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplateB?.name} · {allocationA}% A / {100 - allocationA}% B</dd></div>}
                 </dl>
+                {isRecurring && (
+                  <>
+                    <details className="rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700">
+                      <summary className="cursor-pointer font-semibold">Upcoming runs ({timeZone})</summary>
+                      <ol className="mt-2 list-decimal space-y-1 pl-5">
+                        {scheduledRuns.map((run) => run && (
+                          <li key={run.toISOString()}><time dateTime={run.toISOString()}>{formatScheduleTime(run)}</time></li>
+                        ))}
+                      </ol>
+                    </details>
+                    <p className="text-sm text-slate-600">{nextAudienceCheck} Stop future runs from Campaigns.</p>
+                  </>
+                )}
                 {sendMode !== "draft" && (
                   <label className="flex items-start gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
                     <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 accent-[#5c52d6]" />
@@ -573,7 +691,7 @@ export default function CreateBroadcastPage() {
               className="rounded-xl bg-[#5c52d6] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4e45c4] disabled:cursor-not-allowed disabled:opacity-50">
               {step < STEPS.length - 1 ? `Continue to ${STEPS[step + 1].toLowerCase()}`
                 : busy ? "Submitting…"
-                  : sendMode === "now" ? "Queue broadcast" : sendMode === "schedule" ? "Schedule broadcast" : "Save draft"}
+                  : sendMode === "now" ? "Queue broadcast" : isRecurring ? "Schedule recurring broadcast" : sendMode === "schedule" ? "Schedule broadcast" : "Save draft"}
             </button>
           </div>
         </section>

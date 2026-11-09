@@ -18,7 +18,7 @@
 // `limit <= 0` is treated as unlimited — matches the PlanQuotaBar
 // UI which renders "unlimited" for that case.
 
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 interface TenantPlan {
@@ -26,8 +26,11 @@ interface TenantPlan {
   campaignLimit: number;
 }
 
-async function fetchPlan(tenantId: string): Promise<TenantPlan | null> {
-  return prisma.tenant.findUnique({
+async function fetchPlan(
+  tenantId: string,
+  db: Pick<Prisma.TransactionClient, "tenant"> = prisma,
+): Promise<TenantPlan | null> {
+  return db.tenant.findUnique({
     where: { id: tenantId },
     select: { contactLimit: true, campaignLimit: true },
   });
@@ -68,12 +71,13 @@ export async function assertContactQuota(
 export async function assertCampaignQuota(
   tenantId: string,
   addCount = 1,
+  db: Pick<Prisma.TransactionClient, "tenant" | "campaign"> = prisma,
 ): Promise<void> {
   if (addCount <= 0) return;
-  const plan = await fetchPlan(tenantId);
+  const plan = await fetchPlan(tenantId, db);
   if (!plan) return;
   if (plan.campaignLimit <= 0) return;
-  const current = await prisma.campaign.count({ where: { tenantId } });
+  const current = await db.campaign.count({ where: { tenantId } });
   if (current + addCount > plan.campaignLimit) {
     throw new ApiError(
       ErrorCodes.QUOTA_EXCEEDED,
