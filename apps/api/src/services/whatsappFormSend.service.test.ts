@@ -72,6 +72,20 @@ beforeEach(() => {
 });
 
 describe("sendFormMessage", () => {
+  it("blocks an interactive form when the chat's WhatsApp reply window is expired", async () => {
+    mocks.formFindFirst.mockResolvedValue(PUBLISHED_FORM);
+    mocks.conversationFindFirst.mockResolvedValue({
+      id: "conv1",
+      wabaNumberId: "number2",
+      lastInboundAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+      contact: { id: "c1", phoneNumber: "+15550001111", optedOut: false },
+    });
+    await expect(sendFormMessage({ tenantId: "t1", formId: "form1", conversationId: "conv1" })).rejects.toThrow(/window has expired/i);
+    expect(mocks.conversationFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "conv1", tenantId: "t1", channel: "WHATSAPP" } }));
+    expect(mocks.sendWhatsAppFlow).not.toHaveBeenCalled();
+    expect(mocks.responseCreate).not.toHaveBeenCalled();
+  });
+
   it("rejects a draft / unpublished form", async () => {
     mocks.formFindFirst.mockResolvedValue({ ...PUBLISHED_FORM, status: "DRAFT" });
     await expect(

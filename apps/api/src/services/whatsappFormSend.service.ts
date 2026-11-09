@@ -7,6 +7,7 @@ import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { resolveSendIdentity } from "./wabaNumber.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { assertWhatsAppReplyWindow } from "../lib/whatsappReplyWindow";
 
 // Resolve + decrypt a tenant's primary WhatsApp Cloud credentials. Inlined
 // (rather than importing conversationSend.service) so this module — reachable
@@ -66,13 +67,14 @@ async function resolveTarget(input: SendFormMessageInput): Promise<{
   contact: { id: string; phoneNumber: string; optedOut: boolean };
   conversationId: string;
   wabaNumberId: string | null;
+  lastInboundAt: Date | null;
 }> {
   const { tenantId } = input;
 
   // Inbox path: an existing conversation pins both contact and sending number.
   if (input.conversationId) {
     const conversation = await prisma.conversation.findFirst({
-      where: { id: input.conversationId, tenantId },
+      where: { id: input.conversationId, tenantId, channel: "WHATSAPP" },
       include: {
         contact: { select: { id: true, phoneNumber: true, optedOut: true } },
       },
@@ -84,6 +86,7 @@ async function resolveTarget(input: SendFormMessageInput): Promise<{
       contact: conversation.contact,
       conversationId: conversation.id,
       wabaNumberId: conversation.wabaNumberId,
+      lastInboundAt: conversation.lastInboundAt,
     };
   }
 
@@ -123,17 +126,17 @@ async function resolveTarget(input: SendFormMessageInput): Promise<{
   }
 
   const existing = await prisma.conversation.findFirst({
-    where: { tenantId, contactId: contact.id, isActive: true },
-    select: { id: true, wabaNumberId: true },
+    where: { tenantId, contactId: contact.id, channel: "WHATSAPP", isActive: true },
+    select: { id: true, wabaNumberId: true, lastInboundAt: true },
   });
   if (existing) {
-    return { contact, conversationId: existing.id, wabaNumberId: existing.wabaNumberId };
+    return { contact, conversationId: existing.id, wabaNumberId: existing.wabaNumberId, lastInboundAt: existing.lastInboundAt };
   }
   const created = await prisma.conversation.create({
     data: { tenantId, contactId: contact.id, isActive: true, lastMessageAt: new Date() },
     select: { id: true, wabaNumberId: true },
   });
-  return { contact, conversationId: created.id, wabaNumberId: created.wabaNumberId };
+  return { contact, conversationId: created.id, wabaNumberId: created.wabaNumberId, lastInboundAt: null };
 }
 
 export interface SendFormMessageResult {
@@ -158,13 +161,17 @@ export async function sendFormMessage(
     );
   }
 
-  const { contact, conversationId, wabaNumberId } = await resolveTarget(input);
+  const { contact, conversationId, wabaNumberId, lastInboundAt } = await resolveTarget(input);
   if (contact.optedOut) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot send.");
   }
+  assertWhatsAppReplyWindow(lastInboundAt);
 
   // Gate checks before we mutate Meta state.
   const boundIdentity = await resolveSendIdentity(tenantId, wabaNumberId);
+  if (wabaNumberId && !boundIdentity) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect the WhatsApp number for this conversation before sending a form.");
+  }
   const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
   const billing = await resolveWhatsAppMessageBilling(tenantId, config);
   await assertCanAffordMessage(tenantId, billing);
@@ -188,6 +195,7 @@ export async function sendFormMessage(
   const to = contact.phoneNumber.replace(/^\+/, "");
   let metaMessageId: string;
   try {
+    assertWhatsAppReplyWindow(lastInboundAt);
     metaMessageId = await sendWhatsAppFlow({
       ...billing,
       tenantId,

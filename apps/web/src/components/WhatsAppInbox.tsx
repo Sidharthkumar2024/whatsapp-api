@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AuthUserPublic } from "@nexaflow/shared";
-import { api, uploadInboxMedia, API_BASE } from "../lib/api";
+import { MessageStatus, type AuthUserPublic } from "@nexaflow/shared";
+import { api, ApiClientError, uploadInboxMedia, API_BASE } from "../lib/api";
 import { resolveSendKind, previewText } from "../lib/inboxFormat";
 import { useInbox } from "../hooks/useInbox";
 import { platformAppHref } from "../lib/platformOrigins";
@@ -10,9 +10,13 @@ import { FollowUpComposer } from "./FollowUpComposer";
 import { InboxCustomerActivity } from "./InboxCustomerActivity";
 import { InboxTemplatePicker } from "./InboxTemplatePicker";
 import {
+  AlertCircle,
   ArrowLeft,
   CalendarClock,
+  Check,
+  CheckCheck,
   ClipboardList,
+  Clock3,
   FileText,
   Info,
   MapPin,
@@ -65,7 +69,7 @@ interface ThreadMessage {
   content: string;
   direction: "INBOUND" | "OUTBOUND";
   createdAt: string;
-  status?: string | null;
+  status?: MessageStatus | null;
   mediaUrl?: string | null;
   mediaType?: string | null;
   reactions?: { emoji: string; from: string }[] | null;
@@ -96,6 +100,26 @@ interface QuickReply {
 }
 
 const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const deliveryIndicators = {
+  [MessageStatus.PENDING]: { label: "Pending", icon: Clock3, className: "" },
+  [MessageStatus.SENT]: { label: "Sent", icon: Check, className: "" },
+  [MessageStatus.DELIVERED]: { label: "Delivered", icon: CheckCheck, className: "" },
+  [MessageStatus.READ]: { label: "Read", icon: CheckCheck, className: "text-[#187994] dark:text-[#53bdeb]" },
+  [MessageStatus.FAILED]: { label: "Failed to deliver", icon: AlertCircle, className: "font-medium text-red-700 dark:text-red-300" },
+};
+
+function DeliveryIndicator({ status }: { status?: MessageStatus | null }) {
+  const indicator = status && deliveryIndicators[status];
+  if (!indicator) return null;
+  const { label, icon: Icon, className } = indicator;
+  return (
+    <span role="img" aria-label={label} title={label} className={`inline-flex items-center gap-0.5 ${className}`}>
+      <Icon aria-hidden="true" className="h-3 w-3" />
+      {status === MessageStatus.FAILED && "Failed"}
+    </span>
+  );
+}
 
 function formatWindowRemaining(remainingMs: number) {
   const minutes = Math.ceil(remainingMs / 60_000);
@@ -392,23 +416,26 @@ export function WhatsAppInbox({
     ));
   }, [convos, search, unreadOnly]);
 
-  const loadThread = useCallback(async (id: string, signal?: AbortSignal) => {
+  const loadThread = useCallback(async (id: string, signal?: AbortSignal, background = false) => {
     if (currentConversationId.current !== id) return false;
-    setThreadLoading(true);
-    setErr(null);
+    if (!background) {
+      setThreadLoading(true);
+      setErr(null);
+    }
     try {
       const detail = await api.get<ConvoDetail>(`/api/v1/conversations/${id}`, { signal });
       if (signal?.aborted || currentConversationId.current !== id) return false;
       setThread(detail);
       return true;
     } catch (e) {
-      if (!signal?.aborted && currentConversationId.current === id) {
+      const lostAccess = e instanceof ApiClientError && [401, 403, 404].includes(e.status);
+      if (!signal?.aborted && currentConversationId.current === id && (!background || lostAccess)) {
         setErr(e instanceof Error ? e.message : "Failed to load conversation.");
         setThread(null);
       }
       return false;
     } finally {
-      if (!signal?.aborted && currentConversationId.current === id) setThreadLoading(false);
+      if (!background && !signal?.aborted && currentConversationId.current === id) setThreadLoading(false);
     }
   }, []);
 
@@ -517,15 +544,14 @@ export function WhatsAppInbox({
     return () => controller.abort();
   }, [selection, loadThread, loadNotes]);
 
-  // Keep the open thread fresh when the list re-fetches (new inbound message).
+  // The list re-fetches on socket events and polls when disconnected.
   useEffect(() => {
-    if (selectedId && realtimeConnected) {
-      const controller = new AbortController();
-      void loadThread(selectedId, controller.signal);
-      return () => controller.abort();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [convos]);
+    const id = currentConversationId.current;
+    if (!id) return;
+    const controller = new AbortController();
+    void loadThread(id, controller.signal, true);
+    return () => controller.abort();
+  }, [convos, loadThread]);
 
   // Auto-scroll to the newest message.
   useEffect(() => {
@@ -1152,18 +1178,7 @@ export function WhatsAppInbox({
                               }`}
                             >
                               {fmtTime(m.createdAt)}
-                              {out && (
-                                <span
-                                  title={m.status ?? "sent"}
-                                  className={
-                                    m.status === "READ"
-                                      ? "text-[#53bdeb]"
-                                      : "text-[#667781] dark:text-[#8696a0]"
-                                  }
-                                >
-                                  ✓✓
-                                </span>
-                              )}
+                              {out && <DeliveryIndicator status={m.status} />}
                             </div>
                             {m.reactions && m.reactions.length > 0 && (
                               <div className="mt-1 flex flex-wrap gap-1">

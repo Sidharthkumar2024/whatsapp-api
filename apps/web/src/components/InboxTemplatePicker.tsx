@@ -9,7 +9,11 @@ interface ApprovedTemplate {
   language: string;
   category: string;
   bodyText: string;
+  bodyParamsCount?: number;
+  buttons?: { type: "QUICK_REPLY"; text: string }[];
 }
+
+const MAX_BODY_PARAM_LENGTH = 1000;
 
 export function InboxTemplatePicker({
   conversationId,
@@ -21,14 +25,23 @@ export function InboxTemplatePicker({
   const panelId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const previewRef = useRef<HTMLParagraphElement>(null);
+  const firstParamRef = useRef<HTMLInputElement>(null);
   const sendingRef = useRef(false);
   const [open, setOpen] = useState(false);
   const [templates, setTemplates] = useState<ApprovedTemplate[] | null>(null);
   const [selected, setSelected] = useState<ApprovedTemplate | null>(null);
+  const [paramValues, setParamValues] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const bodyParams = paramValues.map((value) => value.trim());
+  const hasRequiredValues = bodyParams.length === (selected?.bodyParamsCount ?? 0) &&
+    bodyParams.every((value) => value.length > 0 && value.length <= MAX_BODY_PARAM_LENGTH);
+  const previewText = selected?.bodyText.replace(
+    /\{\{\s*([1-9]\d*)\s*\}\}/g,
+    (placeholder, index) => bodyParams[Number(index) - 1] || placeholder,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -50,7 +63,7 @@ export function InboxTemplatePicker({
   }, [conversationId, open]);
 
   useEffect(() => {
-    if (selected) previewRef.current?.focus();
+    if (selected) (firstParamRef.current ?? previewRef.current)?.focus();
   }, [selected]);
 
   useEffect(() => {
@@ -70,20 +83,27 @@ export function InboxTemplatePicker({
     }
     setTemplates(null);
     setSelected(null);
+    setParamValues([]);
     setLoadError(null);
     setSendError(null);
     setSubmitted(false);
     setOpen(true);
   }
 
+  function chooseTemplate(template: ApprovedTemplate) {
+    setSelected(template);
+    setParamValues(Array.from({ length: template.bodyParamsCount ?? 0 }, () => ""));
+  }
+
   async function sendTemplate() {
-    if (!selected || sendingRef.current) return;
+    if (!selected || !hasRequiredValues || sendingRef.current) return;
     sendingRef.current = true;
     setSending(true);
     setSendError(null);
     try {
       await api.post(`/api/v1/conversations/${conversationId}/reply`, {
         templateId: selected.id,
+        ...(bodyParams.length ? { bodyParams } : {}),
       });
       if (!triggerRef.current) return;
       setSubmitted(true);
@@ -137,7 +157,40 @@ export function InboxTemplatePicker({
           ) : selected ? (
             <div className="space-y-2">
               <p className="break-words font-medium">{selected.name} · {selected.language}</p>
-              <p ref={previewRef} tabIndex={-1} className="whitespace-pre-wrap break-words rounded bg-[#f0f2f5] p-2 dark:bg-[#202c33]">{selected.bodyText}</p>
+              {paramValues.length > 0 && (
+                <fieldset className="space-y-2" disabled={sending}>
+                  <legend className="mb-1 font-medium">Message values</legend>
+                  {paramValues.map((value, index) => (
+                    <label key={index} className="flex flex-col gap-1">
+                      <span>Variable {index + 1}</span>
+                      <input
+                        ref={index === 0 ? firstParamRef : undefined}
+                        type="text"
+                        value={value}
+                        required
+                        maxLength={MAX_BODY_PARAM_LENGTH}
+                        onChange={(event) => {
+                          const nextValue = event.target.value;
+                          setParamValues((current) => current.map((entry, position) => position === index ? nextValue : entry));
+                        }}
+                        className="rounded-md border border-[#d8dedc] bg-white px-2 py-1.5 dark:border-[#44535b] dark:bg-[#202c33]"
+                      />
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              <div className="rounded bg-[#f0f2f5] p-2 dark:bg-[#202c33]">
+                <p ref={previewRef} tabIndex={-1} className="whitespace-pre-wrap break-words">{previewText}</p>
+                {selected.buttons?.length ? (
+                  <ul aria-label="Recipient quick replies" className="mt-2 flex flex-wrap gap-1">
+                    {selected.buttons.map((button, index) => (
+                      <li key={index} className="rounded-md border border-[#d8dedc] px-2 py-1 text-[#056852] dark:border-[#44535b] dark:text-[#7fe0b6]">
+                        {button.text}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
               <p>Confirm this contact has agreed to receive this message.</p>
               {sendError && <p role="alert" className="text-red-600 dark:text-red-300">{sendError}</p>}
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -152,7 +205,7 @@ export function InboxTemplatePicker({
                 <button
                   type="button"
                   onClick={() => void sendTemplate()}
-                  disabled={sending}
+                  disabled={sending || !hasRequiredValues}
                   className="rounded-md bg-[#056852] px-2 py-1 font-medium text-white hover:bg-[#045442] disabled:opacity-50"
                 >
                   {sending ? "Submitting…" : "Confirm template send"}
@@ -165,7 +218,7 @@ export function InboxTemplatePicker({
                 <li key={template.id}>
                   <button
                     type="button"
-                    onClick={() => setSelected(template)}
+                    onClick={() => chooseTemplate(template)}
                     className="block w-full break-words rounded-md px-2 py-1 text-left hover:bg-[#f0f2f5] dark:hover:bg-[#202c33]"
                   >
                     <span className="block font-medium">{template.name}</span>

@@ -13,7 +13,7 @@ export async function findActiveWhatsAppConversation(
   isPrimary: boolean,
 ) {
   const orderBy = [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { id: "asc" }] satisfies Prisma.ConversationOrderByWithRelationInput[];
-  const select = { id: true, agentId: true, wabaNumberId: true, ctwaClid: true, adSourceId: true } as const;
+  const select = { id: true, agentId: true, wabaNumberId: true, ctwaClid: true, adSourceId: true, lastInboundAt: true } as const;
   return await tx.conversation.findFirst({ where: { ...scope, wabaNumberId }, orderBy, select }) ??
     (isPrimary && wabaNumberId
       ? tx.conversation.findFirst({ where: { ...scope, wabaNumberId: null }, orderBy, select })

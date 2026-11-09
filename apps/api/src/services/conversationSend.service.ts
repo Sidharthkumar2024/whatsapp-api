@@ -15,6 +15,7 @@ import { resolveSendIdentity } from "./wabaNumber.service";
 import { sendInstagramReply, sendInstagramMediaReply } from "./igSend.service";
 import { sendFacebookReply, sendFacebookMediaReply } from "./facebook.service";
 import { publishWebchatMessage } from "./webchatStream.service";
+import { assertWhatsAppReplyWindow } from "../lib/whatsappReplyWindow";
 
 // =====================================================================
 // Shared outbound-reply pipeline. The agent inbox routes and (soon) the
@@ -87,6 +88,9 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   }
   if (conversation.contact.optedOut) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
+  }
+  if (conversation.channel === ConversationChannel.WHATSAPP) {
+    assertWhatsAppReplyWindow(conversation.lastInboundAt);
   }
 
   // Reply-to-quote: resolve the quoted message ONCE, scoped to THIS
@@ -186,14 +190,11 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   // Gate checks before we mutate Meta state.
   // Multi-number inbox: send from the number this thread is bound to when
   // set; otherwise fall back to the tenant's primary credentials.
-  const boundIdentity = await resolveSendIdentity(
-    tenantId,
-    conversation.wabaNumberId,
-  );
-  const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
+  const config = await getReplySender(tenantId, conversation.wabaNumberId);
   const billing = await resolveWhatsAppMessageBilling(tenantId, config);
   await assertCanAffordMessage(tenantId, billing);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
 
   const to = conversation.contact.phoneNumber.replace(/^\+/, "");
   // Quoted message's provider id (from the conversation-scoped lookup above)
@@ -243,6 +244,15 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   return { message, metaMessageId, conversation };
 }
 
+async function getReplySender(tenantId: string, wabaNumberId?: string | null) {
+  if (!wabaNumberId) return getTenantWabaConfig(tenantId);
+  const sender = await resolveSendIdentity(tenantId, wabaNumberId);
+  if (!sender) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect the WhatsApp number for this conversation before replying.");
+  }
+  return sender;
+}
+
 interface MessageReaction {
   emoji: string;
   from: "CUSTOMER" | "AGENT";
@@ -284,9 +294,7 @@ export async function sendConversationReaction(input: {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This message can't be reacted to yet.");
   }
 
-  const config =
-    (await resolveSendIdentity(tenantId, conversation.wabaNumberId)) ??
-    (await getTenantWabaConfig(tenantId));
+  const config = await getReplySender(tenantId, conversation.wabaNumberId);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
 
   await sendWhatsAppReaction({
@@ -344,15 +352,16 @@ export async function sendConversationLocation(input: SendConversationLocationIn
   if (conversation.channel !== ConversationChannel.WHATSAPP) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Location messages are only supported on WhatsApp.");
   }
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
 
   const label = input.name?.trim() || input.address?.trim() || "Location";
   const content = `📍 ${label}\nhttps://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
 
-  const boundIdentity = await resolveSendIdentity(tenantId, conversation.wabaNumberId);
-  const config = boundIdentity ?? (await getTenantWabaConfig(tenantId));
+  const config = await getReplySender(tenantId, conversation.wabaNumberId);
   const billing = await resolveWhatsAppMessageBilling(tenantId, config);
   await assertCanAffordMessage(tenantId, billing);
   await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
 
   const to = conversation.contact.phoneNumber.replace(/^\+/, "");
   const metaMessageId = await sendWhatsAppLocation({

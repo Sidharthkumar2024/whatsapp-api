@@ -86,7 +86,10 @@ export function useInbox<T>({
     });
     socketRef.current = socket;
 
-    socket.on("connect", () => setRealtimeConnected(true));
+    socket.on("connect", () => {
+      setRealtimeConnected(true);
+      void refresh();
+    });
     socket.on("disconnect", (reason) => {
       setRealtimeConnected(false);
       if (reason === "io server disconnect" && isPlatformSessionOrigin()) {
@@ -102,6 +105,7 @@ export function useInbox<T>({
     const events = [
       "message:received",
       "message:sent",
+      "message:status",
       "conversation:updated",
       "conversation:assigned",
     ];

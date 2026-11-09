@@ -8,6 +8,7 @@ import { conversationAssignmentScope } from "./conversationAccess";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { sendWhatsAppTemplate } from "./whatsapp.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
+import { TEMPLATE_LIMITS, variableNumbers } from "./whatsappTemplate.service";
 
 interface InboxTemplateScope {
   tenantId: string;
@@ -30,11 +31,33 @@ const approvedTextTemplate = {
 const templateSelect = {
   id: true, name: true, language: true, category: true, bodyText: true, buttons: true, metaTemplateId: true,
 } as const;
+type InboxTemplate = Prisma.WhatsAppTemplateGetPayload<{ select: typeof templateSelect }>;
+type InboxQuickReply = { type: "QUICK_REPLY"; text: string };
+type InboxTemplateContent = { bodyParamsCount: number; buttons: InboxQuickReply[] };
 
-function supportsStaticSend(template: Prisma.WhatsAppTemplateGetPayload<{ select: typeof templateSelect }>): boolean {
-  return Boolean(template.metaTemplateId?.trim()) &&
-    !template.bodyText.includes("{{") &&
-    (!Array.isArray(template.buttons) || template.buttons.length === 0);
+export const INBOX_TEMPLATE_MAX_BODY_PARAMS = 20;
+export const INBOX_TEMPLATE_MAX_PARAM_LENGTH = 1000;
+const positionalPlaceholder = /\{\{\s*([1-9]\d*)\s*\}\}/g;
+
+function staticQuickReplies(value: unknown): InboxQuickReply[] | null {
+  if (!Array.isArray(value) || value.length > 10) return null;
+  const replies: InboxQuickReply[] = [];
+  for (const button of value) {
+    const { type, text } = (button ?? {}) as { type?: unknown; text?: unknown };
+    if (type !== "QUICK_REPLY" || typeof text !== "string" || !text.trim() ||
+        text.length > TEMPLATE_LIMITS.buttonText || /\{\{|\}\}/.test(text)) return null;
+    replies.push({ type, text });
+  }
+  return replies;
+}
+
+function templateContent(template: InboxTemplate): InboxTemplateContent | null {
+  if (!template.metaTemplateId?.trim() || !template.bodyText.trim()) return null;
+  const bodyPositions = variableNumbers(template.bodyText);
+  if (bodyPositions.length > INBOX_TEMPLATE_MAX_BODY_PARAMS || bodyPositions.some((number, index) => number !== index + 1) ||
+      /\{\{|\}\}/.test(template.bodyText.replace(positionalPlaceholder, ""))) return null;
+  const buttons = staticQuickReplies(template.buttons ?? []);
+  return buttons ? { bodyParamsCount: bodyPositions.length, buttons } : null;
 }
 
 async function getInboxTemplateConversation(scope: InboxTemplateScope) {
@@ -42,6 +65,7 @@ async function getInboxTemplateConversation(scope: InboxTemplateScope) {
     where: {
       id: scope.conversationId,
       tenantId: scope.tenantId,
+      contact: { tenantId: scope.tenantId },
       ...conversationAssignmentScope(scope.actorRole, scope.actorUserId),
     },
     include: {
@@ -66,23 +90,33 @@ function canSendInboxTemplate(conversation: Awaited<ReturnType<typeof getInboxTe
 async function verifyTemplateOnMeta(
   wabaId: string,
   accessToken: string,
-  template: Prisma.WhatsAppTemplateGetPayload<{ select: typeof templateSelect }>,
+  template: InboxTemplate,
+  { bodyParamsCount, buttons }: InboxTemplateContent,
 ) {
-  const query = new URLSearchParams({ name: template.name, fields: "id,name,language,category,status,components" });
+  const query = new URLSearchParams({ name: template.name, fields: "id,name,language,category,status,parameter_format,components" });
   const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(wabaId)}/message_templates?${query}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(10_000),
   }).catch(() => null);
   const payload = await response?.json().catch(() => null) as {
-    data?: { id?: string; name?: string; language?: string; category?: string; status?: string; components?: { type: string; text: string }[] }[];
+    data?: {
+      id?: string; name?: string; language?: string; category?: string; status?: string; parameter_format?: string | null;
+      components?: { type: string; text?: string; buttons?: unknown }[];
+    }[];
   } | null;
   if (!response?.ok || !Array.isArray(payload?.data)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "Could not verify the template with Meta. Try again shortly.");
   }
-  const matches = payload.data.some((row) => row.id === template.metaTemplateId && row.name === template.name &&
-    row.language === template.language && row.category === template.category && row.status === "APPROVED" &&
-    Array.isArray(row.components) && row.components.length === 1 && row.components[0]?.type === "BODY" &&
-    row.components[0].text === template.bodyText);
+  const matches = payload.data.some((row) => {
+    if (row?.id !== template.metaTemplateId || row.name !== template.name || row.language !== template.language ||
+        row.category !== template.category || row.status !== "APPROVED" ||
+        (bodyParamsCount > 0 && row.parameter_format != null && row.parameter_format !== "POSITIONAL") ||
+        !Array.isArray(row.components) || row.components.length !== (buttons.length ? 2 : 1) ||
+        row.components[0]?.type !== "BODY" || row.components[0].text !== template.bodyText) return false;
+    if (buttons.length === 0) return true;
+    const approved = row.components[1]?.type === "BUTTONS" ? staticQuickReplies(row.components[1].buttons) : null;
+    return approved?.length === buttons.length && approved.every((button, index) => button.text === buttons[index].text);
+  });
   if (!matches) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "This template changed or is unavailable in the connected Meta account. Sync templates and try again.");
   }
@@ -96,10 +130,15 @@ export async function listInboxApprovedTemplates(scope: InboxTemplateScope) {
     select: templateSelect,
     orderBy: [{ name: "asc" }, { language: "asc" }],
   });
-  return templates.filter(supportsStaticSend).map(({ id, name, language, category, bodyText }) => ({ id, name, language, category, bodyText }));
+  return templates.flatMap((template) => {
+    const content = templateContent(template);
+    if (!content) return [];
+    const { id, name, language, category, bodyText } = template;
+    return [{ id, name, language, category, bodyText, ...content }];
+  });
 }
 
-export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { templateId: string }) {
+export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { templateId: string; bodyParams?: string[] }) {
   const conversation = await getInboxTemplateConversation(scope);
   if (!canSendInboxTemplate(conversation)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Approved templates require the verified primary WhatsApp number and a contact who can receive messages.");
@@ -108,14 +147,22 @@ export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { te
     where: { tenantId: scope.tenantId, id: scope.templateId, ...approvedTextTemplate },
     select: templateSelect,
   });
-  if (!template || !supportsStaticSend(template)) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an approved text template without variables or buttons.");
+  const definition = template && templateContent(template);
+  if (!template || !definition) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an approved text template supported by the inbox.");
   }
+  const rawParams = scope.bodyParams ?? [];
+  if (!Array.isArray(rawParams) || rawParams.length !== definition.bodyParamsCount || rawParams.some((value) =>
+    typeof value !== "string" || !value.trim() || value.length > INBOX_TEMPLATE_MAX_PARAM_LENGTH || /[\r\n\t]/.test(value))) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter one nonblank, single-line value for every template body variable.");
+  }
+  const bodyParams = rawParams.map((value) => value.trim());
+  const content = template.bodyText.replace(positionalPlaceholder, (_placeholder, position: string) => bodyParams[Number(position) - 1]);
   await assertComplianceAllowed({
     tenantId: scope.tenantId,
     scope: ComplianceScope.TEMPLATE,
     refId: template.id,
-    content: template.bodyText,
+    content,
     createdByUserId: scope.actorUserId,
     useAi: false,
   });
@@ -124,12 +171,13 @@ export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { te
   if (!accessToken) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect the primary WhatsApp number before sending templates.");
   const config = { phoneNumberId: tenant.wabaPhoneNumber!, accessToken };
   await assertCanSend(scope.tenantId, { phoneNumberId: config.phoneNumberId });
-  await verifyTemplateOnMeta(tenant.wabaId!, accessToken, template);
+  await verifyTemplateOnMeta(tenant.wabaId!, accessToken, template, definition);
 
   const current = await getInboxTemplateConversation(scope);
   const billing = await resolveWhatsAppMessageBilling(scope.tenantId, config);
   if (!canSendInboxTemplate(current) || !billing.metaBillingDirect || current.tenant.wabaId !== tenant.wabaId ||
-      current.tenant.wabaPhoneNumber !== config.phoneNumberId || current.contact.phoneNumber !== conversation.contact.phoneNumber) {
+      current.tenant.wabaPhoneNumber !== config.phoneNumberId || current.tenant.wabaAccessToken !== tenant.wabaAccessToken ||
+      current.contact.id !== conversation.contact.id || current.contact.phoneNumber !== conversation.contact.phoneNumber) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "The chat or its Meta connection changed. Reload the chat before sending.");
   }
   const metaMessageId = await sendWhatsAppTemplate({
@@ -139,6 +187,8 @@ export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { te
     to: conversation.contact.phoneNumber.replace(/^\+/, ""),
     templateName: template.name,
     languageCode: template.language,
+    // Meta renders approved static quick-reply labels. Only body values are supplied at send time.
+    bodyParams,
     deliveryFee: { templateId: template.id, source: "MANUAL" },
   });
   await recordSend(scope.tenantId, { phoneNumberId: config.phoneNumberId });
@@ -147,7 +197,7 @@ export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { te
       conversationId: conversation.id,
       direction: MessageDirection.OUTBOUND,
       status: MessageStatus.SENT,
-      content: template.bodyText,
+      content,
       templateId: template.id,
       metaMessageId,
     },

@@ -18,7 +18,12 @@ import {
   sendConversationLocation,
   sendConversationReaction,
 } from "../services/conversationSend.service";
-import { listInboxApprovedTemplates, sendInboxApprovedTemplate } from "../services/conversationTemplate.service";
+import {
+  INBOX_TEMPLATE_MAX_BODY_PARAMS,
+  INBOX_TEMPLATE_MAX_PARAM_LENGTH,
+  listInboxApprovedTemplates,
+  sendInboxApprovedTemplate,
+} from "../services/conversationTemplate.service";
 import { sendFormMessage } from "../services/whatsappFormSend.service";
 import { publishWebchatTyping } from "../services/webchatStream.service";
 import {
@@ -118,7 +123,10 @@ const replySchema = z
     message: "Provide a message body or a media attachment.",
   });
 
-const templateReplySchema = z.object({ templateId: z.string().cuid() }).strict();
+const templateReplySchema = z.object({
+  templateId: z.string().cuid(),
+  bodyParams: z.array(z.string().max(INBOX_TEMPLATE_MAX_PARAM_LENGTH)).max(INBOX_TEMPLATE_MAX_BODY_PARAMS).optional(),
+}).strict();
 
 function inboxTemplateScope(req: RequestWithAuth) {
   return {
@@ -810,7 +818,7 @@ router.post(
         ? templateReplySchema.parse(req.body)
         : replySchema.parse(req.body);
       const { message, metaMessageId, conversation } = "templateId" in body
-        ? await sendInboxApprovedTemplate({ ...inboxTemplateScope(req), templateId: body.templateId })
+        ? await sendInboxApprovedTemplate({ ...inboxTemplateScope(req), ...body })
         : await sendConversationReply({
             tenantId: req.tenantId!,
             conversationId: req.params.id,

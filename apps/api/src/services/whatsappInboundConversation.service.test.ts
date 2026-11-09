@@ -54,6 +54,21 @@ beforeEach(() => {
 });
 
 describe("inbound WhatsApp thread matching", () => {
+  it("starts the window at Meta's message time, even when the delivery is late", async () => {
+    const sentAt = new Date("2026-06-25T04:00:00.000Z");
+    const result = await findOrCreateInboundWhatsAppConversation({ ...secondary, timestamp: String(sentAt.getTime() / 1000) });
+    expect(result?.conversation.lastInboundAt).toEqual(sentAt);
+    expect(result?.conversation.lastMessageAt.getTime()).toBeGreaterThan(sentAt.getTime());
+  });
+
+  it("keeps the most recent inbound time when an older receipt arrives out of order", async () => {
+    const previous = new Date("2026-06-25T04:00:00.000Z");
+    const late = new Date("2026-06-24T04:00:00.000Z");
+    mocks.find.mockResolvedValueOnce({ ...thread("secondary-thread", secondary.wabaNumberId), lastInboundAt: previous });
+    const result = await findOrCreateInboundWhatsAppConversation({ ...secondary, timestamp: String(late.getTime() / 1000) });
+    expect(result?.conversation.lastInboundAt).toEqual(previous);
+  });
+
   it("reuses only the exact tenant, WhatsApp channel and secondary number thread", async () => {
     const existing = { ...thread("secondary-thread", secondary.wabaNumberId), adSourceId: "first-ad" };
     mocks.find.mockResolvedValueOnce(existing);

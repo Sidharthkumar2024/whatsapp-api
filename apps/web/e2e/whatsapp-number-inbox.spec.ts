@@ -19,12 +19,20 @@ const approvedTemplate = {
   id: "ckv89xei00003siv2n7bfqwgg", name: "appointment_reminder", language: "en_US", category: "UTILITY",
   bodyText: "Your appointment is tomorrow. Reply if you need to reschedule.",
 };
+const variableTemplate = {
+  id: "ckv89xei00004siv2n7bfqwgg", name: "order_ready", language: "en_US", category: "UTILITY",
+  bodyText: "Hi {{1}}, order {{2}} is ready. Thank you, {{1}}.",
+  bodyParamsCount: 2,
+  buttons: [{ type: "QUICK_REPLY", text: "Confirm pickup" }, { type: "QUICK_REPLY", text: "Ask for help" }],
+};
+
+type FixtureMessage = { id: string; content: string; status?: string; direction: "INBOUND" | "OUTBOUND"; createdAt: string };
 
 function conversation(id: string, name: string, unreadCount?: number, lastInboundAt?: string | null) {
-  return { id, unreadCount, lastInboundAt, contact: { id: `contact-${id}`, name, phoneNumber: "+12025550101" }, messages: [], agent: null, channel: "WHATSAPP" };
+  return { id, unreadCount, lastInboundAt, contact: { id: `contact-${id}`, name, phoneNumber: "+12025550101" }, messages: [] as FixtureMessage[], agent: null, channel: "WHATSAPP" };
 }
 
-async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "AGENT" = "BUSINESS_ADMIN", lastInboundAt?: string | null) {
+async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "AGENT" = "BUSINESS_ADMIN", lastInboundAt?: string | null, realtime = false) {
   const queries: URLSearchParams[] = [];
   const ticketWrites: Array<{ subject: string; initialMessage: string; priority: string }> = [];
   const markedRead: string[] = [];
@@ -36,8 +44,20 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const assignedConvo = conversation("assigned", "Assigned contact", 1, lastInboundAt);
   const openedConvo = role === "AGENT" ? assignedConvo : numberConvo;
   const origin = new URL(baseURL).origin;
+  let emitStatus = () => {};
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-inbox-access"));
-  await page.routeWebSocket((url) => url.pathname.startsWith("/realtime"), (socket) => socket.close());
+  await page.routeWebSocket((url) => url.pathname.startsWith("/realtime"), (socket) => {
+    if (!realtime) {
+      socket.close();
+      return;
+    }
+    socket.onMessage((packet) => {
+      if (typeof packet !== "string" || !packet.startsWith("40")) return;
+      socket.send('40{"sid":"mock-inbox"}');
+      emitStatus = () => socket.send(`42${JSON.stringify(["message:status", { conversationId: openedConvo.id }])}`);
+    });
+    socket.send('0{"sid":"mock-engine","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}');
+  });
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -94,7 +114,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         sends.push(request.postDataJSON());
         return success({ messageId: "sent" });
       case `/api/v1/conversations/${openedConvo.id}/approved-templates`:
-        return success(role === "AGENT" ? [approvedTemplate] : []);
+        return success(role === "AGENT" ? [approvedTemplate, variableTemplate] : []);
       case `/api/v1/conversations/${openedConvo.id}/reply`:
         templateSends.push(request.postDataJSON());
         await templateSend;
@@ -111,7 +131,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, completeTemplateSend };
+  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, completeTemplateSend, publishStatus: () => emitStatus() };
 }
 
 test("Open inbox scopes the list to the number row, and All chats clears the scope", async ({ page, baseURL }) => {
@@ -238,6 +258,43 @@ test("An unknown WhatsApp reply window keeps the composer available", async ({ p
   await expect.poll(() => sends).toEqual([{ body: "Message with unconfirmed window" }]);
 });
 
+for (const realtime of [true, false]) {
+  test(`Outbound delivery receipts update the open inbox over ${realtime ? "realtime" : "polling"}`, async ({ page, baseURL }) => {
+    if (!realtime) await page.clock.install();
+    const { openedConvo, publishStatus } = await mockInbox(page, baseURL!, "AGENT", null, realtime);
+    const createdAt = new Date().toISOString();
+    const outbound: FixtureMessage = { id: "outbound", content: "Shipping update", direction: "OUTBOUND", status: "SENT", createdAt };
+    openedConvo.messages.push(
+      outbound,
+      { id: "queued", content: "Queued update", direction: "OUTBOUND", status: "PENDING", createdAt },
+      { id: "failed", content: "Missed update", direction: "OUTBOUND", status: "FAILED", createdAt },
+      { id: "received", content: "Thanks", direction: "INBOUND", status: "READ", createdAt },
+      { id: "legacy", content: "Archived message", direction: "OUTBOUND", createdAt },
+    );
+
+    await page.goto("/agent/inbox");
+    await page.getByRole("button", { name: /Assigned contact/ }).click();
+    await expect(page.getByTitle(realtime ? "Realtime connected" : "Polling every 15s")).toBeVisible();
+    const receipt = (name: string) => page.getByRole("img", { name, exact: true });
+    await expect(receipt("Pending")).toBeVisible();
+    await expect(receipt("Sent")).toHaveCount(1);
+    await expect(receipt("Failed to deliver")).toHaveText("Failed");
+    await expect(receipt("Read")).toHaveCount(0);
+
+    outbound.status = "DELIVERED";
+    if (realtime) publishStatus();
+    else await page.clock.fastForward(15_000);
+    await expect(receipt("Delivered")).toBeVisible();
+    await expect(receipt("Sent")).toHaveCount(0);
+
+    outbound.status = "READ";
+    if (realtime) publishStatus();
+    else await page.clock.fastForward(15_000);
+    await expect(receipt("Read")).toBeVisible();
+    await expect(receipt("Delivered")).toHaveCount(0);
+  });
+}
+
 test("An assigned Agent can preview and confirm an approved template after the WhatsApp window expires", async ({ page, baseURL }) => {
   const { templateSends, completeTemplateSend } = await mockInbox(page, baseURL!, "AGENT", "2025-11-09T12:01:00Z");
   await page.goto("/agent/inbox");
@@ -256,6 +313,46 @@ test("An assigned Agent can preview and confirm an approved template after the W
   await expect(page.getByText("Template submitted.")).toBeVisible();
   await expect(picker).toBeHidden();
   expect(templateSends).toEqual([{ templateId: approvedTemplate.id }]);
+});
+
+test("Template variables render in the preview and send with the explicit confirmation", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { templateSends, completeTemplateSend } = await mockInbox(page, baseURL!, "AGENT");
+  await page.goto("/agent/inbox");
+  await page.getByRole("button", { name: /Assigned contact/ }).click();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  const picker = page.getByRole("region", { name: "Approved WhatsApp templates" });
+  const select = () => picker.getByRole("button", { name: /order_ready/ }).click();
+  await select();
+
+  const first = picker.getByRole("textbox", { name: "Variable 1" });
+  const second = picker.getByRole("textbox", { name: "Variable 2" });
+  const confirm = picker.getByRole("button", { name: "Confirm template send" });
+  await expect(first).toBeFocused();
+  await expect(confirm).toBeDisabled();
+  await first.fill("Discard this");
+  await picker.getByRole("button", { name: "Choose another" }).click();
+  await select();
+  await expect(first).toHaveValue("");
+
+  await first.fill("  Sam  ");
+  await second.fill("   ");
+  await expect(confirm).toBeDisabled();
+  await second.fill("WA-$&-42");
+  await expect(picker.getByText("Hi Sam, order WA-$&-42 is ready. Thank you, Sam.")).toBeVisible();
+  const quickReplies = picker.getByRole("list", { name: "Recipient quick replies" });
+  await expect(quickReplies.getByRole("listitem")).toHaveText(["Confirm pickup", "Ask for help"]);
+  await expect(quickReplies.getByRole("button")).toHaveCount(0);
+  await second.press("Enter");
+  expect(templateSends).toEqual([]);
+
+  await confirm.click();
+  await expect(first).toBeDisabled();
+  await expect(picker.getByRole("button", { name: "Submitting…" })).toBeDisabled();
+  await expect.poll(() => templateSends).toEqual([{ templateId: variableTemplate.id, bodyParams: ["Sam", "WA-$&-42"] }]);
+  completeTemplateSend();
+  await expect(page.getByText("Template submitted.")).toBeVisible();
+  expect(templateSends).toHaveLength(1);
 });
 
 test("A number without an approved template shows the empty state", async ({ page, baseURL }) => {

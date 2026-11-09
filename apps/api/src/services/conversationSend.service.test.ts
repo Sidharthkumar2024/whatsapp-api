@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   msgFindFirst: vi.fn(),
   sendWhatsAppText: vi.fn(),
   sendWhatsAppMedia: vi.fn(),
+  sendWhatsAppLocation: vi.fn(),
+  resolveSendIdentity: vi.fn(),
   publishWebchatMessage: vi.fn(() => Promise.resolve()),
   sendInstagramReply: vi.fn(),
   sendInstagramMediaReply: vi.fn(),
@@ -38,7 +40,9 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
 vi.mock("./whatsapp.service", () => ({
   sendWhatsAppText: mocks.sendWhatsAppText,
   sendWhatsAppMedia: mocks.sendWhatsAppMedia,
+  sendWhatsAppLocation: mocks.sendWhatsAppLocation,
 }));
+vi.mock("./wabaNumber.service", () => ({ resolveSendIdentity: mocks.resolveSendIdentity }));
 vi.mock("./webchatStream.service", () => ({
   publishWebchatMessage: mocks.publishWebchatMessage,
 }));
@@ -64,7 +68,7 @@ vi.mock("./compliance.service", () => ({
 }));
 vi.mock("../lib/tokenCrypto", () => ({ decryptTokenIfNeeded: mocks.decryptTokenIfNeeded }));
 
-import { sendConversationReply } from "./conversationSend.service";
+import { sendConversationLocation, sendConversationReply } from "./conversationSend.service";
 import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 
 function happyPath() {
@@ -96,6 +100,44 @@ beforeEach(() => {
 });
 
 describe("sendConversationReply", () => {
+  const day = 24 * 60 * 60 * 1000;
+
+  it("rejects text, media and location at a known expired WhatsApp window before charging or sending", async () => {
+    happyPath();
+    const current = await mocks.convFindFirst();
+    mocks.convFindFirst.mockResolvedValue({ ...current, lastInboundAt: new Date(Date.now() - day) });
+
+    const target = { tenantId: "t1", conversationId: "c1" };
+    await expect(sendConversationReply({ ...target, body: "hello" })).rejects.toThrow(/window has expired/i);
+    await expect(sendConversationReply({ ...target, body: "", mediaUrl: "https://example.test/image.png" })).rejects.toThrow(/window has expired/i);
+    await expect(sendConversationLocation({ ...target, latitude: 10, longitude: 20 })).rejects.toThrow(/window has expired/i);
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppMedia).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppLocation).not.toHaveBeenCalled();
+    expect(mocks.assertCanAffordMessage).not.toHaveBeenCalled();
+    expect(mocks.debitMessage).not.toHaveBeenCalled();
+  });
+
+  it("sends during a fresh window using the thread's exact WhatsApp number", async () => {
+    happyPath();
+    const current = await mocks.convFindFirst();
+    mocks.convFindFirst.mockResolvedValue({ ...current, lastInboundAt: new Date(), wabaNumberId: "second-number" });
+    mocks.resolveSendIdentity.mockResolvedValue({ phoneNumberId: "SECOND", accessToken: "second-token" });
+    await sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "hello" });
+    expect(mocks.resolveSendIdentity).toHaveBeenCalledWith("t1", "second-number");
+    expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "SECOND" }));
+  });
+
+  it("does not fall back to the primary sender for an unavailable bound number", async () => {
+    happyPath();
+    const current = await mocks.convFindFirst();
+    mocks.convFindFirst.mockResolvedValue({ ...current, wabaNumberId: "second-number" });
+    mocks.resolveSendIdentity.mockResolvedValue(null);
+    await expect(sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "hello" })).rejects.toThrow(/reconnect/i);
+    expect(mocks.tenantFindUnique).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+  });
+
   it("runs the full pipeline and returns the message + metaMessageId", async () => {
     happyPath();
     const res = await sendConversationReply({

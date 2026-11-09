@@ -17,9 +17,10 @@ export async function findOrCreateInboundWhatsAppConversation(input: {
   phoneNumberId: string;
   wabaNumberId: string | null;
   metaMessageId?: string | null;
+  timestamp?: string | null;
   referral?: ReferralFields;
 }) {
-  const { tenantId, contactId, phoneNumberId, wabaNumberId, metaMessageId, referral } = input;
+  const { tenantId, contactId, phoneNumberId, wabaNumberId, metaMessageId, timestamp, referral } = input;
   const scope = activeWhatsAppConversationScope(tenantId, contactId);
   let agentCandidate: string | null | undefined;
 
@@ -56,7 +57,13 @@ export async function findOrCreateInboundWhatsAppConversation(input: {
       if (!existingConvo?.agentId && agentCandidate === undefined) return undefined;
       const agentId = existingConvo?.agentId ?? agentCandidate ?? undefined;
       const now = new Date();
-      const activity = { lastMessageAt: now, lastInboundAt: now, agentId };
+      const providerTime = Number(timestamp) * 1000;
+      const inboundAt = Number.isSafeInteger(providerTime) && providerTime > 0 && providerTime <= now.getTime()
+        ? new Date(providerTime)
+        : now;
+      const previousInboundAt = existingConvo?.lastInboundAt;
+      const lastInboundAt = previousInboundAt && previousInboundAt > inboundAt ? previousInboundAt : inboundAt;
+      const activity = { lastMessageAt: now, lastInboundAt, agentId };
       const conversation = existingConvo
         ? await tx.conversation.update({
             where: { id: existingConvo.id, ...scope, wabaNumberId: existingConvo.wabaNumberId },

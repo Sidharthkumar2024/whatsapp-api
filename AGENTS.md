@@ -110,7 +110,8 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 
 ### Inbox Conversation Controls
 
-- The WhatsApp Inbox uses the saved inbound timestamp for the service-window countdown and offers saved replies as editable drafts. The template picker sends approved static body-only templates through the verified primary number after confirming the exact template on Meta.
+- The WhatsApp Inbox uses the latest signed Meta inbound timestamp for the service-window countdown. The server rejects free-form replies, locations and interactive forms when the saved window is expired. Older threads without a timestamp defer to Meta. The template picker verifies the exact approved template on the primary Meta account and supports positional body values and static quick-reply buttons.
+- Delivery callbacks for stored messages verify the sender, preserve status across duplicate and out-of-order receipts, and refresh the Inbox over realtime or polling. The composer separates Sent, Delivered, Read and Failed states.
 - Assigned agents and workspace managers can pause visual chatbot runs and AI auto-replies per WhatsApp conversation. The pause leaves manual replies and separate workspace automation rules available. Workspace managers can load customer activity scoped to the selected conversation's contact and their role.
 
 ### Scheduled Chatbot Flows
