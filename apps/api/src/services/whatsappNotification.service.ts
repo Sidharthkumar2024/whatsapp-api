@@ -16,6 +16,7 @@ import {
 import { getPlatformWhatsAppNotificationConfig, getWebUrl } from "./platformSettings.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { sendWhatsAppTemplate } from "./whatsapp.service";
+import { conversationViewerIds } from "./conversationAccess";
 
 type EventKey = keyof Awaited<ReturnType<typeof getPlatformWhatsAppNotificationConfig>>["templateIds"];
 
@@ -238,12 +239,15 @@ export async function notifyLogin(input: {
 
 export async function notifyTenantInboundReply(input: {
   tenantId: string;
+  conversationId: string;
   messageId: string;
   contactName: string;
   content: string;
 }) {
+  const userIds = await conversationViewerIds(input.tenantId, input.conversationId);
+  if (userIds.length === 0) return;
   const preferences = await prisma.whatsAppNotificationPreference.findMany({
-    where: { tenantId: input.tenantId, inboundReplies: true },
+    where: { tenantId: input.tenantId, userId: { in: userIds }, inboundReplies: true },
     include: { user: { select: { id: true, name: true, status: true } } },
   });
   const webUrl = await getWebUrl();

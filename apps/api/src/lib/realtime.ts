@@ -3,12 +3,14 @@ import { Server as SocketIOServer, type Socket } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 import { createClient } from "redis";
 import { authService } from "../services/auth.service";
+import { conversationViewerIds } from "../services/conversationAccess";
 import { getAuthContext } from "./redis";
 
 // ----------------------------------------------------------------------------
 // Realtime layer (T-100). Socket.io attached to the same HTTP server as
 // Express. JWT-authenticated on connection; clients are auto-joined to
-// `tenant:<tenantId>` and (on demand) per-conversation rooms. A Redis
+// tenant and user rooms. Conversation events use only the rooms of users
+// who can currently read that conversation. A Redis
 // pub/sub adapter ensures emit() reaches clients connected to any replica.
 //
 // Clients connect with the access token as either a query parameter
@@ -47,6 +49,10 @@ interface AuthedSocketData {
 let io: SocketIOServer | null = null;
 let pubClient: ReturnType<typeof createClient> | null = null;
 let subClient: ReturnType<typeof createClient> | null = null;
+
+function tenantUserRoom(tenantId: string, userId: string) {
+  return `tenant:${tenantId}:user:${userId}`;
+}
 
 async function buildRedisAdapter() {
   // socket.io's adapter wants two duplicate clients (one publisher, one
@@ -114,7 +120,7 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
       const data: AuthedSocketData = {
         userId: payload.userId,
         role: payload.role,
-        tenantId: payload.tenantId ?? null,
+        tenantId: ctx ? ctx.tenantId : (payload.tenantId ?? null),
       };
       // socket.data is `any` on the socket.io type; assign directly rather
       // than via a cast-LHS expression so this stays a normal LHS.
@@ -129,19 +135,9 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
     const data = socket.data as AuthedSocketData;
     if (data.tenantId) {
       socket.join(`tenant:${data.tenantId}`);
+      socket.join(tenantUserRoom(data.tenantId, data.userId));
     }
     socket.join(`user:${data.userId}`);
-
-    socket.on("conversation:subscribe", (conversationId: string) => {
-      if (typeof conversationId !== "string" || conversationId.length > 64) return;
-      // Cross-tenant join attempts are blocked at emit time — we never
-      // emit conversation:* events without scoping to the tenant first.
-      socket.join(`conversation:${conversationId}`);
-    });
-    socket.on("conversation:unsubscribe", (conversationId: string) => {
-      if (typeof conversationId !== "string") return;
-      socket.leave(`conversation:${conversationId}`);
-    });
 
     if (process.env.REALTIME_LOG_CONNECTIONS === "true") {
       console.log(
@@ -166,13 +162,14 @@ export function emitToConversation(
   event: RealtimeEvent,
   payload: Record<string, unknown>,
 ): void {
-  if (!io) return;
-  // Always include the tenant scope in the room name so cross-tenant
-  // subscribers (defensive — shouldn't happen) can't receive another
-  // tenant's traffic.
-  io.to(`tenant:${tenantId}`)
-    .to(`conversation:${conversationId}`)
-    .emit(event, payload);
+  const server = io;
+  if (!server) return;
+  void conversationViewerIds(tenantId, conversationId)
+    .then((userIds) => {
+      if (userIds.length === 0 || io !== server) return;
+      server.to(userIds.map((userId) => tenantUserRoom(tenantId, userId))).emit(event, payload);
+    })
+    .catch((error) => console.warn("[realtime] conversation audience lookup failed", error));
 }
 
 export function emitToUser(

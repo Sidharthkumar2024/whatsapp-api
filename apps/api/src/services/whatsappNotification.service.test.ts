@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   preferenceFindFirst: vi.fn(),
+  preferenceFindMany: vi.fn(),
+  conversationViewers: vi.fn(),
   deliveryCreate: vi.fn(),
   deliveryUpdate: vi.fn(),
   templateFindFirst: vi.fn(),
@@ -21,6 +23,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
     prisma: {
       whatsAppNotificationPreference: {
         findFirst: mocks.preferenceFindFirst,
+        findMany: mocks.preferenceFindMany,
       },
       whatsAppNotificationDelivery: {
         create: mocks.deliveryCreate,
@@ -57,8 +60,10 @@ vi.mock("./whatsapp.service", () => ({
   sendWhatsAppTemplate: mocks.sendTemplate,
 }));
 
+vi.mock("./conversationAccess", () => ({ conversationViewerIds: mocks.conversationViewers }));
+
 import { Prisma } from "@nexaflow/db";
-import { notifyLogin } from "./whatsappNotification.service";
+import { notifyLogin, notifyTenantInboundReply } from "./whatsappNotification.service";
 
 const loginEvent = {
   userId: "user_1",
@@ -94,6 +99,22 @@ beforeEach(() => {
     bodyText: "Hi {{1}}, login at {{2}} from {{3}}.",
   });
   mocks.sendTemplate.mockResolvedValue("wamid.notification.1");
+});
+
+it("looks up inbound-reply preferences only for people who can read the conversation", async () => {
+  mocks.conversationViewers.mockResolvedValue(["owner", "assigned-agent"]);
+  mocks.preferenceFindMany.mockResolvedValue([]);
+  await notifyTenantInboundReply({
+    tenantId: "tenant_1",
+    conversationId: "conversation_1",
+    messageId: "message_1",
+    contactName: "Asha",
+    content: "Private reply",
+  });
+  expect(mocks.conversationViewers).toHaveBeenCalledWith("tenant_1", "conversation_1");
+  expect(mocks.preferenceFindMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { tenantId: "tenant_1", userId: { in: ["owner", "assigned-agent"] }, inboundReplies: true },
+  }));
 });
 
 describe("paid WhatsApp notifications", () => {

@@ -1,15 +1,17 @@
 # NexaFlow Mobile (Android + iOS)
 
-Expo 57.0.17 / React Native 0.86.3 inbox-only application for business admins, team
-leads and agents. It uses the same tenant-scoped API and JWT/RBAC boundary as
-the web portals; the app never accepts a tenant identifier from local input.
+Expo 57 / React Native 0.86.3 inbox and assigned-tasks application for business
+admins, team leads and agents. It uses the web portals' tenant-scoped API and
+JWT/RBAC boundary.
 
 ## Available flows
 
 - Secure email/password + TOTP sign-in, refresh-token rotation, iOS Keychain /
   Android Keystore storage and device-only sign-out.
-- Focused realtime WhatsApp Inbox with search, unread filtering and polished
-  conversation timelines—there are no dashboard, CRM or settings tabs.
+- Realtime WhatsApp Inbox with search, unread filtering and conversation timelines.
+- Agents and team leads can open **Tasks** from the Inbox to see their own assigned
+  work, refresh the list, and update task status. Managers create and assign tasks
+  in the web workspace.
 - Text replies, delivery ticks, emoji composer, long-press reply/reaction/copy
   actions and AI reply suggestions.
 - Gallery, camera, image preview, video and document sharing through the

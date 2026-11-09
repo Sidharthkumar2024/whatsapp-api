@@ -52,6 +52,7 @@ beforeEach(() => {
   mocks.decryptToken.mockReturnValue("secret_xyz");
   mocks.conversationFindFirst.mockResolvedValue({
     id: "conv-1",
+    contactId: "c-1",
     contact: { id: "c-1", name: "Asha", phoneNumber: "+919999988888" },
   });
   mocks.createOrder.mockResolvedValue({ id: "order-1", status: "PLACED" });
@@ -150,19 +151,19 @@ describe("requestPaymentInConversation", () => {
 });
 
 describe("refreshPaymentStatus", () => {
+  const args = { tenantId: "t1", conversationId: "conv-1", orderId: "order-1" };
+
   it("flips the order to PAID when Razorpay reports paid", async () => {
     mocks.getOrder.mockResolvedValue({
       id: "order-1",
+      contactId: "c-1",
       status: "PLACED",
       paymentRef: "plink_1",
     });
     mocks.getLink.mockResolvedValue({ id: "plink_1", status: "paid" });
     mocks.setOrderStatus.mockResolvedValue({ id: "order-1", status: "PAID" });
 
-    const result = await refreshPaymentStatus({
-      tenantId: "t1",
-      orderId: "order-1",
-    });
+    const result = await refreshPaymentStatus(args);
 
     expect(mocks.setOrderStatus).toHaveBeenCalledWith(
       "t1",
@@ -180,15 +181,13 @@ describe("refreshPaymentStatus", () => {
   it("leaves the order untouched while the link is pending", async () => {
     mocks.getOrder.mockResolvedValue({
       id: "order-1",
+      contactId: "c-1",
       status: "PLACED",
       paymentRef: "plink_1",
     });
     mocks.getLink.mockResolvedValue({ id: "plink_1", status: "created" });
 
-    const result = await refreshPaymentStatus({
-      tenantId: "t1",
-      orderId: "order-1",
-    });
+    const result = await refreshPaymentStatus(args);
 
     expect(mocks.setOrderStatus).not.toHaveBeenCalled();
     expect(result.orderStatus).toBe("PLACED");
@@ -197,11 +196,24 @@ describe("refreshPaymentStatus", () => {
   it("400s when the order has no payment link", async () => {
     mocks.getOrder.mockResolvedValue({
       id: "order-1",
+      contactId: "c-1",
       status: "PLACED",
       paymentRef: null,
     });
     await expect(
-      refreshPaymentStatus({ tenantId: "t1", orderId: "order-1" }),
+      refreshPaymentStatus(args),
     ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it("rejects another contact's order before touching the gateway", async () => {
+    mocks.getOrder.mockResolvedValue({ id: "order-1", contactId: "other-contact", paymentRef: "plink_2" });
+    await expect(refreshPaymentStatus({ ...args, actorRole: "AGENT", actorUserId: "agent-1" }))
+      .rejects.toMatchObject({ statusCode: 404 });
+    expect(mocks.conversationFindFirst).toHaveBeenCalledWith({
+      where: { id: "conv-1", tenantId: "t1", agentId: "agent-1" },
+      select: { contactId: true },
+    });
+    expect(mocks.getLink).not.toHaveBeenCalled();
+    expect(mocks.setOrderStatus).not.toHaveBeenCalled();
   });
 });

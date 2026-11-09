@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { prisma, DevicePlatform } from "@nexaflow/db";
+import { conversationViewerIds } from "./conversationAccess";
 
 // ----------------------------------------------------------------------------
 // FCM HTTP v1 push notifications.
@@ -236,8 +237,7 @@ export async function sendToUser(
 }
 
 /**
- * Fan-out push to every user in a tenant. Use cases:
- *   - Inbound WhatsApp message (every agent on the tenant gets pinged)
+ * Fan-out a tenant-wide notification. Use cases:
  *   - New lead created
  *   - Wallet low-balance alert
  */
@@ -247,6 +247,20 @@ export async function sendToTenant(
 ): Promise<SendResult> {
   const devices = await prisma.userDevice.findMany({
     where: { tenantId },
+    select: { id: true, fcmToken: true },
+  });
+  return fanout(devices, payload);
+}
+
+export async function sendToConversationViewers(
+  tenantId: string,
+  conversationId: string,
+  payload: PushPayload,
+): Promise<SendResult> {
+  const userIds = await conversationViewerIds(tenantId, conversationId);
+  if (userIds.length === 0) return { delivered: 0, failed: 0, prunedTokens: 0 };
+  const devices = await prisma.userDevice.findMany({
+    where: { tenantId, userId: { in: userIds } },
     select: { id: true, fcmToken: true },
   });
   return fanout(devices, payload);

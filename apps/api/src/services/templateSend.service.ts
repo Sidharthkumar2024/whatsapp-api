@@ -9,17 +9,13 @@
 // ============================================================================
 
 import { prisma } from "@nexaflow/db";
-import {
-  ApiError,
-  ErrorCodes,
-  MessageDirection,
-  MessageStatus,
-} from "@nexaflow/shared";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { sendWhatsAppTemplate } from "./whatsapp";
 import { getTenantWabaConfig } from "./conversationSend.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
+import { recordOutboundWhatsAppMessage } from "./whatsappConversation.service";
 import {
   ComplianceScope,
   assertComplianceAllowed,
@@ -139,37 +135,19 @@ export async function sendTemplateToPhone(
     reason: args.reason ?? "WhatsApp template send (API)",
   });
 
-  const existingConversation = await prisma.conversation.findFirst({
-    where: { tenantId: args.tenantId, contactId: contact.id, isActive: true },
-    select: { id: true },
-  });
-  const conversation = await prisma.conversation.upsert({
-    where: { id: existingConversation?.id ?? "____none____" },
-    update: { lastMessageAt: new Date(), lastOutboundAt: new Date() },
-    create: {
-      tenantId: args.tenantId,
-      contactId: contact.id,
-      isActive: true,
-      lastMessageAt: new Date(),
-      lastOutboundAt: new Date(),
-    },
-  });
-
-  const message = await prisma.message.create({
-    data: {
-      conversationId: conversation.id,
-      direction: MessageDirection.OUTBOUND,
-      status: MessageStatus.SENT,
-      content: `[Template: ${args.templateName}]`,
-      templateId: template.id,
-      metaMessageId,
-    },
+  const message = await recordOutboundWhatsAppMessage({
+    tenantId: args.tenantId,
+    contactId: contact.id,
+    phoneNumberId: config.phoneNumberId,
+    content: `[Template: ${args.templateName}]`,
+    templateId: template.id,
+    metaMessageId,
   });
 
   return {
     messageId: message.id,
     metaMessageId,
     contactId: contact.id,
-    conversationId: conversation.id,
+    conversationId: message.conversationId,
   };
 }

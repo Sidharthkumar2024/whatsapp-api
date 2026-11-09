@@ -4,7 +4,7 @@ import {
   MessageDirection,
   MessageStatus,
 } from "@nexaflow/db";
-import { emitToTenant, emitToConversation } from "../lib/realtime";
+import { emitToConversation } from "../lib/realtime";
 import { pickNextAgent } from "./routing.service";
 
 // =====================================================================
@@ -136,7 +136,7 @@ export async function ingestInboundChannelMessage(
     conversationId: conversation.id,
     messageId: message.id,
   });
-  emitToTenant(input.tenantId, "conversation:updated", {
+  emitToConversation(input.tenantId, conversation.id, "conversation:updated", {
     conversationId: conversation.id,
   });
 

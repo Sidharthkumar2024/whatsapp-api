@@ -26,6 +26,7 @@ import {
   getRazorpayPaymentLink,
 } from "../lib/razorpay";
 import { sendConversationReply } from "./conversationSend.service";
+import { conversationAssignmentScope } from "./conversationAccess";
 import { createOrder, setOrderStatus, getOrder } from "./order.service";
 
 interface TenantRazorpayCreds {
@@ -182,9 +183,25 @@ export interface PaymentStatusResult {
  */
 export async function refreshPaymentStatus(args: {
   tenantId: string;
+  conversationId: string;
   orderId: string;
+  actorUserId?: string;
+  actorRole?: string;
 }): Promise<PaymentStatusResult> {
-  const order = await getOrder(args.tenantId, args.orderId);
+  const [conversation, order] = await Promise.all([
+    prisma.conversation.findFirst({
+      where: {
+        id: args.conversationId,
+        tenantId: args.tenantId,
+        ...conversationAssignmentScope(args.actorRole, args.actorUserId),
+      },
+      select: { contactId: true },
+    }),
+    getOrder(args.tenantId, args.orderId),
+  ]);
+  if (!conversation || conversation.contactId !== order.contactId) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Order not found for this conversation.");
+  }
   if (!order.paymentRef) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,

@@ -4,7 +4,6 @@ import { prisma } from "@nexaflow/db";
 import {
   ApiError,
   ErrorCodes,
-  MessageDirection,
   MessageStatus,
   MetaWebhookBody,
   Permissions,
@@ -21,7 +20,8 @@ import {
   sendWhatsAppText,
   sendWhatsAppTemplate,
 } from "../services/whatsapp.service";
-import { pickNextAgent } from "../services/routing.service";
+import { findOrCreateInboundWhatsAppConversation } from "../services/whatsappInboundConversation.service";
+import { recordOutboundWhatsAppMessage } from "../services/whatsappConversation.service";
 import { scoreLead } from "../services/ai.service";
 import { assertCanSend, recordSend } from "../services/sendThrottle.service";
 import {
@@ -43,7 +43,7 @@ import {
 import { handleFormSubmission } from "../services/whatsappFormResponse.service";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { fireAutomation } from "../services/automationRunner.service";
-import { sendToTenant as sendPushToTenant } from "../services/pushNotification.service";
+import { sendToConversationViewers } from "../services/pushNotification.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   getWhatsAppConfig,
@@ -68,7 +68,7 @@ import {
   removeNumber,
   resolveInboundNumber,
 } from "../services/wabaNumber.service";
-import { emitToConversation, emitToTenant } from "../lib/realtime";
+import { emitToConversation } from "../lib/realtime";
 import {
   ComplianceScope,
   assertComplianceAllowed,
@@ -81,6 +81,7 @@ import {
 import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
 
 const router = Router();
+const OPT_OUT_KEYWORDS = new Set(["STOP", "UNSUBSCRIBE", "CANCEL", "STOP ALL"]);
 
 interface MetaDeliveryStatusEvent {
   id: string;
@@ -368,21 +369,6 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             },
           });
 
-          const existingConvo = await prisma.conversation.findFirst({
-            where: {
-              tenantId: tenant.id,
-              contactId: contact.id,
-              isActive: true,
-            },
-            select: { id: true, agentId: true, wabaNumberId: true },
-          });
-
-          // Auto-assign on new conversations or when no agent is on it.
-          let assignedAgentId = existingConvo?.agentId ?? null;
-          if (!assignedAgentId) {
-            assignedAgentId = await pickNextAgent(tenant.id);
-          }
-
           // Referral details are stamped once — the first CTWA touch wins
           // (standard first-touch attribution), so an ongoing conversation
           // isn't re-attributed when the user clicks a second ad.
@@ -396,42 +382,17 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               }
             : {};
 
-          const now = new Date();
-          const conversation = await prisma.conversation.upsert({
-            where: { id: existingConvo?.id ?? "____none____" },
-            update: {
-              lastMessageAt: now,
-              lastInboundAt: now,
-              agentId: assignedAgentId ?? undefined,
-              // A new inbound after the previous SLA was breached resets the
-              // timer; clear so the SLA worker can re-evaluate.
-              slaBreachedAt: null,
-              // Backfill the number on a pre-multi-number thread (first touch
-              // wins; don't re-point a thread already bound to a number).
-              ...(inboundWabaNumberId && !existingConvo?.wabaNumberId
-                ? { wabaNumberId: inboundWabaNumberId }
-                : {}),
-            },
-            create: {
-              tenantId: tenant.id,
-              contactId: contact.id,
-              lastMessageAt: now,
-              lastInboundAt: now,
-              isActive: true,
-              agentId: assignedAgentId ?? undefined,
-              wabaNumberId: inboundWabaNumberId,
-              ...referralCreate,
-            },
+          const inboundThread = await findOrCreateInboundWhatsAppConversation({
+            tenantId: tenant.id,
+            contactId: contact.id,
+            phoneNumberId,
+            wabaNumberId: inboundWabaNumberId,
+            metaMessageId: msg.id,
+            referral: referralCreate,
           });
-
-          // Existing conversation that has no attribution yet (e.g. started
-          // organically, user later clicked an ad): backfill once.
-          if (referral && existingConvo) {
-            await prisma.conversation.updateMany({
-              where: { id: conversation.id, adSourceId: null, ctwaClid: null },
-              data: referralCreate,
-            });
-          }
+          if (!inboundThread) continue;
+          const { conversation, existingConvo, now } = inboundThread;
+          const assignedAgentId = conversation.agentId;
 
           // Interactive replies (tapped reply-buttons / list rows) and legacy
           // template buttons are surfaced to the flow engine as their payload
@@ -458,6 +419,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             });
             replyToId = quoted?.id ?? null;
           }
+          const isOptOut = OPT_OUT_KEYWORDS.has(msg.text?.body?.trim().toUpperCase() ?? "");
           const inboundMessage = await createInboundMessageOnce({
             conversationId: conversation.id,
             content: inboundContent,
@@ -465,6 +427,8 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             // any future replay of this exact message.
             metaMessageId: msg.id ?? null,
             replyToId,
+            // Persist an unsubscribe before starting customer-facing automation.
+            optOut: isOptOut ? { tenantId: tenant.id, contactId: contact.id } : undefined,
           });
           if (!inboundMessage) {
             continue;
@@ -524,16 +488,14 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             content: inboundBody,
             createdAt: inboundMessage.createdAt.toISOString(),
           };
-          // Realtime fan-out so any agent watching the inbox sees the new
-          // message immediately. Tenant room covers list views;
-          // conversation room covers open thread views.
+          // Inbox updates go to the same audience as direct conversation reads.
           emitToConversation(
             tenant.id,
             conversation.id,
             "message:received",
             realtimePayload,
           );
-          emitToTenant(tenant.id, "conversation:updated", {
+          emitToConversation(tenant.id, conversation.id, "conversation:updated", {
             conversationId: conversation.id,
             lastMessageAt: now.toISOString(),
             lastInboundAt: now.toISOString(),
@@ -542,6 +504,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
 
           void notifyTenantInboundReply({
             tenantId: tenant.id,
+            conversationId: conversation.id,
             messageId: inboundMessage.id,
             contactName: contact.name || contact.phoneNumber,
             content: inboundBody,
@@ -556,25 +519,24 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           // and fully error-swallowed so a misconfigured rule can never break
           // the inbound path. A brand-new conversation also fires
           // CONVERSATION_CREATED before MESSAGE_CREATED.
-          void fireAutomation({
-            tenantId: tenant.id,
-            conversationId: conversation.id,
-            events: existingConvo
-              ? ["MESSAGE_CREATED"]
-              : ["CONVERSATION_CREATED", "MESSAGE_CREATED"],
-            context: {
-              body: inboundBody,
-              channel: "whatsapp",
-              contactName: contact.name ?? "",
-              contactPhone: contact.phoneNumber,
-            },
-          });
+          if (!isOptOut && !contact.optedOut) {
+            void fireAutomation({
+              tenantId: tenant.id,
+              conversationId: conversation.id,
+              events: existingConvo
+                ? ["MESSAGE_CREATED"]
+                : ["CONVERSATION_CREATED", "MESSAGE_CREATED"],
+              context: {
+                body: inboundBody,
+                channel: "whatsapp",
+                contactName: contact.name ?? "",
+                contactPhone: contact.phoneNumber,
+              },
+            });
+          }
 
-          // Fan-out push to every device registered to a user in this
-          // tenant. Body is truncated so the OS notification doesn't bloat
-          // and the inbox can show a snippet without exposing the whole
-          // message. Tap data deep-links to the conversation detail screen.
-          void sendPushToTenant(tenant.id, {
+          // A notification preview follows the same assignment boundary as the inbox.
+          void sendToConversationViewers(tenant.id, conversation.id, {
             title: contact.name || contact.phoneNumber,
             body: inboundBody.length > 140
               ? `${inboundBody.slice(0, 140)}…`
@@ -585,40 +547,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               contactId: contact.id,
               messageId: inboundMessage.id,
             },
-          });
-
-          // Meta-compliance: respect STOP/UNSUBSCRIBE/CANCEL keywords instantly.
-          // Per WhatsApp Business Policy, ignoring opt-outs is a quality-rating
-          // killer and can suspend the WABA.
-          const OPT_OUT_KEYWORDS = new Set([
-            "STOP",
-            "UNSUBSCRIBE",
-            "CANCEL",
-            "STOP ALL",
-          ]);
-          if (
-            msg.text?.body &&
-            OPT_OUT_KEYWORDS.has(msg.text.body.trim().toUpperCase())
-          ) {
-            const fresh = await prisma.contact.findUnique({
-              where: { id: contact.id },
-              select: { optedOut: true },
-            });
-            if (!fresh?.optedOut) {
-              await prisma.contact.update({
-                where: { id: contact.id },
-                data: { optedOut: true, optedOutAt: new Date() },
-              });
-              // Close the conversation so we don't keep nudging or auto-assigning.
-              await prisma.conversation.update({
-                where: { id: conversation.id },
-                data: { isActive: false },
-              });
-              console.log(
-                `[whatsapp:opt-out] ${contact.phoneNumber} marked opted-out via keyword "${msg.text.body.trim()}"`,
-              );
-            }
-          }
+          }).catch((error) => console.warn("[push] inbound notification failed", error));
 
           // NPS capture (Phase C): if this contact was asked an NPS score
           // and this message is a 0–10, record it. Best-effort and
@@ -631,12 +560,12 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
 
           // Flow trigger: if any active flow matches a keyword in the inbound,
           // start a run. Skipped if the contact just opted out (handled above).
-          if (flowReplyText) {
-            const freshContact = await prisma.contact.findUnique({
-              where: { id: contact.id },
+          if (flowReplyText && !isOptOut && !contact.optedOut) {
+            const freshContact = await prisma.contact.findFirst({
+              where: { id: contact.id, tenantId: tenant.id },
               select: { optedOut: true },
             });
-            if (!freshContact?.optedOut) {
+            if (freshContact && !freshContact.optedOut) {
               void resumeWaitingFlowRuns({
                 tenantId: tenant.id,
                 contactId: contact.id,
@@ -648,6 +577,9 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
                 contactId: contact.id,
                 conversationId: conversation.id,
                 text: flowReplyText,
+                adReferral: referral && (referral.source_type === "ad" || referral.ctwa_clid)
+                  ? { adId: referral.source_id ?? null, headline: referral.headline ?? null }
+                  : undefined,
               });
             }
           }
@@ -1164,36 +1096,12 @@ router.post(
         reason: "WhatsApp send-text",
       });
 
-      const conversation = await prisma.conversation.upsert({
-        where: {
-          id: (
-            await prisma.conversation.findFirst({
-              where: {
-                tenantId: req.tenantId!,
-                contactId: contact.id,
-                isActive: true,
-              },
-              select: { id: true },
-            })
-          )?.id ?? "____none____",
-        },
-        update: { lastMessageAt: new Date() },
-        create: {
-          tenantId: req.tenantId!,
-          contactId: contact.id,
-          isActive: true,
-          lastMessageAt: new Date(),
-        },
-      });
-
-      const message = await prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          direction: MessageDirection.OUTBOUND,
-          status: MessageStatus.SENT,
-          content: body.body,
-          metaMessageId,
-        },
+      const message = await recordOutboundWhatsAppMessage({
+        tenantId: req.tenantId!,
+        contactId: contact.id,
+        phoneNumberId: config.phoneNumberId,
+        content: body.body,
+        metaMessageId,
       });
 
       res.json({ success: true, data: { messageId: message.id, metaMessageId } });
@@ -1268,37 +1176,12 @@ router.post(
         reason: "WhatsApp send-template",
       });
 
-      const conversation = await prisma.conversation.upsert({
-        where: {
-          id:
-            (
-              await prisma.conversation.findFirst({
-                where: {
-                  tenantId: req.tenantId!,
-                  contactId: contact.id,
-                  isActive: true,
-                },
-                select: { id: true },
-              })
-            )?.id ?? "____none____",
-        },
-        update: { lastMessageAt: new Date() },
-        create: {
-          tenantId: req.tenantId!,
-          contactId: contact.id,
-          isActive: true,
-          lastMessageAt: new Date(),
-        },
-      });
-
-      const message = await prisma.message.create({
-        data: {
-          conversationId: conversation.id,
-          direction: MessageDirection.OUTBOUND,
-          status: MessageStatus.SENT,
-          content: `[Template: ${body.templateName}]`,
-          metaMessageId,
-        },
+      const message = await recordOutboundWhatsAppMessage({
+        tenantId: req.tenantId!,
+        contactId: contact.id,
+        phoneNumberId: config.phoneNumberId,
+        content: `[Template: ${body.templateName}]`,
+        metaMessageId,
       });
 
       res.json({ success: true, data: { messageId: message.id, metaMessageId } });

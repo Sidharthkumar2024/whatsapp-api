@@ -67,19 +67,34 @@ export async function createInboundMessageOnce(input: {
   metaMessageId?: string | null;
   /** Local id of the message this inbound quotes (reply-to), if resolved. */
   replyToId?: string | null;
+  optOut?: { tenantId: string; contactId: string };
 }) {
+  const data = {
+    conversationId: input.conversationId,
+    direction: MessageDirection.INBOUND,
+    status: MessageStatus.DELIVERED,
+    content: input.content,
+    deliveredAt: new Date(),
+    metaMessageId: input.metaMessageId ?? null,
+    replyToId: input.replyToId ?? null,
+  };
   try {
-    return await prisma.message.create({
-      data: {
-        conversationId: input.conversationId,
-        direction: MessageDirection.INBOUND,
-        status: MessageStatus.DELIVERED,
-        content: input.content,
-        deliveredAt: new Date(),
-        metaMessageId: input.metaMessageId ?? null,
-        replyToId: input.replyToId ?? null,
-      },
-    });
+    if (!input.optOut) return await prisma.message.create({ data });
+
+    const { tenantId, contactId } = input.optOut;
+    // Replay protection and consent updates commit together.
+    const [message] = await prisma.$transaction([
+      prisma.message.create({ data }),
+      prisma.contact.updateMany({
+        where: { id: contactId, tenantId, optedOut: false },
+        data: { optedOut: true, optedOutAt: data.deliveredAt },
+      }),
+      prisma.conversation.update({
+        where: { id: input.conversationId, tenantId, contactId },
+        data: { isActive: false },
+      }),
+    ]);
+    return message;
   } catch (err) {
     if (isUniqueConstraintError(err)) {
       return null;

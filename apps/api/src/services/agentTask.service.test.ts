@@ -30,6 +30,7 @@ import {
   listTasks,
   normalizePriority,
   normalizeStatus,
+  setStatus,
 } from "./agentTask.service";
 
 function dbTask(over: Record<string, unknown> = {}) {
@@ -54,6 +55,20 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.userFindMany.mockResolvedValue([{ id: "u1", name: "Ravi" }]);
   mocks.userFindFirst.mockResolvedValue({ id: "u1" });
+});
+
+describe("setStatus", () => {
+  it("requires the agent to still own the task at the write", async () => {
+    mocks.update.mockRejectedValueOnce({ code: "P2025" });
+    await expect(setStatus("ten1", "t1", "DONE", "u1")).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    expect(mocks.update).toHaveBeenCalledWith({
+      where: { id: "t1", tenantId: "ten1", assigneeId: "u1" },
+      data: { status: "DONE", completedAt: expect.any(Date) },
+    });
+    expect(mocks.userFindMany).not.toHaveBeenCalled();
+  });
 });
 
 describe("pure normalizers", () => {

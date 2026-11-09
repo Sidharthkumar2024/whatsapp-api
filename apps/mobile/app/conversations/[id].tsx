@@ -27,7 +27,7 @@ import { Avatar } from "../../src/components/ui";
 import { API_BASE, api, ApiClientError, uploadMobileMedia } from "../../src/lib/api";
 import { appendEmoji, messageDayLabel } from "../../src/lib/chatFormat";
 import { flushQueuedMessages, listQueuedMessages, queueTextMessage } from "../../src/lib/outbox";
-import { subscribe, useConversationRoom } from "../../src/lib/socket";
+import { subscribe } from "../../src/lib/socket";
 import { useAuth } from "../../src/store/auth";
 import { radius, shadow, usePalette } from "../../src/theme";
 
@@ -179,7 +179,6 @@ export default function ConversationDetailScreen() {
     const timer = setTimeout(() => void load(), 0);
     return () => clearTimeout(timer);
   }, [load]);
-  useConversationRoom(conversationId || null);
 
   useEffect(() => {
     if (!conversationId) return;

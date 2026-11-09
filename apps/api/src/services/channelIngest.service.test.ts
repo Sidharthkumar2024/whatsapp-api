@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   convUpdate: vi.fn(),
   msgCreate: vi.fn(),
   pickNextAgent: vi.fn(),
-  emitToTenant: vi.fn(),
   emitToConversation: vi.fn(),
 }));
 
@@ -27,7 +26,6 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
   };
 });
 vi.mock("../lib/realtime", () => ({
-  emitToTenant: mocks.emitToTenant,
   emitToConversation: mocks.emitToConversation,
 }));
 vi.mock("./routing.service", () => ({ pickNextAgent: mocks.pickNextAgent }));
@@ -95,11 +93,17 @@ describe("ingestInboundChannelMessage", () => {
     expect(msgArg.data.content).toBe("Hello there");
 
     // Realtime emitted for the live inbox.
-    expect(mocks.emitToConversation).toHaveBeenCalled();
-    expect(mocks.emitToTenant).toHaveBeenCalledWith(
+    expect(mocks.emitToConversation).toHaveBeenCalledWith(
       "t1",
+      "conv1",
+      "message:received",
+      { conversationId: "conv1", messageId: "m1" },
+    );
+    expect(mocks.emitToConversation).toHaveBeenCalledWith(
+      "t1",
+      "conv1",
       "conversation:updated",
-      expect.objectContaining({ conversationId: "conv1" }),
+      { conversationId: "conv1" },
     );
   });
 

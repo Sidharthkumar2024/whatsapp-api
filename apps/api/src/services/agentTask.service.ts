@@ -236,14 +236,15 @@ export async function setStatus(
   status: string,
   viewerId?: string,
 ): Promise<TaskPublic> {
-  const existing = await findScoped(tenantId, id);
-  if (viewerId && existing.assigneeId !== viewerId) {
-    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Task not found.");
-  }
   const norm = normalizeStatus(status);
   const row = await prisma.agentTask.update({
-    where: { id },
+    where: { id, tenantId, ...(viewerId ? { assigneeId: viewerId } : {}) },
     data: { status: norm, completedAt: completedAtFor(norm, new Date()) },
+  }).catch((error: unknown) => {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Task not found.");
+    }
+    throw error;
   });
   return toPublic(row, await resolveNames(tenantId, [row]));
 }

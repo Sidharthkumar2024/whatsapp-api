@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../src/components/ui";
+import { canViewAssignedAgentTasks } from "../../src/lib/agentTasks";
 import { api, ApiClientError } from "../../src/lib/api";
 import { conversationPreview } from "../../src/lib/chatFormat";
 import { subscribe } from "../../src/lib/socket";
@@ -144,14 +145,31 @@ export default function InboxScreen() {
             </View>
           </View>
         </View>
-        <Pressable
-          accessibilityLabel="Open account menu"
-          accessibilityRole="button"
-          onPress={() => setMenuOpen(true)}
-          style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
-        >
-          <Avatar name={user.name} size={40} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          {canViewAssignedAgentTasks(user) && (
+            <Pressable
+              accessibilityLabel="Open agent tasks"
+              accessibilityRole="button"
+              onPress={() => router.push("/(tabs)/tasks")}
+              style={({ pressed }) => [
+                styles.tasksButton,
+                { backgroundColor: colors.primarySoft },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons name="checkbox-outline" color={colors.primaryStrong} size={16} />
+              <Text style={[styles.tasksLabel, { color: colors.primaryStrong }]}>Tasks</Text>
+            </Pressable>
+          )}
+          <Pressable
+            accessibilityLabel="Open account menu"
+            accessibilityRole="button"
+            onPress={() => setMenuOpen(true)}
+            style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
+          >
+            <Avatar name={user.name} size={40} />
+          </Pressable>
+        </View>
       </View>
 
       <View style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -313,6 +331,9 @@ const styles = StyleSheet.create({
   liveRow: { flexDirection: "row", alignItems: "center", gap: 5 },
   liveDot: { width: 6, height: 6, borderRadius: 3 },
   liveText: { fontSize: 10, fontWeight: "700" },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 9 },
+  tasksButton: { minHeight: 44, borderRadius: radius.pill, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 4 },
+  tasksLabel: { fontSize: 12, fontWeight: "800" },
   profileButton: { borderRadius: radius.pill },
   pressed: { opacity: 0.72 },
   search: { minHeight: 48, marginHorizontal: 16, marginTop: 8, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 15, flexDirection: "row", alignItems: "center", gap: 9 },

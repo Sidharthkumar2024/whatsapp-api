@@ -5,6 +5,7 @@ import {
   ApiError,
   ErrorCodes,
   Permissions,
+  UserRole,
 } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -31,11 +32,32 @@ import {
   extractStructuredData,
 } from "../services/ai.service";
 import { routeBestAgent } from "../services/agentRouter.service";
-import { emitToConversation, emitToTenant } from "../lib/realtime";
+import { emitToConversation } from "../lib/realtime";
 import { emitWebhookEvent } from "../services/webhook.service";
+import { conversationAssignmentScope, conversationReaderRoles } from "../services/conversationAccess";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
+
+// Apply the inbox assignment boundary to every direct conversation route,
+// including notes, AI actions and sends that delegate to another service.
+router.param("id", async (req: RequestWithAuth, _res, next, conversationId) => {
+  if (req.userRole !== UserRole.AGENT) return next();
+  try {
+    const conversation = await prisma.conversation.findFirst({
+      where: {
+        id: conversationId,
+        tenantId: req.tenantId!,
+        ...conversationAssignmentScope(req.userRole, req.userId),
+      },
+      select: { id: true },
+    });
+    if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 
 const listSchema = z.object({
   // page is retained for backwards compatibility; cursor takes precedence.
@@ -99,10 +121,14 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const q = listSchema.parse(req.query);
-      const where: Record<string, unknown> = { tenantId: req.tenantId };
-      if (q.assignedToMe || req.userRole === "AGENT") where.agentId = req.userId;
-      else if (q.assignment === "mine") where.agentId = req.userId;
-      else if (q.assignment === "unassigned") where.agentId = null;
+      const where: Record<string, unknown> = {
+        tenantId: req.tenantId,
+        ...conversationAssignmentScope(req.userRole, req.userId),
+      };
+      if (req.userRole !== UserRole.AGENT) {
+        if (q.assignedToMe || q.assignment === "mine") where.agentId = req.userId;
+        else if (q.assignment === "unassigned") where.agentId = null;
+      }
       // q.assignment === "all" (or undefined) → no agent filter
       if (typeof q.isActive === "boolean") where.isActive = q.isActive;
       if (q.label) where.labels = { has: q.label };
@@ -533,14 +559,24 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = z.object({ agentId: z.string().cuid().nullable() }).parse(req.body);
-      const convo = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-      });
+      const where = {
+        id: req.params.id,
+        tenantId: req.tenantId,
+        ...conversationAssignmentScope(req.userRole, req.userId),
+      };
+      const convo = await prisma.conversation.findFirst({ where });
       if (!convo) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
+      if (body.agentId) {
+        const assignee = await prisma.user.findFirst({
+          where: { id: body.agentId, tenantId: req.tenantId, status: "ACTIVE", role: { in: conversationReaderRoles } },
+          select: { id: true },
+        });
+        if (!assignee) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Assignee not found.");
+      }
       const updated = await prisma.conversation.update({
-        where: { id: convo.id },
+        where,
         data: { agentId: body.agentId },
       });
       if (body.agentId && body.agentId !== convo.agentId) {
@@ -713,7 +749,7 @@ router.post(
         "message:sent",
         messageEnvelope,
       );
-      emitToTenant(req.tenantId!, "conversation:updated", {
+      emitToConversation(req.tenantId!, conversation.id, "conversation:updated", {
         conversationId: conversation.id,
         lastMessageAt: now.toISOString(),
         lastOutboundAt: now.toISOString(),
@@ -784,7 +820,7 @@ router.post(
         createdAt: message.createdAt.toISOString(),
       };
       emitToConversation(req.tenantId!, conversation.id, "message:sent", messageEnvelope);
-      emitToTenant(req.tenantId!, "conversation:updated", {
+      emitToConversation(req.tenantId!, conversation.id, "conversation:updated", {
         conversationId: conversation.id,
         lastMessageAt: now.toISOString(),
         lastOutboundAt: now.toISOString(),
@@ -1136,7 +1172,10 @@ router.post(
     try {
       const result = await refreshPaymentStatus({
         tenantId: req.tenantId!,
+        conversationId: req.params.id,
         orderId: req.params.orderId,
+        actorUserId: req.userId,
+        actorRole: req.userRole,
       });
       res.json({ success: true, data: result });
     } catch (err) {

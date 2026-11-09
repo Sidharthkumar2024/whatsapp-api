@@ -95,12 +95,21 @@ function Navigation() {
   }, [user?.tenantId]);
 
   useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
     let cleanup: (() => void) | undefined;
-    void wirePushHandlers(router).then((callback) => {
-      cleanup = callback;
-    });
-    return () => cleanup?.();
-  }, [router]);
+    void wirePushHandlers(router, controller.signal)
+      .then((unsubscribe) => {
+        if (controller.signal.aborted) unsubscribe();
+        else cleanup = unsubscribe;
+      })
+      .catch(() => undefined);
+    return () => {
+      controller.abort();
+      cleanup?.();
+      useNotification.getState().clear();
+    };
+  }, [router, user]);
 
   if (hydrating) {
     return (
