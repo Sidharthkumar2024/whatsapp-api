@@ -24,6 +24,7 @@ import {
   requirePartnerRole,
 } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
+import { invalidateAuthContext } from "../lib/redis";
 import { authService } from "../services/auth.service";
 import { sendEmail } from "../services/email.service";
 import {
@@ -71,6 +72,7 @@ import {
   summarizePartnerBilling,
 } from "../services/partnerDashboard.service";
 import { publicPlan } from "../services/planCatalog.service";
+import { getWebUrl } from "../services/platformSettings.service";
 import {
   assertPartnerCanGrantProduct,
   assertPartnerOwnsCustomer,
@@ -120,6 +122,71 @@ function childTenantWhere(partnerTenantId: string) {
     parentTenantId: partnerTenantId,
     type: TenantType.BUSINESS,
   };
+}
+
+const customerTenantSelect = {
+  id: true,
+  name: true,
+  type: true,
+  status: true,
+  domain: true,
+  parentTenantId: true,
+  providerOwnership: true,
+  creditSource: true,
+  messageQuotaPerMonth: true,
+  contactLimit: true,
+  agentLimit: true,
+  aiCreditsPerMonth: true,
+  campaignLimit: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.TenantSelect;
+
+const customerAdminSelect = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  status: true,
+  tenantId: true,
+  emailVerified: true,
+  lastLoginAt: true,
+} satisfies Prisma.UserSelect;
+
+const customerSubscriptionSelect = {
+  id: true,
+  tenantId: true,
+  planId: true,
+  status: true,
+  currentPeriodStart: true,
+  currentPeriodEnd: true,
+  cancelledAt: true,
+  createdAt: true,
+  updatedAt: true,
+  plan: true,
+} satisfies Prisma.SubscriptionSelect;
+
+const customerPortfolioSelect = {
+  ...customerTenantSelect,
+  _count: { select: { users: true, contacts: true, campaigns: true } },
+  subscriptions: {
+    where: { status: SubscriptionStatus.ACTIVE },
+    orderBy: { updatedAt: "desc" },
+    take: 1,
+    select: customerSubscriptionSelect,
+  },
+} satisfies Prisma.TenantSelect;
+
+function customerWriteError(error: unknown): unknown {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+    return new ApiError(ErrorCodes.CONFLICT, 409, "Customer data changed concurrently. Refresh and try again.");
+  }
+  return error;
+}
+
+async function getCustomerLoginUrl(): Promise<string> {
+  const webUrl = process.env.WEB_BASE_URL?.trim() || await getWebUrl();
+  return `${webUrl.replace(/\/+$/, "")}/login`;
 }
 
 function accessStillActive(
@@ -420,10 +487,8 @@ router.get(
           skip: (q.page - 1) * q.limit,
           take: q.limit,
           orderBy: { createdAt: "desc" },
-          include: {
-            _count: {
-              select: { users: true, contacts: true, campaigns: true },
-            },
+          select: {
+            ...customerPortfolioSelect,
             users: {
               where: {
                 role: UserRole.BUSINESS_ADMIN,
@@ -431,22 +496,7 @@ router.get(
               },
               orderBy: { createdAt: "asc" },
               take: 1,
-              select: {
-                id: true,
-                email: true,
-                name: true,
-                status: true,
-                emailVerified: true,
-                lastLoginAt: true,
-              },
-            },
-            subscriptions: {
-              where: { status: SubscriptionStatus.ACTIVE },
-              orderBy: { updatedAt: "desc" },
-              take: 1,
-              include: {
-                plan: true,
-              },
+              select: customerAdminSelect,
             },
           },
         }),
@@ -627,9 +677,9 @@ router.post(
 );
 
 const createCustomerSchema = z.object({
-  name: z.string().min(1).max(120),
-  adminEmail: z.string().email(),
-  adminName: z.string().min(1).max(120),
+  name: z.string().trim().min(1).max(120),
+  adminEmail: z.string().trim().email().toLowerCase(),
+  adminName: z.string().trim().min(1).max(120),
   adminPassword: z.string().min(8),
   planId: z.string().cuid().optional(),
   messageQuotaPerMonth: z.number().int().positive().optional(),
@@ -667,17 +717,6 @@ router.post(
     try {
       const partner = await assertPartnerTenant(req.tenantId!);
       const body = createCustomerSchema.parse(req.body);
-
-      const existing = await prisma.user.findFirst({
-        where: { email: body.adminEmail.toLowerCase() },
-      });
-      if (existing) {
-        throw new ApiError(
-          ErrorCodes.CONFLICT,
-          409,
-          "Admin email already in use.",
-        );
-      }
       const selectedPlan = body.planId
         ? await prisma.plan.findUnique({ where: { id: body.planId } })
         : null;
@@ -685,7 +724,10 @@ router.post(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan not found.");
       }
 
-      const passwordHash = await authService.hashPassword(body.adminPassword);
+      const [passwordHash, loginUrl] = await Promise.all([
+        authService.hashPassword(body.adminPassword),
+        getCustomerLoginUrl(),
+      ]);
       const industry: CustomerIndustry = resolveIndustryPack(body.industry);
 
       // Corrected Billing §4: resolve the customer's provider ownership +
@@ -706,6 +748,14 @@ router.post(
       });
 
       const created = await prisma.$transaction(async (tx) => {
+        // Login resolves accounts by email. Keep the existence check and the
+        // customer/admin inserts in the same serializable transaction.
+        const existing = await tx.user.findFirst({
+          where: { email: body.adminEmail },
+          select: { id: true },
+        });
+        if (existing) throw new ApiError(ErrorCodes.CONFLICT, 409, "Admin email already in use.");
+
         const subscriptionStart = new Date();
         const tenant = await tx.tenant.create({
           data: {
@@ -724,10 +774,11 @@ router.post(
             providerOwnership,
             creditSource,
           },
+          select: customerTenantSelect,
         });
         const admin = await tx.user.create({
           data: {
-            email: body.adminEmail.toLowerCase(),
+            email: body.adminEmail,
             name: body.adminName,
             password: passwordHash,
             role: UserRole.BUSINESS_ADMIN,
@@ -735,6 +786,7 @@ router.post(
             tenantId: tenant.id,
             emailVerified: new Date(),
           },
+          select: customerAdminSelect,
         });
 
         // PDF §5: industry workflow templates + first WhatsApp campaign
@@ -765,24 +817,23 @@ router.post(
                   selectedPlan.billingCycle,
                 ),
               },
-              include: { plan: true },
+              select: customerSubscriptionSelect,
             })
           : null;
 
         return { tenant, admin, starter, subscription };
-      });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
       // Invite email is fire-and-forget — runs outside the tx so a
       // transient SMTP failure can't roll back the customer create.
       // The partner can always re-send via the user-invite path.
       void sendInviteEmail({
-        toEmail: body.adminEmail.toLowerCase(),
+        toEmail: body.adminEmail,
         toName: body.adminName,
         customerWorkspaceName: created.tenant.name,
-        loginUrl: process.env.WEB_BASE_URL
-          ? `${process.env.WEB_BASE_URL}/login`
-          : "/login",
+        loginUrl,
         tenantId: created.tenant.id,
+        hasStarterPack: created.starter !== null,
       });
 
       await logAudit({
@@ -808,9 +859,9 @@ router.post(
         ...extractRequestMeta(req),
       });
 
-      res.status(201).json({ success: true, data: { ...created, industry } });
+      res.status(201).json({ success: true, data: { ...created, industry, loginUrl } });
     } catch (err) {
-      next(err);
+      next(customerWriteError(err));
     }
   },
 );
@@ -829,43 +880,26 @@ router.patch(
       const partner = await assertPartnerTenant(req.tenantId!);
       const body = changeCustomerPlanSchema.parse(req.body);
 
-      const [customer, plan] = await Promise.all([
-        prisma.tenant.findFirst({
-          where: {
-            id: req.params.customerId,
-            ...childTenantWhere(partner.id),
-          },
-          include: {
-            subscriptions: {
-              where: { status: SubscriptionStatus.ACTIVE },
-              orderBy: { updatedAt: "desc" },
-              take: 1,
-              include: { plan: true },
-            },
-          },
-        }),
-        prisma.plan.findUnique({ where: { id: body.planId } }),
-      ]);
-
-      if (!customer) {
-        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
-      }
-      if (!plan) {
-        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan not found.");
-      }
-
       const start = new Date();
-      const activeSubscription = customer.subscriptions[0] ?? null;
-      const oldLimits = {
-        messageQuotaPerMonth: customer.messageQuotaPerMonth,
-        contactLimit: customer.contactLimit,
-        agentLimit: customer.agentLimit,
-        aiCreditsPerMonth: customer.aiCreditsPerMonth,
-        campaignLimit: customer.campaignLimit,
-      };
-      const newLimits = tenantLimitDataFromPlan(plan);
-
       const updated = await prisma.$transaction(async (tx) => {
+        const customerWhere = { id: req.params.customerId, ...childTenantWhere(partner.id) };
+        const customer = await tx.tenant.findFirst({
+          where: customerWhere,
+          select: customerPortfolioSelect,
+        });
+        if (!customer) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
+        const plan = await tx.plan.findUnique({ where: { id: body.planId } });
+        if (!plan) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan not found.");
+
+        const activeSubscription = customer.subscriptions[0] ?? null;
+        const oldLimits = {
+          messageQuotaPerMonth: customer.messageQuotaPerMonth,
+          contactLimit: customer.contactLimit,
+          agentLimit: customer.agentLimit,
+          aiCreditsPerMonth: customer.aiCreditsPerMonth,
+          campaignLimit: customer.campaignLimit,
+        };
+        const newLimits = tenantLimitDataFromPlan(plan);
         let subscription = activeSubscription;
 
         if (activeSubscription?.planId !== plan.id) {
@@ -891,44 +925,35 @@ router.patch(
                 plan.billingCycle,
               ),
             },
-            include: { plan: true },
+            select: customerSubscriptionSelect,
           });
         }
 
         const tenant = await tx.tenant.update({
-          where: { id: customer.id },
+          where: customerWhere,
           data: newLimits,
-          include: {
-            subscriptions: {
-              where: { status: SubscriptionStatus.ACTIVE },
-              orderBy: { updatedAt: "desc" },
-              take: 1,
-              include: { plan: true },
-            },
-            _count: {
-              select: { users: true, contacts: true, campaigns: true },
-            },
-          },
+          select: customerPortfolioSelect,
         });
 
-        return { tenant, subscription };
-      });
+        return { tenant, subscription, activeSubscription, plan, oldLimits, newLimits };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      const { tenant, activeSubscription, plan, oldLimits, newLimits } = updated;
 
       await logAudit({
         tenantId: partner.id,
         userId: req.userId!,
         action: "UPDATE",
         resource: "PartnerCustomerPlan",
-        resourceId: customer.id,
+        resourceId: tenant.id,
         oldValues: {
-          customerName: customer.name,
+          customerName: tenant.name,
           planId: activeSubscription?.planId ?? null,
           planName: activeSubscription?.plan?.name ?? null,
           planDisplayName: activeSubscription?.plan?.displayName ?? null,
           limits: oldLimits,
         },
         newValues: {
-          customerName: customer.name,
+          customerName: tenant.name,
           planId: plan.id,
           planName: plan.name,
           planDisplayName: plan.displayName,
@@ -938,9 +963,9 @@ router.patch(
         ...extractRequestMeta(req),
       });
 
-      res.json({ success: true, data: updated.tenant });
+      res.json({ success: true, data: tenant });
     } catch (err) {
-      next(err);
+      next(customerWriteError(err));
     }
   },
 );
@@ -957,47 +982,23 @@ router.patch(
     try {
       const partner = await assertPartnerTenant(req.tenantId!);
       const body = changeCustomerStatusSchema.parse(req.body);
+      const { customer, updated, members } = await prisma.$transaction(async (tx) => {
+        const where = { id: req.params.customerId, ...childTenantWhere(partner.id) };
+        const customer = await tx.tenant.findFirst({ where, select: customerPortfolioSelect });
+        if (!customer) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
+        if (customer.status === body.status) return { customer, updated: customer, members: [] };
 
-      const customer = await prisma.tenant.findFirst({
-        where: {
-          id: req.params.customerId,
-          ...childTenantWhere(partner.id),
-        },
-        include: {
-          subscriptions: {
-            where: { status: SubscriptionStatus.ACTIVE },
-            orderBy: { updatedAt: "desc" },
-            take: 1,
-            include: { plan: true },
-          },
-          _count: { select: { users: true, contacts: true, campaigns: true } },
-        },
-      });
-
-      if (!customer) {
-        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
-      }
-
-      const updated =
-        customer.status === body.status
-          ? customer
-          : await prisma.tenant.update({
-              where: { id: customer.id },
-              data: { status: body.status },
-              include: {
-                subscriptions: {
-                  where: { status: SubscriptionStatus.ACTIVE },
-                  orderBy: { updatedAt: "desc" },
-                  take: 1,
-                  include: { plan: true },
-                },
-                _count: {
-                  select: { users: true, contacts: true, campaigns: true },
-                },
-              },
-            });
+        const updated = await tx.tenant.update({
+          where,
+          data: { status: body.status },
+          select: customerPortfolioSelect,
+        });
+        const members = await tx.user.findMany({ where: { tenantId: customer.id }, select: { id: true } });
+        return { customer, updated, members };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
       if (customer.status !== body.status) {
+        await Promise.all(members.map(({ id }) => invalidateAuthContext(id)));
         await logAudit({
           tenantId: partner.id,
           userId: req.userId!,
@@ -1018,7 +1019,7 @@ router.patch(
 
       res.json({ success: true, data: updated });
     } catch (err) {
-      next(err);
+      next(customerWriteError(err));
     }
   },
 );
@@ -1078,7 +1079,10 @@ router.post(
       }
 
       const temporaryPassword = generateTemporaryPassword();
-      const passwordHash = await authService.hashPassword(temporaryPassword);
+      const [passwordHash, loginUrl] = await Promise.all([
+        authService.hashPassword(temporaryPassword),
+        getCustomerLoginUrl(),
+      ]);
       const updatedAdmin = await prisma.user.update({
         where: { id: admin.id },
         data: {
@@ -1097,9 +1101,6 @@ router.post(
         },
       });
 
-      const loginUrl = process.env.WEB_BASE_URL
-        ? `${process.env.WEB_BASE_URL}/login`
-        : "/login";
       void sendCustomerAdminResetEmail({
         toEmail: updatedAdmin.email,
         toName: updatedAdmin.name,
@@ -1304,6 +1305,7 @@ router.patch(
           status: true,
         },
       });
+      await invalidateAuthContext(updated.id);
       await logAudit({
         tenantId: req.tenantId!,
         userId: req.userId!,
@@ -1355,6 +1357,7 @@ router.delete(
         );
       }
       await prisma.user.delete({ where: { id: member.id } });
+      await invalidateAuthContext(member.id);
       await logAudit({
         tenantId: req.tenantId!,
         userId: req.userId!,

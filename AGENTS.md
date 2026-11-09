@@ -104,8 +104,10 @@ Track scale architecture in `docs/10M_SCALE_ARCHITECTURE.md`.
 - The flow simulator previews the saved graph with a sample message. It shows supported actions and pauses at live dependencies without creating a live run.
 - A captured WhatsApp form submission can trigger a visual flow once. The flow receives the form ID, response ID and answers.
 - A lead stage change from the dashboard or public API can trigger a visual flow with both the previous and saved stages.
-- Inbound WhatsApp automations try keyword rules, ad referrals, general messages and unmatched messages in that order before the AI fallback.
+- Inbound WhatsApp automations try keyword rules, ad referrals, first messages to the receiving number, messages outside business hours, general messages and unmatched messages before the AI fallback. Business Hours uses the workspace timezone and supports overnight shifts.
+- Contacts can restore WhatsApp opt-in after recording the customer's consent. Order flows can start when a linked order is created or its status changes.
 - Partner dashboard usage can be filtered to seven days, 30 days or all time. Client and wallet totals show their current values.
+- Partner owners and admins can provision customer workspaces, manage plans and suspend access. Customer API responses use explicit field lists and exclude stored credentials.
 
 ---
 

@@ -82,6 +82,12 @@ interface AdminResetResult {
   temporaryPassword: string;
 }
 
+interface CustomerProvisionResult {
+  tenant: { name: string };
+  admin: { email: string };
+  loginUrl: string;
+}
+
 const blankCustomerForm = {
   name: "",
   adminEmail: "",
@@ -173,6 +179,7 @@ export default function PartnerCustomersPage() {
     required: true,
     roles: ["WHITE_LABEL_ADMIN"],
   });
+  const canManagePortfolio = Boolean(user && user.partnerRole !== "STAFF");
   const [customers, setCustomers] = useState<CustomerTenant[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -199,6 +206,7 @@ export default function PartnerCustomersPage() {
   >(null);
   const [adminResetResult, setAdminResetResult] =
     useState<AdminResetResult | null>(null);
+  const [createdCustomer, setCreatedCustomer] = useState<CustomerProvisionResult | null>(null);
   const [supportCustomer, setSupportCustomer] =
     useState<SupportAccessCustomer | null>(null);
 
@@ -234,21 +242,24 @@ export default function PartnerCustomersPage() {
   }, []);
 
   useEffect(() => {
-    if (user) {
+    if (canManagePortfolio) {
       void refresh("");
       void loadPlans();
     }
-  }, [loadPlans, refresh, user]);
+  }, [canManagePortfolio, loadPlans, refresh]);
 
   async function createCustomer(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setErr(null);
+    setCreatedCustomer(null);
     try {
-      await api.post("/api/v1/partner/customers", {
+      const created = await api.post<CustomerProvisionResult>("/api/v1/partner/customers", {
         ...form,
         planId: form.planId || undefined,
         industry: form.industry.trim() || undefined,
       });
+      setCreatedCustomer(created);
       setShowForm(false);
       setForm({ ...blankCustomerForm, planId: plans[0]?.id || "" });
       await refresh(search);
@@ -527,6 +538,14 @@ export default function PartnerCustomersPage() {
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
   }
+  if (!canManagePortfolio) {
+    return (
+      <PartnerShell user={user} signOut={signOut}>
+        <h1 className="text-2xl font-semibold">Customers</h1>
+        <p className="mt-2 text-sm text-slate-600">Ask a partner owner or admin to manage customer workspaces.</p>
+      </PartnerShell>
+    );
+  }
 
   return (
     <PartnerShell user={user} signOut={signOut}>
@@ -612,6 +631,21 @@ export default function PartnerCustomersPage() {
       </div>
 
       {err && <p className="mb-4 text-sm text-red-600">{err}</p>}
+
+      {createdCustomer && (
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+          <div role="status">
+            <p className="text-sm font-semibold text-emerald-900">Created {createdCustomer.tenant.name}</p>
+            <p className="mt-1 text-sm text-emerald-800">Share the sign-in link and the temporary password securely with {createdCustomer.admin.email}.</p>
+            <a className="mt-2 inline-flex text-sm font-semibold text-emerald-900 underline" href={createdCustomer.loginUrl} target="_blank" rel="noopener noreferrer">
+              Customer sign-in <ArrowUpRight className="ml-1 h-4 w-4" />
+            </a>
+          </div>
+          <button type="button" className="text-sm font-medium text-emerald-900 underline" onClick={() => setCreatedCustomer(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {adminResetResult && (
         <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
