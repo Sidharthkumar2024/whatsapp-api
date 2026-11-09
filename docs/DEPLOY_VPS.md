@@ -57,6 +57,18 @@ sudo bash deploy/vps/deploy-release.sh verify /etc/nexaflow/production.env
 
 Sign in as the new owner. Configure SMTP under Super Admin and verify signup and password recovery with a test mailbox. Confirm the worker consumes a harmless test job. When Google login is enabled, register `https://<api-host>/api/v1/auth/google/callback` in Google Cloud and use the configured login origin. Verify signed Meta webhook delivery with a test number when Meta setup resumes.
 
+### Publish the customer plans
+
+After deploying the reviewed API and web release, publish the launch catalog on the VPS. The operation creates missing Growth and Pro plans, applies the one-number default to the standard Free Forever plan if its cap is unset, and audits the changes. Reruns preserve existing paid plans and configured limits. Use Super Admin Billing for later changes.
+
+```bash
+sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
+  -f deploy/vps/docker-compose.prod.yml exec -T api \
+  node --import tsx apps/api/src/scripts/initialize-production.ts --publish-customer-plans
+```
+
+Confirm the public pricing API and pricing page show Free Forever, Growth at ₹3,999 per year and Pro at ₹6,999 per year. The launch limits are one, three and ten connected WhatsApp numbers respectively. Signup creates a Free workspace and can carry the paid selection through email verification. Paid changes go through Super Admin review and activation. Eligible WhatsApp messaging charges go directly to Meta.
+
 ## Upgrades and recovery
 
 Stage the next reviewed release and run its deploy command with the same environment file and Compose project name. The release runner uses [the production migration history](../MIGRATIONS.md). An existing database without that baseline needs a reviewed adoption step. Keep the previous release and preserve PostgreSQL, Redis and Caddy volumes.

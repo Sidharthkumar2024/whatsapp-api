@@ -23,13 +23,31 @@ function plan(overrides: Partial<PlanCatalogRecord> = {}): PlanCatalogRecord {
 }
 
 describe("public plan catalog", () => {
-  it("publishes the Starter WhatsApp feature set from plan limits", () => {
-    const features = planFeatures(plan({ connectedNumberLimit: 1 }));
+  it("describes one Starter agent seat and one configured number", () => {
+    const features = planFeatures(plan({ name: "STARTER", agentLimit: 1, connectedNumberLimit: 1 }));
 
-    expect(features).toContain("10 users");
-    expect(features).toContain("WhatsApp shared team inbox");
+    expect(features).toContain("1 agent seat");
+    expect(features).toContain("WhatsApp shared inbox");
     expect(features).toContain("1 connected WhatsApp number");
-    expect(features).toContain("Broadcast scheduling and retargeting");
+  });
+
+  it.each([
+    { name: "GROWTH", connectedNumberLimit: 3, agentLimit: 3, contactLimit: 5_000, priceInPaisa: 399_900 },
+    { name: "PRO", connectedNumberLimit: 10, agentLimit: 8, contactLimit: 20_000, priceInPaisa: 699_900 },
+  ])("publishes accurate annual $name pricing and configured capacities", (limits) => {
+    const result = publicPlan(plan({ ...limits, billingCycle: "annual" }));
+
+    expect(result).toMatchObject({ ...limits, billingCycle: "annual" });
+    expect(result?.features).toEqual(expect.arrayContaining([
+      `${limits.connectedNumberLimit} connected WhatsApp numbers`,
+      `${limits.agentLimit} agent seats`,
+      `${limits.contactLimit.toLocaleString("en-IN")} contacts`,
+      "WhatsApp shared team inbox",
+      "Conversation assignment and CRM",
+      "WhatsApp templates and scheduled broadcasts",
+      "Visual workflow builder and automations",
+    ]));
+    expect(result?.features.join(" ")).not.toMatch(/\/ month|per month|landing pages|retargeting|unlimited|\d+ users/i);
   });
 
   it("advertises only explicitly configured WhatsApp capacity and preserves prices", () => {
@@ -51,7 +69,21 @@ describe("public plan catalog", () => {
       }),
     );
 
-    expect(result?.description).toContain("Campaign planning");
-    expect(result?.features).toContain("Dedicated operating team");
+    expect(result?.description).toContain("campaign planning");
+    expect(result?.features).toContain("Campaign planning and broadcast support");
+    expect(result?.features).not.toContain("Dedicated operating team");
+  });
+
+  it("keeps Custom workspace options without offering a shared credit line", () => {
+    const result = publicPlan(plan({
+      name: "CUSTOM",
+      description: "Configured custom description",
+      apiAccessEnabled: true,
+    }));
+
+    expect(result).toMatchObject({ description: "Configured custom description", apiAccessEnabled: true });
+    expect(result?.features).toContain("White-label workspace and branding options");
+    expect(result?.features).toContain("Scoped API keys and webhook tools");
+    expect(result?.features.join(" ")).not.toMatch(/credit line|provider rates|\bSLA\b/i);
   });
 });

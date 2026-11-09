@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import bcrypt from "bcryptjs";
 import { prisma } from "@nexaflow/db";
 import { z } from "zod";
+import { publishCustomerLaunchPlans } from "../services/customerLaunchPlans.service";
 
 const starterPlan = {
   name: "STARTER",
@@ -14,6 +15,7 @@ const starterPlan = {
   agentLimit: 1,
   aiCreditsPerMonth: 50,
   campaignLimit: 1,
+  connectedNumberLimit: 1,
 } as const;
 
 const ownerInput = z.object({
@@ -26,7 +28,9 @@ async function initialize() {
     throw new Error("Use this command in the production deployment container after migrations.");
   }
   const mode = process.argv[2];
-  if (mode !== "--ensure" && mode !== "--create-owner") throw new Error("Unknown initialization mode.");
+  if (mode !== "--ensure" && mode !== "--create-owner" && mode !== "--publish-customer-plans") {
+    throw new Error("Unknown initialization mode.");
+  }
 
   let credentials: { email: string; passwordHash: string } | undefined;
   if (mode === "--create-owner") {
@@ -80,6 +84,11 @@ async function initialize() {
       } });
     }
 
+    if (mode === "--publish-customer-plans" && activeAdmin) {
+      await publishCustomerLaunchPlans(tx, activeAdmin.id);
+      return "catalog_ready" as const;
+    }
+
     const freePlan = await tx.plan.findFirst({ where: { name: "STARTER", priceInPaisa: 0 }, select: { id: true } });
     if (!freePlan) await tx.plan.create({ data: starterPlan });
     return activeAdmin ? "ready" as const : "created" as const;
@@ -91,6 +100,8 @@ async function initialize() {
     throw new Error("Platform administrator recovery is required for this database.");
   } else if (status === "email_taken") {
     throw new Error("That email address is already used. Choose another owner address.");
+  } else if (status === "catalog_ready") {
+    console.log("Production customer plan catalog ready.");
   } else {
     console.log(status === "created" ? "Production owner and Free plan ready." : "Production admin and Free plan ready.");
   }

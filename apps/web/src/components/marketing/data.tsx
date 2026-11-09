@@ -158,81 +158,17 @@ export const featurePages = {
   },
 } as const;
 
-export const fallbackPlans = [
-  {
-    name: "Free Forever",
-    price: "₹0",
-    priceInPaisa: 0,
-    description:
-      "Start with a free workspace for your contacts and team inbox. No card is required at signup.",
-    features: [
-      "1 user",
-      "100 contacts",
-      "Basic CRM and inbox",
-      "No payment card required at signup",
-      `${PRODUCT_NAME} branding`,
-    ],
-  },
-  {
-    name: "Starter",
-    price: "₹999",
-    priceInPaisa: 99_900,
-    description:
-      "For businesses ready to scale customer engagement with campaigns, flows, and a shared team inbox.",
-    features: [
-      "10 users",
-      "1,000 contacts",
-      "CRM pipeline, inbox, campaigns, templates",
-      "3 landing pages and 1 AI website",
-      "25 AI replies, 10 captions, 5 images / month",
-    ],
-  },
-  {
-    name: "Advanced",
-    price: "₹1,999",
-    priceInPaisa: 199_900,
-    description:
-      "For high-volume teams that need drip campaigns, advanced automation, developer APIs, and priority support.",
-    featured: true,
-    features: [
-      "25 users",
-      "10,000 contacts",
-      "Advanced CRM and team inbox",
-      "No-code chatbot and basic workflows",
-      "10 landing pages with custom domain",
-      "200 AI replies, 30 content generations, 20 images / month",
-    ],
-  },
-  {
-    name: "Managed Services",
-    price: "₹14,999",
-    priceInPaisa: 1_499_900,
-    description:
-      "Campaign planning, template operations, broadcast management, creative support, and reporting by our specialists.",
-    features: [
-      "15 users",
-      "50,000 contacts",
-      "AI agents and workflow builder",
-      "AI review replies and content generation",
-      "Meta Ads and Google Ads assistants",
-      "API/webhook connector and priority support",
-    ],
-  },
-  {
-    name: "Enterprise",
-    price: "₹24,999+",
-    priceInPaisa: 2_499_900,
-    description:
-      "Enterprise and large partner plan with custom users, WhatsApp numbers, rates, onboarding, SLA, and white-label options.",
-    features: [
-      "Large or custom user limits",
-      "Multiple WhatsApp numbers",
-      "Custom provider rates and credit line",
-      "Full API and white-label options",
-      "Onboarding, SLA, and account manager",
-    ],
-  },
-];
+export const fallbackFreePlan = {
+  name: "Free Forever",
+  description: "Start with a free workspace for your contacts and team inbox. No card is required at signup.",
+  features: [
+    "1 user",
+    "100 contacts",
+    "Basic CRM and inbox",
+    "No payment card required at signup",
+    `${PRODUCT_NAME} branding`,
+  ],
+};
 
 export const proofPoints = [
   { value: "Cloud API", label: "WhatsApp onboarding" },

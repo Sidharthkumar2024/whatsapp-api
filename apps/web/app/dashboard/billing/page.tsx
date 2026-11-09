@@ -1,30 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, CreditCard, Send, Sparkles } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
+import {
+  billingLabel,
+  formatConnectedNumberLimit,
+  formatCurrencyFromPaisa,
+  type PublicPlan as Plan,
+} from "../../../src/components/marketing/pricingCatalog";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { useI18n } from "../../../src/i18n/I18nProvider";
-
-interface Plan {
-  id: string;
-  name: string;
-  displayName: string;
-  description: string | null;
-  priceInPaisa: number;
-  billingCycle: string;
-  messageQuota: number;
-  contactLimit: number;
-  agentLimit: number;
-  aiCreditsPerMonth: number;
-  campaignLimit: number;
-  chatbotEnabled: boolean;
-  adsIntegrationEnabled: boolean;
-  creativeStudioEnabled: boolean;
-  apiAccessEnabled: boolean;
-  features: string[];
-}
 
 interface CurrentSubscription {
   id: string;
@@ -41,7 +28,6 @@ interface TenantBillingResponse {
     messageQuotaPerMonth: number;
     contactLimit: number;
     agentLimit: number;
-    aiCreditsPerMonth: number;
     campaignLimit: number;
   };
   currentSubscription: CurrentSubscription | null;
@@ -52,14 +38,6 @@ interface PlanRequestResult {
   status: "requested" | "already_active";
   requestedPlan: Plan;
   message: string;
-}
-
-function formatCurrencyFromPaisa(value: number) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(value / 100);
 }
 
 function formatCompact(value: number) {
@@ -93,18 +71,19 @@ export default function DashboardBillingPage() {
   const [billing, setBilling] = useState<TenantBillingResponse | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [requestedPlan, setRequestedPlan] = useState<string | null>(null);
-  const [busyPlanId, setBusyPlanId] = useState<string | null>(null);
+  const [requesting, setRequesting] = useState(false);
+  const requestInFlight = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function loadBilling(planFromUrl: string | null = requestedPlan) {
+  async function loadBilling(preferredPlan: string | null) {
     setErr(null);
     try {
       const data = await api.get<TenantBillingResponse>("/api/v1/billing");
-      const selectedFromUrl = findPlanByRequest(data.plans, planFromUrl);
+      const preferred = findPlanByRequest(data.plans, preferredPlan);
       setBilling(data);
       setSelectedPlanId(
-        selectedFromUrl?.id ??
+        preferred?.id ??
           data.currentSubscription?.plan.id ??
           data.plans[0]?.id ??
           "",
@@ -115,20 +94,23 @@ export default function DashboardBillingPage() {
   }
 
   async function requestPlan(plan: Plan) {
+    if (requestInFlight.current || plan.id === currentPlanId) return;
+    requestInFlight.current = true;
     setErr(null);
     setNotice(null);
-    setBusyPlanId(plan.id);
+    setRequesting(true);
     try {
       const result = await api.post<PlanRequestResult>(
         "/api/v1/billing/plan-change-requests",
         { planId: plan.id },
       );
       setNotice(result.message);
-      await loadBilling();
+      await loadBilling(result.requestedPlan.id);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : t("billing.requestFailed"));
     } finally {
-      setBusyPlanId(null);
+      requestInFlight.current = false;
+      setRequesting(false);
     }
   }
 
@@ -143,7 +125,9 @@ export default function DashboardBillingPage() {
     () => billing?.plans.find((plan) => plan.id === selectedPlanId) ?? null,
     [billing?.plans, selectedPlanId],
   );
-  const currentPlanId = billing?.currentSubscription?.plan.id ?? null;
+  const currentPlan = billing?.currentSubscription?.plan;
+  const currentPlanId = currentPlan?.id ?? null;
+  const planFromPricing = billing && findPlanByRequest(billing.plans, requestedPlan);
 
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
@@ -169,18 +153,20 @@ export default function DashboardBillingPage() {
       </header>
 
       {err && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
       {notice && (
-        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+        <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
           {notice}
         </div>
       )}
-      {requestedPlan && (
-        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          {t("billing.selectedFromPricing", { plan: requestedPlan })}
+      {requestedPlan && billing && (
+        <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+          {planFromPricing
+            ? t("billing.selectedFromPricing", { plan: planFromPricing.displayName })
+            : t("billing.planUnavailable")}
         </div>
       )}
 
@@ -195,11 +181,11 @@ export default function DashboardBillingPage() {
                 {t("billing.activeSubscription")}
               </div>
               <h2 className="mt-1 text-xl font-semibold text-slate-950">
-                {billing?.currentSubscription?.plan.displayName ?? t("billing.noActivePlan")}
+                {currentPlan?.displayName ?? t("billing.noActivePlan")}
               </h2>
               <p className="mt-1 text-sm text-slate-500">
                 {billing?.currentSubscription
-                  ? t("billing.renews", {
+                  ? t("billing.periodEnds", {
                       date: new Date(
                         billing.currentSubscription.currentPeriodEnd,
                       ).toLocaleDateString(),
@@ -214,7 +200,7 @@ export default function DashboardBillingPage() {
             )}
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <QuotaCard
               label={t("billing.quotaContacts")}
               value={formatCompact(billing?.tenant.contactLimit ?? 0)}
@@ -227,10 +213,12 @@ export default function DashboardBillingPage() {
               label={t("billing.quotaCampaigns")}
               value={formatCompact(billing?.tenant.campaignLimit ?? 0)}
             />
-            <QuotaCard
-              label={t("billing.quotaAiCredits")}
-              value={formatCompact(billing?.tenant.aiCreditsPerMonth ?? 0)}
-            />
+            {currentPlan && (
+              <QuotaCard
+                label={t("billing.quotaNumbers")}
+                value={formatConnectedNumberLimit(currentPlan.connectedNumberLimit)}
+              />
+            )}
           </div>
         </div>
 
@@ -255,19 +243,23 @@ export default function DashboardBillingPage() {
               </div>
               <div className="mt-1 text-sm text-slate-500">
                 {formatCurrencyFromPaisa(selectedPlan.priceInPaisa)}/
-                {selectedPlan.billingCycle}
+                {billingLabel(selectedPlan.billingCycle)}
               </div>
+              <dl className="mt-3 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                <dt className="text-slate-500">{t("billing.quotaNumbers")}</dt>
+                <dd className="font-semibold text-slate-950">{formatConnectedNumberLimit(selectedPlan.connectedNumberLimit)}</dd>
+              </dl>
               <button
                 type="button"
                 onClick={() => requestPlan(selectedPlan)}
-                disabled={busyPlanId === selectedPlan.id}
+                disabled={requesting || currentPlanId === selectedPlan.id}
                 className="mt-5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Send className="h-4 w-4" />
-                {busyPlanId === selectedPlan.id
+                {requesting
                   ? t("billing.sending")
                   : currentPlanId === selectedPlan.id
-                    ? t("billing.confirmActive")
+                    ? t("billing.current")
                     : t("billing.requestThis")}
               </button>
             </div>
@@ -306,7 +298,7 @@ export default function DashboardBillingPage() {
               <div className="mt-4 text-2xl font-semibold text-slate-950">
                 {formatCurrencyFromPaisa(plan.priceInPaisa)}
                 <span className="text-sm font-medium text-slate-400">
-                  /{plan.billingCycle}
+                  /{billingLabel(plan.billingCycle)}
                 </span>
               </div>
               <p className="mt-3 min-h-[3rem] text-sm leading-6 text-slate-500">
@@ -315,7 +307,9 @@ export default function DashboardBillingPage() {
               <button
                 type="button"
                 onClick={() => setSelectedPlanId(plan.id)}
-                className={`mt-5 inline-flex h-10 w-full items-center justify-center rounded-lg border px-4 text-sm font-semibold ${
+                disabled={requesting}
+                aria-pressed={isSelected}
+                className={`mt-5 inline-flex h-10 w-full items-center justify-center rounded-lg border px-4 text-sm font-semibold disabled:opacity-60 ${
                   isSelected
                     ? "border-slate-950 bg-slate-950 text-white"
                     : "border-slate-200 text-slate-700 hover:bg-slate-50"

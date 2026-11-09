@@ -6,6 +6,7 @@ import { api, ApiClientError } from "../../lib/api";
 import {
   billingLabel,
   fallbackPublicPlans,
+  formatConnectedNumberLimit,
   formatCurrencyFromPaisa,
   formatPlanNumber,
   isCustomPlan,
@@ -37,7 +38,12 @@ const rows: ComparisonRow[] = [
   {
     label: "WhatsApp usage",
     kind: "text",
-    value: () => "Pay-as-you-go wallet; Meta/provider limits apply",
+    value: () => "Billed separately based on your WhatsApp connection",
+  },
+  {
+    label: "Connected WhatsApp numbers",
+    kind: "text",
+    value: (plan) => formatConnectedNumberLimit(plan.connectedNumberLimit),
   },
   {
     label: "Contacts",
@@ -45,19 +51,19 @@ const rows: ComparisonRow[] = [
     value: (plan) => formatPlanNumber(plan.contactLimit),
   },
   {
-    label: "Team seats",
+    label: "Agent seats",
     kind: "text",
     value: (plan) => formatPlanNumber(plan.agentLimit),
   },
   {
-    label: "Campaigns / month",
+    label: "Campaign limit",
     kind: "text",
     value: (plan) => formatPlanNumber(plan.campaignLimit),
   },
   {
-    label: "AI credits / month",
+    label: "AI usage",
     kind: "text",
-    value: (plan) => formatPlanNumber(plan.aiCreditsPerMonth),
+    value: () => "Separate AI wallet when available",
   },
   {
     label: "Chatbot and workflow automation",
