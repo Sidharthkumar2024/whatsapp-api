@@ -18,11 +18,13 @@ const PLANS: Array<{
   displayName: string;
   description: string;
   priceInPaisa: number;
+  billingCycle?: "monthly" | "annual";
   messageQuota: number;
   contactLimit: number;
   agentLimit: number;
   aiCreditsPerMonth: number;
   campaignLimit: number;
+  connectedNumberLimit?: number;
   chatbotEnabled: boolean;
   adsIntegrationEnabled: boolean;
   creativeStudioEnabled: boolean;
@@ -39,6 +41,7 @@ const PLANS: Array<{
     agentLimit: 1,
     aiCreditsPerMonth: 50,
     campaignLimit: 1,
+    connectedNumberLimit: 1,
     chatbotEnabled: false,
     adsIntegrationEnabled: false,
     creativeStudioEnabled: false,
@@ -46,35 +49,39 @@ const PLANS: Array<{
   },
   {
     name: "GROWTH",
-    displayName: "Starter",
+    displayName: "Growth",
     description:
-      "For businesses ready to scale customer engagement with campaigns, flows, and a shared team inbox.",
-    priceInPaisa: 99_900,
+      "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from a shared team workspace.",
+    priceInPaisa: 399_900,
+    billingCycle: "annual",
     messageQuota: 1_000_000,
-    contactLimit: 1_000,
-    agentLimit: 10,
-    aiCreditsPerMonth: 200,
-    campaignLimit: 20,
+    contactLimit: 5_000,
+    agentLimit: 3,
+    aiCreditsPerMonth: 0,
+    campaignLimit: 25,
+    connectedNumberLimit: 5,
     chatbotEnabled: true,
     adsIntegrationEnabled: false,
-    creativeStudioEnabled: true,
+    creativeStudioEnabled: false,
     apiAccessEnabled: false,
   },
   {
     name: "PRO",
-    displayName: "Advanced",
+    displayName: "Pro",
     description:
-      "For high-volume teams that need drip campaigns, advanced automation, developer APIs, and priority support.",
-    priceInPaisa: 199_900,
+      "Organize WhatsApp conversations, campaigns, and workflows for your team in one workspace.",
+    priceInPaisa: 499_900,
+    billingCycle: "annual",
     messageQuota: 1_000_000,
-    contactLimit: 10_000,
-    agentLimit: 25,
-    aiCreditsPerMonth: 1_000,
+    contactLimit: 20_000,
+    agentLimit: 8,
+    aiCreditsPerMonth: 0,
     campaignLimit: 100,
+    connectedNumberLimit: 10,
     chatbotEnabled: true,
     adsIntegrationEnabled: false,
-    creativeStudioEnabled: true,
-    apiAccessEnabled: false,
+    creativeStudioEnabled: false,
+    apiAccessEnabled: true,
   },
   {
     name: "ENTERPRISE",
@@ -434,16 +441,9 @@ async function seedLanguages() {
 async function seedPlans() {
   for (const plan of PLANS) {
     const existing = await prisma.plan.findFirst({ where: { name: plan.name } });
-    if (existing) {
-      await prisma.plan.update({
-        where: { id: existing.id },
-        data: { ...plan, billingCycle: "monthly" },
-      });
-    } else {
-      await prisma.plan.create({ data: { ...plan, billingCycle: "monthly" } });
-    }
+    if (!existing) await prisma.plan.create({ data: { billingCycle: "monthly", ...plan } });
   }
-  console.log(`✓ Seeded ${PLANS.length} plans`);
+  console.log("✓ Ensured demo plans");
 }
 
 async function seedProducts() {

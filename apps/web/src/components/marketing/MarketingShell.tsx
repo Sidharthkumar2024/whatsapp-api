@@ -10,14 +10,14 @@ import {
 } from "lucide-react";
 import { COMPANY_BRAND, LEGAL_OPERATOR, PUBLIC_BRAND } from "../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../lib/portalLinks";
+import { MobileMarketingMenu } from "./MobileMarketingMenu";
 import { PublicBrandLockup } from "./PublicBrandLockup";
 
 const navItems = [
-  { label: "Product", href: "/#product" },
-  { label: "Solutions", href: "/#solutions" },
-  { label: "Docs", href: "/docs" },
   { label: "Pricing", href: "/pricing" },
-  { label: "Mobile", href: "/#mobile" },
+  { label: "Help & FAQs", href: "/#faq" },
+  { label: "Developers", href: "/docs" },
+  { label: "Partners", href: "/partners" },
 ];
 
 const featureItems = [
@@ -29,21 +29,10 @@ const featureItems = [
   ["Drip campaigns", "/features/campaigns", "Automate timed follow-up sequences"],
   ["AI chatbot", "/features/ai-agents", "Grounded replies with human control"],
   ["AI copilot", "/features/ai-agents", "Help agents respond faster"],
-  ["Click-to-WhatsApp ads", "/features/analytics", "Track ads to conversations"],
+  ["Reports", "/features/analytics", "Review conversations and campaign results"],
   ["QR codes", "/features/integrations", "Capture opt-ins from every surface"],
   ["Link generator", "/features/integrations", "Create trackable WhatsApp entry links"],
   ["Website widget", "/features/inbox", "Turn site visitors into inbox conversations"],
-] as const;
-
-const industryItems = [
-  ["Automotive", "Lead qualification and service reminders"],
-  ["Education", "Admissions, counselling, and student updates"],
-  ["Travel", "Itineraries, support, and booking follow-ups"],
-  ["Real estate", "Property enquiries and site-visit scheduling"],
-  ["Finance", "Consent-led customer servicing"],
-  ["Healthcare", "Appointments and care reminders"],
-  ["E-commerce", "Catalog, cart recovery, and order updates"],
-  ["Agencies", "Multi-client operations and white label"],
 ] as const;
 
 export function MarketingHeader() {
@@ -58,36 +47,25 @@ export function MarketingHeader() {
           <PublicBrandLockup />
         </Link>
         <nav aria-label="Main navigation" className="hidden items-center gap-1 text-sm font-semibold text-[#5f5f6b] lg:flex">
-          <Link href="/#product" className="rounded-xl px-3 py-2.5 hover:bg-[#f5f5f9] hover:text-[#17171f]">
-            Product
-          </Link>
           <details className="group relative">
             <summary className="flex cursor-pointer list-none items-center gap-1 rounded-xl px-3 py-2.5 hover:bg-[#f5f5f9] hover:text-[#17171f]">
-              Features <ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" />
+              Product <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 transition group-open:rotate-180" />
             </summary>
-            <div className="absolute left-1/2 top-12 grid w-[620px] -translate-x-1/2 grid-cols-3 gap-2 rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
+            <div className="absolute start-0 top-12 grid w-[560px] grid-cols-3 gap-2 rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
               {featureItems.map(([label, href, description]) => (
                 <Link key={label} href={href} className="rounded-xl p-3 hover:bg-[#f7f7fa]">
                   <span className="block text-sm font-bold text-[#17171f]">{label}</span>
                   <span className="mt-1 block text-xs font-normal leading-5 text-[#777783]">{description}</span>
                 </Link>
               ))}
+              <div className="col-span-3 flex flex-wrap gap-4 border-t border-[#ececf2] px-3 py-2 text-xs text-[#5147c3]">
+                <Link href="/#product" className="hover:underline">Product overview</Link>
+                <Link href="/#solutions" className="hover:underline">Solutions by industry</Link>
+                <Link href="/mobile" className="hover:underline">Android & iPhone</Link>
+              </div>
             </div>
           </details>
-          <details className="group relative">
-            <summary className="flex cursor-pointer list-none items-center gap-1 rounded-xl px-3 py-2.5 hover:bg-[#f5f5f9] hover:text-[#17171f]">
-              Industries <ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" />
-            </summary>
-            <div className="absolute left-1/2 top-12 grid w-[540px] -translate-x-1/2 grid-cols-2 gap-2 rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
-              {industryItems.map(([label, description]) => (
-                <Link key={label} href="/#solutions" className="rounded-xl p-3 hover:bg-[#f7f7fa]">
-                  <span className="block text-sm font-bold text-[#17171f]">{label}</span>
-                  <span className="mt-1 block text-xs font-normal leading-5 text-[#777783]">{description}</span>
-                </Link>
-              ))}
-            </div>
-          </details>
-          {navItems.slice(1).map((item) => (
+          {navItems.map((item) => (
             <Link key={item.href} href={item.href} className="rounded-xl px-3 py-2.5 transition hover:bg-[#f5f5f9] hover:text-[#17171f]">
               {item.label}
             </Link>
@@ -113,12 +91,12 @@ export function MarketingHeader() {
             Start free
             <ArrowRight aria-hidden="true" className="hidden h-4 w-4 sm:block" />
           </a>
-          <details className="group relative lg:hidden">
+          <MobileMarketingMenu>
             <summary className="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68]" aria-label="Open navigation">
               <Menu aria-hidden="true" className="h-5 w-5" />
             </summary>
             <nav aria-label="Mobile navigation" className="absolute end-0 top-12 w-[min(88vw,340px)] rounded-2xl border border-[#e4e4eb] bg-white p-3 shadow-[0_24px_70px_rgba(31,29,73,.16)]">
-              {[...navItems, { label: "Features", href: "/#product" }, { label: "Industries", href: "/#solutions" }, { label: "Book demo", href: demoHref }].map((item) => (
+              {[{ label: "Product", href: "/#product" }, ...navItems, { label: "Android & iPhone", href: "/mobile" }, { label: "Book demo", href: demoHref }].map((item) => (
                 <Link key={`${item.label}-${item.href}`} href={item.href} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa] hover:text-[#17171f]">
                   {item.label}
                 </Link>
@@ -131,7 +109,7 @@ export function MarketingHeader() {
                 <Users className="h-4 w-4" /> Partner login
               </Link>
             </nav>
-          </details>
+          </MobileMarketingMenu>
         </div>
       </div>
     </header>
@@ -160,15 +138,17 @@ export function MarketingFooter() {
               ["Campaigns", "/features/campaigns"],
               ["AI Agents", "/features/ai-agents"],
               ["Workflows", "/features/workflows"],
+              ["Android & iPhone", "/mobile"],
             ]}
           />
           <FooterColumn
-            title="Platform"
+            title="Resources"
             links={[
               ["Compliance", "/features/compliance"],
               ["Integrations", "/features/integrations"],
               ["Analytics", "/features/analytics"],
-              ["Documentation", "/docs"],
+              ["Help & FAQs", "/#faq"],
+              ["Developer docs", "/docs"],
             ]}
           />
           <FooterColumn
@@ -177,7 +157,7 @@ export function MarketingFooter() {
               ["Customer login", customerPortalHref("/login")],
               ["Create account", customerPortalHref("/signup")],
               ["Partner login", partnerPortalHref("/login")],
-              ["API quickstart", "/docs#api"],
+              ["Workspace support", customerPortalHref("/dashboard/support")],
             ]}
           />
           <FooterColumn
@@ -185,8 +165,8 @@ export function MarketingFooter() {
             links={[
               ["Contact us", "/contact-us"],
               ["Privacy policy", "/privacy-policy"],
-              ["Book a demo", "/contact-us"],
-              ["Support", customerPortalHref("/dashboard/support")],
+              ["Partner program", "/partners"],
+              ["Become a partner", "/partners#apply"],
             ]}
           />
         </div>

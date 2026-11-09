@@ -3,13 +3,19 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { signup, ApiClientError } from "../../../src/lib/api";
-import {
-  billingIntentHref,
-  type BillingIntent,
-} from "../../../src/lib/billingIntent";
+import type { BillingIntent } from "../../../src/lib/billingIntent";
 import { useI18n } from "../../../src/i18n/I18nProvider";
+import { PasswordInput } from "../PasswordInput";
 
-export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) {
+export function SignupForm({
+  billingIntent,
+  signInHref,
+  pricingHref,
+}: {
+  billingIntent: BillingIntent;
+  signInHref: string;
+  pricingHref: string;
+}) {
   const { t } = useI18n();
   const [name, setName] = useState("");
   const [companyName, setCompanyName] = useState("");
@@ -21,6 +27,7 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     setDone(null);
     setBusy(true);
@@ -52,7 +59,7 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
         <p role="status" className="mt-2 text-sm text-slate-600">{done}</p>
         <p className="mt-6 text-sm">
           <Link
-            href={billingIntentHref("/login", billingIntent)}
+            href={signInHref}
             className="font-medium text-emerald-700 hover:underline"
           >
             {t("auth.signup.backToLogin")}
@@ -64,15 +71,28 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
 
   return (
     <>
-      <h1 className="text-xl font-semibold">{t("auth.signup.title")}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">{t("auth.signup.title")}</h1>
+        <Link
+          href={signInHref}
+          className="inline-flex min-h-10 items-center rounded-lg border border-[#ccd9c5] px-3 text-sm font-semibold text-[#34571b] hover:bg-[#f5f8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]"
+        >
+          {t("auth.login.title")}
+        </Link>
+      </div>
       <p className="mt-2 text-sm leading-6 text-[#526053]">{t("auth.signup.subtitle")}</p>
-      {billingIntent.billing && (
-        <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          {billingIntent.plan
-            ? t("auth.signup.selectedPlanNamed", { plan: billingIntent.plan })
-            : t("auth.signup.selectedPlan")}
+      <div className="mt-4 rounded-xl border border-[#dce7d5] bg-[#f5f8ef] p-3 text-sm text-[#34571b]">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="font-semibold">Start on Free</p>
+          <Link href={pricingHref} className="font-semibold underline underline-offset-4">Compare plans</Link>
         </div>
-      )}
+        {billingIntent.billing && billingIntent.plan && (
+          <p className="mt-1 break-words">{t("auth.signup.selectedPlanNamed", { plan: billingIntent.plan })}</p>
+        )}
+        <p className="mt-1 leading-5">
+          Verify your email to open your workspace. You can request a paid upgrade in Subscription after signing in.
+        </p>
+      </div>
 
       <form onSubmit={onSubmit} className="mt-6 space-y-4">
         <div>
@@ -123,16 +143,14 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
           <label className="block text-sm font-medium text-slate-700" htmlFor="signup-password">
             {t("auth.common.password")}
           </label>
-          <input
+          <PasswordInput
             id="signup-password"
-            type="password"
             autoComplete="new-password"
             aria-describedby="signup-password-hint"
             required
             minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm"
           />
           <p id="signup-password-hint" className="mt-1.5 text-xs leading-5 text-[#526053]">
             {t("auth.signup.passwordHint")}
@@ -154,15 +172,6 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
         </button>
       </form>
 
-      <p className="mt-6 flex flex-wrap items-center justify-center gap-x-2 border-t border-[#e0e7d9] pt-4 text-center text-sm text-[#526053]">
-        <span>{t("auth.signup.haveAccount")}</span>
-        <Link
-          href={billingIntentHref("/login", billingIntent)}
-          className="inline-flex min-h-9 items-center underline underline-offset-4"
-        >
-          {t("auth.login.title")}
-        </Link>
-      </p>
     </>
   );
 }

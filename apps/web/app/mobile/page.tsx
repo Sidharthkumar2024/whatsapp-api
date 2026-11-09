@@ -1,0 +1,58 @@
+import { ArrowRight, Smartphone } from "lucide-react";
+import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
+import { PRODUCT_NAME } from "../../src/lib/brand";
+import { customerPortalHref } from "../../src/lib/portalLinks";
+
+const devices = [
+  {
+    name: "Android",
+    browser: "Chrome",
+    steps: "Open the inbox in Chrome. In the menu, choose the option to create a shortcut, then add it to your Home screen.",
+    guide: "https://support.google.com/chrome/answer/15085120",
+  },
+  {
+    name: "iPhone",
+    browser: "Safari",
+    steps: "Open the inbox in Safari. Open the share menu, choose Add to Home Screen, then tap Add.",
+    guide: "https://support.apple.com/guide/iphone/bookmark-a-website-iph42ab2f3a7/ios",
+  },
+];
+
+export const metadata = {
+  title: "Android & iPhone",
+  description: `Open the ${PRODUCT_NAME} team inbox on Android or iPhone and add a browser shortcut to your home screen.`,
+};
+
+export default function MobilePage() {
+  return (
+    <MarketingPageShell>
+      <section className="border-b border-[#e5e9df] bg-[#f2f7e8] px-4 py-16 sm:px-6 sm:py-20">
+        <div className="mx-auto max-w-3xl text-center">
+          <Smartphone aria-hidden="true" className="mx-auto h-8 w-8 text-[#34571b]" />
+          <h1 className="nx-display mt-4 text-4xl text-[#17171f] sm:text-5xl">Your WhatsApp inbox on your phone</h1>
+          <p className="mx-auto mt-4 max-w-xl text-base leading-7 text-[#565663]">
+            Use {PRODUCT_NAME} in your mobile browser to open your assigned conversations and reply from your workspace.
+          </p>
+          <a href={customerPortalHref("/inbox")} className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313]">
+            Open team inbox <ArrowRight aria-hidden="true" className="h-4 w-4" />
+          </a>
+        </div>
+      </section>
+      <section aria-label="Phone setup" className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">
+        <div className="grid gap-4 sm:grid-cols-2">
+          {devices.map((device) => (
+            <article key={device.name} className="rounded-2xl border border-[#e4e4eb] bg-white p-6">
+              <p className="text-sm font-semibold text-[#34571b]">{device.browser}</p>
+              <h2 className="nx-display mt-2 text-2xl">{device.name}</h2>
+              <p className="mt-3 text-sm leading-6 text-[#565663]">{device.steps}</p>
+              <a href={device.guide} className="mt-4 inline-block text-sm font-semibold text-[#5147c3] underline">{device.browser} shortcut guide</a>
+            </article>
+          ))}
+        </div>
+        <p className="mt-6 rounded-xl border border-[#e4e4eb] bg-white px-5 py-4 text-sm leading-6 text-[#565663]">
+          Mobile access is available in the browser. Signed Android and iOS builds are pending release.
+        </p>
+      </section>
+    </MarketingPageShell>
+  );
+}

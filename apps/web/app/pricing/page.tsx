@@ -11,17 +11,23 @@ import { customerPortalHref } from "../../src/lib/portalLinks";
 
 const questions = [
   {
-    q: "Can SuperAdmin change these plans?",
-    a: "Yes. These public cards are synced from the SuperAdmin plan catalog, so prices, limits, and descriptions can be updated without changing the website code.",
+    q: "When does my paid plan start?",
+    a: "You start on Free after email verification. If you select a paid plan, open Subscription in your workspace to review and submit your upgrade request.",
   },
   {
-    q: "Are WhatsApp and AI usage included?",
-    a: `If you connect through Meta, Meta charges the payment method on your WhatsApp Business Account. Manage it in WhatsApp Manager. Your ${PRODUCT_NAME} subscription and optional wallet services are billed separately.`,
+    q: "Can I connect more than one number?",
+    a: "Each plan lists how many numbers it supports. A workspace administrator can add another number in WhatsApp Setup while capacity is available.",
   },
   {
-    q: "Do you support partners and white-label agencies?",
-    a: "Yes. Partner Basic, Growth, and Enterprise packages give agencies customer provisioning, wallet monitoring, margin controls, white-label branding, and support operations.",
+    q: "How do I get a reseller or white-label quote?",
+    a: "Open the partner program to compare the options and send an enquiry for the plan that fits your business.",
   },
+];
+
+const billingItems = [
+  { title: "Workspace subscription", description: "Choose a plan for your team, connected numbers, and tools. Start free and request an upgrade when you need it." },
+  { title: "WhatsApp messaging from Meta", description: "For eligible direct connections, add your own payment method in WhatsApp Manager. Meta bills your messaging usage directly." },
+  { title: "Template delivery fee", description: `When enabled, ${PRODUCT_NAME} charges ₹0.08 for each eligible template confirmed delivered. Your workspace Billing page shows the rate and recorded deliveries.` },
 ];
 
 export const metadata = {
@@ -47,6 +53,20 @@ export default function PricingPage() {
         </div>
       </section>
 
+      <section aria-labelledby="billing-breakdown" className="border-b border-slate-200 bg-white px-4 py-12 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl">
+          <h2 id="billing-breakdown" className="nx-display text-3xl text-slate-950">What you pay for</h2>
+          <div className="mt-5 grid gap-4 md:grid-cols-3">
+            {billingItems.map((item) => (
+              <article key={item.title} className="rounded-xl border border-slate-200 bg-slate-50 p-5">
+                <h3 className="font-semibold text-slate-950">{item.title}</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{item.description}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <PricingPlans segment="primary" />
@@ -58,7 +78,7 @@ export default function PricingPage() {
           <SectionHeader
             align="center"
             title="Compare core capabilities"
-            description="This table is driven by the same SuperAdmin plan catalog as the pricing cards, so limits and feature flags stay aligned."
+            description="Compare connected numbers, team capacity and tools across the current plans."
           />
           <div className="mt-10">
             <PricingComparison />
@@ -111,6 +131,7 @@ export default function PricingPage() {
               </div>
             ))}
           </div>
+          <Link href="/partners" className="mt-5 inline-block text-sm font-semibold text-[#5147c3] underline">View partner program</Link>
         </div>
       </section>
     </MarketingPageShell>

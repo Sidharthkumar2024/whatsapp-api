@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { readBillingIntentFromSearchParams } from "../../../src/lib/billingIntent";
+import { headers } from "next/headers";
+import { billingIntentHref, readBillingIntentFromSearchParams } from "../../../src/lib/billingIntent";
+import { loginHref, whatsappHref } from "../../../src/lib/platformOrigins";
 import { SignupForm } from "./SignupForm";
 
 export const metadata: Metadata = { title: "Create an account" };
@@ -9,10 +11,15 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const resolvedSearchParams = await searchParams;
+  const [resolvedSearchParams, requestHeaders] = await Promise.all([searchParams, headers()]);
+  const billingIntent = readBillingIntentFromSearchParams(resolvedSearchParams);
+  const host = requestHeaders.get("host");
+  const origin = host ? `https://${host}` : "";
   return (
     <SignupForm
-      billingIntent={readBillingIntentFromSearchParams(resolvedSearchParams)}
+      billingIntent={billingIntent}
+      signInHref={loginHref(billingIntentHref("/login", billingIntent), origin)}
+      pricingHref={whatsappHref("/pricing", origin)}
     />
   );
 }

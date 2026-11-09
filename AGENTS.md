@@ -106,6 +106,11 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - Customers connect their primary number in `/whatsapp-settings` through the platform's Meta Tech Provider Embedded Signup configuration. The API verifies the selected business account and phone, encrypts the token, and subscribes the webhook.
 - Customers register the phone with their Meta two-step PIN and manage the payment method in WhatsApp Manager. The settings page can recheck Meta's messaging eligibility and show payment errors when Meta reports one.
 - Sends using the verified primary number and its stored credentials go directly to Meta. They skip NexaFlow's message wallet and provider failover. Legacy and manually configured connections, platform-sent notifications, and AI usage keep their existing billing rules.
+
+### Public onboarding and customer plans
+
+- The public site links to workspace pricing, support, developer docs, mobile browser access and the partner program. The partner price cards start a quote enquiry. Business and Agent sign-in share the same authentication service and use the verified role for routing.
+- The customer catalog uses Free Forever with one number, Growth with five and Pro with ten. Use the guarded publisher and verify the public catalog for each environment. See [VPS deployment](docs/DEPLOY_VPS.md#publish-the-customer-plans) and [the MeAPI comparison](docs/MEAPI_FEATURE_PARITY.md#public-site-and-account-workflows).
 - With the optional platform fee enabled, a signed Meta delivery or read receipt records an 8-paise assessment once for each eligible approved template. Eligible sends are manual, customer API and standard campaigns using the verified primary number. The fee is separate from the Meta bill. Automatic INR wallet settlement is pending, and the production flag defaults to off.
 
 ### Inbox Conversation Controls

@@ -12,10 +12,8 @@ import { beginGoogleBrowserFlow, getGoogleLoginAvailability } from "../../../src
 import { signInDestination } from "../../../src/hooks/useAuth";
 import { navigatePlatform } from "../../../src/lib/platformOrigins";
 import { useI18n } from "../../../src/i18n/I18nProvider";
-import {
-  billingIntentHref,
-  type BillingIntent,
-} from "../../../src/lib/billingIntent";
+import type { BillingIntent } from "../../../src/lib/billingIntent";
+import { PasswordInput } from "../PasswordInput";
 
 interface LoginError {
   message: string;
@@ -47,7 +45,7 @@ function explainLoginError(err: unknown): LoginError {
   }
   return {
     message: "Can't reach the server.",
-    hint: "Check your connection, or confirm the API is running on the expected port.",
+    hint: "Check your connection and try again.",
   };
 }
 
@@ -61,9 +59,18 @@ const GOOGLE_LOGIN_ERRORS: Record<string, string> = {
   google_no_account: "Sign in with your password, then connect Google in Security settings.",
 };
 
-export function LoginForm({ billingIntent, inboxRequested = false }: { billingIntent: BillingIntent; inboxRequested?: boolean }) {
+export function LoginForm({
+  billingIntent,
+  createAccountHref,
+  inboxRequested = false,
+}: {
+  billingIntent: BillingIntent;
+  createAccountHref: string;
+  inboxRequested?: boolean;
+}) {
   const router = useRouter();
   const { t } = useI18n();
+  const [signInMode, setSignInMode] = useState<"workspace" | "agent">("workspace");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
@@ -75,6 +82,7 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
   const [googleStart, setGoogleStart] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
+  const openInbox = inboxRequested || signInMode === "agent";
 
   useEffect(() => {
     void getGoogleLoginAvailability()
@@ -86,11 +94,11 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
   }, []);
 
   async function continueWithGoogle() {
-    if (!googleStart || googleBusy) return;
+    if (!googleStart || googleBusy || busy) return;
     setGoogleBusy(true);
     setGoogleError(null);
     try {
-      const challenge = await beginGoogleBrowserFlow("login", billingIntent, inboxRequested);
+      const challenge = await beginGoogleBrowserFlow("login", billingIntent, openInbox);
       const url = new URL(`${googleStart}/start`);
       url.searchParams.set("challenge", challenge);
       window.location.assign(url.toString());
@@ -102,12 +110,13 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy || googleBusy) return;
     setError(null);
     setResendDone(null);
     setBusy(true);
     try {
       const { user } = await login(email.trim(), password, twoFactorCode.trim() || undefined);
-      navigatePlatform(signInDestination(user, billingIntent, inboxRequested), router.push);
+      navigatePlatform(signInDestination(user, billingIntent, openInbox), router.push);
     } catch (err) {
       if (err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED") setTwoFactorRequired(true);
       setError(explainLoginError(err));
@@ -132,13 +141,40 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
 
   return (
     <>
-      <h1 className="text-xl font-semibold">{t("auth.login.title")}</h1>
-      <p className="mt-2 text-sm leading-6 text-[#526053]">{t("auth.login.subtitle")}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">{t("auth.login.title")}</h1>
+        <Link
+          href={createAccountHref}
+          className="inline-flex min-h-10 items-center rounded-lg border border-[#ccd9c5] px-3 text-sm font-semibold text-[#34571b] hover:bg-[#f5f8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]"
+        >
+          {t("auth.login.createAccount")}
+        </Link>
+      </div>
+      <div role="group" aria-label="Sign-in mode" className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-[#edf2e8] p-1">
+        {(["workspace", "agent"] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={signInMode === mode}
+            disabled={busy || googleBusy}
+            onClick={() => setSignInMode(mode)}
+            className={`min-h-10 rounded-lg px-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-[#34571b] ${
+              signInMode === mode ? "bg-white text-[#2e4b1d] shadow-sm" : "text-[#526053] hover:bg-white/60"
+            }`}
+          >
+            {mode === "workspace" ? "Workspace" : "Agent"}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-sm leading-6 text-[#526053]">
+        {signInMode === "agent"
+          ? "Use the account your workspace administrator gave you to open the team inbox."
+          : t("auth.login.subtitle")}
+      </p>
       {billingIntent.billing && (
-        <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          {billingIntent.plan
-            ? t("auth.login.continueWithPlan", { plan: billingIntent.plan })
-            : t("auth.login.continueAfter")}
+        <div className="mt-4 rounded-xl border border-[#dce7d5] bg-[#f5f8ef] p-3 text-sm text-[#34571b]">
+          {billingIntent.plan && <p className="break-words font-semibold">Selected plan: {billingIntent.plan}</p>}
+          <p>Sign in to review your plan and available upgrades in Subscription.</p>
         </div>
       )}
 
@@ -187,15 +223,13 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
           >
             {t("auth.common.password")}
           </label>
-          <input
+          <PasswordInput
             id="password"
-            type="password"
             autoComplete="current-password"
             required
             minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm"
           />
           <Link
             href="/reset-password"
@@ -280,14 +314,6 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
         </>
       )}
 
-      <div className="mt-6 border-t border-[#e0e7d9] pt-4 text-center text-sm">
-        <Link
-          href={billingIntentHref("/signup", billingIntent)}
-          className="inline-flex min-h-9 items-center underline underline-offset-4"
-        >
-          {t("auth.login.createAccount")}
-        </Link>
-      </div>
     </>
   );
 }

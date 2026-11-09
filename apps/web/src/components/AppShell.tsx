@@ -1572,6 +1572,17 @@ export function Topbar({
           </kbd>
         </button>
 
+        {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD" || user.role === "AGENT") && (
+          <Link
+            href={platformAppHref("/notifications")}
+            aria-label="Notifications"
+            title="Notifications"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#626572] transition hover:border-[#cbc9ec] hover:bg-[#f8f8fb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6]"
+          >
+            <Bell aria-hidden="true" className="h-4 w-4" />
+          </Link>
+        )}
+
         {user.role === "WHITE_LABEL_ADMIN" && (
           <>
             <Link

@@ -59,7 +59,7 @@ Sign in as the new owner. Configure SMTP under Super Admin and verify signup and
 
 ### Publish the customer plans
 
-After deploying the reviewed API and web release, publish the launch catalog on the VPS. The operation creates missing Growth and Pro plans, applies the one-number default to the standard Free Forever plan if its cap is unset, and audits the changes. Reruns preserve existing paid plans and configured limits. Use Super Admin Billing for later changes.
+After deploying the reviewed API and web release, publish the launch catalog on the VPS during a maintenance window with signup and plan assignments paused. The operation creates missing Growth and Pro plans and audits changes. It can apply the new terms to recognized prior launch plans only when they have no linked subscriptions. Exact launch terms are safe to rerun. Customized, ambiguous, or subscribed rows that would need a change require review of their existing terms before publishing.
 
 ```bash
 sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
@@ -67,7 +67,9 @@ sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.
   node --import tsx apps/api/src/scripts/initialize-production.ts --publish-customer-plans
 ```
 
-Confirm the public pricing API and pricing page show Free Forever, Growth at ₹3,999 per year and Pro at ₹6,999 per year. The launch limits are one, three and ten connected WhatsApp numbers respectively. Signup creates a Free workspace and can carry the paid selection through email verification. Paid changes go through Super Admin review and activation. Eligible WhatsApp messaging charges go directly to Meta.
+Confirm the public pricing API and pricing page show Free Forever with one connected WhatsApp number, Growth at ₹3,999 per year with five, and Pro at ₹4,999 per year with ten. Signup creates a Free workspace and can carry the paid selection through email verification. Paid changes go through Super Admin review and activation. Eligible WhatsApp messaging charges go directly to Meta.
+
+For the launch comparison checked November 10, 2026, [MeAPI's published prices](https://meapi.in/#pricing) are ₹3,999, ₹5,999, and ₹7,499 per year before 18% GST for one, five, and ten numbers. The site lists `DIWALI26` prices of ₹2,999, ₹4,499, and ₹5,499 through November 15. Growth and Pro list annual platform prices ₹500 below those promotional prices before tax. At 8 paise per eligible delivery, 6,250 assessed deliveries would equal that ₹500 difference if the separate Nexa Flow fee were enabled and collected. [MeAPI describes its plan and Meta billing separately](https://meapi.in/learn/account/subscription/).
 
 Keep `WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED=false` on the VPS until the Meta callback and INR settlement are accepted. The option records an 8-paise platform fee assessment once per eligible delivered template on a verified primary number. Billing displays assessed and settled totals separately. Recording a delivery does not debit the wallet. Leave the same setting on both the API and worker so campaign sends and webhook processing agree.
 

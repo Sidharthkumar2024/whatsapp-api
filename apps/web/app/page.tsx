@@ -29,7 +29,7 @@ const workflowSteps = [
   "Let AI classify intent and urgency",
   "Route to an agent, campaign, or workflow",
   "Check compliance before sending",
-  "Track outcomes back to CRM and wallet",
+  "Track outcomes in CRM and reports",
 ];
 
 const faqs = [
@@ -43,15 +43,23 @@ const faqs = [
   },
   {
     q: `What can I do with ${PRODUCT_NAME}?`,
-    a: `${PRODUCT_NAME} brings together broadcasts, a team inbox, CRM, automations, AI agents, compliance, appointments, webhooks, wallets, and partner operations.`,
+    a: `${PRODUCT_NAME} brings together a shared inbox, contacts, templates, broadcasts, automations, appointments and developer tools. Availability depends on your plan and connected services.`,
   },
   {
-    q: "Can agents stay in control?",
-    a: "Yes. AI can suggest replies, draft content, or run through an approved workflow. Teams can keep human review on for sensitive use cases.",
+    q: "How do I add another WhatsApp number?",
+    a: "A workspace administrator can open WhatsApp Setup and choose Add number. Your plan determines how many numbers you can connect. For direct Meta billing, connect with an authorized Meta account and check the number’s status before sending.",
   },
   {
-    q: "Does it support agencies?",
-    a: "Yes. The platform includes partner and white-label surfaces, feature flags, client provisioning, wallet controls, and revenue signals.",
+    q: "How do my agents sign in?",
+    a: "Ask your workspace administrator for an invitation and an assigned role. Agents use their own sign-in and see the conversations and tools their role allows.",
+  },
+  {
+    q: "Can I use the inbox on Android or iPhone?",
+    a: "Yes. Open the inbox in your phone’s browser and sign in with your existing workspace account. You can add a home-screen shortcut on Android or iPhone.",
+  },
+  {
+    q: "Where do I get help or ask about becoming a partner?",
+    a: "Use Workspace support for an account question. The partner program page explains referral, reseller and white-label options and how to request a quote.",
   },
 ];
 
@@ -160,16 +168,16 @@ export default function LandingPage() {
             <Smartphone className="h-6 w-6 text-[#1769e0]" />
             <h2 className="nx-display mt-4 text-2xl">Take your inbox with you</h2>
             <p className="mt-2 text-sm leading-6 text-[#63636f]">Open {PRODUCT_NAME} in your phone browser to reply, assign conversations and keep your customer history with you.</p>
-            <a href={customerPortalHref("/inbox")} className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#1769e0]">
-              Open team inbox <ArrowRight className="h-4 w-4" />
-            </a>
+            <Link href="/mobile" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#1769e0]">
+              View Android &amp; iPhone setup <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
           <div className="rounded-[20px] border border-[#e4e4eb] bg-[#f7f7fa] p-6 sm:p-8">
             <Users className="h-6 w-6 text-[#5147c3]" />
             <h2 className="nx-display mt-4 text-2xl">Manage client workspaces</h2>
             <p className="mt-2 text-sm leading-6 text-[#63636f]">Partner teams can provision customers, manage their plans and apply their own branding from a dedicated portal.</p>
-            <Link href="/partner-portal" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#5147c3]">
-              Open the Partner Portal <ArrowRight className="h-4 w-4" />
+            <Link href="/partners" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#5147c3]">
+              Explore the partner program <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </div>
@@ -279,7 +287,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="bg-white px-4 py-24 sm:px-6 lg:px-8">
+      <section id="faq" className="scroll-mt-24 bg-white px-4 py-24 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <SectionHeader align="center" title="Questions teams ask before launch" />
           <div className="mt-10 divide-y divide-[#e8e8ee] overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white shadow-[0_12px_40px_rgba(18,18,26,.05)]">
@@ -292,6 +300,10 @@ export default function LandingPage() {
                 <p className="mt-3 max-w-3xl text-sm leading-6 text-[#6c6c78]">{faq.a}</p>
               </details>
             ))}
+          </div>
+          <div className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-3 text-sm font-semibold text-[#5147c3]">
+            <a href={customerPortalHref("/dashboard/support")} className="hover:underline">Workspace support</a>
+            <Link href="/contact-us" className="hover:underline">Contact Nexadly</Link>
           </div>
         </div>
       </section>
