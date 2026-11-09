@@ -10,7 +10,9 @@ const growth = { ...basePlan, id: "plan-growth", name: "GROWTH", displayName: "G
 const pro = { ...basePlan, id: "plan-pro", name: "PRO", displayName: "Pro", priceInPaisa: 1_990_000, billingCycle: "yearly", connectedNumberLimit: 5 };
 const plans = [free, growth, pro];
 
-async function mockPlans(page: Page, baseURL: string, waits: { catalog?: Promise<void>; submit?: Promise<void> } = {}) {
+const templateFees = { enabled: false, feeInPaisa: 8, deliveredCount: 16, assessedInPaisa: 128, settledInPaisa: 64 };
+
+async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promise<void>; submit?: Promise<void>; fees?: typeof templateFees } = {}) {
   const origin = new URL(baseURL).origin;
   const requests: Array<{ planId: string }> = [];
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-billing-access"));
@@ -31,7 +33,7 @@ async function mockPlans(page: Page, baseURL: string, waits: { catalog?: Promise
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     switch (url.pathname) {
       case "/api/v1/pricing/plans":
-        await waits.catalog;
+        await options.catalog;
         return success(plans);
       case "/api/v1/auth/me":
         return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role: "BUSINESS_ADMIN" } });
@@ -40,11 +42,12 @@ async function mockPlans(page: Page, baseURL: string, waits: { catalog?: Promise
           tenant: { id: "fixture", name: "Workspace fixture", contactLimit: 100, agentLimit: 1, aiCreditsPerMonth: 50, campaignLimit: 1 },
           currentSubscription: { id: "subscription", status: "ACTIVE", currentPeriodStart: "2026-11-01", currentPeriodEnd: "2026-12-01", plan: free },
           plans,
+          templateDeliveryFees: options.fees,
         });
       case "/api/v1/billing/plan-change-requests": {
         const body = request.postDataJSON();
         requests.push(body);
-        await waits.submit;
+        await options.submit;
         const requestedPlan = plans.find((plan) => plan.id === body.planId)!;
         return success({ status: "requested", requestedPlan, message: `Plan change requested for ${requestedPlan.displayName}.` });
       }
@@ -101,4 +104,30 @@ test("Billing keeps the requested tier selected and locks the other tier during 
   await expect(capacity.first().locator("..")).toContainText("1");
   await expect(capacity.last().locator("..")).toContainText("5");
   expect(requests).toEqual([{ planId: pro.id }]);
+});
+
+test("Billing shows exact INR template delivery fees and retains totals when paused", async ({ page, baseURL }) => {
+  const fees = { ...templateFees, deliveredCount: 0, assessedInPaisa: 0, settledInPaisa: 0 };
+  const requests = await mockPlans(page, baseURL!, { fees });
+  await page.goto("/dashboard/billing");
+  await expect(page.getByRole("heading", { name: "Growth", exact: true })).toBeVisible();
+  const summary = page.getByRole("region", { name: "Template delivery fees" });
+  await expect(summary).toHaveCount(0);
+
+  Object.assign(fees, templateFees, { enabled: true });
+  await page.reload();
+  await expect(summary.getByText("₹0.08 per eligible delivered template", { exact: true })).toBeVisible();
+  await expect(summary.getByText(/marketing, utility, and authentication/)).toBeVisible();
+  await expect(summary.getByText(/Chatbot messages and failed sends are excluded. Meta messaging charges are separate./)).toBeVisible();
+  for (const [label, value] of [["Eligible templates delivered", "16"], ["Fees assessed", "₹1.28"], ["Fees settled", "₹0.64"]]) {
+    await expect(summary.getByText(label, { exact: true }).locator("..")).toContainText(value);
+  }
+  await expect(summary.getByRole("link", { name: "View Wallet" })).toHaveAttribute("href", "/dashboard/wallet");
+  await expect(summary.getByRole("button")).toHaveCount(0);
+
+  fees.enabled = false;
+  await page.reload();
+  await expect(summary.getByText("New template delivery fees are paused", { exact: true })).toBeVisible();
+  await expect(summary.getByText("Fees assessed", { exact: true }).locator("..")).toContainText("₹1.28");
+  expect(requests).toEqual([]);
 });

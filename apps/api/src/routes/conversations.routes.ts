@@ -18,6 +18,7 @@ import {
   sendConversationLocation,
   sendConversationReaction,
 } from "../services/conversationSend.service";
+import { listInboxApprovedTemplates, sendInboxApprovedTemplate } from "../services/conversationTemplate.service";
 import { sendFormMessage } from "../services/whatsappFormSend.service";
 import { publishWebchatTyping } from "../services/webchatStream.service";
 import {
@@ -35,6 +36,7 @@ import { routeBestAgent } from "../services/agentRouter.service";
 import { emitToConversation } from "../lib/realtime";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { conversationAssignmentScope, conversationReaderRoles } from "../services/conversationAccess";
+import { setConversationChatbotPause } from "../services/chatbotPause.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -115,6 +117,74 @@ const replySchema = z
   .refine((b) => b.body.trim().length > 0 || !!b.mediaUrl, {
     message: "Provide a message body or a media attachment.",
   });
+
+const templateReplySchema = z.object({ templateId: z.string().cuid() }).strict();
+
+function inboxTemplateScope(req: RequestWithAuth) {
+  return {
+    tenantId: req.tenantId!,
+    conversationId: req.params.id,
+    actorUserId: req.userId!,
+    actorRole: req.userRole,
+  };
+}
+
+router.get(
+  "/:id/approved-templates",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: await listInboxApprovedTemplates(inboxTemplateScope(req)) });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/:id/customer-activity",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const canManageOrders = req.userRole === UserRole.BUSINESS_ADMIN;
+      if (!canManageOrders && req.userRole !== UserRole.TEAM_LEAD) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Customer activity requires a workspace manager.");
+      }
+      const tenantId = req.tenantId!;
+      const conversation = await prisma.conversation.findFirst({
+        where: { id: req.params.id, tenantId },
+        select: { contactId: true },
+      });
+      if (!conversation) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      }
+      const where = { tenantId, contactId: conversation.contactId };
+      const [orders, appointments, deals] = await Promise.all([
+        canManageOrders ? prisma.order.findMany({
+          where,
+          take: 3,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true, status: true, total: true, currency: true },
+        }) : Promise.resolve(null),
+        prisma.appointment.findMany({
+          where,
+          take: 3,
+          orderBy: [{ scheduledAt: "desc" }, { id: "desc" }],
+          select: { id: true, status: true, scheduledAt: true, service: { select: { name: true } } },
+        }),
+        prisma.lead.findMany({
+          where,
+          take: 3,
+          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+          select: { id: true, title: true, status: true },
+        }),
+      ]);
+      res.json({ success: true, data: { orders, appointments, deals } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.get(
   "/",
@@ -329,13 +399,40 @@ router.get(
   },
 );
 
+router.patch(
+  "/:id/chatbot-pause",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { paused } = z.object({ paused: z.boolean() }).parse(req.body);
+      const data = await setConversationChatbotPause({
+        tenantId: req.tenantId!, conversationId: req.params.id, userId: req.userId!, role: req.userRole!, paused,
+      });
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "Conversation",
+        resourceId: data.id, newValues: { chatbotPaused: data.chatbotPaused }, ...extractRequestMeta(req),
+      });
+      emitToConversation(req.tenantId!, data.id, "conversation:updated", {
+        conversationId: data.id, chatbotPaused: data.chatbotPaused,
+      });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.post(
   "/:id/read",
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      const scope = {
+        tenantId: req.tenantId!,
+        ...conversationAssignmentScope(req.userRole, req.userId),
+      };
       const conversation = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+        where: { id: req.params.id, ...scope },
         select: { id: true },
       });
       if (!conversation) {
@@ -348,6 +445,7 @@ router.post(
           conversationId: conversation.id,
           direction: "INBOUND",
           readAt: null,
+          conversation: scope,
         },
         data: { readAt },
       });
@@ -708,20 +806,23 @@ router.post(
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const body = replySchema.parse(req.body);
-      const { message, metaMessageId, conversation } = await sendConversationReply({
-        tenantId: req.tenantId!,
-        conversationId: req.params.id,
-        body: body.body,
-        mediaUrl: body.mediaUrl,
-        mediaType: body.mediaType,
-        replyToMessageId: body.replyToMessageId,
-        actorUserId: req.userId,
-        reason: "Inbox reply",
-        // Preserve this path's prior behavior: the inbox reply did not run the
-        // compliance firewall. (Can be unified with /:id/messages later.)
-        enforceComplianceCheck: false,
-      });
+      const body = req.body && typeof req.body === "object" && "templateId" in req.body
+        ? templateReplySchema.parse(req.body)
+        : replySchema.parse(req.body);
+      const { message, metaMessageId, conversation } = "templateId" in body
+        ? await sendInboxApprovedTemplate({ ...inboxTemplateScope(req), templateId: body.templateId })
+        : await sendConversationReply({
+            tenantId: req.tenantId!,
+            conversationId: req.params.id,
+            body: body.body,
+            mediaUrl: body.mediaUrl,
+            mediaType: body.mediaType,
+            replyToMessageId: body.replyToMessageId,
+            actorUserId: req.userId,
+            reason: "Inbox reply",
+            // Preserve the existing inbox reply compliance behavior.
+            enforceComplianceCheck: false,
+          });
 
       // Compute first-response duration once, on the conversation's first
       // outbound after an inbound. Once stamped we never overwrite it.
@@ -766,8 +867,8 @@ router.post(
         conversationId: conversation.id,
         messageId: message.id,
         contactId: conversation.contactId,
-        content: body.body,
-        mediaUrl: body.mediaUrl ?? null,
+        content: message.content,
+        mediaUrl: message.mediaUrl,
         agentId: req.userId,
         createdAt: message.createdAt.toISOString(),
       };

@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { TemplateStarterLibrary } from "./TemplateStarterLibrary";
 
 type TemplateStatus =
   | "DRAFT"
@@ -113,6 +114,7 @@ export default function TemplatesPage() {
   const [typeFilter, setTypeFilter] =
     useState<(typeof TYPE_FILTERS)[number]>("ALL");
   const [search, setSearch] = useState("");
+  const [starterLibraryOpen, setStarterLibraryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -380,9 +382,15 @@ export default function TemplatesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/templates/create?starter=diwali" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100">
-            Diwali marketing starter
-          </Link>
+          <button
+            type="button"
+            aria-expanded={starterLibraryOpen}
+            aria-controls="template-starter-library"
+            onClick={() => setStarterLibraryOpen((open) => !open)}
+            className="rounded-md border border-[#80937b] bg-[#f5f8ef] px-3 py-1.5 text-sm font-medium text-[#34571b] hover:bg-[#eaf3e0]"
+          >
+            {starterLibraryOpen ? "Close starter library" : "Browse ready templates"}
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -417,6 +425,8 @@ export default function TemplatesPage() {
           </Link>
         </div>
       </header>
+
+      {starterLibraryOpen && <TemplateStarterLibrary />}
 
       {(err || notice) && (
         <div

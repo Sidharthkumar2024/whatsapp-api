@@ -1570,8 +1570,16 @@ export function Topbar({
           </span>
         </button>
 
-        {/* Customer wallet controls do not belong in the platform-admin chrome. */}
-        {user.role !== "SUPER_ADMIN" && (
+        {user.role === "BUSINESS_ADMIN" && navItems.some((item) => item.href === "/dashboard/wallet") && (
+          <Link
+            href={platformAppHref("/dashboard/wallet")}
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#e4e4eb] bg-white px-3 text-xs font-semibold text-[#5c5c68] transition hover:bg-[#f4f4f8]"
+          >
+            <WalletCards className="h-4 w-4" aria-hidden="true" />
+            Wallet
+          </Link>
+        )}
+        {user.role === "WHITE_LABEL_ADMIN" && (
           <>
             <Link
               href={platformAppHref("/dashboard/wallet")}
@@ -1865,11 +1873,9 @@ export function AppShell({
     };
   }, [configureLanguages, user.tenantId]);
 
-  // Wallet credits for the header chip. Best-effort;
-  // the chip just hides its number if the call fails or the role has no
-  // customer wallet (SuperAdmin/partner).
+  // The white-label portal still shows its existing credit balance.
   useEffect(() => {
-    if (!user.tenantId) return;
+    if (!user.tenantId || user.role !== "WHITE_LABEL_ADMIN") return;
     let cancelled = false;
     void api
       .get<{ primaryWallet?: { balanceCredits?: number } }>(
@@ -1889,7 +1895,7 @@ export function AppShell({
     return () => {
       cancelled = true;
     };
-  }, [user.tenantId]);
+  }, [user.role, user.tenantId]);
 
   useEffect(() => {
     if (!user.tenantId) return;

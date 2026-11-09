@@ -16,6 +16,7 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { publicPlan } from "../services/planCatalog.service";
+import { TEMPLATE_DELIVERY_FEE_IN_PAISA, templateDeliveryFeeEnabled } from "../services/templateDeliveryFee.service";
 
 const router = Router();
 
@@ -66,7 +67,8 @@ router.use(requireAuth, requireTenantScope, requirePermission(Permissions.BILLIN
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const tenantId = req.tenantId!;
-    const [tenant, currentSubscription, plans] = await Promise.all([
+    const feeEnabled = templateDeliveryFeeEnabled();
+    const [tenant, currentSubscription, plans, feeTotals] = await Promise.all([
       prismaRead.tenant.findUnique({
         where: { id: tenantId },
         select: {
@@ -87,6 +89,17 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       prismaRead.plan.findMany({
         orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }],
       }),
+      prismaRead.$transaction([
+        prismaRead.templateDeliveryFee.aggregate({
+          where: { tenantId, deliveredAt: { not: null } },
+          _count: { _all: true },
+          _sum: { amountInPaisa: true },
+        }),
+        prismaRead.templateDeliveryFee.aggregate({
+          where: { tenantId, deliveredAt: { not: null }, settledAt: { not: null } },
+          _sum: { amountInPaisa: true },
+        }),
+      ], { isolationLevel: "RepeatableRead" }),
     ]);
 
     if (!tenant) {
@@ -97,6 +110,13 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       success: true,
       data: {
         tenant,
+        templateDeliveryFees: {
+          enabled: feeEnabled,
+          feeInPaisa: TEMPLATE_DELIVERY_FEE_IN_PAISA,
+          deliveredCount: feeTotals[0]._count._all,
+          assessedInPaisa: feeTotals[0]._sum.amountInPaisa ?? 0,
+          settledInPaisa: feeTotals[1]._sum.amountInPaisa ?? 0,
+        },
         currentSubscription: currentSubscription
           ? {
               id: currentSubscription.id,

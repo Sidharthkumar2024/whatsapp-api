@@ -81,6 +81,7 @@ import {
   getPlatformReviewRequestConfig,
 } from "../services/platformSettings.service";
 import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
+import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.service";
 
 const router = Router();
 const OPT_OUT_KEYWORDS = new Set(["STOP", "UNSUBSCRIBE", "CANCEL", "STOP ALL"]);
@@ -265,11 +266,39 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
     return;
   }
 
-  // Always 200 to Meta first so they stop retrying; process async.
+  const body = req.body as MetaWebhookBody;
+  try {
+    for (const entry of body?.entry ?? []) {
+      for (const change of entry.changes ?? []) {
+        if (change.field !== "messages") continue;
+        const phoneNumberId = change.value?.metadata?.phone_number_id;
+        if (!phoneNumberId) continue;
+        for (const status of change.value.statuses ?? []) {
+          if (typeof status.biz_opaque_callback_data !== "string" ||
+              (status.status !== "delivered" && status.status !== "read")) continue;
+          const eventAt = new Date(Number(status.timestamp) * 1000);
+          await confirmTemplateDeliveryFee({
+            wabaId: entry.id,
+            phoneNumberId,
+            metaMessageId: status.id,
+            callbackData: status.biz_opaque_callback_data,
+            status: status.status,
+            eventAt: Number.isFinite(eventAt.getTime()) ? eventAt : new Date(),
+          });
+        }
+      }
+    }
+  } catch (error) {
+    // Give Meta a retry if an eligible fee record could not be committed.
+    console.error("[whatsapp:webhook] template delivery fee processing failed", error);
+    res.status(503).send("Temporarily unavailable");
+    return;
+  }
+
+  // The signed fee receipt is durable. Continue other processing after ACK.
   res.status(200).send("EVENT_RECEIVED");
 
   try {
-    const body = req.body as MetaWebhookBody;
     if (!body?.entry) return;
 
     for (const entry of body.entry) {
@@ -310,11 +339,11 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
         const phoneNumberId = change.value?.metadata?.phone_number_id;
         if (!phoneNumberId) continue;
 
-        // Multi-number inbox: the message may have arrived on the tenant's
-        // primary number OR any extra WabaNumber. Resolve both the owning
-        // tenant and the number row to stamp on the conversation.
         await processDeliveryStatuses(change.value.statuses);
+        const messages = change.value.messages;
+        if (!messages?.length) continue;
 
+        // Resolve the owning tenant and primary or additional number for inbound messages.
         const inbound = await resolveInboundNumber(phoneNumberId);
         if (!inbound) continue;
         const tenant = await prisma.tenant.findUnique({
@@ -324,7 +353,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
         const inboundWabaNumberId = inbound.wabaNumberId || null;
 
         // Inbound messages
-        for (const msg of change.value.messages ?? []) {
+        for (const msg of messages) {
           // Idempotency: Meta retries any 5xx for up to 7 days. If we've
           // already persisted this provider message id, skip every downstream
           // side-effect (contact upsert is OK to repeat, but outbound webhook
@@ -1165,14 +1194,16 @@ router.post(
           [body.languageCode, body.languageCode.split("_")[0]].filter(Boolean),
         ),
       );
-      const template = await prisma.whatsAppTemplate.findFirst({
+      const templates = await prisma.whatsAppTemplate.findMany({
         where: {
           tenantId: req.tenantId!,
           name: body.templateName,
           language: { in: languageCandidates },
         },
-        select: { id: true, bodyText: true },
+        select: { id: true, bodyText: true, language: true },
       });
+      const exactTemplate = templates.find((template) => template.language === body.languageCode);
+      const template = exactTemplate ?? templates[0];
       if (!template) {
         throw new ApiError(
           ErrorCodes.BAD_REQUEST,
@@ -1201,6 +1232,7 @@ router.post(
         templateName: body.templateName,
         languageCode: body.languageCode,
         bodyParams: body.bodyParams,
+        deliveryFee: exactTemplate ? { templateId: exactTemplate.id, source: "MANUAL" } : undefined,
       });
       await recordSend(req.tenantId!, { phoneNumberId: config.phoneNumberId });
       await debitMessage(req.tenantId!, metaMessageId, {

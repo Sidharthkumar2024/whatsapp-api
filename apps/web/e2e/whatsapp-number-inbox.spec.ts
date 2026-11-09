@@ -15,14 +15,26 @@ const existingTicket = {
   id: "ticket-existing", subject: "Existing ticket", status: "OPEN", priority: "MEDIUM",
   lastRepliedAt: null, createdAt: "2026-11-09T12:00:00Z", updatedAt: "2026-11-09T12:00:00Z", _count: { messages: 1 },
 };
+const approvedTemplate = {
+  id: "ckv89xei00003siv2n7bfqwgg", name: "appointment_reminder", language: "en_US", category: "UTILITY",
+  bodyText: "Your appointment is tomorrow. Reply if you need to reschedule.",
+};
 
-function conversation(id: string, name: string) {
-  return { id, contact: { id: `contact-${id}`, name, phoneNumber: "+12025550101" }, messages: [], agent: null, channel: "WHATSAPP" };
+function conversation(id: string, name: string, unreadCount?: number, lastInboundAt?: string | null) {
+  return { id, unreadCount, lastInboundAt, contact: { id: `contact-${id}`, name, phoneNumber: "+12025550101" }, messages: [], agent: null, channel: "WHATSAPP" };
 }
 
-async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "AGENT" = "BUSINESS_ADMIN") {
+async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "AGENT" = "BUSINESS_ADMIN", lastInboundAt?: string | null) {
   const queries: URLSearchParams[] = [];
   const ticketWrites: Array<{ subject: string; initialMessage: string; priority: string }> = [];
+  const markedRead: string[] = [];
+  const sends: unknown[] = [];
+  const templateSends: unknown[] = [];
+  let completeTemplateSend: () => void = () => {};
+  const templateSend = new Promise<void>((resolve) => { completeTemplateSend = resolve; });
+  const numberConvo = conversation("number", "Support line contact", 2, lastInboundAt);
+  const assignedConvo = conversation("assigned", "Assigned contact", 1, lastInboundAt);
+  const openedConvo = role === "AGENT" ? assignedConvo : numberConvo;
   const origin = new URL(baseURL).origin;
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-inbox-access"));
   await page.routeWebSocket((url) => url.pathname.startsWith("/realtime"), (socket) => socket.close());
@@ -70,15 +82,36 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         queries.push(query);
         const target = query.get("wabaNumberId");
         if (target && target !== number.id) return missing("WhatsApp number not found.");
-        if (target) return success([conversation("number", "Support line contact")]);
-        if (query.get("assignedToMe") === "true") return success([conversation("assigned", "Assigned contact")]);
+        if (target) return success([numberConvo, conversation("resolved", "Resolved contact")]);
+        if (query.get("assignedToMe") === "true") return success([assignedConvo]);
         return success([conversation("all", "Other line contact")]);
+      }
+      case `/api/v1/conversations/${openedConvo.id}`:
+        return success(openedConvo);
+      case `/api/v1/conversations/${openedConvo.id}/notes`:
+        return success([]);
+      case `/api/v1/conversations/${openedConvo.id}/messages`:
+        sends.push(request.postDataJSON());
+        return success({ messageId: "sent" });
+      case `/api/v1/conversations/${openedConvo.id}/approved-templates`:
+        return success(role === "AGENT" ? [approvedTemplate] : []);
+      case `/api/v1/conversations/${openedConvo.id}/reply`:
+        templateSends.push(request.postDataJSON());
+        await templateSend;
+        return success({ message: { id: "template-sent" } });
+      case "/api/v1/canned-replies":
+        return success([{ id: "reply-1", shortcut: "/hours", title: "Business hours", body: "We are open from 9 am to 5 pm." }]);
+      case `/api/v1/conversations/${openedConvo.id}/read`: {
+        const count = openedConvo.unreadCount;
+        openedConvo.unreadCount = 0;
+        markedRead.push(openedConvo.id);
+        return success({ conversationId: openedConvo.id, markedRead: count });
       }
       default:
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites };
+  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, completeTemplateSend };
 }
 
 test("Open inbox scopes the list to the number row, and All chats clears the scope", async ({ page, baseURL }) => {
@@ -114,15 +147,129 @@ test("an unavailable number shows the scoped error and does not fetch all chats"
 });
 
 test("Agent inbox requests only assigned conversations even with a number query", async ({ page, baseURL }) => {
-  const { queries } = await mockInbox(page, baseURL!, "AGENT");
+  const { queries, markedRead } = await mockInbox(page, baseURL!, "AGENT");
   for (const path of ["/agent/inbox", "/inbox"]) {
     const before = queries.length;
     await page.goto(`${path}?number=${number.id}`);
     await expect(page.getByText("Assigned contact", { exact: true })).toBeVisible();
     await expect(page.getByText("Chats for this WhatsApp number")).toBeHidden();
     expect(queries.length).toBeGreaterThan(before);
+    if (path === "/agent/inbox") {
+      await page.getByRole("button", { name: /Assigned contact.*1 unread message/ }).click();
+      await expect.poll(() => markedRead).toEqual(["assigned"]);
+    }
   }
   expect(queries.every((query) => query.get("assignedToMe") === "true" && !query.has("wabaNumberId") && !query.has("includePrimaryFallback"))).toBe(true);
+});
+
+test("Unread uses the number-scoped list, combines with search and clears after opening", async ({ page, baseURL }) => {
+  const { queries, markedRead } = await mockInbox(page, baseURL!);
+  await page.goto(`/inbox?number=${number.id}`);
+  const unreadChat = page.getByRole("button", { name: /Support line contact.*2 unread messages/ });
+  const readChat = page.getByRole("button", { name: /Resolved contact/ });
+  const unread = page.getByRole("button", { name: "Unread", exact: true });
+  await expect(unreadChat).toBeVisible();
+  await expect(readChat).toBeVisible();
+  await expect(unread).toHaveAttribute("aria-pressed", "false");
+  await unread.press("Space");
+  await expect(unread).toHaveAttribute("aria-pressed", "true");
+  await expect(readChat).toBeHidden();
+
+  const search = page.getByPlaceholder("Search or start a new chat");
+  await search.fill("Resolved");
+  await expect(page.getByText("No unread chats match your search.")).toBeVisible();
+  await search.fill("Support");
+  await unreadChat.press("Enter");
+  await expect.poll(() => markedRead).toEqual(["number"]);
+  await expect(page.getByText("No unread chats match your search.")).toBeVisible();
+  await expect(page.getByText("Support line contact", { exact: true })).toBeVisible();
+
+  await unread.press("Enter");
+  await expect(unread).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: /Support line contact/ })).toHaveAttribute("aria-current", "true");
+  expect(queries.every((query) => query.get("wabaNumberId") === number.id && query.get("includePrimaryFallback") === "true")).toBe(true);
+});
+
+test("WhatsApp reply window expires without losing the draft and reopens on new inbound", async ({ page, baseURL }) => {
+  await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
+  const { openedConvo, sends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2026-11-09T12:01:00Z");
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await expect(page.getByText("24-hour WhatsApp reply window open")).toBeVisible();
+  await expect(page.getByText("1m left")).toBeVisible();
+
+  const composer = page.locator("textarea");
+  const quickReplies = page.getByRole("button", { name: "Quick replies", exact: true });
+  await composer.fill("Hello!");
+  await quickReplies.click();
+  await expect(quickReplies).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: /Business hours.*\/hours/ }).press("Enter");
+  const draft = "Hello!\nWe are open from 9 am to 5 pm.";
+  await expect(composer).toHaveValue(draft);
+  expect(sends).toEqual([]);
+
+  await page.clock.fastForward(60_000);
+  await expect(page.getByText("24-hour WhatsApp reply window expired.")).toBeVisible();
+  await expect(page.getByText("Use an approved template or wait for the contact to reply.")).toBeVisible();
+  await expect(composer).toBeDisabled();
+  await expect(composer).toHaveValue(draft);
+  await expect(page.getByRole("button", { name: "Attach" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send location" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  expect(sends).toEqual([]);
+
+  openedConvo.lastInboundAt = "2026-11-10T12:01:00Z";
+  await page.clock.fastForward(15_000);
+  await expect(page.getByText("24-hour WhatsApp reply window open")).toBeVisible();
+  await expect(composer).toBeEnabled();
+  await composer.press("Enter");
+  await expect.poll(() => sends).toEqual([{ body: draft }]);
+});
+
+test("An unknown WhatsApp reply window keeps the composer available", async ({ page, baseURL }) => {
+  const { sends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", null);
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await expect(page.getByText("24-hour WhatsApp reply window unavailable.")).toBeVisible();
+  const composer = page.getByPlaceholder("Type a message");
+  await expect(composer).toBeEnabled();
+  await composer.fill("Message with unconfirmed window");
+  await composer.press("Enter");
+  await expect.poll(() => sends).toEqual([{ body: "Message with unconfirmed window" }]);
+});
+
+test("An assigned Agent can preview and confirm an approved template after the WhatsApp window expires", async ({ page, baseURL }) => {
+  const { templateSends, completeTemplateSend } = await mockInbox(page, baseURL!, "AGENT", "2025-11-09T12:01:00Z");
+  await page.goto("/agent/inbox");
+  await page.getByRole("button", { name: /Assigned contact/ }).click();
+  await expect(page.getByText("24-hour WhatsApp reply window expired.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  const picker = page.getByRole("region", { name: "Approved WhatsApp templates" });
+  await picker.getByRole("button", { name: /appointment_reminder/ }).click();
+  await expect(picker.getByText(approvedTemplate.bodyText)).toBeVisible();
+  expect(templateSends).toEqual([]);
+  await picker.getByRole("button", { name: "Confirm template send" }).click();
+  await expect(picker.getByRole("button", { name: "Submitting…" })).toBeDisabled();
+  await expect.poll(() => templateSends).toEqual([{ templateId: approvedTemplate.id }]);
+  completeTemplateSend();
+  await expect(page.getByText("Template submitted.")).toBeVisible();
+  await expect(picker).toBeHidden();
+  expect(templateSends).toEqual([{ templateId: approvedTemplate.id }]);
+});
+
+test("A number without an approved template shows the empty state", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { templateSends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2025-11-09T12:01:00Z");
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await expect(page.getByText("No approved templates are available for this WhatsApp number.")).toBeVisible();
+  const bounds = await page.getByRole("region", { name: "Approved WhatsApp templates" }).boundingBox();
+  expect(bounds?.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+  await expect(page.getByRole("button", { name: "Confirm template send" })).toHaveCount(0);
+  expect(templateSends).toEqual([]);
 });
 
 test("Report this opens an editable diagnostic draft and submits only on demand", async ({ page, baseURL }) => {

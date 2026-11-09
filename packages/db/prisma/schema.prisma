@@ -220,6 +220,7 @@ model Tenant {
   whiteLabelRemediationRuns       WhiteLabelRemediationRun[]
   teams                           Team[]
   whatsappTemplates               WhatsAppTemplate[]
+  templateDeliveryFees            TemplateDeliveryFee[]
   contacts                        Contact[]
   campaigns                       Campaign[]
   conversations                   Conversation[]
@@ -1752,6 +1753,7 @@ model Conversation {
   lastInboundAt  DateTime? // for SLA computation
   lastOutboundAt DateTime? // for first-response computation
   isActive       Boolean   @default(true)
+  chatbotPaused  Boolean   @default(false)
 
   // V2 §3.3.5: tag conversations (Urgent, Follow-up, Closed, …)
   labels String[] @default([])
@@ -1846,6 +1848,25 @@ enum TemplateStatus {
   APPROVED
   REJECTED
   FLAGGED
+}
+
+// One fee candidate per eligible outbound send. Meta echoes its opaque ID
+// in signed statuses, including when delivery precedes the send response.
+model TemplateDeliveryFee {
+  id               String   @id @default(cuid())
+  tenantId         String
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wabaId           String
+  phoneNumberId    String
+  templateCategory String
+  source           String
+  amountInPaisa    Int
+  metaMessageId    String?  @unique
+  deliveredAt      DateTime?
+  settledAt        DateTime?
+  createdAt        DateTime @default(now())
+
+  @@index([tenantId, deliveredAt])
 }
 
 model WhatsAppTemplate {

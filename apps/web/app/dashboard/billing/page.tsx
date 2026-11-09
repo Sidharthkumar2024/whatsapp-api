@@ -11,6 +11,7 @@ import {
 } from "../../../src/components/marketing/pricingCatalog";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { PRODUCT_NAME } from "../../../src/lib/brand";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 
 interface CurrentSubscription {
@@ -19,6 +20,14 @@ interface CurrentSubscription {
   currentPeriodStart: string;
   currentPeriodEnd: string;
   plan: Plan;
+}
+
+interface TemplateDeliveryFees {
+  enabled: boolean;
+  feeInPaisa: number;
+  deliveredCount: number;
+  assessedInPaisa: number;
+  settledInPaisa: number;
 }
 
 interface TenantBillingResponse {
@@ -32,6 +41,7 @@ interface TenantBillingResponse {
   };
   currentSubscription: CurrentSubscription | null;
   plans: Plan[];
+  templateDeliveryFees?: TemplateDeliveryFees;
 }
 
 interface PlanRequestResult {
@@ -43,6 +53,13 @@ interface PlanRequestResult {
 function formatCompact(value: number) {
   return new Intl.NumberFormat("en-IN", { notation: "compact" }).format(value);
 }
+
+const feeCurrency = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
 function readRequestedPlan() {
   if (typeof window === "undefined") return null;
@@ -329,7 +346,48 @@ export default function DashboardBillingPage() {
           );
         })}
       </section>
+      {billing?.templateDeliveryFees && (billing.templateDeliveryFees.enabled || billing.templateDeliveryFees.deliveredCount > 0) && (
+        <TemplateDeliveryFeeSummary fees={billing.templateDeliveryFees} />
+      )}
     </DashboardShell>
+  );
+}
+
+function TemplateDeliveryFeeSummary({ fees }: { fees: TemplateDeliveryFees }) {
+  const totals = [
+    { label: "Eligible templates delivered", value: fees.deliveredCount.toLocaleString("en-IN") },
+    { label: "Fees assessed", value: feeCurrency.format(fees.assessedInPaisa / 100) },
+    { label: "Fees settled", value: feeCurrency.format(fees.settledInPaisa / 100) },
+  ];
+
+  return (
+    <section aria-labelledby="template-delivery-fees-heading" className="mt-6 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-2xl">
+          <h2 id="template-delivery-fees-heading" className="text-base font-semibold text-slate-950">Template delivery fees</h2>
+          <p className="mt-1 text-sm font-medium text-slate-800">
+            {fees.enabled
+              ? `${feeCurrency.format(fees.feeInPaisa / 100)} per eligible delivered template`
+              : "New template delivery fees are paused"}
+          </p>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            {PRODUCT_NAME} records a fee after delivery of eligible marketing, utility, and authentication templates.
+            Chatbot messages and failed sends are excluded. Meta messaging charges are separate.
+          </p>
+        </div>
+        <a href="/dashboard/wallet" className="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+          View Wallet
+        </a>
+      </div>
+      <dl className="mt-4 grid gap-3 sm:grid-cols-3">
+        {totals.map(({ label, value }) => (
+          <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <dt className="text-xs font-medium text-slate-600">{label}</dt>
+            <dd className="mt-1 text-lg font-semibold text-slate-950">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

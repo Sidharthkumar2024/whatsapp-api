@@ -7,6 +7,8 @@ import { resolveSendKind, previewText } from "../lib/inboxFormat";
 import { useInbox } from "../hooks/useInbox";
 import { platformAppHref } from "../lib/platformOrigins";
 import { FollowUpComposer } from "./FollowUpComposer";
+import { InboxCustomerActivity } from "./InboxCustomerActivity";
+import { InboxTemplatePicker } from "./InboxTemplatePicker";
 import {
   ArrowLeft,
   CalendarClock,
@@ -36,7 +38,9 @@ interface ConvoListItem {
   id: string;
   isActive: boolean;
   lastMessageAt: string | null;
+  lastInboundAt?: string | null;
   labels: string[];
+  unreadCount?: number;
   channel?: "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT";
   contact: { id: string; name: string; phoneNumber: string };
   agent: { id: string; name: string } | null;
@@ -70,6 +74,9 @@ interface ThreadMessage {
 
 interface ConvoDetail {
   id: string;
+  channel?: ConvoListItem["channel"];
+  lastInboundAt?: string | null;
+  chatbotPaused?: boolean;
   contact: { id: string; name: string; phoneNumber: string };
   agent: { id: string; name: string } | null;
   messages: ThreadMessage[];
@@ -79,6 +86,21 @@ interface FormItem {
   id: string;
   name: string;
   status: string;
+}
+
+interface QuickReply {
+  id: string;
+  shortcut: string;
+  title: string;
+  body: string;
+}
+
+const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function formatWindowRemaining(remainingMs: number) {
+  const minutes = Math.ceil(remainingMs / 60_000);
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 }
 
 // Turn plain message text into React nodes with clickable http(s) links —
@@ -291,11 +313,19 @@ export function WhatsAppInbox({
   const { dark, toggle } = useTheme();
   const [assignment, setAssignment] = useState<Assignment>("all");
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [selection, setSelection] = useState<{ id: string; unread: boolean } | null>(null);
+  const selectedId = selection?.id ?? null;
+  const currentConversationId = useRef(selectedId);
+  useEffect(() => { currentConversationId.current = selectedId; }, [selectedId]);
 
   const [thread, setThread] = useState<ConvoDetail | null>(null);
   const [threadLoading, setThreadLoading] = useState(false);
+  const [windowNow, setWindowNow] = useState(() => Date.now());
   const [draft, setDraft] = useState("");
+  const [quickReplyPickerId, setQuickReplyPickerId] = useState<string | null>(null);
+  const [quickReplies, setQuickReplies] = useState<QuickReply[] | null>(null);
+  const [quickReplyError, setQuickReplyError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [sendingLocation, setSendingLocation] = useState(false);
@@ -313,6 +343,7 @@ export function WhatsAppInbox({
   // Contact-details panel (the ported power tools). Keyed per-conversation so
   // switching threads never shows another contact's AI output.
   const [panelOpen, setPanelOpen] = useState(false);
+  const [chatbotUpdateId, setChatbotUpdateId] = useState<string | null>(null);
   const [sentiment, setSentiment] = useState<Sentiment | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [lead, setLead] = useState<LeadFields | null>(null);
@@ -348,29 +379,36 @@ export function WhatsAppInbox({
     endpoint: inboxEndpoint,
     enabled: true,
   });
+  const currentRefresh = useRef(refresh);
+  useEffect(() => { currentRefresh.current = refresh; }, [refresh]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return convos;
-    return convos.filter(
-      (c) =>
-        c.contact.name.toLowerCase().includes(q) ||
+    return convos.filter((c) => (
+      (!unreadOnly || (c.unreadCount ?? 0) > 0) &&
+      (!q || c.contact.name.toLowerCase().includes(q) ||
         c.contact.phoneNumber.toLowerCase().includes(q) ||
-        (c.messages[0]?.content ?? "").toLowerCase().includes(q),
-    );
-  }, [convos, search]);
+        (c.messages[0]?.content ?? "").toLowerCase().includes(q))
+    ));
+  }, [convos, search, unreadOnly]);
 
-  const loadThread = useCallback(async (id: string) => {
+  const loadThread = useCallback(async (id: string, signal?: AbortSignal) => {
+    if (currentConversationId.current !== id) return false;
     setThreadLoading(true);
     setErr(null);
     try {
-      const detail = await api.get<ConvoDetail>(`/api/v1/conversations/${id}`);
+      const detail = await api.get<ConvoDetail>(`/api/v1/conversations/${id}`, { signal });
+      if (signal?.aborted || currentConversationId.current !== id) return false;
       setThread(detail);
+      return true;
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to load conversation.");
-      setThread(null);
+      if (!signal?.aborted && currentConversationId.current === id) {
+        setErr(e instanceof Error ? e.message : "Failed to load conversation.");
+        setThread(null);
+      }
+      return false;
     } finally {
-      setThreadLoading(false);
+      if (!signal?.aborted && currentConversationId.current === id) setThreadLoading(false);
     }
   }, []);
 
@@ -381,6 +419,22 @@ export function WhatsAppInbox({
       setNotes([]);
     }
   }, []);
+
+  async function toggleChatbotPause(conversationId: string, paused: boolean) {
+    setChatbotUpdateId(conversationId);
+    try {
+      const data = await api.patch<{ id: string; chatbotPaused: boolean }>(
+        `/api/v1/conversations/${conversationId}/chatbot-pause`, { paused },
+      );
+      setThread((current) => current?.id === data.id ? { ...current, chatbotPaused: data.chatbotPaused } : current);
+    } catch (cause) {
+      if (currentConversationId.current === conversationId) {
+        setErr(cause instanceof Error ? cause.message : "Could not update chatbot status.");
+      }
+    } finally {
+      setChatbotUpdateId((current) => current === conversationId ? null : current);
+    }
+  }
 
   /** Run one AI tool against the open conversation. Each returns its own
    *  shape, so the caller applies the result. Errors surface in the panel
@@ -441,17 +495,35 @@ export function WhatsAppInbox({
     // wrong contact. Reset both when the selected conversation changes.
     setDraft("");
     setReplyTo(null);
-    if (selectedId) {
-      void loadThread(selectedId);
-      void loadNotes(selectedId);
-    } else {
+    setQuickReplyPickerId(null);
+    if (!selection) {
       setThread(null);
+      setThreadLoading(false);
+      return;
     }
-  }, [selectedId, loadThread, loadNotes]);
+    const { id, unread } = selection;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void loadNotes(id);
+    void loadThread(id, signal).then(async (loaded) => {
+      if (!loaded || !unread || signal.aborted) return;
+      try {
+        await api.post(`/api/v1/conversations/${id}/read`, undefined, { signal });
+        if (!signal.aborted) void currentRefresh.current();
+      } catch {
+        // Keep the unread badge when the read update fails.
+      }
+    });
+    return () => controller.abort();
+  }, [selection, loadThread, loadNotes]);
 
   // Keep the open thread fresh when the list re-fetches (new inbound message).
   useEffect(() => {
-    if (selectedId && realtimeConnected) void loadThread(selectedId);
+    if (selectedId && realtimeConnected) {
+      const controller = new AbortController();
+      void loadThread(selectedId, controller.signal);
+      return () => controller.abort();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [convos]);
 
@@ -465,6 +537,53 @@ export function WhatsAppInbox({
     () => convos.find((c) => c.id === selectedId) ?? null,
     [convos, selectedId],
   );
+
+  const selectedThread = thread?.id === selectedId ? thread : null;
+  const isWhatsApp = (selectedThread?.channel ?? selectedConvo?.channel) === "WHATSAPP";
+  // Both APIs expose the conversation timestamp independently of the paginated
+  // messages. The list can see a new inbound first during the polling fallback.
+  const lastInboundAt = Math.max(
+    Date.parse(selectedThread?.lastInboundAt ?? "") || 0,
+    Date.parse(selectedConvo?.lastInboundAt ?? "") || 0,
+  );
+  const windowExpiresAt = isWhatsApp && lastInboundAt ? lastInboundAt + WHATSAPP_WINDOW_MS : null;
+  const windowRemaining = windowExpiresAt === null ? null : windowExpiresAt - windowNow;
+  const windowExpired = windowRemaining !== null && windowRemaining <= 0;
+  const freeFormWindowExpired = useCallback(
+    () => windowExpiresAt !== null && Date.now() >= windowExpiresAt,
+    [windowExpiresAt],
+  );
+
+  useEffect(() => {
+    if (windowExpiresAt === null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const update = () => {
+      const now = Date.now();
+      setWindowNow(now);
+      if (now < windowExpiresAt) timer = setTimeout(update, Math.min(30_000, windowExpiresAt - now));
+    };
+    update();
+    return () => clearTimeout(timer);
+  }, [windowExpiresAt]);
+
+  const showQuickReplies = selectedId !== null && quickReplyPickerId === selectedId && !windowExpired;
+  useEffect(() => {
+    if (!showQuickReplies) return;
+    const controller = new AbortController();
+    setQuickReplies(null);
+    setQuickReplyError(null);
+    void api.get<QuickReply[]>("/api/v1/canned-replies", { signal: controller.signal }).then(
+      (items) => {
+        if (!controller.signal.aborted) setQuickReplies(items);
+      },
+      (error) => {
+        if (!controller.signal.aborted) {
+          setQuickReplyError(error instanceof Error ? error.message : "Could not load quick replies.");
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [selectedId, showQuickReplies]);
 
   const openFormPicker = useCallback(async () => {
     setFormError(null);
@@ -481,7 +600,7 @@ export function WhatsAppInbox({
 
   const sendForm = useCallback(
     async (formId: string) => {
-      if (!selectedConvo || !selectedId) return;
+      if (!selectedConvo || !selectedId || freeFormWindowExpired()) return;
       setSendingFormId(formId);
       setFormError(null);
       try {
@@ -496,12 +615,12 @@ export function WhatsAppInbox({
         setSendingFormId(null);
       }
     },
-    [selectedConvo, selectedId, loadThread],
+    [selectedConvo, selectedId, freeFormWindowExpired, loadThread],
   );
 
   const send = useCallback(async () => {
     const body = draft.trim();
-    if (!body || !selectedId || sending) return;
+    if (!body || !selectedId || sending || freeFormWindowExpired()) return;
     setSending(true);
     setErr(null);
     try {
@@ -518,14 +637,14 @@ export function WhatsAppInbox({
     } finally {
       setSending(false);
     }
-  }, [draft, selectedId, sending, replyTo, loadThread, refresh]);
+  }, [draft, selectedId, sending, replyTo, freeFormWindowExpired, loadThread, refresh]);
 
   // Attach + send a media message (image / video / document). Uploads to the
   // public media store, then sends via /reply (which accepts mediaUrl). The
   // current draft, if any, rides along as the caption.
   const handleAttach = useCallback(
     async (file: File) => {
-      if (!selectedId || uploading) return;
+      if (!selectedId || uploading || freeFormWindowExpired()) return;
       const kind = resolveSendKind(file.type);
       if (!kind) {
         setAttachErr(
@@ -537,6 +656,7 @@ export function WhatsAppInbox({
       setAttachErr(null);
       try {
         const { url } = await uploadInboxMedia(file, kind);
+        if (freeFormWindowExpired()) return;
         // WhatsApp (and Meta) do NOT support a caption on audio. So for audio we
         // never consume the composer text as a caption — it would be stripped on
         // the wire and hidden in the thread (silent loss). Instead we send the
@@ -561,12 +681,12 @@ export function WhatsAppInbox({
         setUploading(false);
       }
     },
-    [selectedId, uploading, draft, replyTo, loadThread, refresh],
+    [selectedId, uploading, draft, replyTo, freeFormWindowExpired, loadThread, refresh],
   );
 
   // Share the agent's current location as a WhatsApp location pin.
   const sendLocation = useCallback(() => {
-    if (!selectedId || sendingLocation) return;
+    if (!selectedId || sendingLocation || freeFormWindowExpired()) return;
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
       setAttachErr("Location isn't available in this browser.");
       return;
@@ -576,6 +696,7 @@ export function WhatsAppInbox({
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
+          if (freeFormWindowExpired()) return;
           await api.post(`/api/v1/conversations/${selectedId}/location`, {
             latitude: pos.coords.latitude,
             longitude: pos.coords.longitude,
@@ -596,7 +717,7 @@ export function WhatsAppInbox({
       },
       { enableHighAccuracy: false, timeout: 10000 },
     );
-  }, [selectedId, sendingLocation, loadThread, refresh]);
+  }, [selectedId, sendingLocation, freeFormWindowExpired, loadThread, refresh]);
 
   // React to a message with an emoji (empty string removes the agent's reaction).
   const react = useCallback(
@@ -617,7 +738,7 @@ export function WhatsAppInbox({
   );
 
   const suggest = useCallback(async () => {
-    if (!selectedId || suggesting) return;
+    if (!selectedId || suggesting || freeFormWindowExpired()) return;
     setSuggesting(true);
     try {
       const list = await api.post<Array<{ id: string; text: string }>>(
@@ -630,7 +751,7 @@ export function WhatsAppInbox({
     } finally {
       setSuggesting(false);
     }
-  }, [selectedId, suggesting]);
+  }, [selectedId, suggesting, freeFormWindowExpired]);
 
   // Group thread messages by day for the sticky date chips.
   const grouped = useMemo(() => {
@@ -645,7 +766,7 @@ export function WhatsAppInbox({
   }, [thread]);
 
   return (
-    <div className="-m-4 flex h-[calc(100vh-4rem)] overflow-hidden rounded-none border border-[#e4e4eb] bg-white text-[#17171f] shadow-[0_1px_2px_rgba(18,18,26,.03)] dark:border-[#2a3942] dark:bg-[#111b21] dark:text-[#e9edef] sm:-m-6 md:m-0 md:h-[calc(100vh-8rem)] md:rounded-[20px]">
+    <div className="relative -m-4 flex h-[calc(100vh-4rem)] overflow-hidden rounded-none border border-[#e4e4eb] bg-white text-[#17171f] shadow-[0_1px_2px_rgba(18,18,26,.03)] dark:border-[#2a3942] dark:bg-[#111b21] dark:text-[#e9edef] sm:-m-6 md:m-0 md:h-[calc(100vh-8rem)] md:rounded-[20px]">
       {/* ---------------- Left pane: conversation list ---------------- */}
       <aside
         className={`flex w-full shrink-0 flex-col border-r border-[#e9edef] dark:border-[#2a3942] md:w-[360px] ${
@@ -714,13 +835,12 @@ export function WhatsAppInbox({
           </div>
         </div>
 
-        {/* Assignment tabs (not for the single-agent portal) */}
-        {!agentPortal && (
-          <div className="flex items-center gap-1 border-b border-[#e9edef] px-3 pb-2 text-xs dark:border-[#2a3942]">
-            {(["all", "mine", "unassigned"] as Assignment[]).map((k) => (
+        <div className="flex flex-wrap items-center gap-1 border-b border-[#e9edef] px-3 pb-2 text-xs dark:border-[#2a3942]">
+            {!agentPortal && (["all", "mine", "unassigned"] as Assignment[]).map((k) => (
               <button
                 type="button"
                 key={k}
+                aria-pressed={assignment === k}
                 onClick={() => setAssignment(k)}
                 className={`rounded-full px-3 py-1 font-medium capitalize ${
                   assignment === k
@@ -731,8 +851,17 @@ export function WhatsAppInbox({
                 {k}
               </button>
             ))}
-          </div>
-        )}
+          <button
+            type="button"
+            aria-pressed={unreadOnly}
+            onClick={() => setUnreadOnly((current) => !current)}
+            className={`rounded-full px-3 py-1 font-medium ${unreadOnly
+              ? "bg-[#007f6a] text-white"
+              : "text-[#667781] hover:bg-[#f0f2f5] dark:text-[#8696a0] dark:hover:bg-[#202c33]"}`}
+          >
+            Unread
+          </button>
+        </div>
 
         {/* Conversation rows */}
         <div className="flex-1 overflow-y-auto">
@@ -745,17 +874,21 @@ export function WhatsAppInbox({
             <p role="status" className="p-6 text-center text-sm text-[#667781] dark:text-[#8696a0]">Loading chats…</p>
           ) : filtered.length === 0 ? (
             <div className="p-6 text-center text-sm text-[#667781] dark:text-[#8696a0]">
-              {search.trim() ? "No chats match your search." : numberId ? "No chats for this number yet." : "No conversations yet. Inbound WhatsApp messages will appear here."}
+              {unreadOnly
+                ? search.trim() ? "No unread chats match your search." : "No unread chats in this view."
+                : search.trim() ? "No chats match your search." : numberId ? "No chats for this number yet." : "No conversations yet. Inbound WhatsApp messages will appear here."}
             </div>
           ) : (
             filtered.map((c) => {
               const last = c.messages[0];
               const active = c.id === selectedId;
+              const unreadCount = c.unreadCount ?? 0;
               return (
                 <button
                   type="button"
                   key={c.id}
-                  onClick={() => setSelectedId(c.id)}
+                  aria-current={active || undefined}
+                  onClick={() => setSelection((current) => current?.id === c.id ? current : { id: c.id, unread: unreadCount > 0 })}
                   className={`flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors ${
                     active
                       ? "bg-[#f0f2f5] dark:bg-[#2a3942]"
@@ -773,8 +906,14 @@ export function WhatsAppInbox({
                       <span className="truncate font-medium">
                         {c.contact.name}
                       </span>
-                      <span className="shrink-0 text-[11px] text-[#667781] dark:text-[#8696a0]">
+                      <span className="flex shrink-0 items-center gap-2 text-[11px] text-[#667781] dark:text-[#8696a0]">
                         {fmtTime(c.lastMessageAt)}
+                        {unreadCount > 0 && (
+                          <span className="min-w-5 rounded-full bg-[#007f6a] px-1.5 text-center font-semibold text-white">
+                            {unreadCount.toLocaleString()}
+                            <span className="sr-only"> {unreadCount === 1 ? "unread message" : "unread messages"}</span>
+                          </span>
+                        )}
                       </span>
                     </span>
                     <span className="mt-0.5 flex items-center gap-1 text-sm text-[#667781] dark:text-[#8696a0]">
@@ -804,7 +943,7 @@ export function WhatsAppInbox({
 
       {/* ---------------- Right pane: message thread ---------------- */}
       <section
-        className={`flex-1 flex-col ${selectedId ? "flex" : "hidden md:flex"}`}
+        className={`min-w-0 flex-1 flex-col ${selectedId ? "flex" : "hidden md:flex"}`}
       >
         {!selectedConvo ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#f8f9fa] text-center dark:bg-[#222e35]">
@@ -822,7 +961,7 @@ export function WhatsAppInbox({
             <div className="flex items-center gap-3 bg-[#f0f2f5] px-4 py-2.5 dark:bg-[#202c33]">
               <button
                 type="button"
-                onClick={() => setSelectedId(null)}
+                onClick={() => setSelection(null)}
                 className="nx-icon-button -ml-2 md:hidden"
                 aria-label="Back"
               >
@@ -871,6 +1010,7 @@ export function WhatsAppInbox({
                 type="button"
                 onClick={() => setPanelOpen((v) => !v)}
                 aria-label="Contact details"
+                aria-expanded={panelOpen}
                 title="Contact details + AI tools"
                 className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl transition ${
                   panelOpen
@@ -888,7 +1028,7 @@ export function WhatsAppInbox({
               onDragOver={(e) => {
                 if (Array.from(e.dataTransfer.types).includes("Files")) {
                   e.preventDefault();
-                  setDragOver(true);
+                  if (!freeFormWindowExpired()) setDragOver(true);
                 }
               }}
               onDragLeave={() => setDragOver(false)}
@@ -1041,7 +1181,8 @@ export function WhatsAppInbox({
                               type="button"
                               onClick={() => setReplyTo(m)}
                               aria-label="Reply"
-                              className="absolute -top-2.5 right-8 hidden rounded-full border border-[#e9edef] bg-white px-1 text-xs shadow-sm group-hover:block dark:border-[#2a3942] dark:bg-[#2a3942]"
+                              disabled={windowExpired}
+                              className="absolute -top-2.5 right-8 hidden rounded-full border border-[#e9edef] bg-white px-1 text-xs shadow-sm group-hover:block disabled:opacity-50 dark:border-[#2a3942] dark:bg-[#2a3942]"
                             >
                               <Reply className="h-3.5 w-3.5" />
                             </button>
@@ -1087,6 +1228,73 @@ export function WhatsAppInbox({
             )}
 
             {/* Composer */}
+            <div className="relative bg-[#f0f2f5] px-4 pt-2 dark:bg-[#202c33]">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+                {isWhatsApp && (
+                  <p className={windowExpired ? "text-amber-900 dark:text-amber-200" : "text-[#54656f] dark:text-[#b9c3c9]"}>
+                    <span className="font-medium" role="status">
+                      {windowExpired
+                        ? "24-hour WhatsApp reply window expired."
+                        : windowRemaining !== null
+                          ? "24-hour WhatsApp reply window open"
+                          : "24-hour WhatsApp reply window unavailable."}
+                    </span>
+                    {windowExpired ? (
+                      <span> Use an approved template or wait for the contact to reply.</span>
+                    ) : windowRemaining !== null ? (
+                      <span> · {formatWindowRemaining(windowRemaining)} left</span>
+                    ) : (
+                      <span> WhatsApp may require an approved template.</span>
+                    )}
+                  </p>
+                )}
+                {isWhatsApp && selectedId && thread?.id === selectedId && (
+                  <InboxTemplatePicker key={selectedId} conversationId={selectedId} onSent={() => { void loadThread(selectedId); void refresh(); }} />
+                )}
+                {!windowExpired && (
+                  <button
+                    type="button"
+                    aria-expanded={showQuickReplies}
+                    aria-controls={showQuickReplies ? "inbox-quick-replies" : undefined}
+                    onClick={() => setQuickReplyPickerId(showQuickReplies ? null : selectedId)}
+                    className="ml-auto rounded-md px-2 py-1 font-medium text-[#056852] hover:bg-[#00a884]/10 dark:text-[#7fe0b6]"
+                  >
+                    Quick replies
+                  </button>
+                )}
+              </div>
+              {showQuickReplies && (
+                <div id="inbox-quick-replies" className="mt-1 max-h-40 overflow-auto rounded-lg border border-[#d8dedc] bg-white p-2 dark:border-[#2a3942] dark:bg-[#233138]">
+                  {quickReplyError ? (
+                    <p className="px-2 text-xs text-red-600 dark:text-red-300" role="alert">{quickReplyError}</p>
+                  ) : quickReplies === null ? (
+                    <p className="px-2 text-xs text-[#54656f] dark:text-[#b9c3c9]">Loading quick replies…</p>
+                  ) : quickReplies.length === 0 ? (
+                    <p className="px-2 text-xs text-[#54656f] dark:text-[#b9c3c9]">No quick replies saved.</p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {quickReplies.map((reply) => (
+                        <li key={reply.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (freeFormWindowExpired()) return;
+                              setDraft((current) => current ? `${current}\n${reply.body}` : reply.body);
+                              setQuickReplyPickerId(null);
+                            }}
+                            className="block w-full rounded-md px-2 py-1 text-left text-xs hover:bg-[#f0f2f5] dark:hover:bg-[#202c33]"
+                          >
+                            <span className="font-medium">{reply.title}</span>
+                            <span className="ml-2 text-[#54656f] dark:text-[#b9c3c9]">{reply.shortcut}</span>
+                            <span className="mt-0.5 block truncate text-[#54656f] dark:text-[#b9c3c9]">{reply.body}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
             {attachErr && (
               <div className="bg-[#f0f2f5] px-4 pt-1 text-xs text-red-500 dark:bg-[#202c33]">
                 {attachErr}
@@ -1115,7 +1323,7 @@ export function WhatsAppInbox({
                 </button>
               </div>
             )}
-            <div className="flex items-end gap-2 bg-[#f0f2f5] px-3 py-2.5 dark:bg-[#202c33]">
+            <div className="relative flex flex-wrap items-end gap-2 bg-[#f0f2f5] px-3 py-2.5 dark:bg-[#202c33]">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1130,7 +1338,7 @@ export function WhatsAppInbox({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={uploading || sending}
+                disabled={uploading || sending || windowExpired}
                 title="Attach image, video or document"
                 aria-label="Attach"
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
@@ -1140,7 +1348,7 @@ export function WhatsAppInbox({
               <button
                 type="button"
                 onClick={sendLocation}
-                disabled={sendingLocation || sending}
+                disabled={sendingLocation || sending || windowExpired}
                 title="Send your current location"
                 aria-label="Send location"
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
@@ -1150,25 +1358,26 @@ export function WhatsAppInbox({
               <button
                 type="button"
                 onClick={suggest}
-                disabled={suggesting}
+                disabled={suggesting || windowExpired}
                 title="Draft a reply with AI"
                 aria-label="Draft a reply with AI"
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
               >
                 {suggesting ? "…" : <Sparkles className="h-5 w-5" />}
               </button>
-              <div className="relative">
+              <div>
                 <button
                   type="button"
                   onClick={() => setShowEmoji((v) => !v)}
                   title="Emoji"
                   aria-label="Emoji"
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 dark:text-[#8696a0] dark:hover:bg-white/10"
+                  disabled={windowExpired}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-[#54656f] hover:bg-black/5 disabled:opacity-50 dark:text-[#8696a0] dark:hover:bg-white/10"
                 >
                   <Smile className="h-5 w-5" />
                 </button>
-                {showEmoji && (
-                  <div className="absolute bottom-12 left-0 z-10 grid w-64 grid-cols-8 gap-0.5 rounded-lg border border-[#e9edef] bg-white p-2 shadow-lg dark:border-[#2a3942] dark:bg-[#233138]">
+                {showEmoji && !windowExpired && (
+                  <div className="absolute bottom-full left-3 z-10 grid w-64 max-w-[calc(100%-1.5rem)] grid-cols-8 gap-0.5 rounded-lg border border-[#e9edef] bg-white p-2 shadow-lg dark:border-[#2a3942] dark:bg-[#233138]">
                     {EMOJIS.map((e) => (
                       <button
                         key={e}
@@ -1185,40 +1394,40 @@ export function WhatsAppInbox({
                   </div>
                 )}
               </div>
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void send();
-                  }
-                }}
-                onPaste={(e) => {
-                  const file = Array.from(e.clipboardData?.items ?? [])
-                    .find(
-                      (it) =>
-                        it.kind === "file" && it.type.startsWith("image/"),
-                    )
-                    ?.getAsFile();
-                  if (file) {
-                    e.preventDefault();
-                    void handleAttach(file);
-                  }
-                }}
-                rows={1}
-                placeholder="Type a message"
-                className="max-h-32 flex-1 resize-none rounded-2xl bg-white px-4 py-2.5 text-sm outline-none placeholder:text-[#8696a0] dark:bg-[#2a3942] dark:text-[#e9edef]"
-              />
-              <button
-                type="button"
-                onClick={send}
-                disabled={sending || !draft.trim()}
-                aria-label="Send"
-                className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#00a884] text-xl text-white transition hover:bg-[#009074] disabled:opacity-50"
-              >
-                <Send className="h-5 w-5" />
-              </button>
+              <div className="flex min-w-36 flex-1 items-end gap-2">
+                <textarea
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void send();
+                    }
+                  }}
+                  onPaste={(e) => {
+                    const file = Array.from(e.clipboardData?.items ?? [])
+                      .find((item) => item.kind === "file" && item.type.startsWith("image/"))
+                      ?.getAsFile();
+                    if (file) {
+                      e.preventDefault();
+                      void handleAttach(file);
+                    }
+                  }}
+                  rows={1}
+                  disabled={windowExpired}
+                  placeholder={windowExpired ? "Reply window expired" : "Type a message"}
+                  className="min-w-0 max-h-32 flex-1 resize-none rounded-2xl bg-white px-4 py-2.5 text-sm outline-none placeholder:text-[#8696a0] disabled:opacity-60 dark:bg-[#2a3942] dark:text-[#e9edef]"
+                />
+                <button
+                  type="button"
+                  onClick={send}
+                  disabled={sending || windowExpired || !draft.trim()}
+                  aria-label="Send"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#00a884] text-xl text-white transition hover:bg-[#009074] disabled:opacity-50"
+                >
+                  <Send className="h-5 w-5" />
+                </button>
+              </div>
             </div>
           </>
         )}
@@ -1229,7 +1438,7 @@ export function WhatsAppInbox({
           WhatsApp surfaces contact info and the editorial Business Panel mockup
           surfaces its "AI summary / Convert to lead" card. */}
       {selectedConvo && panelOpen && (
-        <aside className="hidden w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e9edef] bg-white dark:border-[#2a3942] dark:bg-[#111b21] lg:flex">
+        <aside aria-label="Contact details" className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e9edef] bg-white shadow-lg dark:border-[#2a3942] dark:bg-[#111b21] lg:static lg:shadow-none">
           <div className="flex items-center justify-between bg-[#f0f2f5] px-4 py-2.5 dark:bg-[#202c33]">
             <span className="text-sm font-semibold">Contact details</span>
             <button
@@ -1279,13 +1488,25 @@ export function WhatsAppInbox({
               <button
                 type="button"
                 onClick={() => void openFormPicker()}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                disabled={windowExpired}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
               >
                 <ClipboardList className="h-3.5 w-3.5" />
                 Send form
               </button>
+              {isWhatsApp && thread?.id === selectedId && typeof thread?.chatbotPaused === "boolean" && (
+                <button
+                  type="button"
+                  disabled={chatbotUpdateId === thread.id}
+                  title="Pause visual chatbot flows and AI auto-replies for this chat. Other automation rules can still run."
+                  onClick={() => void toggleChatbotPause(thread.id, !thread.chatbotPaused)}
+                  className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                >
+                  {chatbotUpdateId === thread.id ? "Updating chatbot…" : thread.chatbotPaused ? "Resume chatbot" : "Pause chatbot"}
+                </button>
+              )}
             </div>
-            {showFormPicker && (
+            {showFormPicker && !windowExpired && (
               <div className="mt-2 rounded-lg border border-[#e9edef] p-2 dark:border-[#2a3942]">
                 {!formsLoaded ? (
                   <p className="px-1 py-0.5 text-xs text-[#8696a0]">
@@ -1316,6 +1537,10 @@ export function WhatsAppInbox({
               <p className="mt-2 text-xs text-red-500">{formError}</p>
             )}
           </div>
+
+          {selectedId && (user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && (
+            <InboxCustomerActivity key={selectedId} conversationId={selectedId} />
+          )}
 
           {/* AI tools */}
           <div className="border-b border-[#e9edef] p-4 dark:border-[#2a3942]">

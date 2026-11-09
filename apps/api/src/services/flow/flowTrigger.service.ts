@@ -2,6 +2,7 @@ import { prisma } from "@nexaflow/db";
 import { findFlowForInbound, startFlowRun } from "./engine";
 import { maybeRunDefaultAgentReply } from "../aiAgentInbound.service";
 import { getBusinessHours, isWithinBusinessHours } from "../businessHours.service";
+import { isConversationChatbotPaused } from "../chatbotPause.service";
 
 /** Matches `ChatbotFlow.trigger` string values. */
 export type FlowTriggerType =
@@ -42,6 +43,7 @@ export async function dispatchFlowTriggers(args: {
 
   let started = 0;
   try {
+    if (await isConversationChatbotPaused(args)) return 0;
     const flows = await prisma.chatbotFlow.findMany({
       where: {
         tenantId: args.tenantId,
@@ -128,6 +130,7 @@ export async function dispatchInboundMessageFlows(args: {
   inboundAt?: Date;
 }): Promise<void> {
   try {
+    if (await isConversationChatbotPaused(args)) return;
     const flowId = args.text ? await findFlowForInbound(args.tenantId, args.text) : null;
     if (flowId) {
       await startFlowRun({

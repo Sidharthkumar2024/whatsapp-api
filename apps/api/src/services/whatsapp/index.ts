@@ -26,6 +26,7 @@ import { recordSample } from "../providerRouter.service";
 import { isCircuitOpen } from "../providerCircuit.service";
 import { isRetryableSendError } from "./retry";
 import { resolveWhatsAppMessageBilling, type WhatsAppMessageBilling } from "./metaBilling";
+import type { TemplateDeliveryFeeSource } from "../templateDeliveryFee.service";
 
 // Factory + back-compat thin wrappers (T-005 steps 1 + 2).
 //
@@ -405,8 +406,21 @@ export async function sendWhatsAppText(
 
 /** Back-compat: forwards through the factory. */
 export async function sendWhatsAppTemplate(
-  args: SendTemplateArgs & ProviderSelector,
+  args: Omit<SendTemplateArgs, "bizOpaqueCallbackData"> & ProviderSelector & {
+    deliveryFee?: { templateId: string; source: TemplateDeliveryFeeSource };
+  },
 ): Promise<string> {
+  let bizOpaqueCallbackData: string | undefined;
+  if (args.tenantId && args.metaBillingDirect === true && args.deliveryFee) {
+    const { prepareTemplateDeliveryFee } = await import("../templateDeliveryFee.service");
+    bizOpaqueCallbackData = await prepareTemplateDeliveryFee({
+      tenantId: args.tenantId,
+      phoneNumberId: args.phoneNumberId,
+      accessToken: args.accessToken,
+      templateId: args.deliveryFee.templateId,
+      source: args.deliveryFee.source,
+    });
+  }
   const result = await routedSend({
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
@@ -421,6 +435,7 @@ export async function sendWhatsAppTemplate(
         templateName: args.templateName,
         languageCode: args.languageCode,
         bodyParams: args.bodyParams,
+        ...(provider.key === "meta" && bizOpaqueCallbackData ? { bizOpaqueCallbackData } : {}),
       }),
   });
   return result.providerMessageId;

@@ -8,6 +8,7 @@ import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { dispatchAgentTool } from "./aiAgentTool.service";
+import { isConversationChatbotPaused } from "./chatbotPause.service";
 
 // T-052 slice 4: inbound auto-reply fallback.
 //
@@ -34,6 +35,7 @@ export interface InboundAutoReplyInput {
 export type InboundAutoReplyReason =
   | "ok_sent"
   | "skipped_autoreply_off"
+  | "skipped_chatbot_paused"
   | "skipped_no_default_agent"
   | "skipped_contact_opted_out"
   | "skipped_no_waba"
@@ -68,6 +70,8 @@ export async function maybeRunDefaultAgentReply(
   if (!tenant?.aiAgentAutoReply) {
     return { fired: false, reason: "skipped_autoreply_off" };
   }
+  const paused = { fired: false, reason: "skipped_chatbot_paused" } as const;
+  if (await isConversationChatbotPaused(input)) return paused;
 
   // Gate 2: a default ACTIVE agent must exist.
   const agent = await getDefaultAgent(input.tenantId);
@@ -120,6 +124,7 @@ export async function maybeRunDefaultAgentReply(
     agentId: agent.id,
     conversation,
   });
+  if (await isConversationChatbotPaused(input)) return paused;
 
   // Tool calls: dispatch them in the background — we don't block the
   // reply on a CREATE_LEAD or BOOK_APPOINTMENT round-trip. If a tool
@@ -199,6 +204,7 @@ export async function maybeRunDefaultAgentReply(
 
 
   let metaMessageId: string;
+  if (await isConversationChatbotPaused(input)) return paused;
   try {
     metaMessageId = await sendWhatsAppText({
       ...billing,

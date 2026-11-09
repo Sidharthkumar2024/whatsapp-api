@@ -18,7 +18,7 @@ export function isInitialScheduledRun(run: Pick<FlowRun, "id" | "currentNodeId" 
 
 function eligibleConversationScope(tenantId: string): Prisma.ConversationWhereInput {
   return {
-    tenantId, channel: "WHATSAPP", isActive: true,
+    tenantId, channel: "WHATSAPP", isActive: true, chatbotPaused: false,
     contact: { tenantId, optedOut: false },
     tenant: { status: "ACTIVE", wabaPhoneNumber: { not: null }, wabaAccessToken: { not: null } },
     OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId, isPrimary: true, status: "ACTIVE" } }],

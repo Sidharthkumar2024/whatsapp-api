@@ -20,15 +20,11 @@ import { PUBLIC_BRAND } from "../../src/lib/brand";
 import {
   ModernStatCard,
   ModernActionCard,
-  ModernAlert,
-  ModernProgressBar,
 } from "../../src/components/ui/ModernUI";
 import {
   Users,
   Megaphone,
   MessageSquare,
-  DollarSign,
-  TrendingUp,
   Zap,
   Bot,
   BarChart3,
@@ -56,7 +52,6 @@ interface DashboardSummary {
     sentMessages?: number;
     deliveredMessages?: number;
     readMessages?: number;
-    aiCostInCentsThisMonth?: number;
     mrrInPaisa?: number;
   };
   sendQuota?: {
@@ -70,15 +65,7 @@ interface DashboardSummary {
     contacts: { used: number; limit: number };
     campaigns: { used: number; limit: number };
     agentSeats: { used: number; limit: number };
-    aiCreditsPerMonth: number;
   } | null;
-}
-
-interface WalletAlert {
-  balanceCredits: number;
-  lowBalanceThreshold: number;
-  isLow: boolean;
-  isEmpty: boolean;
 }
 
 interface OnboardingSummary {
@@ -99,7 +86,6 @@ export default function DashboardPage() {
   const { t } = useI18n();
   const { user, features, products, loading, signOut } = useAuth({ required: true });
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [walletAlert, setWalletAlert] = useState<WalletAlert | null>(null);
   const [onboarding, setOnboarding] = useState<OnboardingSummary | null>(null);
   const [onboardingLoading, setOnboardingLoading] = useState(true);
   const [marketplace, setMarketplace] =
@@ -120,10 +106,6 @@ export default function DashboardPage() {
       .then(setSummary)
       .catch(() => setSummary(null));
     if (user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") {
-      api
-        .get<WalletAlert | null>("/api/v1/wallets/alerts")
-        .then(setWalletAlert)
-        .catch(() => setWalletAlert(null));
       // Onboarding banner — fetch the same status the /onboarding page
       // uses, just trimmed for the dashboard's needs.
       api
@@ -194,19 +176,6 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {walletAlert?.isLow && (
-        <div className="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {t("dashboard.walletLow", {
-            balance: walletAlert.balanceCredits,
-            threshold: walletAlert.lowBalanceThreshold,
-          })}{" "}
-          <a href="/wallets" className="font-medium underline">
-            {t("dashboard.rechargeCredits")}
-          </a>
-          .
-        </div>
-      )}
-
       {user.role === "SUPER_ADMIN" && (
         <SuperAdminCards summary={summary} platformRole={user.platformRole} />
       )}
@@ -247,20 +216,6 @@ function formatCurrencyFromPaisa(value?: number) {
     style: "currency",
     currency: "INR",
     maximumFractionDigits: 0,
-  }).format(value / 100);
-}
-
-// AI usage cost is recorded as USD cents on AiUsage rows (Claude pricing is
-// USD-denominated). We surface it in USD on the dashboard to stay honest —
-// converting to INR without a tracked FX rate would be more confusing
-// than helpful.
-function formatCurrencyFromCents(value?: number) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
   }).format(value / 100);
 }
 
@@ -405,7 +360,7 @@ function BusinessCards({
 
       <section className="mt-8" aria-labelledby="business-activity-heading">
         <h2 id="business-activity-heading" className="mb-3 text-lg font-semibold text-slate-900">Workspace activity</h2>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <ModernStatCard
             title={t("dashboard.contacts")}
             value={totals?.contacts?.toLocaleString() ?? "—"}
@@ -429,13 +384,6 @@ function BusinessCards({
             subtitle={totals?.leads === undefined
               ? undefined
               : `${totals.leads.toLocaleString()} leads in pipeline`}
-          />
-          <ModernStatCard
-            title={t("dashboard.aiSpend")}
-            value={formatCurrencyFromCents(totals?.aiCostInCentsThisMonth)}
-            icon={<Bot className="h-6 w-6" />}
-            gradient="from-indigo-600 to-violet-600"
-            subtitle={totals?.aiCostInCentsThisMonth === undefined ? undefined : "USD this month"}
           />
         </div>
       </section>
@@ -473,12 +421,6 @@ function BusinessCards({
             description="Track performance and insights"
             icon={<BarChart3 className="h-6 w-6" />}
             href="/dashboard/analytics"
-          />
-          <ModernActionCard
-            title="Manage Wallet"
-            description="Recharge and monitor balance"
-            icon={<DollarSign className="h-6 w-6" />}
-            href="/dashboard/wallet"
           />
           <ModernActionCard
             title="Automation Flows"
@@ -577,13 +519,6 @@ function BusinessCards({
               limit={plan.agentSeats.limit}
             />
           </div>
-          {plan.aiCreditsPerMonth > 0 && (
-            <p className="mt-3 text-[11px] text-slate-500">
-              {t("dashboard.aiCreditBudget", {
-                credits: plan.aiCreditsPerMonth.toLocaleString(),
-              })}
-            </p>
-          )}
         </section>
       )}
 
@@ -624,7 +559,7 @@ function BusinessActivationCard({
       <div className="grid gap-5 bg-[#211d40] px-5 py-5 text-white sm:px-6 sm:py-6 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,.55fr)] lg:items-center">
         <div>
           <p className="nx-mono text-[10px] font-semibold text-[#c6c0ff]">WhatsApp setup</p>
-          <h2 id="business-setup-heading" className="nx-display mt-2 text-xl text-white sm:text-2xl">
+          <h2 id="business-setup-heading" className="nx-display mt-2 text-xl sm:text-2xl" style={{ color: "inherit" }}>
             {onboarding?.completed ? "Your setup checklist is complete" : (nextStep?.title ?? "Set up WhatsApp for your business")}
           </h2>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#dedcf0]">
@@ -714,12 +649,13 @@ function MarketplaceSummaryCard({
 }: {
   marketplace: CustomerProductAccessResponse | null;
 }) {
-  const enabledProducts =
-    marketplace?.products.filter((product) => product.enabled) ?? [];
-  const disabledProducts =
-    marketplace?.products.filter((product) => !product.enabled) ?? [];
+  const products = marketplace?.products.filter((product) => product.key !== "wallet") ?? [];
+  const enabledProducts = products.filter((product) => product.enabled);
+  const disabledProducts = products.filter((product) => !product.enabled);
   const paidAddOns = enabledProducts.flatMap((product) =>
-    (product.addOns ?? []).map((addOn) => ({ ...addOn, productName: product.name })),
+    (product.addOns ?? [])
+      .filter((addOn) => addOn.key !== "extra_ai_credits")
+      .map((addOn) => ({ ...addOn, productName: product.name })),
   );
   const categoryCounts = enabledProducts.reduce<Record<string, number>>(
     (acc, product) => {

@@ -89,14 +89,16 @@ export async function sendTemplateToPhone(
   const languageCandidates = Array.from(
     new Set([languageCode, languageCode.split("_")[0]].filter(Boolean)),
   );
-  const template = await prisma.whatsAppTemplate.findFirst({
+  const templates = await prisma.whatsAppTemplate.findMany({
     where: {
       tenantId: args.tenantId,
       name: args.templateName,
       language: { in: languageCandidates },
     },
-    select: { id: true, bodyText: true },
+    select: { id: true, bodyText: true, language: true },
   });
+  const exactTemplate = templates.find((template) => template.language === languageCode);
+  const template = exactTemplate ?? templates[0];
   if (!template) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
@@ -127,6 +129,7 @@ export async function sendTemplateToPhone(
     templateName: args.templateName,
     languageCode,
     bodyParams: args.bodyParams,
+    deliveryFee: exactTemplate ? { templateId: exactTemplate.id, source: "PUBLIC_API" } : undefined,
   });
   await recordSend(args.tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(args.tenantId, metaMessageId, {

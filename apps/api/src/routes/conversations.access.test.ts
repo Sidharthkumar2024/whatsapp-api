@@ -3,6 +3,8 @@ import type { Server } from "node:http";
 import { ApiError, UserRole } from "@nexaflow/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { conversationViewerIds } from "../services/conversationAccess";
+import { logAudit } from "../services/audit.service";
+import { emitToConversation } from "../lib/realtime";
 import { sendToConversationViewers } from "../services/pushNotification.service";
 import conversations from "./conversations.routes";
 
@@ -14,14 +16,29 @@ const mocks = vi.hoisted(() => ({
   findAssignee: vi.fn(),
   findDevices: vi.fn(),
   send: vi.fn(),
+  markRead: vi.fn(),
+  listOrders: vi.fn(),
+  listAppointments: vi.fn(),
+  listDeals: vi.fn(),
+  updateChatbotPause: vi.fn(),
+  abortChatbotRuns: vi.fn(),
 }));
 
-vi.mock("@nexaflow/db", () => ({
+vi.mock("@nexaflow/db", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@nexaflow/db")>(),
   prisma: {
+    $transaction: (callback: (tx: unknown) => unknown) => callback({
+      conversation: { update: mocks.updateChatbotPause },
+      flowRun: { updateMany: mocks.abortChatbotRuns },
+    }),
     conversation: { findFirst: mocks.findConversation, update: vi.fn() },
+    message: { updateMany: mocks.markRead },
     wabaNumber: { findFirst: mocks.findNumber },
     user: { findMany: mocks.findUsers, findFirst: mocks.findAssignee },
     userDevice: { findMany: mocks.findDevices },
+    order: { findMany: mocks.listOrders },
+    appointment: { findMany: mocks.listAppointments },
+    lead: { findMany: mocks.listDeals },
   },
   prismaRead: {
     conversation: {
@@ -83,6 +100,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.listConversations.mockResolvedValue([]);
   mocks.findNumber.mockResolvedValue(null);
+  mocks.markRead.mockResolvedValue({ count: 0 });
   mocks.findConversation.mockImplementation(async ({ where }) => rows.find((row) => (
     row.id === where.id && row.tenantId === where.tenantId &&
     (where.agentId === undefined || row.agentId === where.agentId)
@@ -143,7 +161,9 @@ describe("direct conversation authorization", () => {
     expect((await fetch(`${base}/${id}`)).status).toBe(404);
     expect((await fetch(`${base}/${id}/notes`)).status).toBe(404);
     expect((await fetch(`${base}/${id}/messages`, { method: "POST", body: "{}" })).status).toBe(404);
+    expect((await fetch(`${base}/${id}/read`, { method: "POST" })).status).toBe(404);
     expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.markRead).not.toHaveBeenCalled();
   });
 
   it("lets an agent view and send to an assigned conversation", async () => {
@@ -172,6 +192,123 @@ describe("direct conversation authorization", () => {
     expect(mocks.findAssignee).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: agentId, tenantId: "tenant-a" }),
     }));
+  });
+});
+
+describe("customer activity", () => {
+  it("scopes all three record types to the selected conversation's contact and tenant", async () => {
+    mocks.findConversation.mockResolvedValue({ contactId: "contact-a" });
+    mocks.listOrders.mockResolvedValue([{ id: "order-a" }]);
+    mocks.listAppointments.mockResolvedValue([{ id: "appointment-a" }]);
+    mocks.listDeals.mockResolvedValue([{ id: "deal-a" }]);
+    const response = await fetch(`${base}/owned/customer-activity`, { headers: { "x-test-role": UserRole.BUSINESS_ADMIN } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: { orders: [{ id: "order-a" }], appointments: [{ id: "appointment-a" }], deals: [{ id: "deal-a" }] } });
+    expect(mocks.findConversation).toHaveBeenCalledWith({ where: { id: "owned", tenantId: "tenant-a" }, select: { contactId: true } });
+    for (const list of [mocks.listOrders, mocks.listAppointments, mocks.listDeals]) {
+      expect(list).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-a", contactId: "contact-a" }, take: 3 }));
+    }
+  });
+
+  it("withholds orders from a team lead and denies the endpoint to an agent", async () => {
+    const agent = await fetch(`${base}/owned/customer-activity`);
+    expect(agent.status).toBe(403);
+    expect(mocks.listAppointments).not.toHaveBeenCalled();
+    mocks.findConversation.mockResolvedValue({ contactId: "contact-a" });
+    mocks.listAppointments.mockResolvedValue([]);
+    mocks.listDeals.mockResolvedValue([]);
+    const lead = await fetch(`${base}/owned/customer-activity`, { headers: { "x-test-role": UserRole.TEAM_LEAD } });
+    expect(await lead.json()).toEqual({ success: true, data: { orders: null, appointments: [], deals: [] } });
+    expect(mocks.listOrders).not.toHaveBeenCalled();
+  });
+});
+
+describe("WhatsApp conversation chatbot pause", () => {
+  function updatePause(id: string, paused: boolean, role = UserRole.AGENT) {
+    return fetch(`${base}/${id}/chatbot-pause`, {
+      method: "PATCH", headers: { "content-type": "application/json", "x-test-role": role },
+      body: JSON.stringify({ paused }),
+    });
+  }
+
+  it("lets the assigned agent pause and resume with scoped writes and cancels only pending runs on pause", async () => {
+    const chat = { id: "owned", contactId: "contact-a", isActive: true, wabaNumberId: null, wabaNumber: null };
+    mocks.updateChatbotPause.mockResolvedValueOnce({ ...chat, chatbotPaused: true })
+      .mockResolvedValueOnce({ ...chat, chatbotPaused: false });
+    const paused = await updatePause("owned", true);
+    expect(paused.status).toBe(200);
+    expect((await paused.json()).data).toEqual({ id: "owned", chatbotPaused: true });
+    expect(mocks.updateChatbotPause).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "owned", tenantId: "tenant-a", contact: { tenantId: "tenant-a" }, channel: "WHATSAPP", agentId: "agent-a" },
+      data: { chatbotPaused: true },
+    }));
+    expect(mocks.abortChatbotRuns).toHaveBeenCalledWith({
+      where: {
+        tenantId: "tenant-a", status: { in: ["RUNNING", "WAITING"] },
+        OR: [{ conversationId: "owned" }, { conversationId: null, contactId: "contact-a" }],
+      },
+      data: expect.objectContaining({ status: "ABORTED", resumeAt: null, completedAt: expect.any(Date) }),
+    });
+    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ newValues: { chatbotPaused: true } }));
+    expect(emitToConversation).toHaveBeenCalledWith("tenant-a", "owned", "conversation:updated", { conversationId: "owned", chatbotPaused: true });
+    const resumed = await updatePause("owned", false);
+    expect(resumed.status).toBe(200);
+    expect((await resumed.json()).data).toEqual({ id: "owned", chatbotPaused: false });
+    expect(mocks.abortChatbotRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects other assignments, other tenants and a reassignment during the guarded write", async () => {
+    for (const id of ["other-agent", "unassigned", "other-tenant"]) {
+      expect((await updatePause(id, true)).status).toBe(404);
+    }
+    expect(mocks.updateChatbotPause).not.toHaveBeenCalled();
+    mocks.updateChatbotPause.mockRejectedValueOnce(Object.assign(new Error("Record disappeared"), { code: "P2025" }));
+    expect((await updatePause("owned", true)).status).toBe(404);
+    expect(mocks.abortChatbotRuns).not.toHaveBeenCalled();
+    expect(logAudit).not.toHaveBeenCalled();
+  });
+
+  it("keeps a secondary-number pause limited to runs for that conversation", async () => {
+    mocks.updateChatbotPause.mockResolvedValueOnce({
+      id: "owned", chatbotPaused: true, contactId: "contact-a", isActive: true,
+      wabaNumberId: "secondary", wabaNumber: { tenantId: "tenant-a", isPrimary: false },
+    });
+    expect((await updatePause("owned", true)).status).toBe(200);
+    expect(mocks.abortChatbotRuns).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ OR: [{ conversationId: "owned" }] }),
+    }));
+  });
+});
+
+describe("app-local conversation read state", () => {
+  it("marks only unread inbound messages within the Agent assignment and tenant", async () => {
+    mocks.markRead.mockResolvedValue({ count: 2 });
+    const response = await fetch(`${base}/owned/read`, { method: "POST" });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual({ conversationId: "owned", markedRead: 2 });
+    expect(mocks.markRead).toHaveBeenCalledWith({
+      where: {
+        conversationId: "owned", direction: "INBOUND", readAt: null,
+        conversation: { tenantId: "tenant-a", agentId: "agent-a" },
+      },
+      data: { readAt: expect.any(Date) },
+    });
+    expect(logAudit).toHaveBeenCalledOnce();
+    expect(emitToConversation).toHaveBeenCalledOnce();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps the write from touching a chat reassigned after the access checks", async () => {
+    mocks.markRead.mockImplementationOnce(async ({ where }) => ({
+      count: where.conversation?.agentId === "agent-a" ? 0 : 1,
+    }));
+    const response = await fetch(`${base}/owned/read`, { method: "POST" });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.markedRead).toBe(0);
+    expect(logAudit).not.toHaveBeenCalled();
+    expect(emitToConversation).not.toHaveBeenCalled();
   });
 });
 

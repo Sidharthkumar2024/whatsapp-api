@@ -106,6 +106,12 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - Customers connect their primary number in `/whatsapp-settings` through the platform's Meta Tech Provider Embedded Signup configuration. The API verifies the selected business account and phone, encrypts the token, and subscribes the webhook.
 - Customers register the phone with their Meta two-step PIN and manage the payment method in WhatsApp Manager. The settings page can recheck Meta's messaging eligibility and show payment errors when Meta reports one.
 - Sends using the verified primary number and its stored credentials go directly to Meta. They skip NexaFlow's message wallet and provider failover. Legacy and manually configured connections, platform-sent notifications, and AI usage keep their existing billing rules.
+- With the optional platform fee enabled, a signed Meta delivery or read receipt records an 8-paise assessment once for each eligible approved template. Eligible sends are manual, customer API and standard campaigns using the verified primary number. The fee is separate from the Meta bill. Automatic INR wallet settlement is pending, and the production flag defaults to off.
+
+### Inbox Conversation Controls
+
+- The WhatsApp Inbox uses the saved inbound timestamp for the service-window countdown and offers saved replies as editable drafts. The template picker sends approved static body-only templates through the verified primary number after confirming the exact template on Meta.
+- Assigned agents and workspace managers can pause visual chatbot runs and AI auto-replies per WhatsApp conversation. The pause leaves manual replies and separate workspace automation rules available. Workspace managers can load customer activity scoped to the selected conversation's contact and their role.
 
 ### Scheduled Chatbot Flows
 

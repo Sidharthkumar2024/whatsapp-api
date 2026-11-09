@@ -91,6 +91,7 @@ export const metaProvider: WhatsAppProvider = {
       messaging_product: "whatsapp",
       to: args.to,
       type: "template",
+      ...(args.bizOpaqueCallbackData ? { biz_opaque_callback_data: args.bizOpaqueCallbackData } : {}),
       template: {
         name: args.templateName,
         language: { code: args.languageCode ?? "en_US" },

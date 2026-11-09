@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import {
   prisma,
+  CampaignType,
   ConversationChannel,
   ComplianceEscalationStage,
   TemplateStatus,
@@ -172,6 +173,11 @@ export async function resolveAudience(
 // hammering permanently-invalid numbers.
 const MAX_AUTO_RETRIES = 1;
 const RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
+const DELIVERY_FEE_CAMPAIGN_TYPES = new Set<CampaignType>([
+  CampaignType.BROADCAST,
+  CampaignType.SCHEDULED,
+  CampaignType.A_B_TEST,
+]);
 
 interface CampaignForRecord {
   id: string;
@@ -364,6 +370,9 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
   }
 
   const reviewCampaign = isReviewCampaign(campaign);
+  const deliveryFee = !reviewCampaign && DELIVERY_FEE_CAMPAIGN_TYPES.has(campaign.type)
+    ? { templateId: campaign.template.id, source: "CAMPAIGN" as const }
+    : undefined;
   const audience = parseAudience(campaign.targetContacts);
   if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams)) {
     await prisma.campaign.update({ where: { id: campaign.id }, data: { status: CampaignStatus.FAILED } });
@@ -512,6 +521,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
         templateName: campaign.template.name,
         languageCode: campaign.template.language ?? "en_US",
         bodyParams: audience.bodyParams,
+        deliveryFee,
       });
       acceptedMessageId = metaMessageId;
       await recordSend(campaign.tenantId, throttleOpts);
@@ -591,6 +601,9 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     });
   if (campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
   const reviewCampaign = isReviewCampaign(campaign);
+  const deliveryFee = !reviewCampaign && DELIVERY_FEE_CAMPAIGN_TYPES.has(campaign.type)
+    ? { templateId: campaign.template.id, source: "CAMPAIGN" as const }
+    : undefined;
   const audience = parseAudience(campaign.targetContacts);
   if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams)) {
     return void (await clear());
@@ -678,6 +691,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
         templateName: campaign.template.name,
         languageCode: campaign.template.language ?? "en_US",
         bodyParams: audience.bodyParams,
+        deliveryFee,
       });
       acceptedMessageId = metaMessageId;
       await recordSend(campaign.tenantId, throttleOpts);

@@ -69,6 +69,8 @@ sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.
 
 Confirm the public pricing API and pricing page show Free Forever, Growth at ₹3,999 per year and Pro at ₹6,999 per year. The launch limits are one, three and ten connected WhatsApp numbers respectively. Signup creates a Free workspace and can carry the paid selection through email verification. Paid changes go through Super Admin review and activation. Eligible WhatsApp messaging charges go directly to Meta.
 
+Keep `WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED=false` on the VPS until the Meta callback and INR settlement are accepted. The option records an 8-paise platform fee assessment once per eligible delivered template on a verified primary number. Billing displays assessed and settled totals separately. Recording a delivery does not debit the wallet. Leave the same setting on both the API and worker so campaign sends and webhook processing agree.
+
 ## Upgrades and recovery
 
 Stage the next reviewed release and run its deploy command with the same environment file and Compose project name. The release runner uses [the production migration history](../MIGRATIONS.md). An existing database without that baseline needs a reviewed adoption step. Keep the previous release and preserve PostgreSQL, Redis and Caddy volumes.

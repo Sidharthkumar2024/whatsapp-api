@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
     inbound: vi.fn(),
     eligible: vi.fn(),
     scheduledChat: vi.fn(),
+    pausedChat: vi.fn(),
   };
 });
 
@@ -94,7 +95,9 @@ vi.mock("@nexaflow/db", () => ({
       update: vi.fn(),
     },
     message: { findFirst: mocks.inbound },
-    conversation: { update: vi.fn(), findFirst: mocks.scheduledChat },
+    conversation: { update: vi.fn(), findFirst: (args: { where: { chatbotPaused?: boolean } }) => (
+      args.where.chatbotPaused ? mocks.pausedChat(args) : mocks.scheduledChat(args)
+    ) },
     $queryRaw: vi.fn(() => Promise.resolve([1])),
   },
 }));
@@ -143,7 +146,7 @@ vi.mock("../../lib/ssrfGuard", () => ({
 }));
 vi.mock("./aiNodes", () => ({ aiFlowNodeHandlers: {} }));
 
-import { executeFlowRun } from "./engine";
+import { executeFlowRun, startFlowRun } from "./engine";
 import { simulateFlow } from "./simulator";
 
 function seedFlow(nodes: unknown[]): string {
@@ -181,6 +184,7 @@ beforeEach(() => {
   mocks.inbound.mockReset().mockResolvedValue(null);
   mocks.eligible.mockReset().mockResolvedValue({ id: "contact-1" });
   mocks.scheduledChat.mockReset().mockResolvedValue({ contactId: "contact-1" });
+  mocks.pausedChat.mockReset().mockResolvedValue(null);
   vi.stubGlobal("fetch", mocks.fetch);
 });
 
@@ -250,6 +254,49 @@ describe("executeFlowRun — one-time scheduled starts", () => {
     await executeFlowRun(optedOut.id, true);
     expect(optedOut.status).toBe("ABORTED");
     expect(optedOut.trail).toBe("[]");
+  });
+});
+
+describe("executeFlowRun — inbox chatbot pause", () => {
+  const outboundNode = { id: "send", type: "WEBHOOK", config: { url: "https://example.test/side-effect" } };
+
+  it("aborts a previously claimed run for the paused conversation before any outbound node", async () => {
+    const flowId = seedFlow([outboundNode]);
+    const run = seedRun(flowId, { conversationId: "conv-1", contactId: "contact-1", resumeAt: new Date(0) });
+    mocks.pausedChat.mockResolvedValue({ id: "conv-1" });
+    await executeFlowRun(run.id, true);
+    expect(run.status).toBe("ABORTED");
+    expect(run.error).toMatch(/chatbot paused/i);
+    expect(run.resumeAt).toBeNull();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("checks the actual primary conversation for a new contact-only visual flow", async () => {
+    const flowId = seedFlow([outboundNode]);
+    mocks.pausedChat.mockResolvedValue({ id: "paused-primary" });
+    await expect(startFlowRun({ tenantId: "t1", flowId, contactId: "contact-1" })).rejects.toMatchObject({ statusCode: 409 });
+    expect(mocks.pausedChat).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+      tenantId: "t1", contactId: "contact-1", isActive: true, channel: "WHATSAPP", chatbotPaused: true,
+      OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId: "t1", isPrimary: true } }],
+    }) }));
+    expect(mocks.runs.size).toBe(0);
+  });
+
+  it.each([null, "next"])("never revives a cancelled run after an in-flight node finishes (next: %s)", async (next) => {
+    const flowId = seedFlow([
+      { ...outboundNode, next },
+      { ...outboundNode, id: "next", config: { url: "https://example.test/second-effect" } },
+    ]);
+    const run = seedRun(flowId, { conversationId: "conv-1", contactId: "contact-1" });
+    mocks.fetch.mockImplementation(async () => {
+      // The Inbox transaction aborts the run, even if the conversation was
+      // already resumed by the time this external request finishes.
+      run.status = "ABORTED";
+      return Response.json({ ok: true });
+    });
+    await executeFlowRun(run.id);
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(run.status).toBe("ABORTED");
   });
 });
 

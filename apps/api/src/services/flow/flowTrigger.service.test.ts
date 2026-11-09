@@ -4,6 +4,7 @@ import { tagsAdded } from "./flowTrigger.service";
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
   findHours: vi.fn(),
+  pausedChat: vi.fn(),
   startFlowRun: vi.fn(),
   findFlowForInbound: vi.fn(),
   maybeRunDefaultAgentReply: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock("@nexaflow/db", () => ({
   prisma: {
     chatbotFlow: { findMany: mocks.findMany },
     businessHours: { findUnique: mocks.findHours },
+    conversation: { findFirst: mocks.pausedChat },
   },
 }));
 
@@ -27,6 +29,8 @@ vi.mock("./engine", () => ({
 vi.mock("../aiAgentInbound.service", () => ({
   maybeRunDefaultAgentReply: mocks.maybeRunDefaultAgentReply,
 }));
+
+beforeEach(() => mocks.pausedChat.mockReset().mockResolvedValue(null));
 
 describe("tagsAdded", () => {
   it("returns only newly added tags", () => {
@@ -121,6 +125,18 @@ describe("dispatchInboundMessageFlows", () => {
       fired: false,
       reason: "skipped_autoreply_off",
     });
+  });
+
+  it("skips keyword, event and default AI routing for a paused WhatsApp conversation", async () => {
+    mocks.pausedChat.mockResolvedValue({ id: "conv-1" });
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    await dispatchInboundMessageFlows({ tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "hello" });
+    expect(mocks.pausedChat).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+      id: "conv-1", tenantId: "t1", channel: "WHATSAPP", chatbotPaused: true,
+    }) }));
+    expect(mocks.findFlowForInbound).not.toHaveBeenCalled();
+    expect(mocks.startFlowRun).not.toHaveBeenCalled();
+    expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();
   });
 
   it("uses keyword flow when matched (skips event triggers AND ai fallback)", async () => {

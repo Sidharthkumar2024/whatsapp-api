@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   tenantFindUnique: vi.fn(),
   contactFindUnique: vi.fn(),
+  pausedChat: vi.fn(),
   messageFindMany: vi.fn(),
   messageCreate: vi.fn(),
   runAgent: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@nexaflow/db", () => ({
   prisma: {
     tenant: { findUnique: mocks.tenantFindUnique },
     contact: { findUnique: mocks.contactFindUnique },
+    conversation: { findFirst: mocks.pausedChat },
     message: {
       findMany: mocks.messageFindMany,
       create: mocks.messageCreate,
@@ -78,6 +80,7 @@ beforeEach(() => {
   mocks.tenantFindUnique.mockResolvedValue(tenantOk);
   mocks.getDefaultAgent.mockResolvedValue(agentOk);
   mocks.contactFindUnique.mockResolvedValue(contactOk);
+  mocks.pausedChat.mockResolvedValue(null);
   mocks.messageFindMany.mockResolvedValue([
     { direction: "INBOUND", content: "what hours" },
   ]);
@@ -101,6 +104,20 @@ beforeEach(() => {
 });
 
 describe("maybeRunDefaultAgentReply — gates", () => {
+  it("skips automatic AI before generation or provider send if the conversation is paused", async () => {
+    mocks.pausedChat.mockResolvedValue({ id: baseInput.conversationId });
+    await expect(maybeRunDefaultAgentReply(baseInput)).resolves.toEqual({ fired: false, reason: "skipped_chatbot_paused" });
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+  });
+
+  it("rechecks pause after the model returns and before releasing a reply", async () => {
+    mocks.pausedChat.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: baseInput.conversationId });
+    await expect(maybeRunDefaultAgentReply(baseInput)).resolves.toEqual({ fired: false, reason: "skipped_chatbot_paused" });
+    expect(mocks.runAgent).toHaveBeenCalledOnce();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+    expect(mocks.dispatchAgentTool).not.toHaveBeenCalled();
+  });
   it("skips when tenant.aiAgentAutoReply is false", async () => {
     mocks.tenantFindUnique.mockResolvedValue({
       ...tenantOk,

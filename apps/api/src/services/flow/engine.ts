@@ -1,8 +1,9 @@
 import { Worker } from "bullmq";
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { nodeRegistry } from "./nodes";
 import { eligibleScheduledConversation, isInitialScheduledRun, isSchedulableFlow } from "./flowSchedule.service";
+import { CHATBOT_PAUSED_REASON, isConversationChatbotPaused } from "../chatbotPause.service";
 import {
   FlowDefinition,
   FlowExecutionContext,
@@ -60,6 +61,16 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   if (run.status === "COMPLETED" || run.status === "FAILED" || run.status === "ABORTED") {
     return;
   }
+  const scope = { id: run.id, tenantId: run.tenantId, status: run.status };
+  // The Inbox can cancel a run while a node is awaiting a dependency. Never
+  // let its old executor overwrite that terminal state or hand off afterward.
+  const persist = (data: Prisma.FlowRunUpdateManyMutationInput) => prisma.flowRun.updateMany({ where: scope, data });
+  const stopIfPaused = async () => {
+    if (!(await isConversationChatbotPaused(run))) return false;
+    await persist({ status: "ABORTED", resumeAt: null, completedAt: new Date(), error: CHATBOT_PAUSED_REASON });
+    return true;
+  };
+  if (await stopIfPaused()) return;
 
   const flow = await prisma.chatbotFlow.findUnique({ where: { id: run.flowId, tenantId: run.tenantId } });
   if (isInitialScheduledRun(run)) {
@@ -68,18 +79,15 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     const stillEligible = isSchedulableFlow(flow) &&
       run.conversationId && run.contactId && await eligibleScheduledConversation(run.tenantId, run.conversationId, run.contactId);
     if (!stillEligible) {
-      await prisma.flowRun.update({ where: { id: run.id, tenantId: run.tenantId }, data: {
+      await persist({
         status: "ABORTED", resumeAt: null, completedAt: new Date(),
         error: "The flow or WhatsApp conversation is no longer eligible.",
-      } });
+      });
       return;
     }
   }
   if (!flow) {
-    await prisma.flowRun.update({
-      where: { id: run.id },
-      data: { status: "FAILED", error: "flow not found", completedAt: new Date() },
-    });
+    await persist({ status: "FAILED", error: "flow not found", completedAt: new Date() });
     return;
   }
 
@@ -134,15 +142,22 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     };
     trail.push({ nodeId: previousStep.nodeId, type: "WAIT_FOR_REPLY", at: new Date().toISOString(), result: { outcome: vars.waitOutcome } });
     if (!currentNodeId) {
-      await prisma.flowRun.update({ where: { id: run.id }, data: {
+      await persist({
         status: "COMPLETED", currentNodeId: null, resumeAt: null,
         context: JSON.stringify(vars), trail: JSON.stringify(trail), completedAt: new Date(),
-      } });
+      });
       return;
     }
   }
   let steps = 0;
   while (currentNodeId && steps < MAX_NODES_PER_RUN) {
+    if (run.conversationId || run.contactId) {
+      if (await stopIfPaused()) return;
+      const current = await prisma.flowRun.findUnique({
+        where: { id: run.id, tenantId: run.tenantId }, select: { status: true },
+      });
+      if (current?.status !== scope.status) return;
+    }
     steps += 1;
     const node = nodeById.get(currentNodeId);
     if (!node) {
@@ -152,15 +167,12 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
         at: new Date().toISOString(),
         error: "node id not found",
       });
-      await prisma.flowRun.update({
-        where: { id: run.id },
-        data: {
-          status: "FAILED",
-          error: `Missing node ${currentNodeId}`,
-          trail: JSON.stringify(trail),
-          context: JSON.stringify(vars),
-          completedAt: new Date(),
-        },
+      await persist({
+        status: "FAILED",
+        error: `Missing node ${currentNodeId}`,
+        trail: JSON.stringify(trail),
+        context: JSON.stringify(vars),
+        completedAt: new Date(),
       });
       return;
     }
@@ -173,15 +185,12 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
         at: new Date().toISOString(),
         error: "no handler registered",
       });
-      await prisma.flowRun.update({
-        where: { id: run.id },
-        data: {
-          status: "FAILED",
-          error: `No handler for node type ${node.type}`,
-          trail: JSON.stringify(trail),
-          context: JSON.stringify(vars),
-          completedAt: new Date(),
-        },
+      await persist({
+        status: "FAILED",
+        error: `No handler for node type ${node.type}`,
+        trail: JSON.stringify(trail),
+        context: JSON.stringify(vars),
+        completedAt: new Date(),
       });
       return;
     }
@@ -208,40 +217,31 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
       });
 
       if (result.waitForReply) {
-        await prisma.flowRun.update({
-          where: { id: run.id },
-          data: {
-            status: "WAITING",
-            currentNodeId: node.id,
-            resumeAt: result.waitUntil ?? null,
-            context: JSON.stringify({ ...vars, waitingForReply: true }),
-            trail: JSON.stringify(trail),
-          },
+        await persist({
+          status: "WAITING",
+          currentNodeId: node.id,
+          resumeAt: result.waitUntil ?? null,
+          context: JSON.stringify({ ...vars, waitingForReply: true }),
+          trail: JSON.stringify(trail),
         });
         return;
       }
       if (result.waitUntil) {
-        await prisma.flowRun.update({
-          where: { id: run.id },
-          data: {
-            status: "WAITING",
-            currentNodeId: result.nextNodeId,
-            resumeAt: result.waitUntil,
-            context: JSON.stringify(vars),
-            trail: JSON.stringify(trail),
-          },
+        await persist({
+          status: "WAITING",
+          currentNodeId: result.nextNodeId,
+          resumeAt: result.waitUntil,
+          context: JSON.stringify(vars),
+          trail: JSON.stringify(trail),
         });
         return;
       }
       if (result.status === "FAILED" || result.status === "ABORTED") {
-        await prisma.flowRun.update({
-          where: { id: run.id },
-          data: {
-            status: result.status,
-            context: JSON.stringify(vars),
-            trail: JSON.stringify(trail),
-            completedAt: new Date(),
-          },
+        await persist({
+          status: result.status,
+          context: JSON.stringify(vars),
+          trail: JSON.stringify(trail),
+          completedAt: new Date(),
         });
         return;
       }
@@ -249,16 +249,14 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
         // LINK_BOT: complete this run, then hand off to the target flow for the
         // same contact. A depth guard in `vars.__linkDepth` prevents bot A↔B
         // handoff cycles from recursing forever.
-        await prisma.flowRun.update({
-          where: { id: run.id },
-          data: {
-            status: "COMPLETED",
-            currentNodeId: null,
-            context: JSON.stringify(vars),
-            trail: JSON.stringify(trail),
-            completedAt: new Date(),
-          },
+        const finished = await persist({
+          status: "COMPLETED",
+          currentNodeId: null,
+          context: JSON.stringify(vars),
+          trail: JSON.stringify(trail),
+          completedAt: new Date(),
         });
+        if (finished.count === 0) return;
         const linkDepth =
           typeof vars.__linkDepth === "number" ? (vars.__linkDepth as number) : 0;
         if (linkDepth < 5) {
@@ -278,15 +276,12 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
         return;
       }
       if (result.status === "COMPLETED" || result.nextNodeId === null) {
-        await prisma.flowRun.update({
-          where: { id: run.id },
-          data: {
-            status: "COMPLETED",
-            currentNodeId: null,
-            context: JSON.stringify(vars),
-            trail: JSON.stringify(trail),
-            completedAt: new Date(),
-          },
+        await persist({
+          status: "COMPLETED",
+          currentNodeId: null,
+          context: JSON.stringify(vars),
+          trail: JSON.stringify(trail),
+          completedAt: new Date(),
         });
         return;
       }
@@ -299,30 +294,24 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
         at: new Date().toISOString(),
         error: msg,
       });
-      await prisma.flowRun.update({
-        where: { id: run.id },
-        data: {
-          status: "FAILED",
-          error: msg,
-          context: JSON.stringify(vars),
-          trail: JSON.stringify(trail),
-          completedAt: new Date(),
-        },
+      await persist({
+        status: "FAILED",
+        error: msg,
+        context: JSON.stringify(vars),
+        trail: JSON.stringify(trail),
+        completedAt: new Date(),
       });
       return;
     }
   }
 
   if (steps >= MAX_NODES_PER_RUN) {
-    await prisma.flowRun.update({
-      where: { id: run.id },
-      data: {
-        status: "FAILED",
-        error: `Exceeded ${MAX_NODES_PER_RUN}-node guard (possible loop)`,
-        trail: JSON.stringify(trail),
-        context: JSON.stringify(vars),
-        completedAt: new Date(),
-      },
+    await persist({
+      status: "FAILED",
+      error: `Exceeded ${MAX_NODES_PER_RUN}-node guard (possible loop)`,
+      trail: JSON.stringify(trail),
+      context: JSON.stringify(vars),
+      completedAt: new Date(),
     });
   }
 }
@@ -344,6 +333,9 @@ export async function startFlowRun(args: {
   });
   if (!flow) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
+  }
+  if (await isConversationChatbotPaused(args)) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, CHATBOT_PAUSED_REASON);
   }
 
   const vars = {

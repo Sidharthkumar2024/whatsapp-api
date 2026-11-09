@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { TEMPLATE_STARTERS } from "../templateStarters";
 
 type Category = "MARKETING" | "UTILITY" | "AUTHENTICATION";
 type HeaderType = "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
@@ -219,13 +220,19 @@ export default function CreateTemplatePage() {
   const nextBtnId = useRef(1);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("starter") !== "diwali") return;
-    setCategory("MARKETING");
+    const starterId = new URLSearchParams(window.location.search).get("starter");
+    const starter = TEMPLATE_STARTERS.find(({ id }) => id === starterId);
+    if (!starter) return;
+    setCategory(starter.category);
     setTemplateType("CUSTOM");
-    setName("diwali_festive_offer");
-    setBodyText("Hi {{1}}, wishing you a joyful Diwali! 🪔\n\nOur festive offer is {{2}}.\nOffer details and terms are {{3}}.\n\nReply to learn more.");
-    setFooterText("Reply STOP to unsubscribe.");
-    setSamples({ 1: "Asha", 2: "Festive collection offer", 3: "On selected items. Ask us for availability and full terms." });
+    setName(starter.name);
+    setLanguage(starter.language);
+    setBodyText(starter.body);
+    setFooterText(starter.footer ?? "");
+    setSamples({ ...starter.samples });
+    const replies = starter.quickReplies ?? [];
+    setButtons(replies.map((text, index) => ({ id: index + 1, type: "QUICK_REPLY", text })));
+    nextBtnId.current = replies.length + 1;
     setStep(2);
   }, []);
 
