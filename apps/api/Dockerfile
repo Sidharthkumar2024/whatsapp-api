@@ -7,14 +7,14 @@
 # -----------------------------------------------------------------------------
 # deps — install workspace dependencies once, cache aggressively
 # -----------------------------------------------------------------------------
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 
 # OpenSSL is required by Prisma's query engine on Alpine.
-RUN apk add --no-cache libc6-compat openssl
+RUN apk add --no-cache gcompat openssl
 
 # Copy only manifests so npm ci can cache when source files change.
-COPY package.json package-lock.json* turbo.json ./
+COPY package.json package-lock.json turbo.json ./
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY apps/mobile/package.json ./apps/mobile/
@@ -41,7 +41,6 @@ FROM deps AS build
 WORKDIR /app
 
 # Source for everything the API needs at build time.
-COPY tsconfig*.json ./
 COPY packages ./packages
 COPY apps/api ./apps/api
 
@@ -69,11 +68,11 @@ RUN rm -rf /app/node_modules /app/apps/*/node_modules /app/packages/*/node_modul
 # -----------------------------------------------------------------------------
 # runtime — slim image with prod deps + compiled dist
 # -----------------------------------------------------------------------------
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
 
 # DejaVu provides deterministic glyphs for server-rendered branded post text.
-RUN apk add --no-cache libc6-compat openssl font-dejavu
+RUN apk add --no-cache gcompat openssl font-dejavu
 
 ENV NODE_ENV=production
 ENV PORT=3001
@@ -102,12 +101,10 @@ USER nexaflow
 
 EXPOSE 3001
 
-# Basic healthcheck against the public health endpoint. Start period covers the
-# first boot's `prisma migrate deploy` (a no-op once the DB is up to date).
+# Verify this API can reach PostgreSQL and Redis before it receives traffic.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-  CMD wget --quiet --spider http://localhost:3001/api/v1/health || exit 1
+  CMD wget --quiet -O /dev/null http://127.0.0.1:3001/ready || exit 1
 
-# Apply pending migrations, then start the app. `tsx` is used because the TS
-# compiler currently emits ESM imports without `.js` extensions; it resolves
-# the workspace source correctly until the API moves to NodeNext resolution.
+# The entrypoint chooses whether the schema is prepared externally. tsx
+# resolves the workspace imports while running the API source.
 CMD ["sh", "apps/api/docker-entrypoint.sh"]

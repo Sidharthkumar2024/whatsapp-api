@@ -46,9 +46,8 @@ import sites/{$CADDY_SPLIT_SITES:legacy-www.caddy}
 
 	# Caddy supplies forwarded headers and handles WebSocket upgrades.
 	reverse_proxy {$API_UPSTREAM} {
-		# Health-check the API upstream every 10s. Caddy returns 502
-		# automatically if /live stops responding.
-		health_uri /live
+		# Require the API to reach both PostgreSQL and Redis.
+		health_uri /ready
 		health_interval 10s
 		health_timeout 3s
 	}

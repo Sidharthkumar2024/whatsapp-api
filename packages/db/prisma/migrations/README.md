@@ -1,7 +1,9 @@
-# Migrations — read before running `prisma migrate`
+# Historical migrations
 
-**This project applies its schema with `prisma db push`, not `prisma migrate deploy`.**
-`schema.prisma` is the source of truth.
+This folder records the older `db push` workflow. For a fresh VPS or an
+existing VPS already using the production baseline, follow
+[the current migration guide](../../../../MIGRATIONS.md). That workflow uses
+the separate `production-migrations` history with `prisma migrate deploy`.
 
 ## Why `migrate deploy` does NOT work here
 
@@ -21,10 +23,10 @@ a `db push`-created schema — not a self-contained, replayable history. Running
 `migrate deploy` (or the `migrate:prod` script, or the API container's
 entrypoint) is a best-effort no-op-or-warn, never a clean apply.
 
-## How to apply the schema
+## How the historical development workflow applied the schema
 
 ```bash
-# local + production: diff schema.prisma against the DB and apply the delta
+# Disposable development databases only
 pnpm --filter @nexaflow/db exec prisma db push --schema prisma/schema.prisma
 ```
 
@@ -32,7 +34,7 @@ pnpm --filter @nexaflow/db exec prisma db push --schema prisma/schema.prisma
 case) and **refuses destructive changes unless you pass `--accept-data-loss`**,
 so it is safe to run repeatedly.
 
-## To switch to a real `migrate deploy` flow later
+## How the original baseline proposal worked
 
 1. Squash to a single baseline that creates everything from empty:
    ```bash

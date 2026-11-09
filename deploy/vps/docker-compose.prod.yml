@@ -1,6 +1,6 @@
 # NexaFlow — Hostinger VPS production stack (single host, all-in-one).
 #
-# Runs API + 8 BullMQ workers + Next.js web + Postgres + Redis + Caddy
+# Runs the API, BullMQ worker process, Next.js web, PostgreSQL, Redis and Caddy
 # reverse proxy with auto-SSL — everything on one VPS, no Vercel.
 #
 # Layout:
@@ -14,15 +14,23 @@
 #          time, not runtime — pre-built GHCR images would point at the
 #          wrong host).
 #
-# Bring up: docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+# Apply and verify the database schema before starting the API or worker.
+# See docs/DEPLOY_VPS.md for the supported startup sequence.
 # Logs:    docker compose -f docker-compose.prod.yml logs -f api worker
-# Update:  docker compose -f docker-compose.prod.yml pull && \
-#          docker compose -f docker-compose.prod.yml up -d
-# Migrate: docker compose -f docker-compose.prod.yml run --rm api \
-#          node node_modules/prisma/build/index.js migrate deploy \
-#          --schema packages/db/prisma/schema.prisma
 
 name: nexaflow
+
+x-production-email: &production-email
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+  EMAIL_STRICT_DELIVERY: ${EMAIL_STRICT_DELIVERY:-true}
+  EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-NexaFlow AI}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-${SMTP_USER:-}}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
 
 services:
   caddy:
@@ -59,11 +67,13 @@ services:
     image: nexaflow-api:local
     restart: unless-stopped
     environment:
+      <<: *production-email
       # Boot mode
       NODE_ENV: production
       APP_MODE: api
+      NEXAFLOW_SCHEMA_MODE: external
       PORT: "3001"
-      # Behind Caddy + Cloudflare/etc — trust the first proxy hop.
+      # Directly behind Caddy on the Compose network.
       TRUST_PROXY: ${TRUST_PROXY:-1}
       # CORS — must match the web origin. Set by bootstrap.sh to
       # https://${DOMAIN_WEB} (or set WEB_URL manually to override).
@@ -91,6 +101,7 @@ services:
       # Meta — required for WhatsApp; can be placeholders during initial bring-up
       META_APP_ID: ${META_APP_ID:-placeholder}
       META_APP_SECRET: ${META_APP_SECRET:-placeholder}
+      META_CONFIG_ID: ${META_CONFIG_ID:-}
       WHATSAPP_WEBHOOK_TOKEN: ${WHATSAPP_WEBHOOK_TOKEN:-placeholder}
       META_PHONE_NUMBER_ID: ${META_PHONE_NUMBER_ID:-placeholder}
       META_BUSINESS_ACCOUNT_ID: ${META_BUSINESS_ACCOUNT_ID:-placeholder}
@@ -113,7 +124,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3001/live"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3001/ready"]
       interval: 15s
       timeout: 3s
       retries: 10
@@ -136,11 +147,12 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
+      HOSTNAME: "0.0.0.0"
       # The runtime env is harmless overrides; the BAKED-IN value from
       # the build arg is what the browser actually uses.
       NEXT_PUBLIC_API_URL: https://${DOMAIN_API}
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/"]
       interval: 15s
       timeout: 3s
       retries: 10
@@ -155,11 +167,13 @@ services:
     healthcheck:
       disable: true
     environment:
-      # Same env as api except APP_MODE flips to worker. The 8 BullMQ
-      # workers (campaign, appointment, flow, SLA, webhook retry, lead
-      # follow-up, WABA token expiry, KB embedding) all run here.
+      <<: *production-email
+      # All BullMQ queues are consumed by this process.
       NODE_ENV: production
       APP_MODE: worker
+      NEXAFLOW_SCHEMA_MODE: external
+      WEB_URL: ${WEB_URL:-https://${DOMAIN_WEB}}
+      API_URL: https://${DOMAIN_API}
       DATABASE_URL: postgresql://nexaflow:${POSTGRES_PASSWORD}@postgres:5432/nexaflow
       REDIS_URL: redis://redis:6379
       AWS_REGION: ${AWS_REGION:-ap-south-1}
@@ -175,6 +189,7 @@ services:
       TENANT_TOKEN_ENCRYPTION_KEY: ${TENANT_TOKEN_ENCRYPTION_KEY}
       META_APP_ID: ${META_APP_ID:-placeholder}
       META_APP_SECRET: ${META_APP_SECRET:-placeholder}
+      META_CONFIG_ID: ${META_CONFIG_ID:-}
       WHATSAPP_WEBHOOK_TOKEN: ${WHATSAPP_WEBHOOK_TOKEN:-placeholder}
       META_PHONE_NUMBER_ID: ${META_PHONE_NUMBER_ID:-placeholder}
       META_BUSINESS_ACCOUNT_ID: ${META_BUSINESS_ACCOUNT_ID:-placeholder}
@@ -196,9 +211,6 @@ services:
       POSTGRES_DB: nexaflow
       POSTGRES_USER: nexaflow
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      # 50% of RAM for shared_buffers is the Postgres default-ish; for
-      # an 8GB VPS that's ~256MB which is fine for low/medium traffic.
-      # Tune via PGTUNE-style config if you outgrow it.
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
