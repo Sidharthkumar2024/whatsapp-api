@@ -29,7 +29,7 @@ COPY packages/db/prisma ./packages/db/prisma
 RUN npm config set fetch-retries 5 \
   && npm config set fetch-retry-mintimeout 20000 \
   && npm config set fetch-retry-maxtimeout 120000 \
-  && npm ci --no-audit --no-fund
+  && npm ci --legacy-peer-deps --no-audit --no-fund
 
 # -----------------------------------------------------------------------------
 # build — build shared types, then next build (produces .next/standalone)

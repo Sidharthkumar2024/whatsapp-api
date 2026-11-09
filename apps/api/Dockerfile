@@ -32,7 +32,7 @@ COPY packages/db/prisma ./packages/db/prisma
 RUN npm config set fetch-retries 5 \
   && npm config set fetch-retry-mintimeout 20000 \
   && npm config set fetch-retry-maxtimeout 120000 \
-  && npm ci --no-audit --no-fund
+  && npm ci --legacy-peer-deps --no-audit --no-fund
 
 # -----------------------------------------------------------------------------
 # build — generate Prisma client + compile shared/db/api to dist
@@ -59,7 +59,7 @@ WORKDIR /app
 # the API runtime image. Prisma remains a production dependency because the
 # entrypoint performs the documented schema safety check before boot.
 RUN rm -rf /app/node_modules /app/apps/*/node_modules /app/packages/*/node_modules \
-  && npm ci --omit=dev --no-audit --no-fund \
+  && npm ci --legacy-peer-deps --omit=dev --no-audit --no-fund \
     --workspace=@nexaflow/api \
     --workspace=@nexaflow/db \
     --workspace=@nexaflow/shared \
