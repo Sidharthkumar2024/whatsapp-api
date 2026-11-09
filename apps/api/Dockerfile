@@ -47,7 +47,7 @@ COPY apps/api ./apps/api
 RUN npx prisma generate --schema packages/db/prisma/schema.prisma
 RUN cd packages/shared && npx tsc
 RUN cd packages/db && npx tsc
-RUN cd apps/api && npx tsc
+RUN cd apps/api && NODE_OPTIONS=--max-old-space-size=3072 npx tsc
 
 # -----------------------------------------------------------------------------
 # prod-deps — API-only production dependency tree
