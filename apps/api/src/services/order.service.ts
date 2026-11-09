@@ -1,4 +1,4 @@
-import { prisma } from "@nexaflow/db";
+import { Prisma, prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { computeOrderTotals } from "./orderTotalsCore";
 import { canTransition } from "./orderStatusCore";
@@ -66,8 +66,7 @@ async function findScoped(tenantId: string, id: string) {
   return row;
 }
 
-export async function getOrder(tenantId: string, id: string): Promise<OrderDetail> {
-  const o = await findScoped(tenantId, id);
+function toOrderDetail(o: Prisma.OrderGetPayload<{ include: { items: true } }>): OrderDetail {
   return {
     id: o.id,
     contactId: o.contactId,
@@ -89,6 +88,10 @@ export async function getOrder(tenantId: string, id: string): Promise<OrderDetai
   };
 }
 
+export async function getOrder(tenantId: string, id: string): Promise<OrderDetail> {
+  return toOrderDetail(await findScoped(tenantId, id));
+}
+
 export interface OrderItemInput {
   productId?: string | null;
   title: string;
@@ -107,6 +110,28 @@ export async function createOrder(tenantId: string, input: CreateOrderInput): Pr
   if (!input.items || input.items.length === 0) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "An order needs at least one item.");
   }
+  if (input.contactId != null) {
+    const contact = await prisma.contact.findFirst({
+      where: { id: input.contactId, tenantId },
+      select: { id: true },
+    });
+    if (!contact) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Order contact was not found in this workspace.");
+    }
+  }
+
+  const productIds = new Set(
+    input.items.map((item) => item.productId).filter((id): id is string => id != null),
+  );
+  if (productIds.size > 0) {
+    const productCount = await prisma.catalogProduct.count({
+      where: { tenantId, id: { in: [...productIds] } },
+    });
+    if (productCount !== productIds.size) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "An order product was not found in this workspace.");
+    }
+  }
+
   const totals = computeOrderTotals(
     input.items.map((i) => ({ unitPrice: i.unitPrice, quantity: i.quantity })),
   );
@@ -118,7 +143,7 @@ export async function createOrder(tenantId: string, input: CreateOrderInput): Pr
       note: input.note?.trim() || null,
       subtotal: totals.subtotal,
       total: totals.total,
-      status: "PLACED" as never,
+      status: "PLACED",
       items: {
         create: input.items.map((i) => ({
           productId: i.productId ?? null,
@@ -128,8 +153,9 @@ export async function createOrder(tenantId: string, input: CreateOrderInput): Pr
         })),
       },
     },
+    include: { items: true },
   });
-  return getOrder(tenantId, order.id);
+  return toOrderDetail(order);
 }
 
 export async function setOrderStatus(
@@ -146,11 +172,25 @@ export async function setOrderStatus(
       `Cannot change order from ${current.status} to ${status}.`,
     );
   }
-  await prisma.order.update({
-    where: { id },
-    data: { status: status as never, ...(paymentRef !== undefined ? { paymentRef } : {}) },
-  });
-  return getOrder(tenantId, id);
+  try {
+    const updated = await prisma.order.update({
+      where: {
+        id,
+        tenantId,
+        status: current.status,
+        paymentRef: current.paymentRef,
+        updatedAt: current.updatedAt,
+      },
+      data: { status, ...(paymentRef !== undefined ? { paymentRef } : {}) },
+      include: { items: true },
+    });
+    return toOrderDetail(updated);
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "The order changed while saving. Reload it and try again.");
+    }
+    throw error;
+  }
 }
 
 export async function deleteOrder(tenantId: string, id: string): Promise<void> {

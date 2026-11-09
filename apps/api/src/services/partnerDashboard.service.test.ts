@@ -1,9 +1,66 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  getPartnerDashboardUsage,
   monthlyPriceInPaisa,
   normalizePartnerMarginBps,
   summarizePartnerBilling,
 } from "./partnerDashboard.service";
+
+const usageQueries = vi.hoisted(() => ({ messageCount: vi.fn(), aiUsageAggregate: vi.fn() }));
+
+vi.mock("@nexaflow/db", () => ({
+  prisma: {
+    message: { count: usageQueries.messageCount },
+    aiUsage: { aggregate: usageQueries.aiUsageAggregate },
+  },
+}));
+
+describe("partner dashboard usage", () => {
+  const now = new Date(2026, 10, 9, 12);
+  const customerIds = ["child-a", "child-b"];
+  const customerScope = { tenantId: { in: customerIds } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    usageQueries.messageCount.mockResolvedValue(23);
+    usageQueries.aiUsageAggregate.mockResolvedValue({ _sum: { costInCents: 147 } });
+  });
+
+  it.each([
+    ["7d", 7],
+    ["30d", 30],
+  ] as const)("filters %s counts and cost by the same client scope and date range", async (period, days) => {
+    const createdAt = { gte: new Date(now.getTime() - days * 86_400_000), lte: now };
+
+    await expect(getPartnerDashboardUsage(customerIds, period, now)).resolves.toEqual({
+      messages: 23,
+      aiCostInCents: 147,
+    });
+    expect(usageQueries.messageCount).toHaveBeenCalledWith({ where: { createdAt, conversation: customerScope } });
+    expect(usageQueries.aiUsageAggregate).toHaveBeenCalledWith({ where: { ...customerScope, createdAt }, _sum: { costInCents: true } });
+  });
+
+  it("keeps the default calendar-month boundary and removes only the date filter for all time", async () => {
+    await getPartnerDashboardUsage(customerIds, undefined, now);
+    expect(usageQueries.messageCount).toHaveBeenLastCalledWith({
+      where: { createdAt: { gte: new Date(2026, 10, 1) }, conversation: customerScope },
+    });
+
+    await getPartnerDashboardUsage(customerIds, "all", now);
+    expect(usageQueries.messageCount).toHaveBeenLastCalledWith({
+      where: { createdAt: undefined, conversation: customerScope },
+    });
+    expect(usageQueries.aiUsageAggregate).toHaveBeenLastCalledWith({
+      where: { ...customerScope, createdAt: undefined }, _sum: { costInCents: true },
+    });
+  });
+
+  it("returns zeros for an empty portfolio without querying outside it", async () => {
+    await expect(getPartnerDashboardUsage([], "all", now)).resolves.toEqual({ messages: 0, aiCostInCents: 0 });
+    expect(usageQueries.messageCount).not.toHaveBeenCalled();
+    expect(usageQueries.aiUsageAggregate).not.toHaveBeenCalled();
+  });
+});
 
 describe("partnerDashboard.service", () => {
   it("normalizes annual pricing into monthly recurring revenue", () => {

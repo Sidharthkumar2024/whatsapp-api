@@ -41,6 +41,7 @@ import {
   ProductAccessSource,
   ProviderOwnership,
   SubscriptionStatus,
+  WalletType,
 } from "@nexaflow/db";
 import {
   assertValidPartnerModelConfig,
@@ -65,6 +66,8 @@ import {
 } from "../services/domainHealth.service";
 import {
   DEFAULT_PARTNER_MARGIN_BPS,
+  getPartnerDashboardUsage,
+  PARTNER_USAGE_PERIODS,
   summarizePartnerBilling,
 } from "../services/partnerDashboard.service";
 import { publicPlan } from "../services/planCatalog.service";
@@ -246,12 +249,15 @@ router.get(
   },
 );
 
-// GET /api/v1/partner/dashboard
+const dashboardQuerySchema = z.object({ period: z.enum(PARTNER_USAGE_PERIODS).optional() });
+
+// GET /api/v1/partner/dashboard. A period explicitly opts into the usage breakdown.
 router.get(
   "/dashboard",
   requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      const { period } = dashboardQuerySchema.parse(req.query);
       const partner = await assertPartnerTenant(req.tenantId!);
       const childIds = (
         await prisma.tenant.findMany({
@@ -260,16 +266,13 @@ router.get(
         })
       ).map((t) => t.id);
 
-      const monthStart = new Date();
-      monthStart.setDate(1);
-      monthStart.setHours(0, 0, 0, 0);
+      const now = new Date();
 
       const [
         customerCount,
         activeCustomers,
         contacts,
-        messagesMonth,
-        aiCost,
+        usage,
         wallet,
         pendingTasks,
         activeSubscriptions,
@@ -284,31 +287,18 @@ router.get(
         childIds.length
           ? prisma.contact.count({ where: { tenantId: { in: childIds } } })
           : 0,
-        childIds.length
-          ? prisma.message.count({
-              where: {
-                createdAt: { gte: monthStart },
-                conversation: { tenantId: { in: childIds } },
-              },
-            })
-          : 0,
-        childIds.length
-          ? prisma.aiUsage.aggregate({
-              where: {
-                tenantId: { in: childIds },
-                createdAt: { gte: monthStart },
-              },
-              _sum: { costInCents: true },
-            })
-          : { _sum: { costInCents: 0 } },
+        getPartnerDashboardUsage(childIds, period, now),
         prisma.wallet.findFirst({
-          where: { tenantId: partner.id },
+          where: { tenantId: partner.id, ...(period ? { type: WalletType.PARTNER_CREDIT } : {}) },
           select: { balanceCredits: true, creditLimit: true },
         }),
         prisma.demoTenant.count({
           where: {
             createdByPartnerId: partner.id,
-            expiresAt: { lte: new Date(Date.now() + 7 * 86_400_000) },
+            expiresAt: {
+              ...(period ? { gt: now } : {}),
+              lte: new Date(now.getTime() + 7 * 86_400_000),
+            },
           },
         }),
         childIds.length
@@ -359,8 +349,9 @@ router.get(
           customers: customerCount,
           activeCustomers,
           contacts,
-          messagesMonth,
-          aiCostInCentsThisMonth: aiCost._sum.costInCents ?? 0,
+          ...(period
+            ? { usage: { period, ...usage } }
+            : { messagesMonth: usage.messages, aiCostInCentsThisMonth: usage.aiCostInCents }),
           walletBalanceCredits: wallet?.balanceCredits ?? 0,
           creditLimitCredits: wallet?.creditLimit ?? 0,
           demosExpiringSoon: pendingTasks,

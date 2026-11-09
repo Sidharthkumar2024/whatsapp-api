@@ -5,6 +5,7 @@ import {
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken } from "../lib/tokenCrypto";
+import { normalizeZohoAccountsUrl } from "../lib/zohoDomains";
 import { resolveSecretValue } from "./secretVault.service";
 
 const EXPIRY_SKEW_MS = 5 * 60 * 1000;
@@ -34,42 +35,17 @@ function envRequired(name: string): string {
   return value;
 }
 
-// The Zoho token endpoint host comes from tenant-controlled integration.config.
-// It MUST be restricted to Zoho's real regional accounts hosts — otherwise a
-// tenant admin could point the refresh at an attacker server and exfiltrate the
-// platform-wide Zoho client secret + the tenant refresh token (and SSRF any
-// internal host). Mirrors normalizeZohoAccountsUrl in integrationOAuth.service.
-const ZOHO_ACCOUNTS_HOSTS = new Set([
-  "accounts.zoho.com",
-  "accounts.zoho.in",
-  "accounts.zoho.eu",
-  "accounts.zoho.com.au",
-  "accounts.zoho.jp",
-  "accounts.zoho.ca",
-  "accounts.zoho.sa",
-]);
-
-function normalizeZohoAccountsUrl(raw?: string): string {
-  let url: URL;
-  try {
-    url = new URL(raw?.trim() || "https://accounts.zoho.com");
-  } catch {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid Zoho accounts URL.");
+function parseStoredCredential(raw: string, requiresOAuthBundle: boolean): OAuthCredential {
+  const token = raw.trim();
+  if (!token) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "Connector credential is empty.");
   }
-  if (url.protocol !== "https:" || !ZOHO_ACCOUNTS_HOSTS.has(url.hostname)) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      "Unsupported Zoho accounts region.",
-    );
+  if (!requiresOAuthBundle && !token.startsWith("{") && !token.startsWith("[")) {
+    return { accessToken: token };
   }
-  return `https://${url.hostname}`;
-}
-
-function parseStoredCredential(raw: string): OAuthCredential {
   try {
-    const parsed = JSON.parse(raw) as Partial<OAuthCredential>;
-    if (typeof parsed.accessToken === "string" && parsed.accessToken.trim()) {
+    const parsed = JSON.parse(token) as Partial<OAuthCredential>;
+    if (typeof parsed?.accessToken === "string" && parsed.accessToken.trim()) {
       return {
         accessToken: parsed.accessToken,
         refreshToken: parsed.refreshToken,
@@ -78,12 +54,9 @@ function parseStoredCredential(raw: string): OAuthCredential {
       };
     }
   } catch {
-    // Legacy/manual connections store a raw bearer/API token.
+    // A malformed OAuth bundle cannot be used as an API token.
   }
-  if (!raw.trim()) {
-    throw new ApiError(ErrorCodes.CONFLICT, 409, "Connector credential is empty.");
-  }
-  return { accessToken: raw.trim() };
+  throw new ApiError(ErrorCodes.CONFLICT, 409, "Connector OAuth credential is invalid. Reconnect the integration.");
 }
 
 function shouldRefresh(row: OwnedIntegration, credential: OAuthCredential): boolean {
@@ -148,6 +121,7 @@ async function refreshCredential(
     );
     response = await fetch(`${accountsUrl}/oauth/v2/token`, {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "refresh_token",
@@ -218,7 +192,8 @@ export async function getConnectorCredential(
     row.secretId,
   );
   if (!raw) throw new ApiError(ErrorCodes.CONFLICT, 409, "Connector credential is missing or disabled.");
-  let credential = parseStoredCredential(raw);
+  const requiresOAuthBundle = row.provider === IntegrationProvider.ZOHO_CRM && row.authMethod === "OAUTH";
+  let credential = parseStoredCredential(raw, requiresOAuthBundle);
   if (shouldRefresh(row, credential)) {
     credential = await refreshCredential(row, credential);
     await persistRefreshedCredential(row, credential);

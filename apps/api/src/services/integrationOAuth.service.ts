@@ -10,6 +10,7 @@ import {
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken } from "../lib/tokenCrypto";
+import { normalizeZohoAccountsUrl, resolveZohoCrmApiOrigin } from "../lib/zohoDomains";
 import { getApiUrl, getWebUrl } from "./platformSettings.service";
 
 const STATE_TTL_MS = 10 * 60 * 1000;
@@ -101,24 +102,6 @@ function normalizeShopDomain(raw: string) {
     );
   }
   return value;
-}
-
-const ZOHO_ACCOUNTS_HOSTS = new Set([
-  "accounts.zoho.com",
-  "accounts.zoho.in",
-  "accounts.zoho.eu",
-  "accounts.zoho.com.au",
-  "accounts.zoho.jp",
-  "accounts.zoho.ca",
-  "accounts.zoho.sa",
-]);
-
-function normalizeZohoAccountsUrl(raw?: string) {
-  const url = new URL(raw?.trim() || "https://accounts.zoho.com");
-  if (url.protocol !== "https:" || !ZOHO_ACCOUNTS_HOSTS.has(url.hostname)) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Unsupported Zoho accounts region.");
-  }
-  return `https://${url.hostname}`;
 }
 
 async function callbackUrl(kind: "google" | "hubspot" | "zoho" | "shopify") {
@@ -432,6 +415,7 @@ export async function completeZohoOAuth(args: { state: string; code: string }) {
   const accountsUrl = normalizeZohoAccountsUrl(metadata.accountsUrl);
   const response = await fetch(`${accountsUrl}/oauth/v2/token`, {
     method: "POST",
+    redirect: "error",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "authorization_code",
@@ -450,7 +434,10 @@ export async function completeZohoOAuth(args: { state: string; code: string }) {
     expiresIn: typeof token.expires_in_sec === "number" ? token.expires_in_sec : 3600,
     extraConfig: {
       accountsUrl,
-      apiDomain: typeof token.api_domain === "string" ? token.api_domain : "https://www.zohoapis.com",
+      apiDomain: resolveZohoCrmApiOrigin(
+        typeof token.api_domain === "string" ? token.api_domain : undefined,
+        accountsUrl,
+      ),
     },
   });
 }

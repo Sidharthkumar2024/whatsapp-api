@@ -2,9 +2,8 @@ import {
   prisma,
   IntegrationProvider,
   IntegrationStatus,
-  SecretScope,
 } from "@nexaflow/db";
-import { resolveSecretValue } from "./secretVault.service";
+import { resolveZohoCrmApiOrigin } from "../lib/zohoDomains";
 import { getConnectorCredential } from "./integrationCredential.service";
 
 // =====================================================================
@@ -14,9 +13,8 @@ import { getConnectorCredential } from "./integrationCredential.service";
 // encrypted vault secret referenced by Integration.secretId; non-secret
 // config (Zoho API domain) lives on Integration.config.
 //
-// Sync is one-way (NexaFlow → CRM, upsert by phone/email). Inbound pull
-// and Zoho OAuth refresh-token rotation are follow-ups; today Zoho uses
-// the stored access token as-is (document that in the connector UI).
+// OAuth connections use the shared credential resolver for contact pushes
+// and pulls. Manual connections can still use their linked vault token.
 // =====================================================================
 
 /** Providers this service knows how to push to. */
@@ -100,15 +98,16 @@ export async function pushToHubspot(
   }
 }
 
-export async function pushToZoho(
-  apiDomain: string,
+async function pushToZoho(
+  config: unknown,
   token: string,
   c: ContactForSync,
 ): Promise<PushResult> {
   try {
-    const base = apiDomain.replace(/\/$/, "");
+    const base = zohoApiOrigin(config);
     const res = await fetch(`${base}/crm/v2/Contacts/upsert`, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Zoho-oauthtoken ${token}`,
@@ -125,32 +124,30 @@ export async function pushToZoho(
 
 // --- Orchestration ------------------------------------------------------
 
-function zohoApiDomain(config: unknown): string {
+function zohoApiOrigin(config: unknown): string {
   const cfg = (config ?? {}) as Record<string, unknown>;
-  const d = typeof cfg.apiDomain === "string" ? cfg.apiDomain.trim() : "";
-  return d || "https://www.zohoapis.com";
+  return resolveZohoCrmApiOrigin(
+    typeof cfg.apiDomain === "string" ? cfg.apiDomain : undefined,
+    typeof cfg.accountsUrl === "string" ? cfg.accountsUrl : undefined,
+  );
 }
 
 async function pushOne(
   tenantId: string,
-  integration: {
-    id: string;
-    provider: IntegrationProvider;
-    secretId: string | null;
-    config: unknown;
-  },
+  integrationId: string,
   contact: ContactForSync,
 ): Promise<PushResult> {
-  const token = await resolveSecretValue(
-    { scope: SecretScope.CUSTOMER, tenantId },
-    integration.secretId,
-  );
-  if (!token) return { ok: false, error: "No API token in the linked vault secret." };
-
-  if (integration.provider === IntegrationProvider.HUBSPOT) {
-    return pushToHubspot(token, contact);
+  try {
+    const { provider, token, config } = await getConnectorCredential(tenantId, integrationId);
+    return provider === IntegrationProvider.HUBSPOT
+      ? pushToHubspot(token, contact)
+      : pushToZoho(config, token, contact);
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "CRM credential resolution failed.",
+    };
   }
-  return pushToZoho(zohoApiDomain(integration.config), token, contact);
 }
 
 /**
@@ -168,12 +165,12 @@ export async function syncContactToCrms(
       status: IntegrationStatus.CONNECTED,
       provider: { in: CRM_PROVIDERS },
     },
-    select: { id: true, provider: true, secretId: true, config: true },
+    select: { id: true, provider: true },
   });
 
   const results = [];
   for (const integ of integrations) {
-    const r = await pushOne(tenantId, integ, contact);
+    const r = await pushOne(tenantId, integ.id, contact);
     await prisma.integration.update({
       where: { id: integ.id },
       data: {
@@ -197,7 +194,7 @@ export async function syncAllContactsToCrm(
 ): Promise<{ total: number; synced: number; failed: number }> {
   const integ = await prisma.integration.findFirst({
     where: { id: integrationId, tenantId },
-    select: { id: true, provider: true, secretId: true, config: true, status: true, authMethod: true },
+    select: { id: true, provider: true, authMethod: true },
   });
   if (!integ || !isCrmProvider(integ.provider)) {
     return { total: 0, synced: 0, failed: 0 };
@@ -213,15 +210,15 @@ export async function syncAllContactsToCrm(
   let synced = 0;
   let failed = 0;
   let lastError: string | undefined;
-  const oauthToken = integ.authMethod === "OAUTH"
-    ? (await getConnectorCredential(tenantId, integrationId)).token
+  const credential = integ.authMethod === "OAUTH"
+    ? await getConnectorCredential(tenantId, integrationId)
     : null;
   for (const c of contacts) {
-    const r = oauthToken
+    const r = credential
       ? integ.provider === IntegrationProvider.HUBSPOT
-        ? await pushToHubspot(oauthToken, c)
-        : await pushToZoho(zohoApiDomain(integ.config), oauthToken, c)
-      : await pushOne(tenantId, integ, c);
+        ? await pushToHubspot(credential.token, c)
+        : await pushToZoho(credential.config, credential.token, c)
+      : await pushOne(tenantId, integ.id, c);
     if (r.ok) synced += 1;
     else {
       failed += 1;
@@ -281,12 +278,14 @@ async function fetchHubspotContacts(token: string): Promise<RemoteContact[]> {
 }
 
 async function fetchZohoContacts(
-  apiDomain: string,
+  config: unknown,
   token: string,
 ): Promise<RemoteContact[]> {
+  const base = zohoApiOrigin(config);
   const fields = "id,First_Name,Last_Name,Phone,Email,Modified_Time";
-  const response = await fetch(`${apiDomain.replace(/\/$/, "")}/crm/v2/Contacts?per_page=200&fields=${fields}`, {
+  const response = await fetch(`${base}/crm/v2/Contacts?per_page=200&fields=${fields}`, {
     headers: { Authorization: `Zoho-oauthtoken ${token}` },
+    redirect: "error",
     signal: AbortSignal.timeout(20_000),
   });
   const body = await response.json().catch(() => ({})) as {
@@ -316,13 +315,13 @@ export async function pullContactsFromCrm(
 ): Promise<{ total: number; created: number; updated: number; skipped: number }> {
   const integration = await prisma.integration.findFirst({
     where: { id: integrationId, tenantId, provider: { in: CRM_PROVIDERS } },
-    select: { id: true, provider: true, config: true },
+    select: { id: true, provider: true },
   });
   if (!integration) throw new Error("CRM integration not found.");
   const credential = await getConnectorCredential(tenantId, integrationId);
   const remote = integration.provider === IntegrationProvider.HUBSPOT
     ? await fetchHubspotContacts(credential.token)
-    : await fetchZohoContacts(zohoApiDomain(integration.config), credential.token);
+    : await fetchZohoContacts(credential.config, credential.token);
   let created = 0;
   let updated = 0;
   let skipped = 0;

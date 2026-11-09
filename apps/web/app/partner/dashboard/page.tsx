@@ -4,15 +4,21 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
-import { api } from "../../../src/lib/api";
+import { api, ApiClientError } from "../../../src/lib/api";
+
+const USAGE_PERIOD_LABELS = {
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+  all: "All time",
+} as const;
+type UsagePeriod = keyof typeof USAGE_PERIOD_LABELS;
 
 interface PartnerDashboard {
   partnerName: string;
   customers: number;
   activeCustomers: number;
   contacts: number;
-  messagesMonth: number;
-  aiCostInCentsThisMonth: number;
+  usage: { period: UsagePeriod; messages: number; aiCostInCents: number };
   walletBalanceCredits: number;
   creditLimitCredits: number;
   demosExpiringSoon: number;
@@ -30,6 +36,11 @@ interface PartnerDashboard {
     mrrInPaisa: number;
   }>;
 }
+
+type DashboardResult = { key: string } & (
+  | { data: PartnerDashboard; error?: never }
+  | { error: string; data?: never }
+);
 
 interface CustomerHealthRow {
   tenantId: string;
@@ -73,16 +84,16 @@ export default function PartnerDashboardPage() {
     roles: ["WHITE_LABEL_ADMIN"],
   });
 
-  const [data, setData] = useState<PartnerDashboard | null>(null);
-  // "fallback" means the dashboard API was unreachable and the numbers below
-  // are a hardcoded placeholder, not this agency's real data — the banner
-  // makes that unmistakable rather than letting fabricated figures pass as live.
-  const [dataSource, setDataSource] = useState<"live" | "fallback">("live");
+  const [dashboardResult, setDashboardResult] = useState<DashboardResult | null>(null);
+  const [retry, setRetry] = useState(0);
   const [healthRows, setHealthRows] = useState<CustomerHealthRow[]>([]);
   const [assistantSummary, setAssistantSummary] =
     useState<PartnerAssistantSummary | null>(null);
   const [assistantLoading, setAssistantLoading] = useState(false);
-  const [selectedPeriod, setSelectedPeriod] = useState<"7d" | "30d" | "all">("30d");
+  const [selectedPeriod, setSelectedPeriod] = useState<UsagePeriod>("30d");
+  const requestKey = user ? `${user.id}:${user.tenantId}:${selectedPeriod}:${retry}` : null;
+  const dashboard = dashboardResult?.key === requestKey ? dashboardResult : null;
+  const data = dashboard?.data;
 
   function refreshAssistantSummary() {
     setAssistantLoading(true);
@@ -93,38 +104,24 @@ export default function PartnerDashboardPage() {
   }
 
   useEffect(() => {
-    if (!user) return;
-
-    // Fetch live dashboard data
-    api.get<PartnerDashboard>("/api/v1/partner/dashboard")
-      .then((res) => {
-        setDataSource("live");
-        setData(res);
+    if (!requestKey) return;
+    const controller = new AbortController();
+    api.get<PartnerDashboard>(`/api/v1/partner/dashboard?period=${selectedPeriod}`, { signal: controller.signal })
+      .then((result) => {
+        if (!controller.signal.aborted) setDashboardResult({ key: requestKey, data: result });
       })
-      .catch(() => {
-        // API unreachable — show a clearly-labeled placeholder shape instead
-        // of a blank dashboard, but never let it look like real numbers.
-        const mockDashboard: PartnerDashboard = {
-          partnerName: user.name || "NexaReseller Admin",
-          customers: 12,
-          activeCustomers: 9,
-          contacts: 8450,
-          messagesMonth: 48900,
-          aiCostInCentsThisMonth: 12540, // ₹125.40 AI spend
-          walletBalanceCredits: 4520,
-          creditLimitCredits: 10000,
-          demosExpiringSoon: 2,
-          billingCurrency: "INR",
-          activeSubscriptionCount: 0,
-          baseMrrInPaisa: 0,
-          agencyProfitInPaisa: 0,
-          partnerMarginEnabled: false,
-          partnerMarginBps: 0,
-          planDistribution: [],
-        };
-        setDataSource("fallback");
-        setData(mockDashboard);
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setDashboardResult({
+          key: requestKey,
+          error: error instanceof ApiClientError ? error.message : "Could not load your agency dashboard.",
+        });
       });
+    return () => controller.abort();
+  }, [requestKey, selectedPeriod]);
+
+  useEffect(() => {
+    if (!user) return;
     api.get<CustomerHealthRow[]>("/api/v1/partner/customer-health?limit=6")
       .then(setHealthRows)
       .catch(() => setHealthRows([]));
@@ -146,33 +143,17 @@ export default function PartnerDashboardPage() {
     color: planColors[index % planColors.length],
   }));
 
-  const chartData = [
-    {
-      month: "This month",
-      profitInPaisa: agencyProfitInPaisa,
-      usage: data?.messagesMonth ?? 0,
-    },
-  ];
-
   const atRiskCount = healthRows.filter((row) =>
     row.tier === "AT_RISK" || row.tier === "CHURNING"
   ).length;
 
   return (
     <PartnerShell user={user} signOut={signOut}>
-      {dataSource === "fallback" && (
-        <div className="mb-6 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-300">
-          <span aria-hidden>⚠</span>
-          Couldn&apos;t reach the dashboard API — the figures below are a
-          placeholder, not your agency&apos;s real data. Retry once the
-          connection is back.
-        </div>
-      )}
       {/* Upper header action board */}
       <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Welcome Back, {data?.partnerName ?? "NexaReseller"}
+            Welcome back, {data?.partnerName ?? user.name}
           </h1>
           <p className="text-sm text-slate-400">
             Agency Sales, Client WhatsApp Usage, and Revenue Margins.
@@ -180,13 +161,14 @@ export default function PartnerDashboardPage() {
         </div>
         <div className="flex items-center gap-2">
           <select
+            aria-label="Usage period"
             value={selectedPeriod}
-            onChange={(e) => setSelectedPeriod(e.target.value as any)}
+            onChange={(e) => setSelectedPeriod(e.target.value as UsagePeriod)}
             className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
           >
-            <option value="7d">Last 7 Days</option>
-            <option value="30d">Last 30 Days</option>
-            <option value="all">All Time</option>
+            <option value="7d">{USAGE_PERIOD_LABELS["7d"]}</option>
+            <option value="30d">{USAGE_PERIOD_LABELS["30d"]}</option>
+            <option value="all">{USAGE_PERIOD_LABELS.all}</option>
           </select>
           <Link
             href="/partner/customers"
@@ -203,41 +185,50 @@ export default function PartnerDashboardPage() {
         </div>
       </div>
 
-      {/* Stats Widgets Grid */}
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 mb-6">
+      {dashboard?.error && (
+        <div role="alert" className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-300">
+          <p>{dashboard.error}</p>
+          <button type="button" className="font-semibold underline" onClick={() => setRetry((value) => value + 1)}>
+            Retry dashboard
+          </button>
+        </div>
+      )}
+      {!dashboard && <p role="status" className="mb-6 text-sm text-slate-400">Loading dashboard…</p>}
+
+      {data && <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 mb-6">
         <StatCard
           label="Agency Monthly Profit"
           value={formatMoneyFromPaisa(agencyProfitInPaisa, billingCurrency)}
           subtext={`From ${formatMoneyFromPaisa(baseMrrInPaisa, billingCurrency)} managed customer MRR`}
-          badge={data?.partnerMarginEnabled ? `${marginPct}% margin` : "Margin off"}
+          badge={data.partnerMarginEnabled ? `${marginPct}% margin` : "Margin off"}
           badgeColor={
-            data?.partnerMarginEnabled
+            data.partnerMarginEnabled
               ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
               : "text-slate-400 bg-slate-500/10 border-slate-500/20"
           }
         />
         <StatCard
           label="Total Active Clients"
-          value={`${data?.activeCustomers ?? 0} / ${data?.customers ?? 0}`}
-          subtext={`${data?.demosExpiringSoon ?? 0} sandbox accounts expiring soon`}
-          badge="92% active"
+          value={`${data.activeCustomers.toLocaleString()} / ${data.customers.toLocaleString()}`}
+          subtext={`${data.demosExpiringSoon.toLocaleString()} demos expiring in the next 7 days`}
+          badge={data.customers > 0 ? `${Math.round(data.activeCustomers / data.customers * 100)}% active` : "No clients"}
           badgeColor="text-indigo-400 bg-indigo-500/10 border-indigo-500/20"
         />
         <StatCard
           label="Credits Balance"
-          value={`${data ? data.walletBalanceCredits.toLocaleString() : "—"} Cr`}
-          subtext={`Credit Limit: ${data ? data.creditLimitCredits.toLocaleString() : "—"}`}
-          badge="Prepaid Mode"
+          value={`${data.walletBalanceCredits.toLocaleString()} Cr`}
+          subtext={`Credit limit ${data.creditLimitCredits.toLocaleString()}`}
+          badge="Partner wallet"
           badgeColor="text-amber-400 bg-amber-500/10 border-amber-500/20"
         />
         <StatCard
-          label="Campaign Messages Sent"
-          value={data ? data.messagesMonth.toLocaleString() : "—"}
-          subtext={`Total Active Contacts: ${data ? data.contacts.toLocaleString() : "—"}`}
-          badge="99.4% SLA"
+          label="Client Messages"
+          value={data.usage.messages.toLocaleString()}
+          subtext="Inbound and outbound messages"
+          badge={USAGE_PERIOD_LABELS[data.usage.period]}
           badgeColor="text-purple-400 bg-purple-500/10 border-purple-500/20"
         />
-      </div>
+      </div>}
 
       <div className="mb-6 rounded-xl border border-indigo-500/20 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/40 p-6 backdrop-blur-md">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
@@ -254,7 +245,7 @@ export default function PartnerDashboardPage() {
             </div>
             <h2 className="text-xl font-black tracking-tight text-white">
               {assistantSummary?.headline ??
-                (assistantLoading ? "Reading portfolio signals…" : "Portfolio assistant is ready.")}
+                (assistantLoading ? "Reading portfolio signals…" : "Portfolio summary unavailable")}
             </h2>
             <p className="mt-2 text-sm leading-6 text-slate-400">
               {assistantSummary
@@ -279,7 +270,7 @@ export default function PartnerDashboardPage() {
                 <div className="flex items-center justify-between gap-2">
                   <TierBadge tier={tier} />
                   <span className="text-xl font-black text-white">
-                    {assistantSummary?.totals[tier] ?? 0}
+                    {assistantSummary?.totals[tier] ?? "—"}
                   </span>
                 </div>
               </div>
@@ -287,13 +278,7 @@ export default function PartnerDashboardPage() {
           </div>
 
           <div className="space-y-3">
-            {(assistantSummary?.actions.length ? assistantSummary.actions : [
-              {
-                title: "No urgent partner actions",
-                rationale: "Health scans have not found at-risk customers in this portfolio yet.",
-                tenantIds: [],
-              },
-            ]).slice(0, 3).map((action, index) => (
+            {assistantSummary?.actions.slice(0, 3).map((action, index) => (
               <div key={`${action.title}-${index}`} className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div>
@@ -308,6 +293,11 @@ export default function PartnerDashboardPage() {
                 </div>
               </div>
             ))}
+            {assistantSummary && assistantSummary.actions.length === 0 && (
+              <p className="rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-sm text-slate-400">
+                No priority actions in this summary.
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -362,59 +352,30 @@ export default function PartnerDashboardPage() {
         </div>
       )}
 
-      {/* Main Grid: Revenue chart and plans */}
-      <div className="grid gap-6 lg:grid-cols-3 mb-6">
-        {/* Interactive Growth chart */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md lg:col-span-2">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-white">Agency Sales & Platform Volume</h2>
-              <p className="text-xs text-slate-400">Live margin from active subscriptions vs this month's message volume</p>
+      {data && <div className="grid gap-6 lg:grid-cols-3 mb-6">
+        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md lg:col-span-2">
+          <h2 className="text-base font-bold text-white">Client activity</h2>
+          <p className="text-xs text-slate-400">Usage across your client workspaces</p>
+          <dl className="mt-5 grid gap-4 sm:grid-cols-2">
+            <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
+              <dt className="text-xs font-semibold text-slate-400">Recorded AI cost</dt>
+              <dd className="mt-2 text-xl font-bold text-white">
+                {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(data.usage.aiCostInCents / 100)}
+                <span className="mt-1 block text-xs font-normal text-slate-400">{USAGE_PERIOD_LABELS[data.usage.period]}</span>
+              </dd>
             </div>
-            <div className="flex items-center gap-3 text-xs">
-              <span className="flex items-center gap-1.5 text-indigo-400">
-                <span className="h-2 w-2 rounded-full bg-indigo-500"></span> Profit Markup
-              </span>
-              <span className="flex items-center gap-1.5 text-emerald-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-500"></span> Messages Sent
-              </span>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
+              <dt className="text-xs font-semibold text-slate-400">Total client contacts</dt>
+              <dd className="mt-2 text-xl font-bold text-white">
+                {data.contacts.toLocaleString()}
+                <span className="mt-1 block text-xs font-normal text-slate-400">Current count across workspaces</span>
+              </dd>
             </div>
-          </div>
-
-          {/* Monthly Flex CSS charts */}
-          <div className="flex h-56 items-end justify-between gap-4 border-b border-slate-800 pb-2 pt-6">
-            {chartData.map((d) => {
-              const maxVal = Math.max(agencyProfitInPaisa, 1);
-              const profitPct = `${Math.max(8, (d.profitInPaisa / maxVal) * 100)}%`;
-              const maxUsage = Math.max(data?.messagesMonth ?? 0, 1);
-              const usagePct = `${(d.usage / maxUsage) * 100}%`;
-
-              return (
-                <div key={d.month} className="group relative flex flex-1 flex-col items-center h-full justify-end">
-                  {/* Hover tooltip */}
-                  <div className="absolute bottom-full mb-2 hidden flex-col items-center rounded bg-slate-950 p-2 text-[10px] text-white shadow-xl border border-slate-800 group-hover:flex z-10 w-28">
-                    <div className="font-semibold text-indigo-400">Profit: {formatMoneyFromPaisa(d.profitInPaisa, billingCurrency)}</div>
-                    <div className="text-emerald-400">Sent: {d.usage.toLocaleString()}</div>
-                  </div>
-
-                  <div className="flex w-full items-end justify-center gap-1.5 h-full">
-                    {/* Profit bar */}
-                    <div
-                      style={{ height: profitPct }}
-                      className="w-4 rounded-t bg-gradient-to-t from-indigo-600 to-indigo-400 transition-all duration-500 group-hover:brightness-125"
-                    ></div>
-                    {/* Usage line approximation bar */}
-                    <div
-                      style={{ height: usagePct }}
-                      className="w-2 rounded-t bg-gradient-to-t from-emerald-600 to-emerald-400 transition-all duration-500 group-hover:brightness-125"
-                    ></div>
-                  </div>
-                  <span className="mt-2 text-xs text-slate-400">{d.month}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+          </dl>
+          <Link href="/partner/demos" className="mt-5 inline-block text-xs font-semibold text-indigo-400 hover:text-indigo-300 hover:underline">
+            Manage demos
+          </Link>
+        </section>
 
         {/* Client Plan Distribution */}
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
@@ -446,7 +407,7 @@ export default function PartnerDashboardPage() {
             <div className="flex justify-between py-1">
               <span>Commission margins</span>
               <span className="font-semibold text-white">
-                {data?.partnerMarginEnabled ? `${marginPct}% flat` : "Disabled"}
+                {data.partnerMarginEnabled ? `${marginPct}% flat` : "Disabled"}
               </span>
             </div>
             <div className="flex justify-between py-1">
@@ -457,62 +418,7 @@ export default function PartnerDashboardPage() {
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Lower alert table panel */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-base font-bold text-white">Expiring Sub-Client Demands</h2>
-            <p className="text-xs text-slate-400">Trial packages and low balance thresholds requiring intervention.</p>
-          </div>
-          <Link
-            href="/partner/demos"
-            className="text-xs font-semibold text-indigo-400 hover:text-indigo-300 hover:underline"
-          >
-            Open Demo Engine →
-          </Link>
-        </div>
-
-        <div className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950/40">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-900/80 text-left text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Customer Account</th>
-                <th className="px-4 py-3 font-semibold">Alert Condition</th>
-                <th className="px-4 py-3 font-semibold">Days Remaining</th>
-                <th className="px-4 py-3 font-semibold">Action Trigger</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800">
-              <tr className="hover:bg-slate-900/20">
-                <td className="px-4 py-3 font-semibold text-slate-200">Cutz & Bangs Salon</td>
-                <td className="px-4 py-3 text-slate-300">
-                  <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[9px] font-semibold text-amber-400 border border-amber-500/20">
-                    Low balance threshold (85 Cr)
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-slate-400">N/A (Prepaid)</td>
-                <td className="px-4 py-3 text-indigo-400 font-medium hover:underline">
-                  <Link href="/partner/wallet">Transfer Credits</Link>
-                </td>
-              </tr>
-              <tr className="hover:bg-slate-900/20">
-                <td className="px-4 py-3 font-semibold text-slate-200">PixelCraft Marketing</td>
-                <td className="px-4 py-3 text-slate-300">
-                  <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[9px] font-semibold text-rose-400 border border-rose-500/20">
-                    Sandbox Period Ending
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-slate-400">2 days left</td>
-                <td className="px-4 py-3 text-indigo-400 font-medium hover:underline">
-                  <Link href="/partner/demos">Score Demo</Link>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      </div>}
     </PartnerShell>
   );
 }
