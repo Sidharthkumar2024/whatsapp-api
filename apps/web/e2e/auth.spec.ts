@@ -14,11 +14,17 @@ const testEmail = process.env.PLAYWRIGHT_TEST_EMAIL;
 const testPassword = process.env.PLAYWRIGHT_TEST_PASSWORD;
 const loginButton = /log in|sign in/i;
 
-async function mockAuth(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "AGENT", invalidCredentials = false) {
+async function mockAuth(
+  page: Page,
+  baseURL: string,
+  role: "BUSINESS_ADMIN" | "AGENT",
+  loginError?: "INVALID_CREDENTIALS" | "EMAIL_NOT_VERIFIED",
+) {
   const origin = new URL(baseURL).origin;
   const user = { id: "auth-fixture", tenantId: "demo-workspace", name: "Demo User", email: "person@example.test", role };
   const logins: unknown[] = [];
   const signups: unknown[] = [];
+  const verificationResends: unknown[] = [];
   await page.routeWebSocket((url) => url.pathname.startsWith("/realtime"), (socket) => socket.close());
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
@@ -32,10 +38,24 @@ async function mockAuth(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "A
     switch (new URL(request.url()).pathname) {
       case "/api/v1/auth/login":
         logins.push(request.postDataJSON());
-        if (invalidCredentials) {
-          return route.fulfill({ headers, status: 401, json: { success: false, error: { code: "INVALID_CREDENTIALS", message: "Invalid credentials" } } });
+        if (loginError) {
+          return route.fulfill({
+            headers,
+            status: loginError === "INVALID_CREDENTIALS" ? 401 : 403,
+            json: { success: false, error: { code: loginError, message: "Sign-in failed" } },
+          });
         }
         return success({ user, accessToken: "demo-access", refreshToken: "demo-refresh" });
+      case "/api/v1/auth/resend-verification":
+        verificationResends.push(request.postDataJSON());
+        if (verificationResends.length === 1) {
+          return route.fulfill({
+            headers,
+            status: 503,
+            json: { success: false, error: { code: "SERVICE_UNAVAILABLE", message: "Email delivery is temporarily unavailable." } },
+          });
+        }
+        return success({ message: "If the account is waiting for verification, a fresh email has been sent." });
       case "/api/v1/auth/signup":
         signups.push(request.postDataJSON());
         return success({ user, message: "Check your email for your verification link." });
@@ -47,7 +67,7 @@ async function mockAuth(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "A
         return route.fulfill({ headers, status: 404, json: { success: false, error: { code: "NOT_FOUND", message: "Outside the auth fixture." } } });
     }
   });
-  return { logins, signups };
+  return { logins, signups, verificationResends };
 }
 
 test.describe("/login", () => {
@@ -74,13 +94,33 @@ test.describe("/login", () => {
   });
 
   test("shows an inline error for bad credentials", async ({ page, baseURL }) => {
-    await mockAuth(page, baseURL!, "BUSINESS_ADMIN", true);
+    await mockAuth(page, baseURL!, "BUSINESS_ADMIN", "INVALID_CREDENTIALS");
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("nobody@nexaflow.test");
     await page.getByLabel("Password", { exact: true }).fill("definitely-wrong-password");
     await page.getByRole("button", { name: loginButton }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Email or password is incorrect." })).toBeVisible();
     await expect(page).toHaveURL(/\/login/);
+  });
+
+  test("lets an unverified user retry after a verification email fails", async ({ page, baseURL }) => {
+    const { verificationResends } = await mockAuth(page, baseURL!, "BUSINESS_ADMIN", "EMAIL_NOT_VERIFIED");
+    await page.goto("/login");
+    const email = page.getByLabel("Email", { exact: true });
+    await email.fill("person@example.test");
+    await page.getByLabel("Password", { exact: true }).fill("demo-password");
+    await page.getByRole("button", { name: loginButton }).click();
+
+    const resend = page.getByRole("button", { name: "Resend verification email" });
+    await resend.click();
+    await expect(page.getByRole("alert").filter({ hasText: "Email delivery is temporarily unavailable." })).toBeVisible();
+    await expect(resend).toBeEnabled();
+    await resend.click();
+    await expect(page.getByRole("status").filter({ hasText: "a fresh email has been sent" })).toBeVisible();
+    expect(verificationResends).toEqual([{ email: "person@example.test" }, { email: "person@example.test" }]);
+
+    await email.fill("another@example.test");
+    await expect(page.getByText(/a fresh email has been sent/)).toHaveCount(0);
   });
 });
 

@@ -97,7 +97,6 @@ interface ConvoDetail {
 interface FormItem {
   id: string;
   name: string;
-  status: string;
 }
 
 interface QuickReply {
@@ -402,9 +401,8 @@ export function WhatsAppInbox({
   const [notes, setNotes] = useState<Note[]>([]);
   const [noteDraft, setNoteDraft] = useState("");
   const [showFollowUp, setShowFollowUp] = useState(false);
-  const [showFormPicker, setShowFormPicker] = useState(false);
-  const [forms, setForms] = useState<FormItem[]>([]);
-  const [formsLoaded, setFormsLoaded] = useState(false);
+  const [formPickerId, setFormPickerId] = useState<string | null>(null);
+  const [forms, setForms] = useState<FormItem[] | null>(null);
   const [sendingFormId, setSendingFormId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [toolBusy, setToolBusy] = useState<string | null>(null);
@@ -550,6 +548,8 @@ export function WhatsAppInbox({
     setDraft("");
     setReplyTo(null);
     setQuickReplyPickerId(null);
+    setFormPickerId(null);
+    setFormError(null);
     if (!selection) {
       setThread(null);
       setThreadLoading(false);
@@ -638,37 +638,45 @@ export function WhatsAppInbox({
     return () => controller.abort();
   }, [selectedId, showQuickReplies]);
 
-  const openFormPicker = useCallback(async () => {
+  const showFormPicker = selectedId !== null && formPickerId === selectedId && isWhatsApp && !windowExpired;
+  useEffect(() => {
+    if (!showFormPicker) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setForms(null);
     setFormError(null);
-    setShowFormPicker((v) => !v);
-    if (formsLoaded) return;
-    try {
-      const all = await api.get<FormItem[]>("/api/v1/whatsapp-forms");
-      setForms(all.filter((f) => f.status === "PUBLISHED"));
-      setFormsLoaded(true);
-    } catch (e) {
-      setFormError(e instanceof Error ? e.message : "Could not load forms.");
-    }
-  }, [formsLoaded]);
+    void api.get<FormItem[]>(`/api/v1/conversations/${selectedId}/published-forms`, { signal }).then(
+      (items) => {
+        if (!signal.aborted) setForms(items);
+      },
+      (error) => {
+        if (!signal.aborted) {
+          setFormError(error instanceof Error ? error.message : "Could not load forms.");
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [selectedId, showFormPicker]);
 
   const sendForm = useCallback(
     async (formId: string) => {
-      if (!selectedConvo || !selectedId || freeFormWindowExpired()) return;
+      if (!selectedId || !isWhatsApp || sendingFormId || freeFormWindowExpired()) return;
       setSendingFormId(formId);
       setFormError(null);
       try {
-        await api.post(`/api/v1/whatsapp-forms/${formId}/send`, {
-          contactId: selectedConvo.contact.id,
-        });
-        setShowFormPicker(false);
+        await api.post(`/api/v1/conversations/${selectedId}/send-form`, { formId });
+        if (currentConversationId.current === selectedId) setFormPickerId(null);
         await loadThread(selectedId);
+        void refresh();
       } catch (e) {
-        setFormError(e instanceof Error ? e.message : "Could not send form.");
+        if (currentConversationId.current === selectedId) {
+          setFormError(e instanceof Error ? e.message : "Could not send form.");
+        }
       } finally {
         setSendingFormId(null);
       }
     },
-    [selectedConvo, selectedId, freeFormWindowExpired, loadThread],
+    [selectedId, isWhatsApp, sendingFormId, freeFormWindowExpired, loadThread, refresh],
   );
 
   const send = useCallback(async () => {
@@ -1563,15 +1571,22 @@ export function WhatsAppInbox({
                 <CalendarClock className="h-3.5 w-3.5" />
                 Schedule follow-up
               </button>
-              <button
-                type="button"
-                onClick={() => void openFormPicker()}
-                disabled={windowExpired}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
-              >
-                <ClipboardList className="h-3.5 w-3.5" />
-                Send form
-              </button>
+              {isWhatsApp && (
+                <button
+                  type="button"
+                  aria-expanded={showFormPicker}
+                  onClick={() => {
+                    setForms(null);
+                    setFormError(null);
+                    setFormPickerId(showFormPicker ? null : selectedId);
+                  }}
+                  disabled={!selectedThread || windowExpired}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                >
+                  <ClipboardList className="h-3.5 w-3.5" />
+                  Send form
+                </button>
+              )}
               {isWhatsApp && thread?.id === selectedId && typeof thread?.chatbotPaused === "boolean" && (
                 <button
                   type="button"
@@ -1584,9 +1599,9 @@ export function WhatsAppInbox({
                 </button>
               )}
             </div>
-            {showFormPicker && !windowExpired && (
+            {showFormPicker && (forms !== null || !formError) && (
               <div className="mt-2 rounded-lg border border-[#e9edef] p-2 dark:border-[#2a3942]">
-                {!formsLoaded ? (
+                {forms === null ? (
                   <p className="px-1 py-0.5 text-xs text-[#8696a0]">
                     Loading forms…
                   </p>
@@ -1599,6 +1614,7 @@ export function WhatsAppInbox({
                     {forms.map((f) => (
                       <li key={f.id}>
                         <button
+                          type="button"
                           onClick={() => void sendForm(f.id)}
                           disabled={sendingFormId !== null}
                           className="w-full truncate rounded-md px-2 py-1 text-left text-xs text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:text-[#e9edef] dark:hover:bg-[#202c33]"

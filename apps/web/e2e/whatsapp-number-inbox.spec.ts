@@ -41,6 +41,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   let onboardingComplete = false;
   const sends: unknown[] = [];
   const templateSends: unknown[] = [];
+  const formSends: unknown[] = [];
   let completeTemplateSend: () => void = () => {};
   const templateSend = new Promise<void>((resolve) => { completeTemplateSend = resolve; });
   const numberConvo = conversation("number", "Support line contact", 2, lastInboundAt);
@@ -132,6 +133,11 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return success(openedConvo);
       case `/api/v1/conversations/${openedConvo.id}/notes`:
         return success([]);
+      case `/api/v1/conversations/${openedConvo.id}/published-forms`:
+        return success([{ id: "form-feedback", name: "Service feedback" }]);
+      case `/api/v1/conversations/${openedConvo.id}/send-form`:
+        formSends.push(request.postDataJSON());
+        return success({ id: "form-sent" });
       case `/api/v1/conversations/${openedConvo.id}/messages`:
         sends.push(request.postDataJSON());
         return success({ messageId: "sent" });
@@ -153,7 +159,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
+  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, formSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
 
 test("Home prioritizes the owner’s setup action, then Inbox after setup", async ({ page, baseURL }) => {
@@ -266,6 +272,23 @@ test("Agent inbox requests only assigned conversations even with a number query"
   }
   expect(queries.every((query) => query.get("assignedToMe") === "true" && !query.has("wabaNumberId") && !query.has("includePrimaryFallback"))).toBe(true);
 });
+
+for (const entry of [
+  { path: "/agent/inbox", role: "AGENT", contact: /Assigned contact/, context: "an assigned agent" },
+  { path: `/inbox?number=${number.id}`, role: "BUSINESS_ADMIN", contact: /Support line contact/, context: "a secondary number" },
+] as const) {
+  test(`Send form uses the open Inbox conversation for ${entry.context}`, async ({ page, baseURL }) => {
+    const { formSends } = await mockInbox(page, baseURL!, entry.role);
+    await page.goto(entry.path);
+    await page.getByRole("button", { name: entry.contact }).click();
+    await page.getByRole("button", { name: "Contact details" }).click();
+    const panel = page.getByRole("complementary", { name: "Contact details" });
+    await panel.getByRole("button", { name: "Send form", exact: true }).click();
+    await panel.getByRole("button", { name: "Service feedback" }).click();
+    await expect.poll(() => formSends).toEqual([{ formId: "form-feedback" }]);
+    await expect(panel.getByRole("button", { name: "Send form", exact: true })).toHaveAttribute("aria-expanded", "false");
+  });
+}
 
 test("Unread uses the number-scoped list, combines with search and clears after opening", async ({ page, baseURL }) => {
   const { queries, markedRead } = await mockInbox(page, baseURL!);

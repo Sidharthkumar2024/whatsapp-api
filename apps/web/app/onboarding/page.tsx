@@ -9,7 +9,7 @@
 // useful surfaces.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, RefreshCw, Sparkles } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -58,21 +58,38 @@ export default function OnboardingPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(true);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const statusRequest = useRef<AbortController | null>(null);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
+    statusRequest.current?.abort();
+    const request = new AbortController();
+    statusRequest.current = request;
+    setRefreshing(true);
     try {
       const data = await api.get<OnboardingStatus>(
         "/api/v1/onboarding/status",
+        { signal: request.signal },
       );
-      setStatus(data);
+      if (!request.signal.aborted) {
+        setStatus(data);
+        setErr(null);
+      }
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : t("onboarding.statusLoadFailed"));
+      if (!request.signal.aborted) {
+        setErr(e instanceof ApiClientError ? e.message : t("onboarding.statusLoadFailed"));
+      }
+    } finally {
+      if (!request.signal.aborted) setRefreshing(false);
     }
-  }
+  }, [t]);
 
   useEffect(() => {
-    if (user) void refresh();
-  }, [user]);
+    if (!user?.id) return;
+    void refresh();
+    return () => statusRequest.current?.abort();
+  }, [refresh, user?.id, user?.tenantId]);
 
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
@@ -81,6 +98,8 @@ export default function OnboardingPage() {
   const progressPct = status
     ? Math.round((status.completedSteps / status.totalSteps) * 100)
     : 0;
+  const canEditProfile = user.role === "BUSINESS_ADMIN";
+  const showIntake = canEditProfile && status && (!status.profile.complete || editingProfile);
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -97,16 +116,31 @@ export default function OnboardingPage() {
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {err}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert">{err}</p>
+          <button type="button" disabled={refreshing} onClick={() => void refresh()} className="font-semibold underline disabled:opacity-50">
+            {t("onboarding.refresh")}
+          </button>
         </div>
       )}
 
-      {status && !status.profile.complete && (
-        <IntakeWizard initial={status.profile} onDone={() => void refresh()} />
+      {!status && !err && <p role="status" className="text-sm text-slate-500">{t("common.loading")}</p>}
+
+      {showIntake && (
+        <IntakeWizard
+          initial={status.profile}
+          onCancel={editingProfile ? () => setEditingProfile(false) : undefined}
+          onDone={(savedStatus) => {
+            statusRequest.current?.abort();
+            setStatus(savedStatus);
+            setErr(null);
+            setRefreshing(false);
+            setEditingProfile(false);
+          }}
+        />
       )}
 
-      {status && status.profile.complete && (
+      {status && !showIntake && (
         <>
           {/* Progress bar */}
           <div className="mb-6 rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
@@ -127,27 +161,35 @@ export default function OnboardingPage() {
                 style={{ width: `${progressPct}%` }}
               />
             </div>
-            {!status.completed && (
+            {!status.completed && !err && (
               <button
                 type="button"
+                disabled={refreshing}
                 onClick={() => void refresh()}
-                className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-[#5147c3] hover:text-[#3d349b]"
+                className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-[#5147c3] hover:text-[#3d349b] disabled:opacity-50"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 {t("onboarding.refresh")}
               </button>
             )}
+            {status.completed && canEditProfile && (
+              <button type="button" onClick={() => setEditingProfile(true)} className="mt-4 text-xs font-semibold text-[#5147c3] hover:underline">
+                Review profile
+              </button>
+            )}
           </div>
 
           {/* Completion card or checklist */}
-          {status.completed ? <CompletionCard /> : <Checklist status={status} />}
+          {status.completed ? <CompletionCard /> : (
+            <Checklist status={status} onEditProfile={canEditProfile ? () => setEditingProfile(true) : undefined} />
+          )}
         </>
       )}
     </DashboardShell>
   );
 }
 
-function Checklist({ status }: { status: OnboardingStatus }) {
+function Checklist({ status, onEditProfile }: { status: OnboardingStatus; onEditProfile?: () => void }) {
   // Find the first incomplete step — that's the "current" one. The UI
   // gives it a distinct accent so the operator knows what to click.
   const currentIdx = status.steps.findIndex((s) => !s.done);
@@ -185,7 +227,11 @@ function Checklist({ status }: { status: OnboardingStatus }) {
                   )}
                 </div>
                 <p className="mt-2 text-xs leading-5 text-[#6c6c78]">{step.description}</p>
-                <Link
+                {step.key === "complete_profile" ? onEditProfile && (
+                  <button type="button" onClick={onEditProfile} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-[#dcdce5] bg-white px-3 py-2 text-xs font-semibold text-[#555560] hover:bg-[#f7f7fa]">
+                    {step.ctaLabel} <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                ) : <Link
                   href={step.ctaHref}
                   className={`mt-4 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
                     step.done
@@ -194,7 +240,7 @@ function Checklist({ status }: { status: OnboardingStatus }) {
                   }`}
                 >
                   {step.ctaLabel} <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
+                </Link>}
               </div>
             </div>
           </li>
@@ -298,10 +344,12 @@ const INTAKE_INDUSTRIES = [
 
 function IntakeWizard({
   initial,
+  onCancel,
   onDone,
 }: {
   initial: OnboardingProfile;
-  onDone: () => void;
+  onCancel?: () => void;
+  onDone: (status: OnboardingStatus) => void;
 }) {
   const [step, setStep] = useState(1);
   const [name, setName] = useState(initial.name ?? "");
@@ -312,11 +360,7 @@ function IntakeWizard({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const canNext =
-    name.trim().length > 0 &&
-    website.trim().length > 0 &&
-    country.trim().length > 0 &&
-    referral.trim().length > 0;
+  const canNext = name.trim().length > 0 && country.trim().length > 0;
 
   async function submit() {
     if (!industry) {
@@ -326,14 +370,14 @@ function IntakeWizard({
     setBusy(true);
     setErr(null);
     try {
-      await api.post("/api/v1/onboarding/profile", {
+      const status = await api.post<OnboardingStatus>("/api/v1/onboarding/profile", {
         businessName: name.trim(),
         website: website.trim(),
         country,
         referralSource: referral,
         industry,
       });
-      onDone();
+      onDone(status);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to save.");
       setBusy(false);
@@ -348,14 +392,14 @@ function IntakeWizard({
       </div>
 
       {err && (
-        <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {err}
         </div>
       )}
 
       {step === 1 ? (
         <>
-          <h2 className="text-lg font-semibold text-slate-900">Tell us about your business</h2>
+          <h2 className="text-lg font-semibold text-slate-900">{onCancel ? "Review your business profile" : "Tell us about your business"}</h2>
           <div className="mt-4 space-y-3">
             <label className="block text-xs font-medium text-slate-600">
               Business name *
@@ -368,9 +412,10 @@ function IntakeWizard({
               />
             </label>
             <label className="block text-xs font-medium text-slate-600">
-              Website *
+              Website (optional)
               <input
                 value={website}
+                maxLength={300}
                 onChange={(e) => setWebsite(e.target.value)}
                 placeholder="https://example.com"
                 className={intakeInput}
@@ -391,7 +436,7 @@ function IntakeWizard({
               </select>
             </label>
             <label className="block text-xs font-medium text-slate-600">
-              How did you hear about us? *
+              How did you hear about us? (optional)
               <select
                 value={referral}
                 onChange={(e) => setReferral(e.target.value)}
@@ -406,7 +451,8 @@ function IntakeWizard({
               </select>
             </label>
           </div>
-          <div className="mt-6 flex justify-end">
+          <div className="mt-6 flex justify-end gap-3">
+            {onCancel && <button type="button" onClick={onCancel} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Cancel</button>}
             <button
               type="button"
               disabled={!canNext}
@@ -427,6 +473,8 @@ function IntakeWizard({
               <button
                 key={ind}
                 type="button"
+                aria-pressed={industry === ind}
+                disabled={busy}
                 onClick={() => setIndustry(ind)}
                 className={`rounded-lg border p-3 text-left text-sm transition ${
                   industry === ind
@@ -441,6 +489,7 @@ function IntakeWizard({
           <div className="mt-6 flex justify-between">
             <button
               type="button"
+              disabled={busy}
               onClick={() => setStep(1)}
               className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
             >
@@ -452,7 +501,7 @@ function IntakeWizard({
               onClick={() => void submit()}
               className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {busy ? "Saving…" : "Finish setup"}
+              {busy ? "Saving…" : onCancel ? "Save profile" : "Finish setup"}
             </button>
           </div>
         </>

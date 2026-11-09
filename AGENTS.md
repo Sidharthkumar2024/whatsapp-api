@@ -121,11 +121,13 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - The WhatsApp Inbox uses the latest signed Meta inbound timestamp for the service-window countdown. The server rejects free-form replies, locations and interactive forms when the saved window is expired. Older threads without a timestamp defer to Meta. The template picker verifies the exact approved template on the primary Meta account and supports positional body values and static quick-reply buttons.
 - Delivery callbacks for stored messages verify the sender, preserve status across duplicate and out-of-order receipts, and refresh the Inbox over realtime or polling. The composer separates Sent, Delivered, Read and Failed states.
 - Assigned agents and workspace managers can pause visual chatbot runs and AI auto-replies per WhatsApp conversation. The pause leaves manual replies and separate workspace automation rules available. Workspace managers can load customer activity scoped to the selected conversation's contact and their role.
+- Inbox operators can choose and send a Meta-published form in the selected WhatsApp conversation. Agent access is limited to assigned conversations, and the send uses that conversation's number and reply window.
 
 ### Customer Portal Navigation
 
 - Home prioritizes the next setup step or Inbox. Business Admins can switch numbers within Inbox and see the next action in WhatsApp Setup. Manual connection, diagnostics and number management remain available in Advanced settings.
 - Campaigns owns the shared listing and the Details, Audience, Message and Review creation flow. Legacy Broadcast links still work. Drip sequences live under Automation and accept CSV enrollment once a manual sequence is active.
+- Team Leads can read saved WhatsApp templates and preview starters. Template management follows the template submission permission. Approval predictions for edited text keep the unsaved draft and leave the saved template's score intact.
 - Operators with campaign-send permission can stop a scheduled send before the worker claims it. The campaign stays paused for manual resumption. Scheduled jobs carry their original send time and cannot dispatch a paused campaign.
 - Business customers find payment history through Billing. The customer UI omits the AI Credit Wallet, and customer recharge endpoints reject new AI top-ups. Existing AI balances, paid orders, ledgers, usage controls and finance access are retained.
 
@@ -145,6 +147,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 
 - The Nexadly split deployment serves marketing and dashboards on `whatsapp.nexadly.com`, sign-in on `login.nexadly.com`, signup and email verification on `signup.nexadly.com`, and inbox routes on `inbox.nexadly.com`. The existing corporate site can link to the WhatsApp landing page. The legacy `nextedly.com` profile remains available. See [the VPS guide](docs/DEPLOY_VPS.md) for the domains and activation flags.
 - Direct public signup requires the zero-price `STARTER` catalog entry. It creates a Free subscription and applies that plan's limits. A paid plan chosen from pricing is an upgrade intent until the authorized Billing workflow activates it. The verification email preserves the requested plan.
+- Sign-in keeps the resend action available after a temporary email verification error. Business Admins can reopen their saved onboarding profile and retry a failed status load. Profile writes are audited and scoped to the signed-in business. Other tenant roles can read checklist progress.
 
 ### Automation and partner reporting
 

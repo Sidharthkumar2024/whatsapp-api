@@ -83,6 +83,7 @@ export function LoginForm({
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const openInbox = inboxRequested || signInMode === "agent";
+  const formBusy = busy || resendBusy || googleBusy;
 
   useEffect(() => {
     void getGoogleLoginAvailability()
@@ -94,7 +95,7 @@ export function LoginForm({
   }, []);
 
   async function continueWithGoogle() {
-    if (!googleStart || googleBusy || busy) return;
+    if (!googleStart || formBusy) return;
     setGoogleBusy(true);
     setGoogleError(null);
     try {
@@ -110,7 +111,7 @@ export function LoginForm({
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || googleBusy) return;
+    if (formBusy) return;
     setError(null);
     setResendDone(null);
     setBusy(true);
@@ -126,14 +127,15 @@ export function LoginForm({
   }
 
   async function onResendVerification() {
-    setError(null);
+    if (formBusy || !error?.canResendVerification) return;
     setResendDone(null);
     setResendBusy(true);
     try {
       const { message } = await resendVerification(email.trim());
+      setError(null);
       setResendDone(message);
     } catch (err) {
-      setError(explainLoginError(err));
+      setError({ ...explainLoginError(err), canResendVerification: true });
     } finally {
       setResendBusy(false);
     }
@@ -156,7 +158,7 @@ export function LoginForm({
             key={mode}
             type="button"
             aria-pressed={signInMode === mode}
-            disabled={busy || googleBusy}
+            disabled={formBusy}
             onClick={() => setSignInMode(mode)}
             className={`min-h-10 rounded-lg px-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-[#34571b] ${
               signInMode === mode ? "bg-white text-[#2e4b1d] shadow-sm" : "text-[#526053] hover:bg-white/60"
@@ -202,8 +204,15 @@ export function LoginForm({
             autoCapitalize="none"
             spellCheck={false}
             required
+            readOnly={formBusy}
             value={email}
-            onChange={(e) => { setEmail(e.target.value); setTwoFactorRequired(false); setTwoFactorCode(""); }}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setTwoFactorRequired(false);
+              setTwoFactorCode("");
+              setError(null);
+              setResendDone(null);
+            }}
             className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm"
           />
         </div>
@@ -252,7 +261,7 @@ export function LoginForm({
               <button
                 type="button"
                 onClick={onResendVerification}
-                disabled={resendBusy || !email.trim()}
+                disabled={formBusy || !email.trim()}
                 className="mt-3 block font-medium text-red-800 underline disabled:opacity-60"
               >
                 {resendBusy
@@ -271,7 +280,7 @@ export function LoginForm({
 
         <button
           type="submit"
-          disabled={busy || googleBusy}
+          disabled={formBusy}
           className="w-full px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {busy ? t("auth.login.submitting") : t("auth.login.submit")}
@@ -287,7 +296,7 @@ export function LoginForm({
           </div>
           <button
             type="button"
-            disabled={busy || googleBusy}
+            disabled={formBusy}
             onClick={() => void continueWithGoogle()}
             className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#80937b] bg-white px-4 py-2.5 text-sm font-semibold text-[#39483a] hover:bg-[#f5f8ef] disabled:opacity-60"
           >

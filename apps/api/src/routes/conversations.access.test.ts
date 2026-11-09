@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   findAssignee: vi.fn(),
   findDevices: vi.fn(),
   send: vi.fn(),
+  listForms: vi.fn(),
+  sendForm: vi.fn(),
   markRead: vi.fn(),
   listOrders: vi.fn(),
   listAppointments: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
     }),
     conversation: { findFirst: mocks.findConversation, update: vi.fn() },
     message: { updateMany: mocks.markRead },
+    whatsAppForm: { findMany: mocks.listForms },
     wabaNumber: { findFirst: mocks.findNumber },
     user: { findMany: mocks.findUsers, findFirst: mocks.findAssignee },
     userDevice: { findMany: mocks.findDevices },
@@ -52,7 +55,7 @@ vi.mock("../middleware/auth", () => ({
   requireTenantScope: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 vi.mock("../services/conversationSend.service", () => ({ sendConversationReply: mocks.send }));
-vi.mock("../services/whatsappFormSend.service", () => ({}));
+vi.mock("../services/whatsappFormSend.service", () => ({ sendFormMessage: mocks.sendForm }));
 vi.mock("../services/webchatStream.service", () => ({}));
 vi.mock("../services/paymentInChat.service", () => ({}));
 vi.mock("../services/audit.service", () => ({ logAudit: vi.fn(), extractRequestMeta: () => ({}) }));
@@ -66,6 +69,7 @@ const rows = [
   { id: "other-agent", tenantId: "tenant-a", agentId: "agent-b" },
   { id: "unassigned", tenantId: "tenant-a", agentId: null },
   { id: "other-tenant", tenantId: "tenant-b", agentId: "agent-a" },
+  { id: "webchat", tenantId: "tenant-a", agentId: "agent-a" },
 ];
 
 let server: Server;
@@ -103,6 +107,7 @@ beforeEach(() => {
   mocks.markRead.mockResolvedValue({ count: 0 });
   mocks.findConversation.mockImplementation(async ({ where }) => rows.find((row) => (
     row.id === where.id && row.tenantId === where.tenantId &&
+    (where.channel === undefined || where.channel === (row.id === "webchat" ? "WEBCHAT" : "WHATSAPP")) &&
     (where.agentId === undefined || row.agentId === where.agentId)
   )) ?? null);
 });
@@ -161,8 +166,12 @@ describe("direct conversation authorization", () => {
     expect((await fetch(`${base}/${id}`)).status).toBe(404);
     expect((await fetch(`${base}/${id}/notes`)).status).toBe(404);
     expect((await fetch(`${base}/${id}/messages`, { method: "POST", body: "{}" })).status).toBe(404);
+    expect((await fetch(`${base}/${id}/published-forms`)).status).toBe(404);
+    expect((await fetch(`${base}/${id}/send-form`, { method: "POST", body: "{}" })).status).toBe(404);
     expect((await fetch(`${base}/${id}/read`, { method: "POST" })).status).toBe(404);
     expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.listForms).not.toHaveBeenCalled();
+    expect(mocks.sendForm).not.toHaveBeenCalled();
     expect(mocks.markRead).not.toHaveBeenCalled();
   });
 
@@ -173,6 +182,34 @@ describe("direct conversation authorization", () => {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: "Hello" }),
     })).status).toBe(201);
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ conversationId: "owned", tenantId: "tenant-a" }));
+  });
+
+  it.each([UserRole.AGENT, UserRole.TEAM_LEAD])("lets %s pick and send a published form from the open WhatsApp conversation", async (role) => {
+    const forms = [{ id: "form-a", name: "Service feedback" }];
+    mocks.listForms.mockResolvedValue(forms);
+    mocks.sendForm.mockResolvedValue({ message: { id: "form-message" } });
+    const headers = { "x-test-role": role, "content-type": "application/json" };
+    const list = await fetch(`${base}/owned/published-forms`, { headers });
+    expect(list.status).toBe(200);
+    expect((await list.json()).data).toEqual(forms);
+    expect(mocks.listForms).toHaveBeenCalledWith({
+      where: { tenantId: "tenant-a", status: "PUBLISHED", metaFlowId: { not: null } },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    });
+
+    const sent = await fetch(`${base}/owned/send-form`, {
+      headers, method: "POST", body: JSON.stringify({ formId: "form-a" }),
+    });
+    expect(sent.status).toBe(201);
+    expect(mocks.sendForm).toHaveBeenCalledWith(expect.objectContaining({
+      tenantId: "tenant-a", conversationId: "owned", formId: "form-a", actorUserId: "agent-a",
+    }));
+  });
+
+  it("hides published form choices on a non-WhatsApp conversation", async () => {
+    expect((await fetch(`${base}/webchat/published-forms`)).status).toBe(404);
+    expect(mocks.listForms).not.toHaveBeenCalled();
   });
 
   it("preserves in-tenant supervisor visibility including unassigned threads", async () => {

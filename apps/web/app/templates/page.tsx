@@ -9,6 +9,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -126,13 +127,18 @@ export default function TemplatesPage() {
 
   // Approval prediction for the currently displayed draft (used in
   // both edit & create modes).
-  const [predict, setPredict] = useState<PredictResult | null>(null);
+  const [prediction, setPrediction] = useState<{ draft: typeof draft; result: PredictResult } | null>(null);
+  const predict = prediction?.draft === draft ? prediction.result : null;
 
   const selected = useMemo(
     () => templates.find((t) => t.id === selectedId) ?? null,
     [templates, selectedId],
   );
-  const canEditDraft = selected?.status === "DRAFT" && !selected.metaTemplateId && (selected.templateType ?? "CUSTOM") === "CUSTOM";
+  const canManageTemplates = user !== null && RolePermissions[user.role].includes(Permissions.TEMPLATE_SUBMIT);
+  const canEditDraft = canManageTemplates && selected?.status === "DRAFT" && !selected.metaTemplateId && (selected.templateType ?? "CUSTOM") === "CUSTOM";
+  const hasUnsavedText = selected !== null && (
+    draft.bodyText !== selected.bodyText || draft.footerText !== (selected.footerText ?? "")
+  );
   const bodyVariables = [...new Set([...draft.bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((match) => Number(match[1])))].sort((a, b) => a - b);
 
   const visibleTemplates = useMemo(() => {
@@ -150,11 +156,8 @@ export default function TemplatesPage() {
     try {
       const data = await api.get<Template[]>("/api/v1/templates");
       setTemplates(data);
-      if (nextSelectedId && data.some((t) => t.id === nextSelectedId)) {
-        setSelectedId(nextSelectedId);
-      } else {
-        setSelectedId(data[0]?.id ?? null);
-      }
+      const template = data.find((row) => row.id === nextSelectedId) ?? data[0];
+      if (template || nextSelectedId) selectTemplate(template ?? null);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Template load failed.");
     }
@@ -185,33 +188,35 @@ export default function TemplatesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  useEffect(() => {
-    if (!selected) return;
+  function selectTemplate(template: Template | null) {
+    setSelectedId(template?.id ?? null);
+    setPrediction(null);
+    if (!template) {
+      setDraft(emptyDraft());
+      return;
+    }
     setDraft({
-      name: selected.name,
-      category: (CATEGORIES as readonly string[]).includes(selected.category)
-        ? (selected.category as (typeof CATEGORIES)[number])
+      name: template.name,
+      category: (CATEGORIES as readonly string[]).includes(template.category)
+        ? (template.category as (typeof CATEGORIES)[number])
         : "MARKETING",
-      language: selected.language,
-      headerText: selected.headerText ?? "",
-      bodyText: selected.bodyText,
-      footerText: selected.footerText ?? "",
-      bodyExamples: selected.samples?.body ?? [],
+      language: template.language,
+      headerText: template.headerText ?? "",
+      bodyText: template.bodyText,
+      footerText: template.footerText ?? "",
+      bodyExamples: template.samples?.body ?? [],
     });
-    setPredict(null);
-  }, [selected]);
+  }
 
   function newTemplate() {
-    setSelectedId(null);
-    setDraft(emptyDraft());
+    selectTemplate(null);
     setNotice(null);
     setErr(null);
-    setPredict(null);
   }
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (selected && !canEditDraft) return;
+    if (!canManageTemplates || (selected && !canEditDraft)) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -285,7 +290,6 @@ export default function TemplatesPage() {
     }));
     setAiOpen(false);
     setNotice("Variant copied into the form. Review + save.");
-    setPredict(null);
   }
 
   async function deleteTemplate(templateId: string) {
@@ -335,12 +339,12 @@ export default function TemplatesPage() {
     }
     setBusy(true);
     setErr(null);
-    setPredict(null);
+    setPrediction(null);
     try {
-      // If we're editing a saved template, score-and-persist. Otherwise
-      // score raw fields (no persistence yet).
-      const body = selected
-        ? { templateId: selected.id }
+      // Only persist a score for the text already saved on the template.
+      const savedTemplateId = !hasUnsavedText ? selected?.id : undefined;
+      const body = savedTemplateId
+        ? { templateId: savedTemplateId }
         : {
             category: draft.category,
             language: draft.language || "en",
@@ -352,10 +356,11 @@ export default function TemplatesPage() {
         "/api/v1/templates/ai/predict-approval",
         body,
       );
-      setPredict(result);
-      if (selected) {
-        // Refresh to pick up the persisted aiScoreApprovalChance.
-        await refresh(selected.id);
+      setPrediction({ draft, result });
+      if (savedTemplateId) {
+        setTemplates((current) => current.map((template) => template.id === savedTemplateId
+          ? { ...template, aiScoreApprovalChance: result.score }
+          : template));
       }
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Predict failed.");
@@ -376,9 +381,9 @@ export default function TemplatesPage() {
             WhatsApp Templates
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Create templates for campaigns + workflow nodes. AI can draft
-            variants and score Meta&apos;s approval likelihood before you
-            submit.
+            {canManageTemplates
+              ? "Create templates for campaigns and workflows, and check approval likelihood before submitting to Meta."
+              : "Browse and copy workspace templates for campaigns and workflows."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -391,42 +396,46 @@ export default function TemplatesPage() {
           >
             {starterLibraryOpen ? "Close starter library" : "Browse ready templates"}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAiInput(emptyAiInput());
-              setAiVariants(null);
-              setAiOpen(true);
-            }}
-            className="rounded-md border border-violet-600 bg-violet-50 px-3 py-1.5 text-sm font-medium text-violet-800 hover:bg-violet-100"
-          >
-            ✦ Generate with AI
-          </button>
-          <button
-            type="button"
-            onClick={newTemplate}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-          >
-            + Quick create
-          </button>
-          <button
-            type="button"
-            onClick={() => void syncTemplates()}
-            disabled={busy}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-          >
-            ⟳ Sync from Meta
-          </button>
-          <Link
-            href="/templates/create"
-            className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700"
-          >
-            Create Template
-          </Link>
+          {canManageTemplates && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setAiInput(emptyAiInput());
+                  setAiVariants(null);
+                  setAiOpen(true);
+                }}
+                className="rounded-md border border-violet-600 bg-violet-50 px-3 py-1.5 text-sm font-medium text-violet-800 hover:bg-violet-100"
+              >
+                ✦ Generate with AI
+              </button>
+              <button
+                type="button"
+                onClick={newTemplate}
+                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              >
+                + Quick create
+              </button>
+              <button
+                type="button"
+                onClick={() => void syncTemplates()}
+                disabled={busy}
+                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                ⟳ Sync from Meta
+              </button>
+              <Link
+                href="/templates/create"
+                className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700"
+              >
+                Create Template
+              </Link>
+            </>
+          )}
         </div>
       </header>
 
-      {starterLibraryOpen && <TemplateStarterLibrary />}
+      {starterLibraryOpen && <TemplateStarterLibrary canUseTemplate={canManageTemplates} />}
 
       {(err || notice) && (
         <div
@@ -508,7 +517,7 @@ export default function TemplatesPage() {
               <li key={t.id}>
                 <button
                   type="button"
-                  onClick={() => setSelectedId(t.id)}
+                  onClick={() => { if (t.id !== selectedId) selectTemplate(t); }}
                   className={`flex w-full flex-col items-start gap-1 px-3 py-2 text-left text-sm transition ${
                     selectedId === t.id
                       ? "bg-emerald-50"
@@ -540,13 +549,14 @@ export default function TemplatesPage() {
 
         {/* Form */}
         <section className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-          <form onSubmit={save} className="space-y-4">
+          {(selected || canManageTemplates) ? <form onSubmit={save} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="block text-xs font-medium text-slate-700">
                 Name
                 <input
                   required
-                  disabled={!!selected}
+                  disabled={canManageTemplates && !!selected}
+                  readOnly={!canManageTemplates}
                   value={draft.name}
                   onChange={(e) =>
                     setDraft((d) => ({
@@ -566,7 +576,7 @@ export default function TemplatesPage() {
               <label className="block text-xs font-medium text-slate-700">
                 Category
                 <select
-                  disabled={!!selected}
+                  disabled={!canManageTemplates || !!selected}
                   value={draft.category}
                   onChange={(e) =>
                     setDraft((d) => ({
@@ -587,7 +597,8 @@ export default function TemplatesPage() {
               <label className="block text-xs font-medium text-slate-700">
                 Language
                 <input
-                  disabled={!!selected}
+                  disabled={canManageTemplates && !!selected}
+                  readOnly={!canManageTemplates}
                   value={draft.language}
                   onChange={(e) =>
                     setDraft((d) => ({ ...d, language: e.target.value }))
@@ -601,7 +612,8 @@ export default function TemplatesPage() {
             <label className="block text-xs font-medium text-slate-700">
               Header (≤ 60 chars, optional)
               <input
-                disabled={!!selected}
+                disabled={canManageTemplates && !!selected}
+                readOnly={!canManageTemplates}
                 maxLength={60}
                 value={draft.headerText}
                 onChange={(e) =>
@@ -619,7 +631,8 @@ export default function TemplatesPage() {
               Body (required, ≤ 1024 chars)
               <textarea
                 required
-                disabled={!!selected && !canEditDraft}
+                disabled={canManageTemplates && !!selected && !canEditDraft}
+                readOnly={!canManageTemplates}
                 maxLength={1024}
                 rows={6}
                 value={draft.bodyText}
@@ -637,7 +650,8 @@ export default function TemplatesPage() {
             <label className="block text-xs font-medium text-slate-700">
               Footer (≤ 60 chars, optional)
               <input
-                disabled={!!selected && !canEditDraft}
+                disabled={canManageTemplates && !!selected && !canEditDraft}
+                readOnly={!canManageTemplates}
                 maxLength={60}
                 value={draft.footerText}
                 onChange={(e) =>
@@ -651,7 +665,7 @@ export default function TemplatesPage() {
               </span>
             </label>
 
-            {bodyVariables.length > 0 && (!selected || canEditDraft) && (
+            {canManageTemplates && bodyVariables.length > 0 && (!selected || canEditDraft) && (
               <div className="grid gap-2 sm:grid-cols-2">
                 {bodyVariables.map((number) => (
                   <label key={number} className="text-xs font-medium text-slate-700">
@@ -669,7 +683,7 @@ export default function TemplatesPage() {
                 ))}
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+            {canManageTemplates && <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
               {(!selected || canEditDraft) && (
                 <button
                   type="submit"
@@ -687,8 +701,8 @@ export default function TemplatesPage() {
               >
                 ✦ Predict approval
               </button>
-            </div>
-          </form>
+            </div>}
+          </form> : <p className="text-sm text-slate-600">Select a workspace template to view it here.</p>}
 
           {predict && <PredictPanel result={predict} />}
 
@@ -721,12 +735,12 @@ export default function TemplatesPage() {
                   )}
                 </div>
               </div>
-              <div className="mt-3 flex flex-wrap gap-2">
+              {canManageTemplates && <div className="mt-3 flex flex-wrap gap-2">
                 {selected.status === "DRAFT" && !selected.metaTemplateId && (
                   <button
                     type="button"
                     onClick={() => void submitToMeta(selected.id)}
-                    disabled={busy || draft.bodyText !== selected.bodyText || draft.footerText !== (selected.footerText ?? "") || draft.bodyExamples.some((example, index) => example !== selected.samples?.body?.[index])}
+                    disabled={busy || hasUnsavedText || draft.bodyExamples.some((example, index) => example !== selected.samples?.body?.[index])}
                     className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                   >
                     Submit to Meta for approval
@@ -740,7 +754,7 @@ export default function TemplatesPage() {
                 >
                   Delete template
                 </button>
-              </div>
+              </div>}
             </div>
           )}
         </section>

@@ -10,8 +10,21 @@ const sequence = {
   id: "sequence-a", name: "Manual follow-up", status: "ACTIVE", trigger: "MANUAL",
   steps: [{ delayHours: 24, templateId: "template-a" }], _count: { enrollments: 0 },
 };
+const savedTemplate = {
+  id: "template-draft",
+  name: "service_feedback",
+  bodyText: "Tell us how your visit went.",
+  footerText: "Thank you.",
+  headerText: null,
+  language: "en_US",
+  category: "UTILITY",
+  status: "DRAFT",
+  aiScoreApprovalChance: null,
+  messageCount: 0,
+  successRate: null,
+};
 
-async function mockMarketing(page: Page, baseURL: string) {
+async function mockMarketing(page: Page, baseURL: string, role = "BUSINESS_ADMIN") {
   const origin = new URL(baseURL).origin;
   let campaignRow: Omit<typeof campaign, "scheduledFor"> & { scheduledFor: string | null } = campaign;
   const mutations: Array<{ path: string; method: string; body: unknown }> = [];
@@ -35,7 +48,7 @@ async function mockMarketing(page: Page, baseURL: string) {
     const failure = (message: string) => route.fulfill({ status: 503, headers, json: { success: false, error: { code: "SERVICE_UNAVAILABLE", message } } });
     switch (url.pathname) {
       case "/api/v1/auth/me":
-        return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role: "BUSINESS_ADMIN" } });
+        return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role } });
       case "/api/v1/campaigns":
         return success(request.method() === "POST" ? { id: "new-campaign" } : [
           campaignRow, { ...campaign, id: "review-campaign", name: "Salon review", type: "REVIEW_REQUEST", status: "COMPLETED" },
@@ -49,9 +62,12 @@ async function mockMarketing(page: Page, baseURL: string) {
         return success([{ id: "group-a", name: "VIP clients", memberCount: 12 }]);
       case "/api/v1/templates":
         return success([
+          savedTemplate,
           { id: "template-a", name: "appointment_offer", bodyText: "Hi {{1}}, an offer for your next appointment.", language: "en_US", category: "MARKETING", status: "APPROVED" },
           { id: "template-pending", name: "pending_offer", status: "PENDING" },
         ]);
+      case "/api/v1/templates/ai/predict-approval":
+        return success({ score: 0.8, verdict: "likely_approve", reasons: ["Clear request"] });
       case "/api/v1/drip-sequences":
         return success(request.method() === "POST" ? { id: "new-sequence" } : [
           sequence, { ...sequence, id: "sequence-draft", name: "Empty draft", status: "DRAFT", steps: [] },
@@ -83,6 +99,47 @@ test("the legacy Broadcast route shares Campaigns reporting and starts filtered"
   await expect(page.getByText("No campaigns match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByText("Appointment offer", { exact: true })).toBeVisible();
+});
+
+test("Team Lead can read saved templates and starter previews without forbidden controls", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!, "TEAM_LEAD");
+  await page.goto("/templates");
+  await expect(page.getByLabel(/^Body \(required/)).toHaveValue(savedTemplate.bodyText);
+  await expect(page.getByLabel(/^Body \(required/)).toHaveAttribute("readonly");
+  await expect(page.getByRole("button", { name: "Save draft" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Sync from Meta|Predict approval|Delete template/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Create Template", exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Browse ready templates" }).click();
+  await expect(page.getByRole("heading", { name: "Message preview" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Use this template" })).toHaveCount(0);
+  await page.goto("/templates/create");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  expect(mutations).toEqual([]);
+});
+
+test("Template approval checks edited text without replacing the unsaved draft", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/templates");
+  const body = page.getByLabel(/^Body \(required/);
+  const footer = page.getByLabel(/^Footer \(/);
+  const predict = page.getByRole("button", { name: /Predict approval/ });
+  await expect(body).toHaveValue(savedTemplate.bodyText);
+  await predict.click();
+  await expect(page.getByText("Clear request", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("AI predicts 80% approval").first()).toBeVisible();
+  await body.fill("Please rate your visit.");
+  await footer.fill("We appreciate your feedback.");
+  await expect(page.getByText("Clear request", { exact: true })).toHaveCount(0);
+  await predict.click();
+  await expect(page.getByText("Clear request", { exact: true })).toBeVisible();
+  await expect(body).toHaveValue("Please rate your visit.");
+  await expect(footer).toHaveValue("We appreciate your feedback.");
+  await expect(page.getByRole("button", { name: "Submit to Meta for approval" })).toBeDisabled();
+  expect(mutations.map((entry) => entry.body)).toEqual([
+    { templateId: savedTemplate.id },
+    { category: "UTILITY", language: "en_US", headerText: null, bodyText: "Please rate your visit.", footerText: "We appreciate your feedback." },
+  ]);
 });
 
 test("a workspace operator can stop a scheduled send without queuing a broadcast", async ({ page, baseURL }) => {

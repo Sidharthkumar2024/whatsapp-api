@@ -1,24 +1,20 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
+import { UserRole } from "@nexaflow/shared";
 import {
   requireAuth,
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
+import { requireRole } from "../middleware/rbac";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   getOnboardingStatus,
   saveOnboardingProfile,
 } from "../services/onboarding.service";
 
-// GET-only — onboarding status is computed from existing tables, so
-// the only operation is reading it. The dashboard polls this to show
-// the "Get started" card; the standalone /onboarding page calls it on
-// load.
-//
-// Available to ALL roles within a tenant: agents see the same checklist
-// as business admins, just clicks that lead to pages they may not be
-// able to act on (RBAC handles that downstream). The point is awareness,
-// not enforcement.
+// Tenant members can read the checklist. Only business administrators can
+// change the shared workspace profile.
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -48,10 +44,20 @@ const profileSchema = z.object({
 
 router.post(
   "/profile",
+  requireRole(UserRole.BUSINESS_ADMIN),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = profileSchema.parse(req.body);
       const status = await saveOnboardingProfile(req.tenantId!, body);
+      await logAudit({
+        tenantId: req.tenantId!,
+        userId: req.actorUserId ?? req.userId!,
+        action: "UPDATE",
+        resource: "Tenant",
+        resourceId: req.tenantId!,
+        newValues: { onboardingProfile: status.profile },
+        ...extractRequestMeta(req),
+      });
       res.json({ success: true, data: status });
     } catch (err) {
       next(err);

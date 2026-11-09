@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { STARTER_LANGUAGES, TEMPLATE_STARTERS } from "./templateStarters";
 
-export function TemplateStarterLibrary() {
+export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boolean }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [language, setLanguage] = useState("");
@@ -21,7 +21,9 @@ export function TemplateStarterLibrary() {
     <section id="template-starter-library" aria-labelledby="template-starter-heading" className="mb-6 rounded-xl border border-[#dce8d3] bg-[#f5f8ef] p-4 sm:p-5">
       <h2 id="template-starter-heading" className="font-semibold text-slate-950">Template starter library</h2>
       <p className="mt-1 text-sm text-slate-600">
-        Preview an example, then customize it in the builder before saving a draft or submitting it to Meta.
+        {canUseTemplate
+          ? "Preview an example, then customize it in the builder before saving a draft or submitting it to Meta."
+          : "Browse and preview examples by category and language."}
       </p>
       <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <label className="min-w-0 text-xs font-semibold text-slate-700">
@@ -82,10 +84,10 @@ export function TemplateStarterLibrary() {
                 <span key={reply} className="mt-2 block rounded-md bg-white p-2 text-center text-xs font-semibold text-[#34571b]">{reply}</span>
               ))}
             </div>
-            <Link href={`/templates/create?starter=${encodeURIComponent(selected.id)}`}
+            {canUseTemplate && <Link href={`/templates/create?starter=${encodeURIComponent(selected.id)}`}
               className="mt-3 inline-flex min-h-10 items-center rounded-md bg-[#34571b] px-3 text-sm font-semibold text-white hover:bg-[#274313]">
               Use this template
-            </Link>
+            </Link>}
           </div>
         </div>
       ) : (

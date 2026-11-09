@@ -164,7 +164,7 @@ function renderWhatsApp(text: string, samples: Record<string, string>): string {
 export default function CreateTemplatePage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const router = useRouter();
 

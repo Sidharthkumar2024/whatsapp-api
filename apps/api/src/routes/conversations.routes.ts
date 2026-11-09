@@ -548,8 +548,35 @@ router.post(
   },
 );
 
-// Send a published WhatsApp Form into this conversation as an interactive
-// message. Gated by CONVERSATION_REPLY like the text-reply path above.
+// Reply permissions apply to published form choices and sends.
+router.get(
+  "/:id/published-forms",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = req.tenantId!;
+      const conversation = await prisma.conversation.findFirst({
+        where: {
+          id: req.params.id,
+          tenantId,
+          channel: "WHATSAPP",
+          ...conversationAssignmentScope(req.userRole, req.userId),
+        },
+        select: { id: true },
+      });
+      if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      const forms = await prisma.whatsAppForm.findMany({
+        where: { tenantId, status: "PUBLISHED", metaFlowId: { not: null } },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      });
+      res.json({ success: true, data: forms });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 const sendFormSchema = z.object({ formId: z.string().min(1) });
 
 router.post(
