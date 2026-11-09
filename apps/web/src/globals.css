@@ -241,14 +241,15 @@ button:disabled {
 .nx-auth-card h1 {
   color: var(--nx-text);
   font-family: "Manrope", "Plus Jakarta Sans", sans-serif;
-  font-size: 1.65rem;
+  font-size: clamp(1.65rem, 4vw, 2rem);
   font-weight: 700;
   letter-spacing: -0.04em;
+  line-height: 1.2;
 }
 
 .nx-auth-card label {
-  color: #4f4f5b;
-  font-size: 0.78rem;
+  color: #39483a;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -256,9 +257,9 @@ button:disabled {
 .nx-auth-card select,
 .nx-auth-card textarea {
   min-height: 46px;
-  border: 1px solid var(--nx-border-strong);
+  border: 1px solid #80937b;
   border-radius: 12px;
-  background: #fbfbfd;
+  background: #fbfcf9;
   color: var(--nx-text);
   transition:
     border-color 160ms ease,
@@ -269,31 +270,34 @@ button:disabled {
 .nx-auth-card input:focus,
 .nx-auth-card select:focus,
 .nx-auth-card textarea:focus {
-  border-color: #7d73e4 !important;
+  border-color: #4e7339 !important;
   background: #fff;
-  box-shadow: 0 0 0 4px rgba(92, 82, 214, 0.1) !important;
+  box-shadow: 0 0 0 3px rgba(78, 115, 57, 0.18) !important;
   outline: none;
 }
 
 .nx-auth-card button[type="submit"] {
-  min-height: 46px;
+  min-height: 48px;
   border-radius: 12px;
-  background: var(--nx-ink);
-  box-shadow: 0 10px 24px rgba(18, 18, 26, 0.15);
+  background: #34571b;
+  box-shadow: 0 8px 20px rgba(52, 87, 27, 0.16);
   font-weight: 700;
-  transition:
-    transform 160ms ease,
-    background 160ms ease;
+  transition: background 160ms ease;
 }
 
-.nx-auth-card button[type="submit"]:hover {
-  transform: translateY(-1px);
-  background: var(--nx-ink-soft);
+.nx-auth-card button[type="submit"]:hover:not(:disabled) {
+  background: #274313;
 }
 
 .nx-auth-card a {
-  color: var(--nx-brand-strong);
+  color: #34571b;
   font-weight: 600;
+}
+
+.nx-auth-card a:focus-visible,
+.nx-auth-card button:focus-visible {
+  outline: 2px solid #34571b;
+  outline-offset: 3px;
 }
 
 @media (prefers-reduced-motion: reduce) {

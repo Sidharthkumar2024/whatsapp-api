@@ -52,7 +52,7 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
         ...capacity,
         `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
         "No payment card required at signup",
-        "NexaFlow branding",
+        "Nexa Flow branding",
       ];
     case "GROWTH":
       return [

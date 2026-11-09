@@ -5,9 +5,16 @@
 // tickets, reply as support, add internal notes, and escalate/resolve/close.
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { showPlatformLink } from "../../src/lib/platformNavigation";
+
+const supportTools = [
+  { href: "/number-migrations", label: "Number migrations" },
+  { href: "/platform-monitor", label: "Platform monitor" },
+];
 
 type Status = "NEW" | "OPEN" | "PENDING_CUSTOMER" | "RESOLVED" | "CLOSED";
 type Priority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
@@ -236,6 +243,14 @@ export default function PlatformSupportPage() {
           {busy ? "Refreshing…" : "Refresh"}
         </button>
       </header>
+
+      <div className="mb-4 flex flex-wrap gap-3">
+        {supportTools.filter(({ href }) => showPlatformLink(user.platformRole, href)).map(({ href, label }) => (
+          <Link key={href} href={href} className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-emerald-800 hover:bg-emerald-50">
+            {label}
+          </Link>
+        ))}
+      </div>
 
       {listErr && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

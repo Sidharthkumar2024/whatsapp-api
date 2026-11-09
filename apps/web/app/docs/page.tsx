@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
+import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../src/lib/portalLinks";
 
 const quickstart = [
@@ -58,7 +59,7 @@ export default function DocumentationPage() {
         <div className="nx-grid-bg pointer-events-none absolute inset-0" />
         <div className="relative mx-auto max-w-6xl">
           <span className="nx-mono inline-flex items-center gap-2 rounded-full border border-[#d8d5ff] bg-white px-3 py-2 text-[9px] font-semibold text-[#5449c9]">
-            <BookOpen className="h-3.5 w-3.5" /> NexaFlow documentation
+            <BookOpen className="h-3.5 w-3.5" /> {PRODUCT_NAME} documentation
           </span>
           <h1 className="nx-display mt-6 max-w-4xl text-5xl leading-[1.02] text-[#17171f] md:text-6xl">
             From a new workspace to the first WhatsApp conversation.

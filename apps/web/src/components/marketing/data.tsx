@@ -1,16 +1,14 @@
 import {
   BarChart3,
   Bot,
-  CheckCircle2,
   GitBranch,
   Inbox,
   Megaphone,
   Plug,
   ShieldCheck,
-  Sparkles,
-  WalletCards,
   Workflow,
 } from "lucide-react";
+import { PRODUCT_NAME } from "../../lib/brand";
 
 export const productPillars = [
   {
@@ -135,7 +133,7 @@ export const featurePages = {
   integrations: {
     title: "Integrations and Webhooks",
     intro:
-      "Connect NexaFlow to your CRM, website, booking stack, and internal tools with signed webhooks and API surfaces.",
+      `Connect ${PRODUCT_NAME} to your CRM, website, booking stack, and internal tools with signed webhooks and API surfaces.`,
     icon: Plug,
     bullets: [
       "Signed outbound webhooks for messages, leads, assignments, appointments, and more.",
@@ -172,7 +170,7 @@ export const fallbackPlans = [
       "100 contacts",
       "Basic CRM and inbox",
       "No payment card required at signup",
-      "NexaFlow branding",
+      `${PRODUCT_NAME} branding`,
     ],
   },
   {
@@ -237,15 +235,8 @@ export const fallbackPlans = [
 ];
 
 export const proofPoints = [
-  { value: "Official", label: "Meta Cloud API onboarding" },
+  { value: "Cloud API", label: "WhatsApp onboarding" },
   { value: "Real-time", label: "Inbox and delivery events" },
   { value: "Role-based", label: "Admin, business, partner, agent" },
   { value: "Audited", label: "Tenant-scoped operations" },
-];
-
-export const platformSignals = [
-  { label: "Inbox SLA", value: "12m", icon: CheckCircle2 },
-  { label: "AI agents", value: "Live", icon: Sparkles },
-  { label: "Wallet risk", value: "Low", icon: WalletCards },
-  { label: "Compliance", value: "Assisted", icon: ShieldCheck },
 ];

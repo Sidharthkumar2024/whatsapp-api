@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { AuthUserPublic } from "@nexaflow/shared";
+import { showPlatformLink } from "../../src/lib/platformNavigation";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import {
@@ -14,6 +16,7 @@ import {
   readBillingIntentFromWindow,
   type BillingIntent,
 } from "../../src/lib/billingIntent";
+import { PUBLIC_BRAND } from "../../src/lib/brand";
 import {
   ModernStatCard,
   ModernActionCard,
@@ -33,7 +36,7 @@ import {
   Building2,
   CreditCard,
   HeartPulse,
-  ShieldCheck,
+  LifeBuoy,
   Smartphone,
   UserPlus,
 } from "lucide-react";
@@ -82,6 +85,7 @@ interface OnboardingSummary {
   steps: Array<{
     key: string;
     title: string;
+    description?: string;
     ctaHref: string;
     ctaLabel: string;
     done: boolean;
@@ -91,25 +95,13 @@ interface OnboardingSummary {
   completed: boolean;
 }
 
-interface AdminReviewSummary {
-  totals: {
-    batches: number;
-    recipients: number;
-    delivered: number;
-    read: number;
-    failed: number;
-    refundedCredits: number;
-  };
-}
-
 export default function DashboardPage() {
   const { t } = useI18n();
   const { user, features, products, loading, signOut } = useAuth({ required: true });
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [walletAlert, setWalletAlert] = useState<WalletAlert | null>(null);
   const [onboarding, setOnboarding] = useState<OnboardingSummary | null>(null);
-  const [adminReviewSummary, setAdminReviewSummary] =
-    useState<AdminReviewSummary | null>(null);
+  const [onboardingLoading, setOnboardingLoading] = useState(true);
   const [marketplace, setMarketplace] =
     useState<CustomerProductAccessResponse | null>(null);
   const [billingIntent, setBillingIntent] = useState<BillingIntent>({
@@ -127,12 +119,6 @@ export default function DashboardPage() {
       .get<DashboardSummary>("/api/v1/analytics/summary")
       .then(setSummary)
       .catch(() => setSummary(null));
-    if (user.role === "SUPER_ADMIN") {
-      api
-        .get<AdminReviewSummary>("/api/v1/admin/review-requests")
-        .then(setAdminReviewSummary)
-        .catch(() => setAdminReviewSummary(null));
-    }
     if (user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") {
       api
         .get<WalletAlert | null>("/api/v1/wallets/alerts")
@@ -143,7 +129,8 @@ export default function DashboardPage() {
       api
         .get<OnboardingSummary>("/api/v1/onboarding/status")
         .then(setOnboarding)
-        .catch(() => setOnboarding(null));
+        .catch(() => setOnboarding(null))
+        .finally(() => setOnboardingLoading(false));
       fetchCustomerProductAccess()
         .then(setMarketplace)
         .catch(() => setMarketplace(null));
@@ -154,6 +141,8 @@ export default function DashboardPage() {
     return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
   }
 
+  const businessWorkspace = user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD";
+
   return (
     <DashboardShell
       user={user}
@@ -161,10 +150,13 @@ export default function DashboardPage() {
       products={products}
       signOut={signOut}
     >
+      {businessWorkspace ? (
+        <BusinessDashboardHeader name={user.name.split(" ")[0]} />
+      ) : (
       <header className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="nx-mono mb-2 text-[9px] font-semibold text-[#5c52d6]">
-            {user.role === "SUPER_ADMIN" ? "Platform command centre" : "WhatsApp customer operations"}
+            {user.role === "SUPER_ADMIN" ? PUBLIC_BRAND : "WhatsApp customer operations"}
           </p>
           <h1 className="nx-display text-3xl text-[#17171f]">
           {t("dashboard.welcome", { name: user.name.split(" ")[0] })}
@@ -177,9 +169,10 @@ export default function DashboardPage() {
         </div>
         <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-2 text-xs font-semibold text-[#0f7a57]">
           <span className="h-2 w-2 rounded-full bg-[#159669]" />
-          Live workspace
+          {user.role === "SUPER_ADMIN" ? "Super Admin" : "Workspace"}
         </div>
       </header>
+      )}
 
       {billingIntent.billing && user.role !== "SUPER_ADMIN" && (
         <div className="mb-6 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
@@ -215,13 +208,14 @@ export default function DashboardPage() {
       )}
 
       {user.role === "SUPER_ADMIN" && (
-        <SuperAdminCards summary={summary} reviews={adminReviewSummary} />
+        <SuperAdminCards summary={summary} platformRole={user.platformRole} />
       )}
-      {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && (
+      {businessWorkspace && (
         <BusinessCards
           summary={summary}
           marketplace={marketplace}
           onboarding={onboarding}
+          onboardingLoading={onboardingLoading}
         />
       )}
       {user.role === "AGENT" && (
@@ -270,12 +264,21 @@ function formatCurrencyFromCents(value?: number) {
   }).format(value / 100);
 }
 
+const platformActions = [
+  { title: "Customers", description: "Manage business workspaces and their access.", href: "/tenants", icon: Building2 },
+  { title: "Partners", description: "Review agencies and their customer workspaces.", href: "/partner-overview", icon: Users },
+  { title: "WhatsApp setup", description: "Configure Meta onboarding and verify webhook readiness.", href: "/platform-settings", icon: Smartphone },
+  { title: "Plans & billing", description: "Set software plans and manage subscriptions.", href: "/billing", icon: CreditCard },
+  { title: "Customer support", description: "Respond to support tickets across workspaces.", href: "/platform-support", icon: LifeBuoy },
+  { title: "Platform health", description: "Check service availability and job queues.", href: "/platform-health", icon: HeartPulse },
+] as const;
+
 function SuperAdminCards({
   summary,
-  reviews,
+  platformRole,
 }: {
   summary: DashboardSummary | null;
-  reviews: AdminReviewSummary | null;
+  platformRole: AuthUserPublic["platformRole"];
 }) {
   const { t } = useI18n();
   const totals = summary?.totals;
@@ -298,81 +301,16 @@ function SuperAdminCards({
           hint={t("dashboard.fromActiveSubs")}
         />
       </div>
-      <section className="mt-6">
-        <div className="mb-3 flex items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
-              Platform operations
-            </p>
-            <h2 className="mt-1 text-lg font-semibold text-slate-950">
-              Quick control centre
-            </h2>
-          </div>
-          <span className="hidden text-xs text-slate-500 sm:block">
-            Tenant, revenue, health, and audit workflows
-          </span>
-        </div>
+      <section className="mt-6" aria-labelledby="platform-actions-heading">
+        <h2 id="platform-actions-heading" className="mb-3 text-lg font-semibold text-slate-950">
+          Manage the platform
+        </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <ModernActionCard
-            title="Tenants"
-            description="Provision, suspend, inspect, or impersonate workspaces"
-            icon={<Building2 className="h-6 w-6" />}
-            href="/tenants"
-          />
-          <ModernActionCard
-            title="Partners"
-            description="Monitor white-label agencies and managed customers"
-            icon={<Users className="h-6 w-6" />}
-            href="/partner-overview"
-          />
-          <ModernActionCard
-            title="Payments"
-            description="Review subscriptions, invoices, wallets, and recharges"
-            icon={<CreditCard className="h-6 w-6" />}
-            href="/payments"
-          />
-          <ModernActionCard
-            title="Platform health"
-            description="Provider status, queues, dependencies, and incidents"
-            icon={<HeartPulse className="h-6 w-6" />}
-            href="/platform-health"
-          />
-          <ModernActionCard
-            title="Security monitor"
-            description="Operational signals and governed recovery actions"
-            icon={<ShieldCheck className="h-6 w-6" />}
-            href="/platform-monitor"
-          />
-          <ModernActionCard
-            title="Audit log"
-            description="Trace sensitive mutations across every tenant"
-            icon={<BarChart3 className="h-6 w-6" />}
-            href="/audit-logs"
-          />
-        </div>
-      </section>
-      <section className="mt-6 overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-sm">
-        <div className="flex flex-col justify-between gap-3 bg-[linear-gradient(110deg,#052e2b,#134e4a)] px-5 py-4 text-white sm:flex-row sm:items-center">
-          <div>
-            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.16em] text-[#25D366]"><Star className="h-4 w-4" /> WhatsApp Ask for Reviews</p>
-            <p className="mt-1 text-sm text-emerald-50">Live platform usage from signed Meta delivery webhooks.</p>
-          </div>
-          <a href="/admin-review-requests" className="self-start rounded-lg bg-white px-3 py-2 text-xs font-bold text-emerald-950">Open control centre</a>
-        </div>
-        <div className="grid grid-cols-2 gap-px bg-slate-200 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            ["Batches", reviews?.totals.batches],
-            ["Recipients", reviews?.totals.recipients],
-            ["Delivered", reviews?.totals.delivered],
-            ["Read", reviews?.totals.read],
-            ["Failed", reviews?.totals.failed],
-            ["Credits returned", reviews?.totals.refundedCredits],
-          ].map(([label, value]) => (
-            <div key={String(label)} className="bg-white px-4 py-4">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</p>
-              <p className="mt-1 text-xl font-bold text-slate-950">{typeof value === "number" ? value.toLocaleString() : "—"}</p>
-            </div>
-          ))}
+          {platformActions
+            .filter(({ href }) => showPlatformLink(platformRole, href))
+            .map(({ icon: Icon, ...action }) => (
+              <ModernActionCard key={action.href} {...action} icon={<Icon className="h-6 w-6" />} />
+            ))}
         </div>
       </section>
     </>
@@ -423,66 +361,94 @@ function PlanQuotaBar({
   );
 }
 
+function BusinessDashboardHeader({ name }: { name: string }) {
+  const { t } = useI18n();
+  return (
+    <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <p className="nx-mono text-[10px] font-semibold text-[#5147c3]">{PUBLIC_BRAND}</p>
+        <h1 className="nx-display mt-2 text-3xl text-[#17171f] sm:text-4xl">
+          {t("dashboard.welcome", { name })}
+        </h1>
+        <p className="mt-2 text-sm text-slate-600">{t("dashboard.subtitleBusiness")}</p>
+      </div>
+      <a
+        href="/dashboard/inbox"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:border-[#c6c2ef] hover:text-[#5147c3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6] focus-visible:ring-offset-2 sm:w-auto"
+      >
+        <MessageSquare aria-hidden="true" className="h-4 w-4" />
+        Open inbox
+      </a>
+    </header>
+  );
+}
+
 function BusinessCards({
   summary,
   marketplace,
   onboarding,
+  onboardingLoading,
 }: {
   summary: DashboardSummary | null;
   marketplace: CustomerProductAccessResponse | null;
   onboarding: OnboardingSummary | null;
+  onboardingLoading: boolean;
 }) {
   const { t } = useI18n();
   const totals = summary?.totals;
   const quota = summary?.sendQuota;
   const plan = summary?.planQuotas;
+  const whatsappSaved = onboarding?.steps.find((step) => step.key === "connect_whatsapp")?.done;
   return (
     <>
-      <BusinessActivationCard onboarding={onboarding} />
+      <BusinessActivationCard onboarding={onboarding} loading={onboardingLoading} />
 
-      {/* Modern Stats Grid */}
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4 animate-fade-in">
-        <ModernStatCard
-          title={t("dashboard.contacts")}
-          value={totals?.contacts?.toLocaleString() ?? "0"}
-          icon={<Users className="h-6 w-6" />}
-          gradient="from-blue-500 to-cyan-500"
-          subtitle={`${totals?.messagesMonth ?? 0} messages this month`}
-        />
-        <ModernStatCard
-          title={t("dashboard.campaigns")}
-          value={totals?.campaigns?.toLocaleString() ?? "0"}
-          icon={<Megaphone className="h-6 w-6" />}
-          gradient="from-purple-500 to-pink-500"
-          trend="up"
-          trendValue="12%"
-        />
-        <ModernStatCard
-          title={t("dashboard.openConversations")}
-          value={totals?.activeConversations?.toLocaleString() ?? "0"}
-          icon={<MessageSquare className="h-6 w-6" />}
-          gradient="from-orange-500 to-red-500"
-          subtitle={`${totals?.leads ?? 0} leads in pipeline`}
-        />
-        <ModernStatCard
-          title={t("dashboard.aiSpend")}
-          value={formatCurrencyFromCents(totals?.aiCostInCentsThisMonth)}
-          icon={<Bot className="h-6 w-6" />}
-          gradient="from-emerald-500 to-teal-500"
-          subtitle="USD this month"
-        />
-      </div>
-
-      {/* Quick Actions */}
-      <div className="mt-8">
-        <h2 className="mb-4 text-lg font-semibold text-slate-900">Quick Actions</h2>
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 animate-slide-up">
-          <ModernActionCard
-            title="Create Campaign"
-            description="Launch a new WhatsApp broadcast campaign"
+      <section className="mt-8" aria-labelledby="business-activity-heading">
+        <h2 id="business-activity-heading" className="mb-3 text-lg font-semibold text-slate-900">Workspace activity</h2>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ModernStatCard
+            title={t("dashboard.contacts")}
+            value={totals?.contacts?.toLocaleString() ?? "—"}
+            icon={<Users className="h-6 w-6" />}
+            gradient="from-indigo-600 to-violet-600"
+            subtitle={totals?.messagesMonth === undefined
+              ? undefined
+              : `${totals.messagesMonth.toLocaleString()} messages this month`}
+          />
+          <ModernStatCard
+            title={t("dashboard.campaigns")}
+            value={totals?.campaigns?.toLocaleString() ?? "—"}
             icon={<Megaphone className="h-6 w-6" />}
-            href="/dashboard/campaigns"
-            badge="Popular"
+            gradient="from-indigo-600 to-violet-600"
+          />
+          <ModernStatCard
+            title={t("dashboard.openConversations")}
+            value={totals?.activeConversations?.toLocaleString() ?? "—"}
+            icon={<MessageSquare className="h-6 w-6" />}
+            gradient="from-indigo-600 to-violet-600"
+            subtitle={totals?.leads === undefined
+              ? undefined
+              : `${totals.leads.toLocaleString()} leads in pipeline`}
+          />
+          <ModernStatCard
+            title={t("dashboard.aiSpend")}
+            value={formatCurrencyFromCents(totals?.aiCostInCentsThisMonth)}
+            icon={<Bot className="h-6 w-6" />}
+            gradient="from-indigo-600 to-violet-600"
+            subtitle={totals?.aiCostInCentsThisMonth === undefined ? undefined : "USD this month"}
+          />
+        </div>
+      </section>
+
+      <section className="mt-8" aria-labelledby="business-tools-heading">
+        <h2 id="business-tools-heading" className="text-lg font-semibold text-slate-900">Workspace tools</h2>
+        <p className="mt-1 text-sm text-slate-600">Manage your WhatsApp number, contacts and customer conversations.</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <ModernActionCard
+            title={whatsappSaved ? "WhatsApp Settings" : "Connect WhatsApp"}
+            description={whatsappSaved ? "Review your saved number and Meta billing settings" : "Connect your number and manage Meta billing"}
+            icon={<Smartphone className="h-6 w-6" />}
+            href="/whatsapp-settings"
           />
           <ModernActionCard
             title="Add Contacts"
@@ -491,11 +457,16 @@ function BusinessCards({
             href="/dashboard/contacts"
           />
           <ModernActionCard
+            title="Create Campaign"
+            description="Create a broadcast with an approved template"
+            icon={<Megaphone className="h-6 w-6" />}
+            href="/dashboard/campaigns"
+          />
+          <ModernActionCard
             title="Chatbot Builder"
             description="Design automated conversation flows"
             icon={<Bot className="h-6 w-6" />}
             href="/flows"
-            badge="AI"
           />
           <ModernActionCard
             title="View Analytics"
@@ -516,13 +487,6 @@ function BusinessCards({
             href="/drip-sequences"
           />
           <ModernActionCard
-            title="Connect WhatsApp"
-            description="Connect your number and manage Meta billing"
-            icon={<Smartphone className="h-6 w-6" />}
-            href="/whatsapp-settings"
-            badge="Official"
-          />
-          <ModernActionCard
             title="Manage Team"
             description="Invite members, assign roles, shifts, and capacity"
             icon={<UserPlus className="h-6 w-6" />}
@@ -533,10 +497,9 @@ function BusinessCards({
             description="Send consented customers a review destination on WhatsApp"
             icon={<Star className="h-6 w-6" />}
             href="/review-requests"
-            badge="Meta"
           />
         </div>
-      </div>
+      </section>
 
       {quota && (
         <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
@@ -548,9 +511,9 @@ function BusinessCards({
               <div className="mt-1 font-medium">
                 {quota.monthlyUsed.toLocaleString()}
                 <span className="ml-2 text-slate-500">
-                  {quota.monthlySafetyCapEnabled && quota.monthlyQuota
+                  {quota.monthlySafetyCapEnabled && quota.monthlyQuota !== null
                     ? `/ ${quota.monthlyQuota.toLocaleString()} ${t("dashboard.thisMonth")}`
-                    : t("dashboard.walletMetered")}
+                    : t("dashboard.thisMonth")}
                 </span>
               </div>
             </div>
@@ -624,80 +587,124 @@ function BusinessCards({
         </section>
       )}
 
-      <MarketplaceSummaryCard marketplace={marketplace} />
+      {marketplace ? (
+        <MarketplaceSummaryCard marketplace={marketplace} />
+      ) : (
+        <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-5">
+          <div>
+            <h2 className="font-semibold text-slate-950">Product marketplace</h2>
+            <p className="mt-1 text-sm text-slate-600">Open the marketplace to check product access and add-ons.</p>
+          </div>
+          <a href="/dashboard/products" className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            View all products
+          </a>
+        </section>
+      )}
     </>
   );
 }
 
 function BusinessActivationCard({
   onboarding,
+  loading,
 }: {
   onboarding: OnboardingSummary | null;
+  loading: boolean;
 }) {
-  if (!onboarding || onboarding.completed) return null;
-
-  const progress = Math.round(
-    (onboarding.completedSteps / Math.max(onboarding.totalSteps, 1)) * 100,
-  );
-  const nextStep = onboarding.steps.find((step) => !step.done);
+  const nextStep = onboarding?.steps.find((step) => !step.done);
+  const whatsappStep = onboarding?.steps.find((step) => step.key === "connect_whatsapp");
+  const primaryHref = onboarding?.completed ? "/whatsapp-settings" : (nextStep?.ctaHref ?? "/onboarding");
+  const primaryLabel = onboarding?.completed ? "Review WhatsApp settings" : (nextStep?.ctaLabel ?? "Open setup checklist");
+  const completed = onboarding?.completedSteps ?? 0;
+  const total = onboarding?.totalSteps ?? 0;
+  const progress = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
 
   return (
-    <section className="mb-7 overflow-hidden rounded-[20px] border border-[#dedee8] bg-white shadow-[0_14px_42px_rgba(31,29,73,.08)]">
-      <div className="grid gap-5 bg-[linear-gradient(115deg,#17171f,#302b6f)] px-5 py-5 text-white lg:grid-cols-[1fr_auto] lg:items-center">
+    <section aria-labelledby="business-setup-heading" className="overflow-hidden rounded-2xl border border-[#dedee8] bg-white shadow-sm">
+      <div className="grid gap-5 bg-[#211d40] px-5 py-5 text-white sm:px-6 sm:py-6 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,.55fr)] lg:items-center">
         <div>
-          <div className="nx-mono text-[9px] font-semibold text-[#b9b4ff]">
-            New workspace launchpad
-          </div>
-          <h2 className="nx-display mt-2 text-xl text-white">
-            {onboarding.totalSteps} steps to go live on WhatsApp
+          <p className="nx-mono text-[10px] font-semibold text-[#c6c0ff]">WhatsApp setup</p>
+          <h2 id="business-setup-heading" className="nx-display mt-2 text-xl text-white sm:text-2xl">
+            {onboarding?.completed ? "Your setup checklist is complete" : (nextStep?.title ?? "Set up WhatsApp for your business")}
           </h2>
-          <p className="mt-1 text-sm text-[#c9c8d4]">
-            {onboarding.completedSteps} completed · your next action is {nextStep?.title.toLowerCase() ?? "workspace setup"}.
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-[#dedcf0]">
+            {onboarding?.completed
+              ? "Review your number registration and Meta billing before sending messages."
+              : (nextStep?.description ?? "Use the setup checklist to prepare your number, contacts and first message.")}
           </p>
-        </div>
-        <a
-          href={nextStep?.ctaHref ?? "/onboarding"}
-          className="inline-flex w-fit items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#232331] shadow-sm hover:bg-[#f4f3ff]"
-        >
-          {nextStep?.ctaLabel ?? "Continue setup"}
-        </a>
-      </div>
-      <div className="p-5">
-        <div className="flex items-center justify-between text-xs font-semibold text-[#555560]">
-          <span>Activation progress</span>
-          <span>{progress}%</span>
-        </div>
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#ececf2]">
-          <div
-            className="h-full rounded-full bg-[linear-gradient(90deg,#5c52d6,#159669)]"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {onboarding.steps.map((step, index) => (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <a
-              key={step.key}
-              href={step.ctaHref}
-              className={`flex items-center gap-3 rounded-xl border px-3 py-3 text-xs font-semibold transition ${
-                step.done
-                  ? "border-[#ccecdf] bg-[#f3fbf7] text-[#0f7a57]"
-                  : "border-[#e4e4eb] bg-[#fbfbfd] text-[#555560] hover:border-[#bdb9f2] hover:bg-white"
-              }`}
+              href={primaryHref}
+              className="inline-flex w-full items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#292447] transition hover:bg-[#eeedff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#211d40] sm:w-auto"
             >
-              <span
-                className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
+              {primaryLabel}
+            </a>
+            {primaryHref !== "/onboarding" && (
+              <a href="/onboarding" className="text-sm font-medium text-[#e5e1ff] underline-offset-4 hover:underline">
+                View full checklist
+              </a>
+            )}
+          </div>
+        </div>
+        <div className="rounded-xl border border-white/15 bg-white/5 p-4">
+          {onboarding ? (
+            <>
+              <p className="text-xs font-medium text-[#dedcf0]">Checklist progress</p>
+              <p className="mt-1 text-lg font-semibold">{completed} of {total} steps complete</p>
+              {total > 0 && (
+                <div
+                  className="mt-3 h-2 overflow-hidden rounded-full bg-white/15"
+                  role="progressbar"
+                  aria-label="Workspace checklist"
+                  aria-valuemin={0}
+                  aria-valuemax={total}
+                  aria-valuenow={Math.min(completed, total)}
+                >
+                  <div className="h-full rounded-full bg-[#a99fff]" style={{ width: `${progress}%` }} />
+                </div>
+              )}
+              {whatsappStep && (
+                <p className="mt-3 flex items-center gap-2 text-xs text-[#dedcf0]">
+                  <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${whatsappStep.done ? "bg-emerald-300" : "bg-amber-300"}`} />
+                  {whatsappStep.done ? "Number setup saved" : "WhatsApp number pending"}
+                </p>
+              )}
+            </>
+          ) : (
+            <p role="status" className="text-sm text-[#dedcf0]">
+              {loading ? "Checking setup progress…" : "Setup progress unavailable."}
+            </p>
+          )}
+        </div>
+      </div>
+      {onboarding && !onboarding.completed && (
+        <ol className="grid gap-2 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
+          {onboarding.steps.map((step, index) => (
+            <li key={step.key} className="min-w-0">
+              <a
+                href={step.ctaHref}
+                className={`flex h-full items-center gap-3 rounded-xl border px-3 py-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6] ${
                   step.done
-                    ? "bg-[#159669] text-white"
-                    : "bg-[#eeedff] text-[#5147c3]"
+                    ? "border-emerald-100 bg-emerald-50/70 text-emerald-900 hover:border-emerald-300"
+                    : step.key === nextStep?.key
+                      ? "border-[#ccc6ff] bg-[#f3f1ff] text-[#342a8c] hover:border-[#8a7be8]"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-[#c9c2f8]"
                 }`}
               >
-                {step.done ? "✓" : index + 1}
-              </span>
-              <span className="line-clamp-2">{step.title}</span>
-            </a>
+                <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${step.done ? "bg-emerald-700 text-white" : "bg-[#eeedff] text-[#5147c3]"}`}>
+                  {step.done ? "✓" : index + 1}
+                </span>
+                <span className="min-w-0">
+                  <span className="block">{step.title}</span>
+                  <span className="mt-0.5 block font-medium text-slate-600">
+                    {step.done ? "Done" : step.key === nextStep?.key ? "Up next" : "To do"}
+                  </span>
+                </span>
+              </a>
+            </li>
           ))}
-        </div>
-      </div>
+        </ol>
+      )}
     </section>
   );
 }

@@ -1,6 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
+import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
+import { showPlatformLink } from "../lib/platformNavigation";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -183,107 +186,29 @@ const SUPER_ADMIN_NAV_GROUPS = [
     ],
   },
   {
-    label: "WhatsApp",
+    label: "Business setup",
     items: [
-      { href: "/whatsapp-api", label: "WhatsApp API" },
-      { href: "/display-name-status", label: "Display name status" },
-      { href: "/wallets", label: "Transactions" },
-      { href: "/rates", label: "WhatsApp rates" },
-      { href: "/number-migrations", label: "Number migrations" },
-      { href: "/recharge-requests", label: "Recharge requests" },
-    ],
-  },
-  {
-    label: "Billing",
-    items: [
-      { href: "/plan-pricing", label: "Pricing defaults" },
+      { href: "/platform-settings", label: "WhatsApp setup" },
       { href: "/billing", label: "Plans & billing" },
-      { href: "/products", label: "Products" },
-      { href: "/currency-rates", label: "Currency rates" },
-      { href: "/payments", label: "Payment gateways" },
     ],
   },
   {
-    label: "Reports",
+    label: "Operations",
     items: [
       { href: "/platform-health", label: "Platform health" },
-      { href: "/platform-monitor", label: "Platform monitor" },
-      { href: "/provider-routes", label: "Provider incidents" },
-      { href: "/platform-operations", label: "Backup & releases" },
+      { href: "/platform-support", label: "Customer support" },
       { href: "/audit-logs", label: "Audit logs" },
     ],
   },
   {
-    label: "Management",
+    label: "Account setup",
     items: [
-      { href: "/languages", label: "Languages" },
-      { href: "/cms", label: "Website & legal pages" },
       { href: "/platform-staff", label: "Platform staff" },
-      { href: "/platform-support", label: "Support console" },
-      { href: "/domains", label: "White-label domains" },
-    ],
-  },
-  {
-    label: "Developer",
-    items: [
-      { href: "/secret-vault", label: "API keys" },
-      { href: "/storage-config", label: "Object storage" },
-      { href: "/google-login-config", label: "Google login" },
-      { href: "/smtp-config", label: "Email / SMTP" },
+      { href: "/smtp-config", label: "Email delivery" },
+      { href: "/google-login-config", label: "Google sign-in" },
     ],
   },
 ] as const;
-
-const PLATFORM_OPERATOR_NAV: Record<
-  "OPERATIONS" | "FINANCE" | "SUPPORT",
-  ReadonlySet<string>
-> = {
-  OPERATIONS: new Set([
-    "/dashboard",
-    "/tenants",
-    "/partner-overview",
-    "/whatsapp-api",
-    "/display-name-status",
-    "/number-migrations",
-    "/platform-health",
-    "/platform-monitor",
-    "/provider-routes",
-    "/platform-operations",
-    "/audit-logs",
-    "/platform-settings",
-    "/platform-staff",
-    "/platform-support",
-    "/domains",
-    "/secret-vault",
-    "/storage-config",
-    "/google-login-config",
-    "/smtp-config",
-  ]),
-  FINANCE: new Set([
-    "/dashboard",
-    "/partner-overview",
-    "/wallets",
-    "/rates",
-    "/recharge-requests",
-    "/plan-pricing",
-    "/billing",
-    "/products",
-    "/currency-rates",
-    "/payments",
-    "/audit-logs",
-    "/platform-staff",
-  ]),
-  SUPPORT: new Set([
-    "/dashboard",
-    "/tenants",
-    "/partner-overview",
-    "/number-migrations",
-    "/platform-monitor",
-    "/audit-logs",
-    "/platform-staff",
-    "/platform-support",
-  ]),
-};
 
 export const APP_NAV_SECTIONS: AppNavSection[] = [
   {
@@ -804,11 +729,11 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["SUPER_ADMIN"],
       },
       {
-        href: "/whatsapp-api",
-        label: "WhatsApp API",
+        href: "/platform-settings",
+        label: "WhatsApp setup",
         icon: Settings,
         roles: ["SUPER_ADMIN"],
-        activeRoutes: ["/platform-settings"],
+        activeRoutes: ["/whatsapp-api"],
       },
       {
         href: "/display-name-status",
@@ -1095,19 +1020,10 @@ function filterSections(
     return materialize(BUSINESS_NAV_GROUPS);
   }
   if (user.role === "SUPER_ADMIN") {
-    // Keep the control plane focused on sellable WhatsApp operations. Lower-
-    // level AI/provider screens stay reachable from Platform Settings.
-    const platformRole = user.platformRole ?? "OWNER";
-    const visibleGroups =
-      platformRole === "OWNER" || platformRole === "AUDITOR"
-        ? SUPER_ADMIN_NAV_GROUPS
-        : SUPER_ADMIN_NAV_GROUPS.map((group) => ({
-            ...group,
-            items: group.items.filter((item) =>
-              PLATFORM_OPERATOR_NAV[platformRole].has(item.href),
-            ),
-          }));
-    return materialize(visibleGroups);
+    return materialize(SUPER_ADMIN_NAV_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter(({ href }) => showPlatformLink(user.platformRole, href)),
+    })));
   }
   return filtered;
 }
@@ -1158,7 +1074,7 @@ export function NavItem({
         "group flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-all duration-150",
         collapsed && "justify-center px-0",
         active
-          ? "bg-[#eaf2ff] text-[#1769e0] shadow-[inset_3px_0_0_#1769e0]"
+          ? "bg-[#eaf8f1] text-[#126248] shadow-[inset_3px_0_0_#168362]"
           : "text-[#687789] hover:bg-[#f5f8fc] hover:text-[#182333]",
       )}
     >
@@ -1166,7 +1082,7 @@ export function NavItem({
         className={cn(
           "h-4 w-4 flex-none",
           active
-            ? "text-[#1769e0]"
+            ? "text-[#126248]"
             : "text-[#8090a2] group-hover:text-[#1769e0]",
         )}
       />
@@ -1280,19 +1196,17 @@ export function Sidebar({
           collapsed ? "justify-center" : "justify-between gap-3",
         )}
       >
-        <Link href={platformAppHref("/dashboard")} className="flex min-w-0 items-center gap-3">
-          <span className="nx-brand-orb inline-flex h-9 w-9 flex-none items-center justify-center rounded-xl text-white">
-            <MessageCircle className="h-[18px] w-[18px]" />
-          </span>
+        <Link href={platformAppHref("/dashboard")} aria-label={`${PRODUCT_NAME} dashboard`} className="flex min-w-0 items-center gap-3">
+          <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
           {!collapsed && (
             <span className="flex min-w-0 flex-col leading-tight">
               <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[#182333]">
-                NexaFlow
+                {PRODUCT_NAME}
               </span>
               <span className="nx-mono truncate text-[8px] font-semibold text-[#8090a2]">
                 {user.role === "SUPER_ADMIN"
-                  ? "Super admin"
-                  : "WhatsApp workspace"}
+                  ? `Super Admin · ${COMPANY_BRAND}`
+                  : `by ${COMPANY_BRAND}`}
               </span>
             </span>
           )}
@@ -1320,7 +1234,7 @@ export function Sidebar({
         </button>
       )}
 
-      <nav className="nx-scroll flex-1 space-y-2 overflow-y-auto px-3 py-4">
+      <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Workspace navigation"} className="nx-scroll flex-1 space-y-2 overflow-y-auto px-3 py-4">
         {sections.map((section, sectionIndex) => {
           if (collapsed) {
             return (
@@ -1458,6 +1372,7 @@ export function MobileDrawer({
         open ? "pointer-events-auto" : "pointer-events-none",
       )}
       aria-hidden={!open}
+      inert={!open}
     >
       <button
         type="button"
@@ -1480,11 +1395,10 @@ export function MobileDrawer({
             onClick={onClose}
             className="flex items-center gap-3"
           >
-            <span className="nx-brand-orb inline-flex h-9 w-9 items-center justify-center rounded-xl text-white">
-              <MessageCircle className="h-[18px] w-[18px]" />
-            </span>
-            <span className="text-sm font-black text-[#182333]">
-              NexaFlow AI
+            <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} />
+            <span className="flex flex-col leading-tight">
+              <span className="text-sm font-black text-[#182333]">{PRODUCT_NAME}</span>
+              <span className="text-xs text-[#526274]">by {COMPANY_BRAND}</span>
             </span>
           </Link>
           <button
@@ -1497,7 +1411,7 @@ export function MobileDrawer({
           </button>
         </div>
 
-        <nav className="flex-1 space-y-2 overflow-y-auto px-3 py-4">
+        <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Workspace navigation"} className="flex-1 space-y-2 overflow-y-auto px-3 py-4">
           {sections.map((section, sectionIndex) => (
             <NavigationGroup
               key={section.label ?? sectionIndex}

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -12,11 +13,11 @@ import {
   Inbox,
   LayoutDashboard,
   LogOut,
-  MessageCircle,
   Target,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
 import { platformAppHref } from "../lib/platformOrigins";
 import { SignInNotice } from "./SignInNotice";
 
@@ -27,6 +28,18 @@ const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/agent/leads", label: "My leads", icon: Target },
   { href: "/agent/appointments", label: "Schedule", icon: CalendarDays },
 ];
+
+function AgentBrand() {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[#182333]">{PRODUCT_NAME}</span>
+        <span className="nx-mono truncate text-[8px] font-semibold text-[#69798b]">by {COMPANY_BRAND}</span>
+      </span>
+    </div>
+  );
+}
 
 export function AgentShell({
   user,
@@ -62,16 +75,8 @@ export function AgentShell({
     <div className="flex min-h-full bg-[#f7f7fa]">
       <SignInNotice />
       <aside className="hidden w-64 shrink-0 border-r border-[#e3eaf2] bg-white md:flex md:flex-col">
-        <div className="flex h-16 items-center gap-3 border-b border-[#e3eaf2] px-4 text-sm font-semibold">
-          <span className="nx-brand-orb inline-flex h-9 w-9 items-center justify-center rounded-xl text-white">
-            <MessageCircle className="h-[18px] w-[18px]" />
-          </span>
-          <span className="flex flex-col leading-tight">
-            <span className="font-extrabold tracking-[-0.03em] text-[#182333]">NexaFlow</span>
-            <span className="nx-mono text-[8px] font-semibold text-[#8090a2]">
-              Agent workspace
-            </span>
-          </span>
+        <div className="flex h-16 items-center border-b border-[#e3eaf2] px-4">
+          <AgentBrand />
         </div>
         <nav className="flex-1 space-y-0.5 p-3">
           <p className="nx-mono px-3 pb-2 pt-1 text-[8.5px] font-semibold text-[#718096]">
@@ -128,7 +133,7 @@ export function AgentShell({
         <header className="sticky top-0 z-20 hidden h-16 items-center justify-between border-b border-[#e4e4eb] bg-white/90 px-6 backdrop-blur-xl md:flex">
           <div>
             <p className="nx-mono text-[8.5px] font-semibold text-[#8b8b97]">
-              WhatsApp operations
+              Agent workspace
             </p>
             <p className="mt-0.5 text-sm font-bold text-[#17171f]">Your live work queue</p>
           </div>
@@ -143,12 +148,7 @@ export function AgentShell({
           </div>
         </header>
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[#e4e4eb] bg-white/95 px-4 backdrop-blur md:hidden">
-          <div className="flex items-center gap-2 text-sm font-bold text-slate-950">
-            <span className="nx-brand-orb inline-flex h-8 w-8 items-center justify-center rounded-lg text-white">
-              <MessageCircle className="h-4 w-4" />
-            </span>
-            Agent workspace
-          </div>
+          <AgentBrand />
           <button
             type="button"
             onClick={signOut}

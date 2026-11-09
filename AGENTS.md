@@ -19,6 +19,10 @@ NexaFlow AI is a **full-stack, multi-tenant SaaS platform** combining WhatsApp B
 
 **Engineering standard**: [`CTO_PIPELINE.md`](CTO_PIPELINE.md) is the CTO/pipeline charter for all work here; read its "Reconciliation with this repo" section first (it flags where the standard is aspirational vs. current reality).
 
+**Public brand**: Nexa Flow by Nexadly, operated by Nexadly Technologies Private Limited. Use the official Nexadly assets and shared brand names in public pages and default portal shells. Preserve partner branding on white-label workspaces.
+
+The Super Admin home and sidebar focus on customer and partner accounts, WhatsApp setup, software billing, support, platform health, audit and staff. Advanced platform and billing controls live within those workflows. API role checks and tenant boundaries govern access.
+
 ---
 
 ## 📌 Current Source of Truth

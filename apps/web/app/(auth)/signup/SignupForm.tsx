@@ -65,7 +65,7 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
   return (
     <>
       <h1 className="text-xl font-semibold">{t("auth.signup.title")}</h1>
-      <p className="mt-1 text-sm text-slate-500">{t("auth.signup.subtitle")}</p>
+      <p className="mt-2 text-sm leading-6 text-[#526053]">{t("auth.signup.subtitle")}</p>
       {billingIntent.billing && (
         <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
           {billingIntent.plan
@@ -82,10 +82,11 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
           <input
             id="signup-name"
             type="text"
+            autoComplete="name"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm"
           />
         </div>
         <div>
@@ -95,10 +96,11 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
           <input
             id="signup-company"
             type="text"
+            autoComplete="organization"
             required
             value={companyName}
             onChange={(e) => setCompanyName(e.target.value)}
-            className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm"
           />
         </div>
         <div>
@@ -108,10 +110,13 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
           <input
             id="signup-email"
             type="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm"
           />
         </div>
         <div>
@@ -121,13 +126,17 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
           <input
             id="signup-password"
             type="password"
+            autoComplete="new-password"
+            aria-describedby="signup-password-hint"
             required
             minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm"
           />
-          <p className="mt-1 text-xs text-slate-500">{t("auth.signup.passwordHint")}</p>
+          <p id="signup-password-hint" className="mt-1.5 text-xs leading-5 text-[#526053]">
+            {t("auth.signup.passwordHint")}
+          </p>
         </div>
 
         {error && (
@@ -139,17 +148,17 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+          className="w-full px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {busy ? t("auth.signup.submitting") : t("auth.login.createAccount")}
         </button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-slate-600">
-        {t("auth.signup.haveAccount")}{" "}
+      <p className="mt-6 flex flex-wrap items-center justify-center gap-x-2 border-t border-[#e0e7d9] pt-4 text-center text-sm text-[#526053]">
+        <span>{t("auth.signup.haveAccount")}</span>
         <Link
           href={billingIntentHref("/login", billingIntent)}
-          className="font-medium text-emerald-700 hover:underline"
+          className="inline-flex min-h-9 items-center underline underline-offset-4"
         >
           {t("auth.login.title")}
         </Link>

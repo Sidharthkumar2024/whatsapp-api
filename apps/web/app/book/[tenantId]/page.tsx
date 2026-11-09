@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { API_BASE } from "../../../src/lib/api";
+import { PUBLIC_BRAND } from "../../../src/lib/brand";
 
 interface TenantPublic {
   id: string;
@@ -355,7 +356,7 @@ export default function PublicBookingPage() {
       </main>
 
       <footer className="py-6 text-center text-[11px] text-slate-400">
-        Powered by NexaFlow AI
+        Powered by {PUBLIC_BRAND}
       </footer>
     </div>
   );

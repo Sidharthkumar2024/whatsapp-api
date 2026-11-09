@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Mail, ShieldCheck } from "lucide-react";
 import { api } from "../../lib/api";
+import { PUBLIC_BRAND } from "../../lib/brand";
 import { MarketingPageShell } from "./MarketingShell";
 
 interface PublicContent {
@@ -55,7 +56,7 @@ export function PublicCmsPage({
           <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#5c52d6] text-white shadow-[0_12px_30px_rgba(92,82,214,.22)]">
             <Icon className="h-5 w-5" />
           </span>
-          <p className="nx-mono mt-7 text-[9px] font-semibold text-[#5c52d6]">NEXAFLOW AI</p>
+          <p className="nx-mono mt-7 text-[9px] font-semibold text-[#5c52d6]">{PUBLIC_BRAND}</p>
           <h1 className="nx-display mt-3 max-w-3xl text-4xl text-[#17171f] sm:text-5xl">{title}</h1>
           <p className="mt-5 max-w-2xl text-base leading-7 text-[#6c6c78]">{excerpt}</p>
         </div>

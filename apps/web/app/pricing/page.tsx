@@ -6,6 +6,7 @@ import {
 } from "../../src/components/marketing/MarketingShell";
 import { PricingComparison } from "../../src/components/marketing/PricingComparison";
 import { PricingPlans } from "../../src/components/marketing/PricingPlans";
+import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 
 const questions = [
@@ -15,7 +16,7 @@ const questions = [
   },
   {
     q: "Are WhatsApp and AI usage included?",
-    a: "If you connect through Meta, Meta charges the payment method on your WhatsApp Business Account. Manage it in WhatsApp Manager. Your NexaFlow subscription and optional wallet services are billed separately.",
+    a: `If you connect through Meta, Meta charges the payment method on your WhatsApp Business Account. Manage it in WhatsApp Manager. Your ${PRODUCT_NAME} subscription and optional wallet services are billed separately.`,
   },
   {
     q: "Do you support partners and white-label agencies?",
@@ -24,8 +25,8 @@ const questions = [
 ];
 
 export const metadata = {
-  title: "Pricing | NexaFlow AI",
-  description: "NexaFlow AI pricing for WhatsApp CRM, campaigns, AI agents, workflows, compliance, and partner operations.",
+  title: "Pricing",
+  description: `${PRODUCT_NAME} pricing for WhatsApp CRM, campaigns, AI agents, workflows, compliance, and partner operations.`,
 };
 
 export default function PricingPage() {

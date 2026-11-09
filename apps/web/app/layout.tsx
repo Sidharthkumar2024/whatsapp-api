@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import "../src/globals.css";
 import { I18nProvider } from "../src/i18n/I18nProvider";
+import { PRODUCT_NAME, PUBLIC_BRAND } from "../src/lib/brand";
 
 export const metadata: Metadata = {
   title: {
-    default: "NexaFlow AI — WhatsApp Customer Operations",
-    template: "%s · NexaFlow AI",
+    default: `${PUBLIC_BRAND} · WhatsApp Customer Operations`,
+    template: `%s · ${PUBLIC_BRAND}`,
   },
+  applicationName: PRODUCT_NAME,
+  icons: { icon: { url: "/brand/nexadly-mark.png", type: "image/png" } },
   description:
     "Run WhatsApp sales, support, campaigns, AI agents, team routing, and partner operations from one governed workspace.",
 };
@@ -21,7 +24,7 @@ export default function RootLayout({
   return (
     <html lang="en" dir="ltr" className="h-full bg-[#f7f7fa]">
       <head>
-        {/* NexaFlow product type system */}
+        {/* Product type system */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"

@@ -25,12 +25,12 @@ test.describe("public pages render without auth", () => {
     });
   }
 
-  test("landing page shows the AI feature copy", async ({ page }) => {
+  test("landing page presents the shared inbox and free signup", async ({ page }) => {
     await page.goto("/");
-    // The landing page has product-positioning content; check for the
-    // current hero heading rather than an older feature-card phrase.
     await expect(
-      page.getByRole("heading", { name: /AI WhatsApp Growth Platform/i }),
+      page.getByRole("heading", { name: "Sell and support on WhatsApp from one inbox" }),
     ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Nexa Flow by Nexadly home" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Create free workspace" }).first()).toHaveAttribute("href", /\/signup$/);
   });
 });

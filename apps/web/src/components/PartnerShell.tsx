@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useCallback, useEffect, useState } from "react";
@@ -29,6 +30,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
 
 interface MenuItemOverride {
   label?: string;
@@ -107,6 +109,29 @@ function partnerPathAllowed(
   return adminPaths.some((href) => pathMatches(pathname, href));
 }
 
+function PartnerBrand({ logo, name }: { logo: string; name: string }) {
+  const title = name || (logo ? "Partner Portal" : PRODUCT_NAME);
+  const attribution = name ? "Partner portal" : logo ? null : `by ${COMPANY_BRAND}`;
+
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      {logo ? (
+        <img src={logo} alt="" className="h-8 max-w-[7rem] shrink-0 rounded object-contain" />
+      ) : name ? (
+        <span className="nx-brand-orb inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white">
+          <MessageCircle aria-hidden="true" className="h-4 w-4" />
+        </span>
+      ) : (
+        <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
+      )}
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em]">{title}</span>
+        {attribution && <span className="nx-mono truncate text-[8px] font-semibold opacity-75">{attribution}</span>}
+      </span>
+    </div>
+  );
+}
+
 export function PartnerShell({
   user,
   signOut,
@@ -126,7 +151,7 @@ export function PartnerShell({
   );
   const [menuConfig, setMenuConfig] = useState<MenuConfig>({});
   const [brandLogo, setBrandLogo] = useState<string>("");
-  const [brandName, setBrandName] = useState<string>("Partner Portal");
+  const [brandName, setBrandName] = useState<string>("");
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const loadMenuConfig = useCallback(async () => {
@@ -470,16 +495,7 @@ export function PartnerShell({
           >
             <Menu className="h-4 w-4" />
           </button>
-          <div className="flex items-center gap-2 font-semibold">
-            {brandLogo ? (
-              <img src={brandLogo} alt="Logo" className="h-6 w-auto rounded" />
-            ) : (
-              <span className="nx-brand-orb inline-flex h-8 w-8 items-center justify-center rounded-lg text-white">
-                <MessageCircle className="h-4 w-4" />
-              </span>
-            )}
-            <span className="truncate tracking-tight">{brandName}</span>
-          </div>
+          <PartnerBrand logo={brandLogo} name={brandName} />
           <span className="hidden rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-400 sm:inline-flex sm:items-center sm:gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
             Agency Portal Live
@@ -547,12 +563,7 @@ export function PartnerShell({
             <div
               className={`flex h-14 items-center justify-between border-b px-4 ${style.sidebarHeader}`}
             >
-              <div className="flex min-w-0 items-center gap-2 font-semibold">
-                <span className="nx-brand-orb inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white">
-                  <MessageCircle className="h-4 w-4" />
-                </span>
-                <span className="truncate">{brandName}</span>
-              </div>
+              <PartnerBrand logo={brandLogo} name={brandName} />
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}

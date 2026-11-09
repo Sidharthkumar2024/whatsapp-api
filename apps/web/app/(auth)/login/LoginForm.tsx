@@ -133,7 +133,7 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
   return (
     <>
       <h1 className="text-xl font-semibold">{t("auth.login.title")}</h1>
-      <p className="mt-1 text-sm text-slate-500">{t("auth.login.subtitle")}</p>
+      <p className="mt-2 text-sm leading-6 text-[#526053]">{t("auth.login.subtitle")}</p>
       {billingIntent.billing && (
         <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
           {billingIntent.plan
@@ -162,10 +162,13 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
           <input
             id="email"
             type="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
             required
             value={email}
             onChange={(e) => { setEmail(e.target.value); setTwoFactorRequired(false); setTwoFactorCode(""); }}
-            className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm"
           />
         </div>
 
@@ -174,7 +177,7 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
             <label htmlFor="two-factor-code" className="block text-sm font-medium text-slate-700">Verification or recovery code</label>
             <input id="two-factor-code" autoComplete="one-time-code" value={twoFactorCode}
               onChange={(e) => setTwoFactorCode(e.target.value)} required maxLength={32}
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm" />
           </div>
         )}
         <div>
@@ -187,12 +190,19 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
           <input
             id="password"
             type="password"
+            autoComplete="current-password"
             required
             minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm"
           />
+          <Link
+            href="/reset-password"
+            className="mt-2 inline-flex min-h-9 items-center text-sm underline-offset-4 hover:underline"
+          >
+            {t("auth.login.forgotPassword")}
+          </Link>
         </div>
 
         {error && (
@@ -220,7 +230,7 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
         )}
 
         {resendDone && (
-          <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+          <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
             {resendDone}
           </div>
         )}
@@ -228,7 +238,7 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
         <button
           type="submit"
           disabled={busy || googleBusy}
-          className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+          className="w-full px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {busy ? t("auth.login.submitting") : t("auth.login.submit")}
         </button>
@@ -236,7 +246,7 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
 
       {googleStart && (
         <>
-          <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-wide text-slate-400">
+          <div className="my-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-wide text-[#596957]">
             <span className="h-px flex-1 bg-slate-200" />
             or
             <span className="h-px flex-1 bg-slate-200" />
@@ -245,7 +255,7 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
             type="button"
             disabled={busy || googleBusy}
             onClick={() => void continueWithGoogle()}
-            className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#80937b] bg-white px-4 py-2.5 text-sm font-semibold text-[#39483a] hover:bg-[#f5f8ef] disabled:opacity-60"
           >
             <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
               <path
@@ -270,16 +280,10 @@ export function LoginForm({ billingIntent, inboxRequested = false }: { billingIn
         </>
       )}
 
-      <div className="mt-6 flex justify-between text-sm">
-        <Link
-          href="/reset-password"
-          className="text-slate-600 hover:text-slate-900"
-        >
-          {t("auth.login.forgotPassword")}
-        </Link>
+      <div className="mt-6 border-t border-[#e0e7d9] pt-4 text-center text-sm">
         <Link
           href={billingIntentHref("/signup", billingIntent)}
-          className="text-slate-600 hover:text-slate-900"
+          className="inline-flex min-h-9 items-center underline underline-offset-4"
         >
           {t("auth.login.createAccount")}
         </Link>

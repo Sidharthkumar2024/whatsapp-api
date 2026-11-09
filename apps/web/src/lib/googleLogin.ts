@@ -1,5 +1,6 @@
 import { api, fetchMeFull, saveSignInTokens, tokenStore } from "./api";
 import type { BillingIntent } from "./billingIntent";
+import { PRODUCT_NAME } from "./brand";
 import type { AuthTokens } from "@nexaflow/shared";
 import { signInDestination } from "../hooks/useAuth";
 
@@ -93,7 +94,7 @@ export async function completeGoogleSession(
   const me = await fetchMeFull();
   if (!me) {
     tokenStore.clear();
-    throw new Error("Your NexaFlow session could not be loaded.");
+    throw new Error(`Your ${PRODUCT_NAME} session could not be loaded.`);
   }
   return signInDestination(me.user, billingIntent, inboxRequested);
 }

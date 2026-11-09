@@ -24,6 +24,18 @@ import {
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { showPlatformLink } from "../../src/lib/platformNavigation";
+
+const platformTools = [
+  { href: "/provider-routes", label: "Provider incidents" },
+  { href: "/platform-monitor", label: "Security monitor" },
+  { href: "/platform-operations", label: "Backups & releases" },
+  { href: "/secret-vault", label: "API keys" },
+  { href: "/storage-config", label: "Media storage" },
+  { href: "/domains", label: "White-label domains" },
+  { href: "/cms", label: "Website content" },
+  { href: "/languages", label: "Platform languages" },
+] as const;
 
 interface SettingsView {
   webUrl: string | null;
@@ -367,15 +379,20 @@ export default function PlatformSettingsPage() {
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="font-semibold text-slate-950">Operations</h2>
-            <p className="mt-1 text-sm text-slate-500">Shortcuts for platform-wide WhatsApp work.</p>
+            <h2 className="font-semibold text-slate-950">Manage connections</h2>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
               <QuickLink href="/tenants" label="Customer connections" />
               <QuickLink href="/display-name-status" label="Display name status" />
-              <QuickLink href="/provider-routes" label="Provider routing" />
               <QuickLink href="/number-migrations" label="Number migrations" />
-              <QuickLink href="/admin-review-requests" label="Review messages" />
             </div>
+            <details className="mt-4 border-t border-slate-200 pt-3">
+              <summary className="cursor-pointer text-sm font-medium text-slate-700">Advanced platform tools</summary>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {platformTools.filter(({ href }) => showPlatformLink(user.platformRole, href)).map(({ href, label }) => (
+                  <QuickLink key={href} href={href} label={label} />
+                ))}
+              </div>
+            </details>
           </section>
         </div>
 
@@ -412,83 +429,6 @@ export default function PlatformSettingsPage() {
               className={input}
             />
           </label>
-        </section>
-
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="flex items-start justify-between gap-4">
-            <div><h2 className="text-sm font-semibold text-slate-900">Paid customer notifications</h2><p className="mt-1 text-xs leading-5 text-slate-500">Uses the platform sender above. Choose three separately approved UTILITY templates; accepted sends debit the customer&apos;s WhatsApp wallet.</p></div>
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={form.whatsappNotificationsEnabled} onChange={(e) => setForm({ ...form, whatsappNotificationsEnabled: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />Enabled</label>
-          </div>
-          <div className="mt-4 grid gap-4">
-            <NotificationTemplateSelect label="Successful login" hint="Variables: {{1}} user name, {{2}} date/time, {{3}} IP address" value={form.loginAlertTemplateId} onChange={(value) => setForm({ ...form, loginAlertTemplateId: value })} templates={templates} minimumVariables={3} />
-            <NotificationTemplateSelect label="Inbound customer reply" hint="Variables: {{1}} user, {{2}} contact, {{3}} preview, {{4}} inbox link" value={form.inboundReplyTemplateId} onChange={(value) => setForm({ ...form, inboundReplyTemplateId: value })} templates={templates} minimumVariables={4} />
-            <NotificationTemplateSelect label="PDF report ready" hint="Variables: {{1}} user, {{2}} frequency, {{3}} format, {{4}} analytics link" value={form.reportReadyTemplateId} onChange={(value) => setForm({ ...form, reportReadyTemplateId: value })} templates={templates} minimumVariables={4} />
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">Ask for Reviews — platform sender</h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Customers using NexaFlow-managed WhatsApp send from this Meta number. The token is
-                encrypted and write-only. Activate up to four Meta-approved templates.
-              </p>
-            </div>
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-              <input type="checkbox" checked={form.reviewRequestEnabled}
-                onChange={(e) => setForm({ ...form, reviewRequestEnabled: e.target.checked })}
-                className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
-              Enabled
-            </label>
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-medium text-slate-600">WABA ID
-              <input value={form.reviewWabaId}
-                onChange={(e) => setForm({ ...form, reviewWabaId: e.target.value })}
-                className={input} />
-            </label>
-            <label className="block text-xs font-medium text-slate-600">Phone number ID
-              <input value={form.reviewWabaPhoneNumberId}
-                onChange={(e) => setForm({ ...form, reviewWabaPhoneNumberId: e.target.value })}
-                className={input} />
-            </label>
-          </div>
-          <label className="mt-3 block text-xs font-medium text-slate-600">
-            Permanent access token {data?.reviewRequest.hasAccessToken && <span className="text-emerald-600">(stored)</span>}
-            <input type="password" value={form.reviewWabaAccessToken}
-              onChange={(e) => setForm({ ...form, reviewWabaAccessToken: e.target.value })}
-              placeholder={data?.reviewRequest.hasAccessToken ? "•••••• (leave blank to keep)" : "Paste system-user token"}
-              className={input} />
-          </label>
-          <div className="mt-4">
-            <p className="text-xs font-medium text-slate-600">Active approved templates ({form.reviewTemplateIds.length}/4)</p>
-            <div className="mt-2 space-y-2">
-              {templates.length === 0 && <p className="rounded-md bg-amber-50 p-3 text-xs text-amber-800">No approved templates in this admin workspace. Sync or approve templates first.</p>}
-              {templates.map((template) => {
-                const checked = form.reviewTemplateIds.includes(template.id);
-                const compatible = templateVariableCount(template.bodyText) >= 2;
-                return <label key={template.id} className="flex gap-3 rounded-md border border-slate-200 p-3 text-xs">
-                  <input type="checkbox" checked={checked} disabled={!compatible || (!checked && form.reviewTemplateIds.length >= 4)}
-                    onChange={() => setForm({ ...form, reviewTemplateIds: checked
-                      ? form.reviewTemplateIds.filter((id) => id !== template.id)
-                      : [...form.reviewTemplateIds, template.id] })}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600" />
-                  <span><strong className="text-slate-900">{template.name}</strong> · {template.language}{!compatible && <span className="ml-2 font-semibold text-amber-700">Needs {"{{1}}"} + {"{{2}}"}</span>}<br />
-                    <span className="text-slate-500">{template.bodyText}</span></span>
-                </label>;
-              })}
-            </div>
-          </div>
-          <div className="mt-4 flex flex-col gap-3 rounded-md border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="text-xs text-emerald-900">
-              {connection ? <><strong>{connection.verifiedName || "Meta sender connected"}</strong><br />{connection.displayPhoneNumber || "Phone verified"} · quality {connection.qualityRating || "unknown"} · {connection.enabledTemplates} template(s) enabled</> : "Test the saved token and phone-number ID directly against Meta Graph API."}
-            </div>
-            <button type="button" onClick={() => void testConnection()} disabled={testBusy}
-              className="shrink-0 rounded-md bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
-              {testBusy ? "Testing…" : "Test Meta connection"}
-            </button>
-          </div>
         </section>
 
         <section className="rounded-lg border border-slate-200 bg-white p-5">
@@ -604,6 +544,90 @@ export default function PlatformSettingsPage() {
             ))}
           </div>
         </section>
+
+        <details className="rounded-lg border border-slate-200 bg-white p-5">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-900">
+            Optional platform messaging
+          </summary>
+          <div className="mt-4 space-y-4">
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
+              <div className="flex items-start justify-between gap-4">
+                <div><h2 className="text-sm font-semibold text-slate-900">Paid customer notifications</h2><p className="mt-1 text-xs leading-5 text-slate-500">Uses the platform review sender configured below. Choose three separately approved UTILITY templates; accepted sends debit the customer&apos;s WhatsApp wallet.</p></div>
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={form.whatsappNotificationsEnabled} onChange={(e) => setForm({ ...form, whatsappNotificationsEnabled: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />Enabled</label>
+              </div>
+              <div className="mt-4 grid gap-4">
+                <NotificationTemplateSelect label="Successful login" hint="Variables: {{1}} user name, {{2}} date/time, {{3}} IP address" value={form.loginAlertTemplateId} onChange={(value) => setForm({ ...form, loginAlertTemplateId: value })} templates={templates} minimumVariables={3} />
+                <NotificationTemplateSelect label="Inbound customer reply" hint="Variables: {{1}} user, {{2}} contact, {{3}} preview, {{4}} inbox link" value={form.inboundReplyTemplateId} onChange={(value) => setForm({ ...form, inboundReplyTemplateId: value })} templates={templates} minimumVariables={4} />
+                <NotificationTemplateSelect label="PDF report ready" hint="Variables: {{1}} user, {{2}} frequency, {{3}} format, {{4}} analytics link" value={form.reportReadyTemplateId} onChange={(value) => setForm({ ...form, reportReadyTemplateId: value })} templates={templates} minimumVariables={4} />
+              </div>
+            </section>
+
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">Ask for Reviews — platform sender</h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Customers using platform-managed WhatsApp send from this Meta number. The token is
+                    encrypted and write-only. Activate up to four Meta-approved templates.
+                  </p>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                  <input type="checkbox" checked={form.reviewRequestEnabled}
+                    onChange={(e) => setForm({ ...form, reviewRequestEnabled: e.target.checked })}
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
+                  Enabled
+                </label>
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-slate-600">WABA ID
+                  <input value={form.reviewWabaId}
+                    onChange={(e) => setForm({ ...form, reviewWabaId: e.target.value })}
+                    className={input} />
+                </label>
+                <label className="block text-xs font-medium text-slate-600">Phone number ID
+                  <input value={form.reviewWabaPhoneNumberId}
+                    onChange={(e) => setForm({ ...form, reviewWabaPhoneNumberId: e.target.value })}
+                    className={input} />
+                </label>
+              </div>
+              <label className="mt-3 block text-xs font-medium text-slate-600">
+                Permanent access token {data?.reviewRequest.hasAccessToken && <span className="text-emerald-600">(stored)</span>}
+                <input type="password" value={form.reviewWabaAccessToken}
+                  onChange={(e) => setForm({ ...form, reviewWabaAccessToken: e.target.value })}
+                  placeholder={data?.reviewRequest.hasAccessToken ? "•••••• (leave blank to keep)" : "Paste system-user token"}
+                  className={input} />
+              </label>
+              <div className="mt-4">
+                <p className="text-xs font-medium text-slate-600">Active approved templates ({form.reviewTemplateIds.length}/4)</p>
+                <div className="mt-2 space-y-2">
+                  {templates.length === 0 && <p className="rounded-md bg-amber-50 p-3 text-xs text-amber-800">No approved templates in this admin workspace. Sync or approve templates first.</p>}
+                  {templates.map((template) => {
+                    const checked = form.reviewTemplateIds.includes(template.id);
+                    const compatible = templateVariableCount(template.bodyText) >= 2;
+                    return <label key={template.id} className="flex gap-3 rounded-md border border-slate-200 p-3 text-xs">
+                      <input type="checkbox" checked={checked} disabled={!compatible || (!checked && form.reviewTemplateIds.length >= 4)}
+                        onChange={() => setForm({ ...form, reviewTemplateIds: checked
+                          ? form.reviewTemplateIds.filter((id) => id !== template.id)
+                          : [...form.reviewTemplateIds, template.id] })}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600" />
+                      <span><strong className="text-slate-900">{template.name}</strong> · {template.language}{!compatible && <span className="ml-2 font-semibold text-amber-700">Needs {"{{1}}"} + {"{{2}}"}</span>}<br />
+                        <span className="text-slate-500">{template.bodyText}</span></span>
+                    </label>;
+                  })}
+                </div>
+              </div>
+              <div className="mt-4 flex flex-col gap-3 rounded-md border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="text-xs text-emerald-900">
+                  {connection ? <><strong>{connection.verifiedName || "Meta sender connected"}</strong><br />{connection.displayPhoneNumber || "Phone verified"} · quality {connection.qualityRating || "unknown"} · {connection.enabledTemplates} template(s) enabled</> : "Test the saved token and phone-number ID directly against Meta Graph API."}
+                </div>
+                <button type="button" onClick={() => void testConnection()} disabled={testBusy}
+                  className="shrink-0 rounded-md bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                  {testBusy ? "Testing…" : "Test Meta connection"}
+                </button>
+              </div>
+            </section>
+          </div>
+        </details>
 
         <button
           type="submit"

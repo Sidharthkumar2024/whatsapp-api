@@ -1,34 +1,17 @@
 import {
-  BarChart3,
   Bot,
-  CheckCircle2,
-  GitBranch,
+  Check,
   Inbox,
   Megaphone,
+  MessageCircle,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
-import { platformSignals } from "./data";
+import { PRODUCT_NAME } from "../../lib/brand";
 
 const conversations = [
-  {
-    name: "Priya",
-    message: "Need a hair spa slot tomorrow.",
-    tag: "Booking",
-    tone: "Warm",
-  },
-  {
-    name: "Arjun",
-    message: "Can you share bridal package pricing?",
-    tag: "Hot lead",
-    tone: "Ready",
-  },
-  {
-    name: "Meera",
-    message: "I want to reschedule my appointment.",
-    tag: "Support",
-    tone: "Neutral",
-  },
+  { name: "Priya", message: "Need a hair spa slot tomorrow.", color: "bg-violet-100 text-violet-800" },
+  { name: "Arjun", message: "Can you share bridal package pricing?", color: "bg-sky-100 text-sky-800" },
+  { name: "Meera", message: "I want to reschedule my appointment.", color: "bg-amber-100 text-amber-800" },
 ];
 
 const flowNodes = [
@@ -39,150 +22,64 @@ const flowNodes = [
 ];
 
 export function HeroProductMockup() {
+  const activeConversation = conversations[0];
+
   return (
-    <div className="relative mx-auto max-w-3xl lg:max-w-none">
-      <div className="overflow-hidden rounded-[22px] border border-white/80 bg-white shadow-[0_38px_90px_rgba(31,29,73,.18)]">
-        <div className="flex items-center justify-between border-b border-[#e8e8ee] bg-[#fbfbfd] px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full bg-rose-400" />
-            <span className="h-3 w-3 rounded-full bg-amber-400" />
-            <span className="h-3 w-3 rounded-full bg-emerald-400" />
-          </div>
-          <span className="nx-mono text-[9px] font-semibold text-[#8b8b97]">NexaFlow workspace preview</span>
+    <figure className="min-w-0 overflow-hidden rounded-[1.5rem] border border-[#dce6d5] bg-white shadow-[0_24px_68px_rgba(46,77,42,.14)]">
+      <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-[#e8e8ee] px-4 py-3.5 sm:px-5">
+        <span className="flex items-center gap-2 text-sm font-bold text-[#232330]">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#eaf3e0] text-[#34571b]">
+            <Inbox aria-hidden="true" className="h-4 w-4" />
+          </span>
+          {PRODUCT_NAME} Team Inbox
+        </span>
+        <span className="text-xs font-medium text-[#63636f]">Example workspace</span>
+      </figcaption>
+
+      <div className="grid min-h-[19rem] sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+        <div className="hidden border-e border-[#ececf3] bg-[#fbfbfe] p-3 sm:block">
+          <p className="px-2 pb-2 text-xs font-semibold text-[#626274]">Conversations</p>
+          <ul className="space-y-1">
+            {conversations.map((conversation) => (
+              <li key={conversation.name} className={`flex gap-2.5 rounded-xl px-2 py-3 ${conversation === activeConversation ? "bg-[#eaf3e0]" : ""}`}>
+                <span aria-hidden="true" className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-bold ${conversation.color}`}>
+                  {conversation.name[0]}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#232330]">{conversation.name}</p>
+                  <p className="truncate text-xs leading-5 text-[#565663]">{conversation.message}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <div className="grid min-h-[520px] bg-[#f7f7fa] md:grid-cols-[210px_1fr]">
-          <aside className="hidden border-r border-[#2b2b36] bg-[#15151e] p-4 md:block">
-            <div className="nx-mono text-[9px] font-semibold text-[#777783]">
-              Modules
-            </div>
-            <div className="mt-4 space-y-1">
-              {[
-                ["Inbox", Inbox],
-                ["Campaigns", Megaphone],
-                ["AI Agents", Bot],
-                ["Workflows", GitBranch],
-                ["Analytics", BarChart3],
-              ].map(([label, Icon]) => (
-                <div
-                  key={label as string}
-                  className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm ${
-                    label === "Inbox"
-                      ? "bg-[#5c52d6] font-semibold text-white shadow-[0_8px_24px_rgba(92,82,214,.25)]"
-                      : "text-[#aaaab6] hover:bg-white/[0.05] hover:text-white"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  {label as string}
-                </div>
-              ))}
-            </div>
-            <div className="mt-8 rounded-xl border border-white/10 bg-white/[0.05] p-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#aaa4ff]">
-                <Sparkles className="h-4 w-4" />
-                AI suggestion
-              </div>
-              <p className="mt-2 text-xs leading-5 text-[#c8c8d1]">
-                Ask for preferred slot, then offer package upgrade if available.
+        <div className="flex min-w-0 flex-col bg-[#f6faf8]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e1ebe6] bg-white px-4 py-3">
+            <div>
+              <p className="text-sm font-bold text-[#232330]">{activeConversation.name}</p>
+              <p className="mt-0.5 flex items-center gap-1 text-xs text-[#565663]">
+                <MessageCircle aria-hidden="true" className="h-3 w-3 text-emerald-700" /> WhatsApp
               </p>
             </div>
-          </aside>
-
-          <div className="p-4 sm:p-5">
-            <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-              <section className="rounded-2xl border border-[#e4e4eb] bg-white shadow-[0_1px_2px_rgba(18,18,26,.03)]">
-                <div className="flex items-center justify-between border-b border-[#ececf1] px-4 py-3">
-                  <div>
-                    <div className="text-sm font-semibold text-slate-950">
-                      Priority conversations
-                    </div>
-                    <div className="text-xs text-slate-500">AI-ranked for today</div>
-                  </div>
-                  <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">
-                    18 open
-                  </span>
-                </div>
-                <div className="divide-y divide-slate-100">
-                  {conversations.map((item) => (
-                    <div key={item.name} className="p-4">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="font-medium text-slate-950">{item.name}</div>
-                        <span className="rounded-md bg-[#eeedff] px-2 py-1 text-xs font-medium text-[#5449c9]">
-                          {item.tag}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-sm text-slate-600">{item.message}</p>
-                      <div className="mt-3 flex items-center gap-2 text-xs text-slate-500">
-                        <CheckCircle2 className="h-4 w-4 text-[#159669]" />
-                        Sentiment: {item.tone}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              <section className="space-y-4">
-                <div className="rounded-2xl border border-[#e4e4eb] bg-white p-4">
-                  <div className="text-sm font-semibold text-slate-950">
-                    AI Agent test run
-                  </div>
-                  <div className="mt-3 rounded-xl bg-[#17171f] p-3 text-sm leading-6 text-white">
-                    "Sure, we have 11:30 AM and 4:00 PM open. Would you like me to
-                    reserve one?"
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                    <span className="rounded-md bg-violet-50 px-2 py-1 font-medium text-violet-700">
-                      Knowledge matched
-                    </span>
-                    <span className="rounded-md bg-emerald-50 px-2 py-1 font-medium text-emerald-700">
-                      Safe to send
-                    </span>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-[#e4e4eb] bg-white p-4">
-                  <div className="text-sm font-semibold text-slate-950">
-                    Active workflow
-                  </div>
-                  <div className="mt-4 space-y-2">
-                    {flowNodes.map((node, index) => (
-                      <div key={node.label} className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 bg-white">
-                          <node.icon className={`h-4 w-4 ${node.color}`} />
-                        </div>
-                        <div className="min-w-0 flex-1 rounded-md border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700">
-                          {node.label}
-                        </div>
-                        {index < flowNodes.length - 1 ? (
-                          <span className="text-xs text-slate-400">→</span>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            </div>
-
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {platformSignals.map((signal) => (
-                <div
-                  key={signal.label}
-                  className="rounded-xl border border-[#e4e4eb] bg-white p-3"
-                >
-                  <div className="flex items-center gap-2 text-xs text-slate-500">
-                    <signal.icon className="h-4 w-4 text-[#5c52d6]" />
-                    {signal.label}
-                  </div>
-                  <div className="mt-1 text-lg font-semibold text-slate-950">
-                    {signal.value}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#eaf3e0] px-2.5 py-1 text-xs font-semibold text-[#34571b]">
+              <Check aria-hidden="true" className="h-3 w-3" /> Assigned to Asha
+            </span>
           </div>
+          <div className="flex flex-1 flex-col justify-center gap-4 px-4 py-6 text-sm leading-6">
+            <p className="max-w-[88%] self-start rounded-2xl rounded-ss-sm border border-[#e1ebe6] bg-white px-3 py-2 text-[#232330]">
+              {activeConversation.message}
+            </p>
+            <p className="max-w-[88%] self-end rounded-2xl rounded-ee-sm bg-[#dff3e9] px-3 py-2 text-[#164435]">
+              We have 11:30 AM and 4:00 PM available. Which time works for you?
+            </p>
+          </div>
+          <p className="border-t border-[#e1ebe6] bg-white px-4 py-3 text-xs font-medium text-[#565663]">
+            Booking enquiry
+          </p>
         </div>
       </div>
-    </div>
+    </figure>
   );
 }
 
