@@ -1,5 +1,6 @@
 import { ArrowRight, Smartphone } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
+import { MobileInboxPreview } from "../../src/components/marketing/MobileInboxPreview";
 import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 
@@ -27,15 +28,21 @@ export default function MobilePage() {
   return (
     <MarketingPageShell>
       <section className="border-b border-[#e5e9df] bg-[#f2f7e8] px-4 py-16 sm:px-6 sm:py-20">
-        <div className="mx-auto max-w-3xl text-center">
-          <Smartphone aria-hidden="true" className="mx-auto h-8 w-8 text-[#34571b]" />
-          <h1 className="nx-display mt-4 text-4xl text-[#17171f] sm:text-5xl">Your WhatsApp inbox on your phone</h1>
-          <p className="mx-auto mt-4 max-w-xl text-base leading-7 text-[#565663]">
-            Use {PRODUCT_NAME} in your mobile browser to open your assigned conversations and reply from your workspace.
-          </p>
-          <a href={customerPortalHref("/inbox")} className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313]">
-            Open team inbox <ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </a>
+        <div className="mx-auto grid max-w-5xl items-center gap-10 sm:gap-14 md:grid-cols-[minmax(0,1fr)_minmax(0,0.86fr)]">
+          <div className="text-center md:text-left">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#d7e6ca] bg-white px-3 py-1.5 text-xs font-bold text-[#34571b]">
+              <Smartphone aria-hidden="true" className="h-4 w-4" /> Android &amp; iPhone
+            </span>
+            <h1 className="nx-display mt-4 text-4xl text-[#17171f] sm:text-5xl">Your WhatsApp inbox on your phone</h1>
+            <p className="mx-auto mt-4 max-w-xl text-base leading-7 text-[#565663]">
+              Use {PRODUCT_NAME} in your mobile browser to open your assigned conversations and reply from your workspace.
+            </p>
+            <a href={customerPortalHref("/inbox")} className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313]">
+              Open team inbox <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </a>
+            <p className="mt-5 text-sm leading-6 text-[#565663]">Try a sample reply in the interactive demo. Your reply stays on this page.</p>
+          </div>
+          <MobileInboxPreview />
         </div>
       </section>
       <section aria-label="Phone setup" className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">

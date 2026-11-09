@@ -35,6 +35,7 @@ function conversation(id: string, name: string, unreadCount?: number, lastInboun
 async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT" = "BUSINESS_ADMIN", lastInboundAt?: string | null, realtime = false) {
   const queries: URLSearchParams[] = [];
   const ticketWrites: Array<{ subject: string; initialMessage: string; priority: string }> = [];
+  let numberDeleteAttempts = 0;
   const markedRead: string[] = [];
   const onboardingReads: string[] = [];
   let onboardingComplete = false;
@@ -72,7 +73,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
     const headers = {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Headers": "Authorization, Content-Type",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
@@ -99,6 +100,15 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return success([number]);
       case "/api/v1/whatsapp/numbers/capacity":
         return success({ limit: 3, used: 1 });
+      case `/api/v1/whatsapp/numbers/${number.id}`:
+        if (request.method() === "DELETE") {
+          numberDeleteAttempts += 1;
+          return route.fulfill({ headers, status: 409, json: { success: false, error: {
+            code: "CONFLICT",
+            message: "This number has conversation history. Disable it to keep its conversations tied to the original sender.",
+          } } });
+        }
+        return missing("Outside this fixture.");
       case `/api/v1/whatsapp/numbers/${number.id}/health`:
         return success({ status: "unavailable", reason: "meta_unavailable", checkedAt: "2026-11-09T12:00:00Z", rawGraphPayload: "mock-raw-graph-debug" });
       case ticketsPath:
@@ -143,7 +153,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; } };
+  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
 
 test("Home prioritizes the owner’s setup action, then Inbox after setup", async ({ page, baseURL }) => {
@@ -442,6 +452,27 @@ test("A number without an approved template shows the empty state", async ({ pag
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
   await expect(page.getByRole("button", { name: "Confirm template send" })).toHaveCount(0);
   expect(templateSends).toEqual([]);
+});
+
+test("number removal leaves conversation history attached when the API declines it", async ({ page, baseURL }) => {
+  const { numberDeleteAttempts } = await mockInbox(page, baseURL!);
+  await page.goto("/whatsapp-settings");
+  await page.getByText("Number settings", { exact: true }).click();
+  const remove = page.getByRole("button", { name: "Remove", exact: true });
+
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("only if it has no conversation history");
+    await dialog.dismiss();
+  });
+  await remove.click();
+  expect(numberDeleteAttempts()).toBe(0);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await remove.click();
+  await expect(page.getByRole("alert").filter({ hasText: "This number has conversation history" })).toBeVisible();
+  await expect(page.getByText("Support line", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Disable", exact: true })).toBeEnabled();
+  expect(numberDeleteAttempts()).toBe(1);
 });
 
 test("Report this opens an editable diagnostic draft and submits only on demand", async ({ page, baseURL }) => {

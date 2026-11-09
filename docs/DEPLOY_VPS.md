@@ -75,6 +75,29 @@ Keep `WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED=false` on the VPS until the Meta ca
 
 ## Upgrades and recovery
 
+### Persist WhatsApp attachments
+
+The API downloads inbound attachments with the receiving number’s Meta credentials. Inbox and automation uploads also write to the API media directory. The production Compose file mounts that directory as `media_data` at `/tmp/nexaflow-media`. PostgreSQL retains the attachment reference. Back up both the PostgreSQL data and the media volume. Existing links under `/api/v1/media/file/` grant access to anyone holding the exact link, so treat them as confidential. The S3/R2 settings in this file serve a different upload workflow.
+
+For the first upgrade from container-local media, hold inbound webhooks and media uploads during the cutover. The deploy command checks for files on an older unmounted API container and stops before replacing it if they exist. Run the following as root from the staged release if the guard reports existing files. Keep the archive private and retain it for recovery.
+
+```bash
+compose=(docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
+  -f deploy/vps/docker-compose.prod.yml)
+old_api=$("${compose[@]}" ps --all --quiet api)
+docker stop "$old_api"
+umask 077
+archive=$(mktemp /etc/nexaflow/legacy-media.XXXXXX)
+docker cp "$old_api:/tmp/nexaflow-media/." - > "$archive"
+tar -tf "$archive" > /dev/null
+"${compose[@]}" run --rm --no-deps -T --entrypoint sh api \
+  -ec 'tar -xf - -C /tmp/nexaflow-media' < "$archive"
+```
+
+Verify that a saved attachment exists and is readable in the mounted volume. Then remove the stopped old API container and repeat the deploy command before resuming traffic. If the old API has no media directory or files, skip the archive step after inspecting the stopped container. Keep the volume across deployments and rollbacks.
+
+### Backups and recovery
+
 Stage the next reviewed release and run its deploy command with the same environment file and Compose project name. The release runner uses [the production migration history](../MIGRATIONS.md). An existing database without that baseline needs a reviewed adoption step. Keep the previous release and preserve PostgreSQL, Redis and Caddy volumes.
 
 The deployment stores a verified PostgreSQL archive in a private directory next to the environment file. For a live service, back up PostgreSQL and the environment file separately to private off-host storage and rehearse a restore on a separate instance. Keep the encryption key with the recovery materials.

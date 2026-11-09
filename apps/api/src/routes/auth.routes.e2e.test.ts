@@ -63,7 +63,16 @@ let tokenSeq = 0;
 const users = new Map<string, FakeUser>();
 const tenants = new Map<string, FakeTenant>();
 const verificationTokens = new Map<string, FakeEmailVerificationToken>();
-const auditLogRows: unknown[] = [];
+interface FakeAuditRow {
+  tenantId: string | null;
+  userId: string;
+  action: string;
+  resource: string;
+  resourceId: string | null;
+  newValues: string | null;
+}
+
+const auditLogRows: FakeAuditRow[] = [];
 
 function resetFakeStore() {
   users.clear();
@@ -176,9 +185,15 @@ const emailVerificationTokenModel = {
 };
 
 const auditLogModel = {
-  create: vi.fn(async ({ data }: { data: unknown }) => {
+  create: vi.fn(async ({ data }: { data: FakeAuditRow }) => {
     auditLogRows.push(data);
     return data;
+  }),
+  findFirst: vi.fn(async ({ where }: { where: Omit<FakeAuditRow, "newValues"> }) => {
+    return auditLogRows.findLast((row) =>
+      row.tenantId === where.tenantId && row.userId === where.userId && row.action === where.action &&
+      row.resource === where.resource && row.resourceId === where.resourceId,
+    ) ?? null;
   }),
 };
 
@@ -460,6 +475,30 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
     expect(new URL(lastVerifyUrl!).searchParams.get("plan")).toBe("PRO");
     expect(subscriptionModel.create).toHaveBeenCalledTimes(1);
     expect(subscriptionModel.create).toHaveBeenCalledWith({ data: expect.objectContaining({ planId: freePlan.id }) });
+  });
+
+  it("retains the verified paid selection when a pending account requests a new link", async () => {
+    const paidPlan = { ...freePlan, id: "paid-plan", name: "PRO", displayName: "Pro", priceInPaisa: 499900 };
+    planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValueOnce(paidPlan).mockResolvedValueOnce(paidPlan);
+    expect((await post("/signup", { ...SIGNUP_BODY, selectedPlanName: paidPlan.id })).status).toBe(201);
+    const initialToken = new URL(lastVerifyUrl!).searchParams.get("token");
+
+    expect((await post("/resend-verification", { email: SIGNUP_BODY.email })).status).toBe(200);
+    const replacement = new URL(lastVerifyUrl!);
+    expect(replacement.searchParams.get("plan")).toBe("PRO");
+    expect(replacement.searchParams.get("billing")).toBe("1");
+    expect(replacement.searchParams.get("token")).not.toBe(initialToken);
+    expect(subscriptionModel.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("resends a normal verification link when a pending account has no signup event", async () => {
+    expect((await post("/signup", SIGNUP_BODY)).status).toBe(201);
+    auditLogRows.length = 0;
+
+    expect((await post("/resend-verification", { email: SIGNUP_BODY.email })).status).toBe(200);
+    const replacement = new URL(lastVerifyUrl!);
+    expect(replacement.searchParams.has("plan")).toBe(false);
+    expect(replacement.searchParams.has("token")).toBe(true);
   });
 
   it("leaves accounts and subscriptions untouched when the Free catalog is unavailable", async () => {

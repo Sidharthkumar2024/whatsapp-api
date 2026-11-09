@@ -203,7 +203,7 @@ export function WabaNumbersPanel() {
   }
 
   async function remove(number: WabaNumber) {
-    if (busy || !window.confirm(`Remove ${numberName(number)} from this inbox? Its conversations will use the primary number when one is configured.`)) return;
+    if (busy || !window.confirm(`Remove ${numberName(number)} from this workspace? You can remove a number only if it has no conversation history.`)) return;
     setError(null);
     setNotice(null);
     setBusy(true);

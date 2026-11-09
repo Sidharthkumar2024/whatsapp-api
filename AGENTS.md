@@ -104,12 +104,15 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 ### Direct Meta WhatsApp Billing
 
 - Customers connect their primary number in `/whatsapp-settings` through the platform's Meta Tech Provider Embedded Signup configuration. The API verifies the selected business account and phone, encrypts the token, and subscribes the webhook.
+- WhatsApp Settings separates first-time Cloud API setup from an existing WhatsApp Business app number and a provider move. The existing-app and provider-move options explain their prerequisites and lead to Support while their dedicated Meta workflows are pending.
 - Customers register the phone with their Meta two-step PIN and manage the payment method in WhatsApp Manager. The settings page can recheck Meta's messaging eligibility and show payment errors when Meta reports one.
 - Sends using the verified primary number and its stored credentials go directly to Meta. They skip NexaFlow's message wallet and provider failover. Legacy and manually configured connections, platform-sent notifications, and AI usage keep their existing billing rules.
+- Incoming media is fetched with the receiving number's Meta credentials and stored in the API media directory. The VPS deployment mounts that directory on a named volume. See [media migration and backups](docs/DEPLOY_VPS.md#persist-whatsapp-attachments).
 
 ### Public onboarding and customer plans
 
 - The public site links to workspace pricing, support, developer docs, mobile browser access and the partner program. The partner price cards start a quote enquiry. Business and Agent sign-in share the same authentication service and use the verified role for routing.
+- The public mobile demo uses published Sidhita product photos to demonstrate an Inbox attachment. Sample replies are held in browser memory.
 - The customer catalog uses Free Forever with one number, Growth with five and Pro with ten. Use the guarded publisher and verify the public catalog for each environment. See [VPS deployment](docs/DEPLOY_VPS.md#publish-the-customer-plans) and [the MeAPI comparison](docs/MEAPI_FEATURE_PARITY.md#public-site-and-account-workflows).
 - With the optional platform fee enabled, a signed Meta delivery or read receipt records an 8-paise assessment once for each eligible approved template. Eligible sends are manual, customer API and standard campaigns using the verified primary number. The fee is separate from the Meta bill. Automatic INR wallet settlement is pending, and the production flag defaults to off.
 
@@ -123,6 +126,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 
 - Home prioritizes the next setup step or Inbox. Business Admins can switch numbers within Inbox and see the next action in WhatsApp Setup. Manual connection, diagnostics and number management remain available in Advanced settings.
 - Campaigns owns the shared listing and the Details, Audience, Message and Review creation flow. Legacy Broadcast links still work. Drip sequences live under Automation and accept CSV enrollment once a manual sequence is active.
+- Operators with campaign-send permission can stop a scheduled send before the worker claims it. The campaign stays paused for manual resumption. Scheduled jobs carry their original send time and cannot dispatch a paused campaign.
 - Business customers find payment history through Billing. The customer UI omits the AI Credit Wallet, and customer recharge endpoints reject new AI top-ups. Existing AI balances, paid orders, ledgers, usage controls and finance access are retained.
 
 ### Scheduled Chatbot Flows

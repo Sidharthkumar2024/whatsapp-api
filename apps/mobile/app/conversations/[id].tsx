@@ -5,7 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import {
   ActivityIndicator,
   Alert,
@@ -26,6 +26,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Avatar } from "../../src/components/ui";
 import { API_BASE, api, ApiClientError, uploadMobileMedia } from "../../src/lib/api";
 import { appendEmoji, messageDayLabel } from "../../src/lib/chatFormat";
+import { mergeConversationMessages } from "../../src/lib/conversationMessages";
 import { flushQueuedMessages, listQueuedMessages, queueTextMessage } from "../../src/lib/outbox";
 import { subscribe } from "../../src/lib/socket";
 import { useAuth } from "../../src/store/auth";
@@ -164,7 +165,13 @@ export default function ConversationDetailScreen() {
         content: item.body,
         createdAt: item.createdAt,
       }));
-      setConversation({ ...data, messages: [...data.messages, ...queuedRows] });
+      setConversation((current) => ({
+        ...data,
+        messages: mergeConversationMessages(
+          current?.id === data.id ? current.messages.filter((message) => !message.id.startsWith("queued:")) : [],
+          [...data.messages, ...queuedRows],
+        ),
+      }));
       void api
         .post(`/api/v1/conversations/${conversationId}/read`)
         .catch(() => undefined);
@@ -193,6 +200,26 @@ export default function ConversationDetailScreen() {
     const outbound = subscribe("message:sent", append);
     return () => { inbound(); outbound(); };
   }, [conversationId]);
+
+  useFocusEffect(useCallback(() => {
+    if (!conversationId || !tenantId) return;
+    let revision = 0;
+    const unsubscribe = subscribe<{ conversationId?: string }>("conversation:updated", (event) => {
+      if (event?.conversationId !== conversationId) return;
+      const request = ++revision;
+      void api.get<ConversationDetail>(`/api/v1/conversations/${conversationId}`).then((data) => {
+        if (request !== revision || data.id !== conversationId) return;
+        setConversation((current) => ({
+          ...data,
+          messages: mergeConversationMessages(current?.id === data.id ? current.messages : [], data.messages),
+        }));
+      }).catch(() => undefined);
+    });
+    return () => {
+      revision += 1;
+      unsubscribe();
+    };
+  }, [conversationId, tenantId]));
 
   useEffect(() => {
     if (!tenantId) return;

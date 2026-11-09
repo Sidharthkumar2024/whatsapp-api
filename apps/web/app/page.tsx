@@ -169,7 +169,7 @@ export default function LandingPage() {
             <h2 className="nx-display mt-4 text-2xl">Take your inbox with you</h2>
             <p className="mt-2 text-sm leading-6 text-[#63636f]">Open {PRODUCT_NAME} in your phone browser to reply, assign conversations and keep your customer history with you.</p>
             <Link href="/mobile" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#1769e0]">
-              View Android &amp; iPhone setup <ArrowRight className="h-4 w-4" />
+              Try the phone preview <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
           <div className="rounded-[20px] border border-[#e4e4eb] bg-[#f7f7fa] p-6 sm:p-8">

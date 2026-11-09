@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Activity, ArrowDown, ExternalLink, MessageCircle, ShieldCheck } from "lucide-react";
+import { Activity, ArrowDown, ChevronDown, ExternalLink, MessageCircle, ShieldCheck } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { WabaNumbersPanel } from "../../src/components/WabaNumbersPanel";
@@ -399,9 +399,6 @@ export default function WhatsAppSettingsPage() {
   }
 
   const billingStatus = billingCheck?.connection === directConnection ? billingCheck : null;
-  const primaryActionLabel = savedPrimary
-    ? signupAction === "reconnect" ? "Reconnecting…" : "Reconnect primary number"
-    : signupAction === "connect" ? "Connecting…" : "Connect with Meta";
   const tokenWarning = config?.tokenExpiryWarning;
   const reconnectNeeded = Boolean(savedPrimary && (!connected || tokenWarning === "expired"));
   const webhookNeedsAttention = Boolean(config?.lastSyncError?.startsWith("Webhook subscription needs attention."));
@@ -442,7 +439,7 @@ export default function WhatsAppSettingsPage() {
                 {!config ? (err ? "Reload the connection before making changes." : "Loading your workspace connection…")
                   : reconnectNeeded ? "Sign in to Meta again and select this same account and number."
                   : connected ? "This number is the primary sender for your workspace."
-                  : "Sign in to Meta to choose your business account and verify a phone number."}
+                  : "Choose the option that matches how you use your WhatsApp number today."}
               </p>
               {signupSetup === undefined && <p className="mt-2 text-xs text-[#43543b]">Loading Meta sign-in…</p>}
               {signupError && (
@@ -456,8 +453,8 @@ export default function WhatsAppSettingsPage() {
           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
             {!config && err ? <button type="button" onClick={() => void loadConfig()} className={primaryButton}>Reload settings</button> : (
               <>
-                <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup(savedPrimary ? "reconnect" : "connect")}
-                  className={connected && !reconnectNeeded ? actionButton : primaryButton}>{primaryActionLabel}</button>
+                {savedPrimary && <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("reconnect")}
+                  className={connected && !reconnectNeeded ? actionButton : primaryButton}>{signupAction === "reconnect" ? "Reconnecting…" : "Reconnect primary number"}</button>}
                 {connected && !reconnectNeeded && <a href="#whatsapp-numbers" className={primaryButton}>View numbers <ArrowDown aria-hidden="true" className="h-4 w-4" /></a>}
               </>
             )}
@@ -476,6 +473,41 @@ export default function WhatsAppSettingsPage() {
               {resubscribing ? "Re-subscribing…" : "Re-subscribe webhook"}
             </button>
           </div>
+        )}
+        {config && (
+          <section aria-labelledby="number-setup-options" className="mt-4 border-t border-[#dce8d3] pt-4">
+            <h3 id="number-setup-options" className="mb-3 text-sm font-semibold text-[#17271b]">
+              {savedPrimary ? "Other number setup options" : "Choose how to connect"}
+            </h3>
+            <div className={`grid items-start gap-2 ${savedPrimary ? "sm:grid-cols-2" : "xl:grid-cols-3"}`}>
+              {!savedPrimary && (
+                <div className="rounded-xl border border-[#dce8d3] bg-white p-3">
+                  <h4 className="text-sm font-semibold text-slate-950">Connect a new number</h4>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">Use a number you control with no active WhatsApp connection. Meta will guide you through choosing your business account and verifying the number.</p>
+                  <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")} className={`${primaryButton} mt-3`}>
+                    {signupAction === "connect" ? "Connecting…" : "Connect with Meta"}
+                  </button>
+                </div>
+              )}
+              <details className="group rounded-xl border border-[#dce8d3] bg-white p-3">
+                <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-950">
+                  Keep using the WhatsApp Business app
+                  <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition group-open:rotate-180" />
+                </summary>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">Meta calls this Coexistence. Eligible businesses confirm the connection from the WhatsApp Business app. Self-serve setup is pending in this workspace.</p>
+                <a href="/dashboard/support" className={`${actionButton} mt-3`}>Ask about Coexistence</a>
+              </details>
+              <details className="group rounded-xl border border-[#dce8d3] bg-white p-3">
+                <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-950">
+                  Move a number from another provider
+                  <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition group-open:rotate-180" />
+                </summary>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">Keep your current connection active while you plan the move. Review your access to the Meta business and WhatsApp account, export records you need from your provider, and agree how you will verify messaging and billing after the move.</p>
+                <p className="mt-2 text-xs font-medium text-slate-700">Provider moves require coordination with support.</p>
+                <a href="/dashboard/support" className={`${actionButton} mt-3`}>Ask about a provider move</a>
+              </details>
+            </div>
+          </section>
         )}
       </section>
 

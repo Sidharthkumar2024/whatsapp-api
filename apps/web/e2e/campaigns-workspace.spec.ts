@@ -13,6 +13,7 @@ const sequence = {
 
 async function mockMarketing(page: Page, baseURL: string) {
   const origin = new URL(baseURL).origin;
+  let campaignRow: Omit<typeof campaign, "scheduledFor"> & { scheduledFor: string | null } = campaign;
   const mutations: Array<{ path: string; method: string; body: unknown }> = [];
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-marketing-access"));
   await page.route("**/*", async (route) => {
@@ -37,8 +38,11 @@ async function mockMarketing(page: Page, baseURL: string) {
         return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role: "BUSINESS_ADMIN" } });
       case "/api/v1/campaigns":
         return success(request.method() === "POST" ? { id: "new-campaign" } : [
-          campaign, { ...campaign, id: "review-campaign", name: "Salon review", type: "REVIEW_REQUEST", status: "COMPLETED" },
+          campaignRow, { ...campaign, id: "review-campaign", name: "Salon review", type: "REVIEW_REQUEST", status: "COMPLETED" },
         ]);
+      case "/api/v1/campaigns/campaign-a/stop-schedule":
+        campaignRow = { ...campaign, status: "PAUSED", scheduledFor: null };
+        return success({ status: campaignRow.status });
       case "/api/v1/campaigns/new-campaign/send":
         return failure("Queue is temporarily unavailable.");
       case "/api/v1/contact-groups":
@@ -79,6 +83,25 @@ test("the legacy Broadcast route shares Campaigns reporting and starts filtered"
   await expect(page.getByText("No campaigns match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByText("Appointment offer", { exact: true })).toBeVisible();
+});
+
+test("a workspace operator can stop a scheduled send without queuing a broadcast", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/campaigns");
+  const campaignRow = page.getByRole("row").filter({ hasText: "Appointment offer" });
+  const stopSchedule = campaignRow.getByRole("button", { name: "Stop schedule" });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await stopSchedule.click();
+  await expect(stopSchedule).toBeVisible();
+  expect(mutations).toEqual([]);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await stopSchedule.click();
+  await expect(page.getByText("Scheduled send stopped. The campaign is paused and can be sent manually.")).toBeVisible();
+  await expect(campaignRow.getByText("PAUSED", { exact: true })).toBeVisible();
+  await expect(campaignRow.getByRole("button", { name: "Resume now" })).toBeVisible();
+  await expect(stopSchedule).toHaveCount(0);
+  expect(mutations).toEqual([{ path: "/api/v1/campaigns/campaign-a/stop-schedule", method: "POST", body: null }]);
 });
 
 test("broadcast review preserves the saved draft after a failed queue request", async ({ page, baseURL }) => {

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   wabaFindMany: vi.fn(),
   wabaCreate: vi.fn(),
   wabaUpdate: vi.fn(),
+  wabaDeleteMany: vi.fn(),
   subscriptionFindFirst: vi.fn(),
   transaction: vi.fn(),
   tenantFindFirst: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@nexaflow/db", () => {
       findMany: mocks.wabaFindMany,
       create: mocks.wabaCreate,
       update: mocks.wabaUpdate,
+      deleteMany: mocks.wabaDeleteMany,
     },
     tenant: { findUnique: mocks.tenantFindUnique, findFirst: mocks.tenantFindFirst },
     subscription: { findFirst: mocks.subscriptionFindFirst },
@@ -39,6 +41,7 @@ vi.mock("./whatsapp/metaPhoneAccess", () => ({ verifyMetaWhatsAppPhone: mocks.ve
 import {
   addNumber,
   checkNumberHealth,
+  removeNumber,
   resolveSendIdentity,
   updateNumber,
 } from "./wabaNumber.service";
@@ -288,5 +291,50 @@ describe("reactivating WhatsApp numbers", () => {
     expect(mocks.wabaUpdate).not.toHaveBeenCalled();
     mocks.wabaUpdate.mockResolvedValue({ ...row, label: "Retired" });
     await expect(updateNumber("t1", row.id, { label: "Retired" })).resolves.toMatchObject({ label: "Retired" });
+  });
+});
+
+describe("removing WhatsApp numbers", () => {
+  const row = { phoneNumberId: "PN-EXTRA", isPrimary: false, tenant: { wabaPhoneNumber: "PN-PRIMARY" } };
+
+  beforeEach(() => {
+    mocks.wabaFindFirst.mockResolvedValue(row);
+  });
+
+  it("deletes only an unused secondary in the current workspace", async () => {
+    mocks.wabaDeleteMany.mockResolvedValue({ count: 1 });
+
+    await expect(removeNumber("t1", "extra")).resolves.toBeUndefined();
+    expect(mocks.wabaFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "extra", tenantId: "t1" } }));
+    expect(mocks.wabaDeleteMany).toHaveBeenCalledWith({
+      where: { id: "extra", tenantId: "t1", isPrimary: false, conversations: { none: {} } },
+    });
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+  });
+
+  it("rejects deletion when history still references the sender", async () => {
+    mocks.wabaDeleteMany.mockResolvedValue({ count: 0 });
+
+    await expect(removeNumber("t1", "used-extra")).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining("Disable it to keep its conversations"),
+    });
+  });
+
+  it("does not delete a foreign, primary, or stale primary mirror", async () => {
+    mocks.wabaFindFirst.mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...row, isPrimary: true })
+      .mockResolvedValueOnce({ ...row, phoneNumberId: "PN-PRIMARY" });
+
+    await expect(removeNumber("t1", "foreign")).rejects.toMatchObject({ statusCode: 404 });
+    await expect(removeNumber("t1", "primary")).rejects.toMatchObject({ statusCode: 400 });
+    await expect(removeNumber("t1", "stale-primary")).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.wabaDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("reports concurrent writes as a conflict", async () => {
+    mocks.wabaDeleteMany.mockRejectedValue({ code: "P2034" });
+
+    await expect(removeNumber("t1", "extra")).rejects.toMatchObject({ statusCode: 409 });
   });
 });

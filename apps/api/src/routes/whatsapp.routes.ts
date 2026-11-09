@@ -69,6 +69,7 @@ import {
   updateNumber,
   removeNumber,
   resolveInboundNumber,
+  resolveSendIdentity,
 } from "../services/wabaNumber.service";
 import { getWhatsAppNumberEntitlement } from "../services/whatsappNumberEntitlement.service";
 import { emitToConversation } from "../lib/realtime";
@@ -515,27 +516,35 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           // (already sent) and the thread aren't held on Meta's media API.
           const inboundMedia = extractInboundMedia(msg);
           if (inboundMedia) {
-            const mediaToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-            if (mediaToken) {
-              const messageId = inboundMessage.id;
-              void downloadWhatsAppMedia({
+            void (async () => {
+              let accessToken: string | null = null;
+              if (inboundWabaNumberId) {
+                const identity = await resolveSendIdentity(tenant.id, inboundWabaNumberId);
+                if (identity?.phoneNumberId === phoneNumberId) accessToken = identity.accessToken;
+              } else if (tenant.wabaPhoneNumber === phoneNumberId) {
+                accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+              }
+              if (!accessToken) return;
+
+              const stored = await downloadWhatsAppMedia({
                 mediaId: inboundMedia.mediaId,
+                phoneNumberId,
                 tenantId: tenant.id,
-                accessToken: mediaToken,
-              })
-                .then((stored) =>
-                  prisma.message.update({
-                    where: { id: messageId },
-                    data: {
-                      mediaUrl: stored.mediaUrl,
-                      mediaType: inboundMedia.kind === "sticker" ? "image" : inboundMedia.kind,
-                    },
-                  }),
-                )
-                .catch((err) =>
-                  console.warn("[whatsapp:inbound-media]", (err as Error).message),
-                );
-            }
+                accessToken,
+              });
+              await prisma.message.update({
+                where: { id: inboundMessage.id, conversationId: conversation.id },
+                data: {
+                  mediaUrl: stored.mediaUrl,
+                  mediaType: inboundMedia.kind === "sticker" ? "image" : inboundMedia.kind,
+                },
+              });
+              emitToConversation(tenant.id, conversation.id, "conversation:updated", {
+                conversationId: conversation.id,
+              });
+            })().catch((error) =>
+              console.warn("[whatsapp:inbound-media]", (error as Error).message),
+            );
           }
 
           // WhatsApp Form (Flow) submission: parse + store the answers,

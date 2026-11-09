@@ -158,6 +158,7 @@ flock -n 9 || fail 'Another deployment is running for this project and environme
 "${compose[@]}" run --rm --no-deps -T --entrypoint caddy caddy \
   validate --config /etc/caddy/Caddyfile --adapter caddyfile
 "${compose[@]}" build api
+"${compose[@]}" run --rm --no-deps -T --entrypoint sh api -ec 'test -w /tmp/nexaflow-media'
 "${compose[@]}" build web
 "${compose[@]}" up -d --wait --wait-timeout 120 postgres redis
 
@@ -197,6 +198,16 @@ else
   [[ "$owner_password" = "$owner_confirmation" ]] || fail 'The passwords did not match.'
   printf '%s\n%s\n' "$owner_email" "$owner_password" | "${initialize[@]}" --create-owner
   unset owner_email owner_password owner_confirmation
+fi
+
+previous_api=$("${compose[@]}" ps --all --quiet api)
+if [[ -n "$previous_api" ]]; then
+  media_mount=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/tmp/nexaflow-media"}}{{.Type}}{{end}}{{end}}' "$previous_api")
+  if [[ -z "$media_mount" ]]; then
+    [[ "$(docker inspect --format '{{.State.Running}}' "$previous_api")" = true ]] || fail 'Inspect the stopped API for legacy WhatsApp media before replacing it. See the VPS media migration guide.'
+    legacy_media=$(docker exec "$previous_api" sh -eu -c 'if [ -d /tmp/nexaflow-media ]; then find /tmp/nexaflow-media -type f -print -quit; fi')
+    [[ -z "$legacy_media" ]] || fail 'The previous API has WhatsApp files on its container disk. Follow the VPS media migration guide before replacing it.'
+  fi
 fi
 
 "${compose[@]}" up -d --no-build --wait --wait-timeout 180 api web worker caddy

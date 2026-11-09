@@ -144,6 +144,27 @@ test("reconnect is available without a token and rejects a different account, nu
   expect(writes).toEqual([{ path: `${signupPath}/reconnect`, body: { code: "mock-meta-code", ...primary } }]);
 });
 
+test("existing-app and provider-move choices offer guidance without opening standard Meta signup", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const writes = await mockSettings(page, baseURL!, { saved: false });
+  const choices = page.getByRole("region", { name: "Choose how to connect" });
+  await expect(choices.getByRole("heading", { name: "Connect a new number" })).toBeVisible();
+  await expect(choices.getByRole("button", { name: "Connect with Meta" })).toBeEnabled();
+
+  const coexistenceSupport = choices.getByRole("link", { name: "Ask about Coexistence" });
+  await expect(coexistenceSupport).toBeHidden();
+  await choices.getByText("Keep using the WhatsApp Business app", { exact: true }).click();
+  await expect(choices.getByText(/Self-serve setup is pending/)).toBeVisible();
+  await expect(coexistenceSupport).toHaveAttribute("href", "/dashboard/support");
+
+  await choices.getByText("Move a number from another provider", { exact: true }).click();
+  await expect(choices.getByText(/Keep your current connection active/)).toBeVisible();
+  await expect(choices.getByRole("link", { name: "Ask about a provider move" })).toHaveAttribute("href", "/dashboard/support");
+
+  expect(await page.evaluate(() => Boolean((window as MockMetaWindow).finishMockMetaSignup))).toBe(false);
+  expect(writes).toEqual([]);
+});
+
 for (const saved of [false, true]) {
   test(`uses full signup for ${saved ? "deliberate primary replacement" : "the first connection"}`, async ({ page, baseURL }) => {
     const writes = await mockSettings(page, baseURL!, { saved });

@@ -23,6 +23,7 @@ import {
   parseAudience,
   renderCampaignTemplateBody,
   resolveAudience,
+  stopCampaignSchedule,
 } from "../services/campaign.service";
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
 import { requireFeature } from "../services/features.service";
@@ -414,8 +415,7 @@ router.post(
         const issue = campaignTemplateIssue(campaign.template, parseAudience(campaign.targetContacts).bodyParams);
         if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
       }
-      // Enqueue into BullMQ. The worker processes one dispatch at a time and
-      // the jobId dedupes against the scan scheduler racing the same campaign.
+      // The worker claims the campaign atomically if this send races its schedule.
       if (campaign.status === CampaignStatus.PAUSED) {
         await enqueueCampaignResume(campaign.id);
       } else {
@@ -431,6 +431,24 @@ router.post(
         ...extractRequestMeta(req),
       });
       res.json({ success: true, data: { dispatched: true } });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/:id/stop-schedule",
+  requirePermission(Permissions.CAMPAIGN_SEND),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      await stopCampaignSchedule({
+        campaignId: req.params.id,
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        ...extractRequestMeta(req),
+      });
+      res.json({ success: true, data: { status: CampaignStatus.PAUSED } });
     } catch (err) {
       next(err);
     }

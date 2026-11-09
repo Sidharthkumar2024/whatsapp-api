@@ -288,26 +288,39 @@ export async function updateNumber(
   }
 }
 
-/** Remove an extra number. The primary can't be removed here (it's the
- *  Tenant's canonical number). Conversations on the number are detached
- *  (wabaNumberId → null, i.e. they fall back to the primary). */
+/** Remove an unused extra number. Disabling a used number keeps its sender history. */
 export async function removeNumber(tenantId: string, id: string): Promise<void> {
-  const row = await prisma.wabaNumber.findFirst({ where: { id, tenantId } });
-  if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Number not found.");
-  if (row.isPrimary) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      "The primary number cannot be removed; change it in WhatsApp settings.",
-    );
+  try {
+    await prisma.$transaction(async (tx) => {
+      const row = await tx.wabaNumber.findFirst({
+        where: { id, tenantId },
+        select: { isPrimary: true, phoneNumberId: true, tenant: { select: { wabaPhoneNumber: true } } },
+      });
+      if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Number not found.");
+      if (row.isPrimary || row.phoneNumberId === row.tenant.wabaPhoneNumber) {
+        throw new ApiError(
+          ErrorCodes.BAD_REQUEST,
+          400,
+          "The primary number cannot be removed; change it in WhatsApp settings.",
+        );
+      }
+
+      // A null conversation sender uses the primary. Keep historical bindings
+      // and let the foreign key prevent a concurrent insert from being orphaned.
+      const { count } = await tx.wabaNumber.deleteMany({
+        where: { id, tenantId, isPrimary: false, conversations: { none: {} } },
+      });
+      if (count !== 1) {
+        throw new ApiError(
+          ErrorCodes.CONFLICT,
+          409,
+          "This number has conversation history. Disable it to keep its conversations tied to the original sender.",
+        );
+      }
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    rethrowWhatsAppConnectionError(error);
   }
-  await prisma.$transaction([
-    prisma.conversation.updateMany({
-      where: { tenantId, wabaNumberId: row.id },
-      data: { wabaNumberId: null },
-    }),
-    prisma.wabaNumber.delete({ where: { id: row.id } }),
-  ]);
 }
 
 /**

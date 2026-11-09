@@ -35,11 +35,9 @@ export const QueueNames = {
 
 export type QueueName = (typeof QueueNames)[keyof typeof QueueNames];
 
-interface CampaignDispatchData {
-  campaignId: string;
-  /** "retry" re-sends only the failed recipients; absent = full dispatch. */
-  kind?: "retry";
-}
+type CampaignDispatchData =
+  | { campaignId: string; kind?: "retry" | "resume" }
+  | { campaignId: string; kind: "scheduled"; scheduledFor: number };
 interface CampaignScanData {
   kind: "scan-scheduled";
 }

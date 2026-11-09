@@ -5,6 +5,8 @@ import {
   ConversationChannel,
   ComplianceEscalationStage,
   TemplateStatus,
+  type Campaign,
+  type Prisma,
 } from "@nexaflow/db";
 import {
   CampaignStatus,
@@ -21,7 +23,7 @@ import { specToWhere, type SegmentFilterSpec } from "./segment.service";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
-import { ApiError } from "@nexaflow/shared";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { variableNumbers } from "./whatsappTemplate.service";
 import {
   ComplianceScope,
@@ -294,22 +296,20 @@ export async function findProviderAcceptedRecipientIds(
   );
 }
 
-/** Database compare-and-swap for one initial campaign execution. */
+type CampaignDispatchSnapshot = Pick<Campaign, "id" | "tenantId" | "status" | "updatedAt">;
+
+function dispatchSnapshotScope(campaign: CampaignDispatchSnapshot): Prisma.CampaignWhereInput {
+  const { id, tenantId, status, updatedAt } = campaign;
+  return { id, tenantId, status, updatedAt };
+}
+
+/** Claim an initial execution only while the preflight snapshot is current. */
 export async function claimCampaignDispatch(
-  campaignId: string,
+  campaign: CampaignDispatchSnapshot,
   totalContacts: number,
 ): Promise<boolean> {
   const claimed = await prisma.campaign.updateMany({
-    where: {
-      id: campaignId,
-      status: {
-        in: [
-          CampaignStatus.SCHEDULED,
-          CampaignStatus.DRAFT,
-          CampaignStatus.PAUSED,
-        ],
-      },
-    },
+    where: dispatchSnapshotScope(campaign),
     data: {
       status: CampaignStatus.RUNNING,
       startedAt: new Date(),
@@ -317,6 +317,30 @@ export async function claimCampaignDispatch(
     },
   });
   return claimed.count === 1;
+}
+
+export async function stopCampaignSchedule(args: {
+  campaignId: string; tenantId: string; userId: string; ipAddress: string; userAgent: string;
+}): Promise<void> {
+  const { campaignId, tenantId, userId, ipAddress, userAgent } = args;
+  const scope = { id: campaignId, tenantId };
+  await prisma.$transaction(async (tx) => {
+    const stopped = await tx.campaign.updateMany({
+      where: { ...scope, status: CampaignStatus.SCHEDULED },
+      data: { status: CampaignStatus.PAUSED, scheduledFor: null },
+    });
+    if (!stopped.count) {
+      const current = await tx.campaign.findFirst({ where: scope, select: { id: true } });
+      if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "The campaign is no longer scheduled.");
+    }
+    await tx.auditLog.create({ data: {
+      tenantId, userId, ipAddress, userAgent,
+      action: "UPDATE", resource: "Campaign", resourceId: campaignId,
+      oldValues: JSON.stringify({ status: CampaignStatus.SCHEDULED }),
+      newValues: JSON.stringify({ status: CampaignStatus.PAUSED, scheduledFor: null }),
+    } });
+  });
 }
 
 /** Database compare-and-swap for the campaign's single automatic retry. */
@@ -332,19 +356,28 @@ export async function claimCampaignRetry(
   return claimed.count === 1;
 }
 
-export async function dispatchCampaign(campaignId: string): Promise<void> {
+type DispatchIntent = { kind: "manual" | "resume" } | { kind: "scheduled"; scheduledFor: number };
+
+export async function dispatchCampaign(campaignId: string, intent: DispatchIntent = { kind: "manual" }): Promise<void> {
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId },
     include: { template: true, tenant: true },
   });
   if (!campaign) return;
-  if (
-    campaign.status !== CampaignStatus.SCHEDULED &&
-    campaign.status !== CampaignStatus.DRAFT &&
-    campaign.status !== CampaignStatus.PAUSED
-  ) {
-    return;
+  switch (intent.kind) {
+    case "scheduled":
+      if (campaign.status !== CampaignStatus.SCHEDULED ||
+        campaign.scheduledFor?.getTime() !== intent.scheduledFor || intent.scheduledFor > Date.now()) return;
+      break;
+    case "resume":
+      if (campaign.status !== CampaignStatus.PAUSED) return;
+      break;
+    case "manual":
+      if (campaign.status !== CampaignStatus.DRAFT && campaign.status !== CampaignStatus.SCHEDULED) return;
+      break;
   }
+  const setPreflightStatus = (status: typeof CampaignStatus.FAILED | typeof CampaignStatus.PAUSED) =>
+    prisma.campaign.updateMany({ where: dispatchSnapshotScope(campaign), data: { status } });
 
   // Compliance escalation ladder: BLOCK and SUSPEND stages refuse new
   // campaign dispatch (SUSPEND also blocks all requests at the auth layer,
@@ -359,10 +392,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
     (escalation.stage === ComplianceEscalationStage.BLOCK ||
       escalation.stage === ComplianceEscalationStage.SUSPEND)
   ) {
-    await prisma.campaign.update({
-      where: { id: campaign.id },
-      data: { status: CampaignStatus.FAILED },
-    });
+    await setPreflightStatus(CampaignStatus.FAILED);
     console.warn(
       `[campaign] tenant ${campaign.tenantId} campaign ${campaign.id} blocked by compliance escalation stage=${escalation.stage} (${escalation.reason})`,
     );
@@ -375,7 +405,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
     : undefined;
   const audience = parseAudience(campaign.targetContacts);
   if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams)) {
-    await prisma.campaign.update({ where: { id: campaign.id }, data: { status: CampaignStatus.FAILED } });
+    await setPreflightStatus(CampaignStatus.FAILED);
     return;
   }
   let reviewConfig = null;
@@ -383,10 +413,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
     try {
       reviewConfig = await resolveReviewSendConfig(campaign.tenantId);
     } catch (error) {
-      await prisma.campaign.update({
-        where: { id: campaign.id },
-        data: { status: CampaignStatus.FAILED },
-      });
+      await setPreflightStatus(CampaignStatus.FAILED);
       console.error(
         `[campaign:${campaign.id}] review sender unavailable`,
         error,
@@ -400,10 +427,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       campaign.template.status !== TemplateStatus.APPROVED ||
       !centrallyAllowed
     ) {
-      await prisma.campaign.update({
-        where: { id: campaign.id },
-        data: { status: CampaignStatus.FAILED },
-      });
+      await setPreflightStatus(CampaignStatus.FAILED);
       console.error(
         `[campaign:${campaign.id}] review template is no longer approved or enabled`,
       );
@@ -418,10 +442,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       ? decryptTokenIfNeeded(campaign.tenant.wabaAccessToken)
       : null);
   if (!phoneNumberId || !accessToken) {
-    await prisma.campaign.update({
-      where: { id: campaign.id },
-      data: { status: CampaignStatus.FAILED },
-    });
+    await setPreflightStatus(CampaignStatus.FAILED);
     return;
   }
 
@@ -441,14 +462,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
     useAi: true,
   });
   if (!compliance.decision.allowed) {
-    await prisma.campaign.update({
-      where: { id: campaign.id },
-      data: {
-        status: compliance.decision.requiresOverride
-          ? CampaignStatus.PAUSED
-          : CampaignStatus.FAILED,
-      },
-    });
+    await setPreflightStatus(compliance.decision.requiresOverride ? CampaignStatus.PAUSED : CampaignStatus.FAILED);
     console.warn(
       `[campaign:${campaign.id}] ${complianceStopMessage(compliance)}`,
     );
@@ -467,10 +481,10 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
   // guard; this compare-and-swap is the database guard when multiple worker
   // replicas receive the same job or a user double-clicks Send.
   const totalContacts =
-    campaign.status === CampaignStatus.PAUSED
+    campaign.status === CampaignStatus.PAUSED && campaign.startedAt
       ? campaign.totalContacts
       : contacts.length;
-  if (!(await claimCampaignDispatch(campaign.id, totalContacts))) return;
+  if (!(await claimCampaignDispatch(campaign, totalContacts))) return;
 
   let sent = 0;
   let failed = 0;
@@ -728,10 +742,8 @@ export async function retryCampaign(campaignId: string): Promise<void> {
 
 // ----------------------------------------------------------------------------
 // Producer API — both the API route ("send now") and the scan scheduler
-// call enqueueCampaign. `jobId` deduplicates: if the same campaign is
-// enqueued twice (e.g. scheduler tick + manual send), BullMQ silently drops
-// the second add. The worker is the single mover of state for SCHEDULED →
-// RUNNING / COMPLETED / FAILED / PAUSED.
+// enqueue distinct intent. BullMQ deduplicates jobs for the same intent,
+// and the database claim arbitrates when a manual send and a schedule race.
 // ----------------------------------------------------------------------------
 
 export async function enqueueCampaign(campaignId: string): Promise<void> {
@@ -753,7 +765,7 @@ export async function enqueueCampaignResume(campaignId: string): Promise<void> {
   const q = getCampaignQueue();
   await q.add(
     "dispatch",
-    { campaignId },
+    { campaignId, kind: "resume" },
     { jobId: makeBullJobId("resume", campaignId, Date.now()) },
   );
 }
@@ -764,11 +776,17 @@ async function scanScheduledCampaigns(): Promise<number> {
       status: CampaignStatus.SCHEDULED,
       scheduledFor: { lte: new Date() },
     },
-    select: { id: true },
+    select: { id: true, scheduledFor: true },
+    orderBy: [{ scheduledFor: "asc" }, { id: "asc" }],
     take: 100,
   });
+  const queue = getCampaignQueue();
   for (const c of due) {
-    await enqueueCampaign(c.id);
+    if (!c.scheduledFor) continue;
+    const scheduledFor = c.scheduledFor.getTime();
+    await queue.add("dispatch", { campaignId: c.id, kind: "scheduled", scheduledFor }, {
+      jobId: makeBullJobId("scheduled", c.id, scheduledFor),
+    });
   }
   return due.length;
 }
@@ -854,12 +872,18 @@ export async function startCampaignWorker(): Promise<void> {
         const retries = await scanDueRetries();
         return { enqueued, retries };
       }
-      const data = job.data as { campaignId: string; kind?: string };
+      const data = job.data;
+      if (!("campaignId" in data)) return;
       if (data.kind === "retry") {
         await retryCampaign(data.campaignId);
         return { retried: data.campaignId };
       }
-      await dispatchCampaign(data.campaignId);
+      const intent = data.kind === "scheduled" ? data : {
+        // Old resume jobs remain executable after deploy. Unmarked dispatch
+        // jobs were also emitted by the old scanner, so they cannot resume.
+        kind: data.kind === "resume" || job.id?.startsWith("resume-") ? "resume" as const : "manual" as const,
+      };
+      await dispatchCampaign(data.campaignId, intent);
       return { dispatched: data.campaignId };
     },
     {

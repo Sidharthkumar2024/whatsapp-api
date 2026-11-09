@@ -106,7 +106,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
   const [view, setView] = useState(initialView);
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
-  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [campaignAction, setCampaignAction] = useState<{ id: string; kind: "send" | "stop" } | null>(null);
   const query = search.trim().toLowerCase();
   const visibleCampaigns = campaigns.filter((campaign) =>
     (view === "all" || campaign.type === "BROADCAST") &&
@@ -204,13 +204,13 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
   }
 
   async function send(campaign: Campaign) {
-    if (sendingId || !confirm(t("campaigns.confirmSend"))) return;
-    setSendingId(campaign.id);
+    if (campaignAction || !confirm(t("campaigns.confirmSend"))) return;
+    setCampaignAction({ id: campaign.id, kind: "send" });
     setErr(null);
     setNotice(null);
     try {
       await api.post(
-        campaign.abTestGroupId
+        campaign.abTestGroupId && campaign.status !== "PAUSED"
           ? `/api/v1/campaigns/${campaign.id}/experiment/send`
           : `/api/v1/campaigns/${campaign.id}/send`,
       );
@@ -219,7 +219,26 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : t("campaigns.sendFailed"));
     } finally {
-      setSendingId(null);
+      setCampaignAction(null);
+    }
+  }
+
+  async function stopSchedule(campaign: Campaign) {
+    if (campaignAction || !confirm("Stop this scheduled send? You can send the campaign manually later.")) return;
+    setCampaignAction({ id: campaign.id, kind: "stop" });
+    setErr(null);
+    setNotice(null);
+    try {
+      await api.post(`/api/v1/campaigns/${campaign.id}/stop-schedule`);
+      setCampaigns((current) => current.map((row) => row.id === campaign.id
+        ? { ...row, status: "PAUSED", scheduledFor: null }
+        : row));
+      setNotice("Scheduled send stopped. The campaign is paused and can be sent manually.");
+    } catch (error) {
+      await refresh();
+      setErr(error instanceof ApiClientError ? error.message : "Unable to stop the scheduled send.");
+    } finally {
+      setCampaignAction(null);
     }
   }
 
@@ -468,15 +487,26 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                     ) : <time dateTime={c.createdAt}>{new Date(c.createdAt).toLocaleDateString()}</time>}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      {(c.status === "DRAFT" || c.status === "SCHEDULED") && (
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {(c.status === "DRAFT" || c.status === "SCHEDULED" || c.status === "PAUSED") && (
                         <button
                           type="button"
-                          disabled={sendingId !== null}
+                          disabled={campaignAction !== null}
                           onClick={() => void send(c)}
                           className="rounded-md border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50"
                         >
-                          {sendingId === c.id ? "Queuing…" : t("campaigns.sendNow")}
+                          {campaignAction?.id === c.id && campaignAction.kind === "send" ? "Queuing…"
+                            : c.status === "PAUSED" ? "Resume now" : t("campaigns.sendNow")}
+                        </button>
+                      )}
+                      {c.status === "SCHEDULED" && (
+                        <button
+                          type="button"
+                          disabled={campaignAction !== null}
+                          onClick={() => void stopSchedule(c)}
+                          className="rounded-md border border-amber-300 px-3 py-1 text-xs text-amber-900 hover:bg-amber-50"
+                        >
+                          {campaignAction?.id === c.id && campaignAction.kind === "stop" ? "Stopping…" : "Stop schedule"}
                         </button>
                       )}
                       {(c.status === "COMPLETED" || c.status === "RUNNING") &&

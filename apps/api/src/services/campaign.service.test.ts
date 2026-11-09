@@ -4,8 +4,12 @@ const mocks = vi.hoisted(() => ({
   queueAdd: vi.fn(),
   prismaCampaignFindMany: vi.fn(),
   campaignFindUnique: vi.fn(),
+  campaignFindFirst: vi.fn(),
   campaignUpdate: vi.fn(),
   campaignUpdateMany: vi.fn(),
+  auditLogCreate: vi.fn(),
+  campaignComplianceCheck: vi.fn(),
+  canSendNow: vi.fn(),
   messageFindMany: vi.fn(),
   contactFindMany: vi.fn(),
   groupMemberFindMany: vi.fn(),
@@ -19,6 +23,16 @@ vi.mock("../lib/queue", () => ({
   trackWorker: () => undefined,
   makeBullJobId: (...parts: Array<string | number>) =>
     parts.map((p) => String(p).replace(/:/g, "_")).join("-"),
+}));
+
+vi.mock("./compliance.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./compliance.service")>(),
+  runComplianceCheck: mocks.campaignComplianceCheck,
+}));
+
+vi.mock("./sendThrottle.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./sendThrottle.service")>(),
+  canSendNow: mocks.canSendNow,
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -44,6 +58,13 @@ vi.mock("@nexaflow/db", () => ({
     complianceEscalation: {
       findUnique: mocks.complianceEscalationFindUnique,
     },
+    tenant: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    $transaction: (fn: (tx: unknown) => unknown) => fn({
+      campaign: { updateMany: mocks.campaignUpdateMany, findFirst: mocks.campaignFindFirst },
+      auditLog: { create: mocks.auditLogCreate },
+    }),
   },
   ConversationChannel: { WHATSAPP: "WHATSAPP", WEBCHAT: "WEBCHAT", INSTAGRAM: "INSTAGRAM", FACEBOOK: "FACEBOOK" },
   ComplianceEscalationStage: { NONE: "NONE", WARN: "WARN", THROTTLE: "THROTTLE", BLOCK: "BLOCK", SUSPEND: "SUSPEND" },
@@ -220,13 +241,14 @@ describe("campaign execution claims", () => {
     vi.clearAllMocks();
   });
 
-  it("claims an initial or resumed dispatch only from a sendable state", async () => {
+  it("claims only the exact tenant campaign snapshot that passed preflight", async () => {
     mocks.campaignUpdateMany.mockResolvedValue({ count: 1 });
     const { claimCampaignDispatch } = await import("./campaign.service");
 
-    await expect(claimCampaignDispatch("camp_abc", 42)).resolves.toBe(true);
+    const snapshot = { id: "camp_abc", tenantId: "t1", status: "SCHEDULED" as const, updatedAt: new Date("2026-08-12T12:00:00.000Z") };
+    await expect(claimCampaignDispatch(snapshot, 42)).resolves.toBe(true);
     expect(mocks.campaignUpdateMany).toHaveBeenCalledWith({
-      where: { id: "camp_abc", status: { in: ["SCHEDULED", "DRAFT", "PAUSED"] } },
+      where: snapshot,
       data: expect.objectContaining({ status: "RUNNING", totalContacts: 42 }),
     });
   });
@@ -241,6 +263,97 @@ describe("campaign execution claims", () => {
       where: { id: "camp_abc", retryCount: 0, nextRetryAt: marker },
       data: { retryCount: { increment: 1 }, nextRetryAt: null },
     });
+  });
+});
+
+describe("stopping a scheduled campaign", () => {
+  const actor = { campaignId: "campaign-1", tenantId: "workspace-a", userId: "owner-a", ipAddress: "127.0.0.1", userAgent: "test" };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("pauses only a still-scheduled campaign and audits the change", async () => {
+    const { stopCampaignSchedule } = await import("./campaign.service");
+    mocks.campaignUpdateMany.mockResolvedValueOnce({ count: 1 });
+
+    await stopCampaignSchedule(actor);
+
+    expect(mocks.campaignUpdateMany).toHaveBeenCalledWith({
+      where: { id: actor.campaignId, tenantId: actor.tenantId, status: "SCHEDULED" },
+      data: { status: "PAUSED", scheduledFor: null },
+    });
+    expect(mocks.auditLogCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
+      tenantId: actor.tenantId, userId: actor.userId, action: "UPDATE", resource: "Campaign", resourceId: actor.campaignId,
+    }) });
+  });
+
+  it.each([["already started", { id: actor.campaignId }, 409], ["another tenant", null, 404]])(
+    "refuses a stop when the campaign is %s",
+    async (_reason, current, statusCode) => {
+      const { stopCampaignSchedule } = await import("./campaign.service");
+      mocks.campaignUpdateMany.mockResolvedValueOnce({ count: 0 });
+      mocks.campaignFindFirst.mockResolvedValueOnce(current);
+
+      await expect(stopCampaignSchedule(actor)).rejects.toMatchObject({ statusCode });
+      expect(mocks.campaignFindFirst).toHaveBeenCalledWith({ where: { id: actor.campaignId, tenantId: actor.tenantId }, select: { id: true } });
+      expect(mocks.auditLogCreate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("drops both a stale scheduled job and an old unmarked dispatch after a stop", async () => {
+    const { dispatchCampaign } = await import("./campaign.service");
+    mocks.campaignFindUnique.mockResolvedValue({ id: actor.campaignId, tenantId: actor.tenantId, status: "PAUSED", scheduledFor: null });
+
+    await dispatchCampaign(actor.campaignId, { kind: "scheduled", scheduledFor: Date.now() - 1 });
+    await dispatchCampaign(actor.campaignId);
+
+    expect(mocks.complianceEscalationFindUnique).not.toHaveBeenCalled();
+    expect(mocks.campaignUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("ignores scheduled jobs for an old timestamp or a future time", async () => {
+    const { dispatchCampaign } = await import("./campaign.service");
+    const nextTime = Date.now() + 60_000;
+    mocks.campaignFindUnique.mockResolvedValue({ id: actor.campaignId, tenantId: actor.tenantId, status: "SCHEDULED", scheduledFor: new Date(nextTime) });
+
+    await dispatchCampaign(actor.campaignId, { kind: "scheduled", scheduledFor: nextTime - 90_000 });
+    await dispatchCampaign(actor.campaignId, { kind: "scheduled", scheduledFor: nextTime });
+
+    expect(mocks.complianceEscalationFindUnique).not.toHaveBeenCalled();
+    expect(mocks.campaignUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("does not start sending if a stop wins the claim during dispatch preflight", async () => {
+    const { dispatchCampaign } = await import("./campaign.service");
+    const due = Date.now() - 30_000;
+    const snapshot = { id: actor.campaignId, tenantId: actor.tenantId, status: "SCHEDULED", updatedAt: new Date(due) };
+    mocks.campaignFindUnique.mockResolvedValue({
+      ...snapshot, scheduledFor: new Date(due), type: "BROADCAST", targetContacts: "{}",
+      template: { id: "template-1", status: "APPROVED", bodyText: "hello" },
+      tenant: { wabaPhoneNumber: "mock-sender", wabaAccessToken: "mock-token" },
+    });
+    mocks.complianceEscalationFindUnique.mockResolvedValue(null);
+    mocks.campaignComplianceCheck.mockResolvedValue({ decision: { allowed: true } });
+    mocks.contactFindMany.mockResolvedValue([{ id: "contact-1", phoneNumber: "+12025550101" }]);
+    mocks.messageFindMany.mockResolvedValue([]);
+    mocks.campaignUpdateMany.mockResolvedValueOnce({ count: 0 });
+
+    await dispatchCampaign(actor.campaignId, { kind: "scheduled", scheduledFor: due });
+
+    expect(mocks.campaignUpdateMany).toHaveBeenCalledWith({ where: snapshot, data: expect.objectContaining({ status: "RUNNING" }) });
+    expect(mocks.canSendNow).not.toHaveBeenCalled();
+    expect(mocks.campaignUpdate).not.toHaveBeenCalled();
+  });
+
+  it("allows the operator to explicitly resume a paused campaign", async () => {
+    const { dispatchCampaign } = await import("./campaign.service");
+    const snapshot = { id: actor.campaignId, tenantId: actor.tenantId, status: "PAUSED", updatedAt: new Date() };
+    mocks.campaignFindUnique.mockResolvedValue({ ...snapshot, scheduledFor: null });
+    mocks.complianceEscalationFindUnique.mockResolvedValue({ stage: "BLOCK", reason: "test signal" });
+
+    await dispatchCampaign(actor.campaignId, { kind: "resume" });
+
+    expect(mocks.complianceEscalationFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: actor.tenantId } }));
+    expect(mocks.campaignUpdateMany).toHaveBeenCalledWith({ where: snapshot, data: { status: "FAILED" } });
   });
 });
 
@@ -313,6 +426,8 @@ describe("findFailedRecipients", () => {
 });
 
 describe("dispatchCampaign — compliance escalation gate", () => {
+  const snapshot = { id: "camp1", tenantId: "t1", status: "SCHEDULED", updatedAt: new Date("2026-08-12T12:00:00.000Z") };
+
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -321,9 +436,7 @@ describe("dispatchCampaign — compliance escalation gate", () => {
     "refuses dispatch and marks the campaign FAILED when stage is %s",
     async (stage) => {
       mocks.campaignFindUnique.mockResolvedValue({
-        id: "camp1",
-        tenantId: "t1",
-        status: "SCHEDULED",
+        ...snapshot,
         template: { bodyText: "hello" },
         tenant: { wabaPhoneNumber: "+1555", wabaAccessToken: "enc-token" },
       });
@@ -335,21 +448,20 @@ describe("dispatchCampaign — compliance escalation gate", () => {
       const { dispatchCampaign } = await import("./campaign.service");
       await dispatchCampaign("camp1");
 
-      expect(mocks.campaignUpdate).toHaveBeenCalledWith({
-        where: { id: "camp1" },
+      expect(mocks.campaignUpdateMany).toHaveBeenCalledWith({
+        where: snapshot,
         data: { status: "FAILED" },
       });
       // The gate must short-circuit before any WABA/template/throttle work.
-      expect(mocks.campaignUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.campaignUpdateMany).toHaveBeenCalledTimes(1);
     },
   );
 
   it("does not block dispatch when stage is THROTTLE or NONE (only BLOCK/SUSPEND gate)", async () => {
     mocks.campaignFindUnique.mockResolvedValue({
-      id: "camp1",
-      tenantId: "t1",
-      status: "SCHEDULED",
-      template: { bodyText: "hello" },
+      ...snapshot,
+      template: { status: "APPROVED", bodyText: "hello" },
+      targetContacts: "{}",
       // No WABA config — dispatch will still fail, but for a DIFFERENT
       // reason, proving the escalation gate itself did not trigger.
       tenant: { wabaPhoneNumber: null, wabaAccessToken: null },
@@ -362,8 +474,8 @@ describe("dispatchCampaign — compliance escalation gate", () => {
     const { dispatchCampaign } = await import("./campaign.service");
     await dispatchCampaign("camp1");
 
-    expect(mocks.campaignUpdate).toHaveBeenCalledWith({
-      where: { id: "camp1" },
+    expect(mocks.campaignUpdateMany).toHaveBeenCalledWith({
+      where: snapshot,
       data: { status: "FAILED" },
     });
   });

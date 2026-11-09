@@ -86,12 +86,15 @@ export function extractInboundMedia(msg: {
  */
 export async function downloadWhatsAppMedia(args: {
   mediaId: string;
+  phoneNumberId: string;
   tenantId: string;
   accessToken: string;
   apiBase?: string;
 }): Promise<{ mediaUrl: string; mimeType: string; sizeBytes: number }> {
   // 1. Resolve the id → a short-lived download URL + mime type.
-  const metaRes = await fetch(`${GRAPH}/${encodeURIComponent(args.mediaId)}`, {
+  const metadataUrl = new URL(`${GRAPH}/${encodeURIComponent(args.mediaId)}`);
+  metadataUrl.searchParams.set("phone_number_id", args.phoneNumberId);
+  const metaRes = await fetch(metadataUrl, {
     headers: { Authorization: `Bearer ${args.accessToken}` },
   });
   if (!metaRes.ok) {

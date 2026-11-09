@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { COMPANY_BRAND, LEGAL_OPERATOR, PUBLIC_BRAND } from "../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../lib/portalLinks";
-import { MobileMarketingMenu } from "./MobileMarketingMenu";
+import { MarketingMenu } from "./MarketingMenu";
 import { PublicBrandLockup } from "./PublicBrandLockup";
 
 const navItems = [
@@ -47,7 +47,7 @@ export function MarketingHeader() {
           <PublicBrandLockup />
         </Link>
         <nav aria-label="Main navigation" className="hidden items-center gap-1 text-sm font-semibold text-[#5f5f6b] lg:flex">
-          <details className="group relative">
+          <MarketingMenu className="group relative">
             <summary className="flex cursor-pointer list-none items-center gap-1 rounded-xl px-3 py-2.5 hover:bg-[#f5f5f9] hover:text-[#17171f]">
               Product <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 transition group-open:rotate-180" />
             </summary>
@@ -64,7 +64,7 @@ export function MarketingHeader() {
                 <Link href="/mobile" className="hover:underline">Android & iPhone</Link>
               </div>
             </div>
-          </details>
+          </MarketingMenu>
           {navItems.map((item) => (
             <Link key={item.href} href={item.href} className="rounded-xl px-3 py-2.5 transition hover:bg-[#f5f5f9] hover:text-[#17171f]">
               {item.label}
@@ -91,7 +91,7 @@ export function MarketingHeader() {
             Start free
             <ArrowRight aria-hidden="true" className="hidden h-4 w-4 sm:block" />
           </a>
-          <MobileMarketingMenu>
+          <MarketingMenu className="group relative lg:hidden">
             <summary className="inline-flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68]" aria-label="Open navigation">
               <Menu aria-hidden="true" className="h-5 w-5" />
             </summary>
@@ -109,7 +109,7 @@ export function MarketingHeader() {
                 <Users className="h-4 w-4" /> Partner login
               </Link>
             </nav>
-          </MobileMarketingMenu>
+          </MarketingMenu>
         </div>
       </div>
     </header>

@@ -203,6 +203,31 @@ function normalizeRequestedPlanName(
     : null;
 }
 
+async function recoverSignupPlanIntent(user: { id: string; tenantId: string | null }): Promise<PlanName | null> {
+  if (!user.tenantId) return null;
+
+  // Pending workspaces already have a Free subscription. The signup event
+  // retains the selected plan separately, including for existing accounts.
+  const signup = await prisma.auditLog.findFirst({
+    where: { tenantId: user.tenantId, userId: user.id, action: "SIGNUP", resource: "User", resourceId: user.id },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { newValues: true },
+  });
+  if (!signup?.newValues) return null;
+
+  let requestedPlan: unknown;
+  try {
+    requestedPlan = JSON.parse(signup.newValues)?.requestedPlan;
+  } catch {
+    return null;
+  }
+  const planName = normalizeRequestedPlanName(typeof requestedPlan === "string" ? requestedPlan : undefined);
+  if (!planName || planName === PlanName.STARTER) return null;
+
+  const plan = await prisma.plan.findFirst({ where: { name: planName, priceInPaisa: { gt: 0 } }, select: { id: true } });
+  return plan ? planName : null;
+}
+
 // ----------------------------------------------------------------------------
 // POST /api/v1/auth/signup
 // Creates a new tenant + business admin user, sends verification email.
@@ -223,7 +248,10 @@ router.post(
           existing.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
           existing.tenantId
         ) {
-          await sendFreshVerificationEmail(existing, normalizeRequestedPlanName(selectedPlanName));
+          const planIntent = selectedPlanName === undefined
+            ? await recoverSignupPlanIntent(existing)
+            : normalizeRequestedPlanName(selectedPlanName);
+          await sendFreshVerificationEmail(existing, planIntent);
           res.status(200).json({
             success: true,
             data: {
@@ -368,7 +396,7 @@ router.post(
       });
 
       if (user?.status === UserStatus.PENDING_EMAIL_VERIFICATION) {
-        await sendFreshVerificationEmail(user);
+        await sendFreshVerificationEmail(user, await recoverSignupPlanIntent(user));
         if (user.tenantId) {
           await logAudit({
             tenantId: user.tenantId,

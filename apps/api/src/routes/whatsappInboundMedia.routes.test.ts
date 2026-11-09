@@ -1,0 +1,156 @@
+import { createHmac } from "node:crypto";
+import type { Server } from "node:http";
+import express from "express";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { webhookRouter } from "./whatsapp.routes";
+
+const secret = "fixture-inbound-whatsapp-secret";
+const mocks = vi.hoisted(() => ({
+  tenant: vi.fn(),
+  contact: vi.fn(),
+  updateMessage: vi.fn(),
+  findNumber: vi.fn(),
+  findIdentity: vi.fn(),
+  findConversation: vi.fn(),
+  createMessage: vi.fn(),
+  download: vi.fn(),
+  emit: vi.fn(),
+  emitWebhook: vi.fn(),
+}));
+
+vi.mock("@nexaflow/db", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@nexaflow/db")>(),
+  prisma: {
+    tenant: { findUnique: mocks.tenant },
+    contact: { findUnique: mocks.contact, upsert: mocks.contact, findFirst: mocks.contact },
+    message: { update: mocks.updateMessage },
+  },
+}));
+vi.mock("../services/platformSettings.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/platformSettings.service")>(),
+  getMetaAppCredentials: async () => ({ appSecret: secret }),
+}));
+vi.mock("../services/wabaNumber.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/wabaNumber.service")>(),
+  resolveInboundNumber: mocks.findNumber,
+  resolveSendIdentity: mocks.findIdentity,
+}));
+vi.mock("../services/whatsappInboundConversation.service", () => ({
+  findOrCreateInboundWhatsAppConversation: mocks.findConversation,
+}));
+vi.mock("../services/whatsappWebhook.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/whatsappWebhook.service")>(),
+  hasProcessedMetaMessage: async () => false,
+  createInboundMessageOnce: mocks.createMessage,
+}));
+vi.mock("../services/whatsappMediaDownload.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/whatsappMediaDownload.service")>(),
+  downloadWhatsAppMedia: mocks.download,
+}));
+vi.mock("../lib/realtime", () => ({ emitToConversation: mocks.emit }));
+vi.mock("../services/webhook.service", () => ({ emitWebhookEvent: mocks.emitWebhook }));
+vi.mock("../services/whatsappNotification.service", () => ({ notifyTenantInboundReply: async () => undefined }));
+vi.mock("../services/automationRunner.service", () => ({ fireAutomation: async () => undefined }));
+vi.mock("../services/pushNotification.service", () => ({ sendToConversationViewers: async () => undefined }));
+vi.mock("../services/nps.service", () => ({ captureNpsReply: async () => undefined }));
+vi.mock("../services/flow/flowWait.service", () => ({ resumeWaitingFlowRuns: async () => undefined }));
+vi.mock("../services/flow/flowTrigger.service", () => ({ dispatchInboundMessageFlows: async () => undefined }));
+
+let server: Server;
+let url: string;
+const timestamp = "1794312000";
+const createdAt = new Date(Number(timestamp) * 1000);
+const tenant = { id: "tenant-a", wabaPhoneNumber: "primary-phone", wabaAccessToken: "primary-credential" };
+const conversation = { id: "conversation-a", agentId: null, lastInboundAt: createdAt };
+const mediaUrl = "https://media.example.com/fixture.jpg";
+
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json({ verify: (req, _res, buffer) => Object.assign(req, { rawBody: buffer }) }));
+  app.use("/webhooks/whatsapp", webhookRouter);
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("WhatsApp webhook fixture did not start.");
+  url = `http://127.0.0.1:${address.port}/webhooks/whatsapp`;
+});
+
+afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.tenant.mockResolvedValue(tenant);
+  mocks.contact.mockResolvedValue({ id: "contact-a", name: "Customer", phoneNumber: "+12025550101", optedOut: false });
+  mocks.findNumber.mockResolvedValue({ tenantId: tenant.id, wabaNumberId: "number-row" });
+  mocks.findIdentity.mockResolvedValue({ phoneNumberId: "secondary-phone", accessToken: "secondary-credential" });
+  mocks.findConversation.mockResolvedValue({ conversation, existingConvo: conversation, now: createdAt });
+  mocks.createMessage.mockImplementation(async ({ metaMessageId }) => ({ id: metaMessageId, createdAt, isFirstMessage: false }));
+  mocks.download.mockResolvedValue({ mediaUrl, mimeType: "image/jpeg", sizeBytes: 42 });
+});
+
+async function postInbound(phoneNumberId = "secondary-phone") {
+  const body = JSON.stringify({ entry: [{ id: "waba-a", changes: [{
+    field: "messages",
+    value: { metadata: { phone_number_id: phoneNumberId }, messages: [
+      { from: "12025550101", id: "image-message", timestamp, type: "image", image: { id: "media-id" } },
+      { from: "12025550101", id: "text-message", timestamp, type: "text", text: { body: "Next message" } },
+    ] },
+  }] }] });
+  const signature = createHmac("sha256", secret).update(body).digest("hex");
+  const response = await fetch(url, { method: "POST", headers: {
+    "content-type": "application/json",
+    "x-hub-signature-256": `sha256=${signature}`,
+  }, body });
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe("EVENT_RECEIVED");
+  await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledWith(tenant.id, "MESSAGE_RECEIVED", expect.objectContaining({ messageId: "text-message" })));
+}
+
+describe("WhatsApp inbound media webhook", () => {
+  it("downloads with the secondary credential and refreshes its conversation after storing the attachment", async () => {
+    await postInbound();
+
+    expect(mocks.findIdentity).toHaveBeenCalledWith(tenant.id, "number-row");
+    expect(mocks.download).toHaveBeenCalledTimes(1);
+    expect(mocks.download).toHaveBeenCalledWith({
+      tenantId: tenant.id, mediaId: "media-id", phoneNumberId: "secondary-phone", accessToken: "secondary-credential",
+    });
+    expect(mocks.updateMessage).toHaveBeenCalledWith({
+      where: { id: "image-message", conversationId: conversation.id },
+      data: { mediaUrl, mediaType: "image" },
+    });
+    expect(mocks.emit).toHaveBeenCalledWith(tenant.id, conversation.id, "conversation:updated", { conversationId: conversation.id });
+  });
+
+  it.each([null, { phoneNumberId: "other-phone", accessToken: "other-credential" }])(
+    "continues handling messages when the receiving identity is unavailable or different (%j)", async (identity) => {
+      mocks.findIdentity.mockResolvedValue(identity);
+
+      await postInbound();
+      expect(mocks.download).not.toHaveBeenCalled();
+      expect(mocks.updateMessage).not.toHaveBeenCalled();
+    },
+  );
+
+  it("continues handling messages when the receiving number became disabled", async () => {
+    mocks.findIdentity.mockRejectedValue(new Error("Number disabled"));
+
+    await postInbound();
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(mocks.updateMessage).not.toHaveBeenCalled();
+  });
+
+  it("uses the legacy tenant credential only for its saved primary without a mirror", async () => {
+    mocks.findNumber.mockResolvedValue({ tenantId: tenant.id, wabaNumberId: "" });
+
+    await postInbound("primary-phone");
+    expect(mocks.findIdentity).not.toHaveBeenCalled();
+    expect(mocks.download).toHaveBeenCalledTimes(1);
+    expect(mocks.download).toHaveBeenCalledWith({
+      tenantId: tenant.id, mediaId: "media-id", phoneNumberId: "primary-phone", accessToken: "primary-credential",
+    });
+    mocks.download.mockClear();
+    mocks.emitWebhook.mockClear();
+
+    await postInbound("other-phone");
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+});
