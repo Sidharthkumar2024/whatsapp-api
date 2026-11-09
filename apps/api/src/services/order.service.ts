@@ -1,4 +1,4 @@
-import { Prisma, prisma } from "@nexaflow/db";
+import { Prisma, prisma, type Order } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { computeOrderTotals } from "./orderTotalsCore";
 import { canTransition } from "./orderStatusCore";
@@ -35,6 +35,32 @@ export interface OrderView {
 
 export interface OrderDetail extends OrderView {
   items: OrderItemView[];
+}
+
+function dispatchOrderFlow(
+  order: Pick<Order, "id" | "tenantId" | "contactId" | "status" | "total" | "currency">,
+  previousStatus?: Order["status"],
+): void {
+  const contactId = order.contactId;
+  if (!contactId || previousStatus === order.status) return;
+
+  // The flow engine's AI tools also read orders. Load dispatch only on a write.
+  void import("./flow/flowTrigger.service")
+    .then(({ dispatchFlowTriggers }) => dispatchFlowTriggers({
+      tenantId: order.tenantId,
+      contactId,
+      trigger: previousStatus ? "order_status_changed" : "order_created",
+      initialVars: {
+        order: {
+          id: order.id,
+          status: order.status,
+          previousStatus: previousStatus ?? null,
+          totalMinor: order.total,
+          currency: order.currency,
+        },
+      },
+    }))
+    .catch((error: unknown) => console.error("[order:flow-trigger]", error));
 }
 
 export async function listOrders(tenantId: string): Promise<OrderView[]> {
@@ -155,6 +181,7 @@ export async function createOrder(tenantId: string, input: CreateOrderInput): Pr
     },
     include: { items: true },
   });
+  dispatchOrderFlow(order);
   return toOrderDetail(order);
 }
 
@@ -184,6 +211,7 @@ export async function setOrderStatus(
       data: { status, ...(paymentRef !== undefined ? { paymentRef } : {}) },
       include: { items: true },
     });
+    dispatchOrderFlow(updated, current.status);
     return toOrderDetail(updated);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {

@@ -70,6 +70,14 @@ describe("isWithinBusinessHours", () => {
     expect(isWithinBusinessHours(cfg({ timezone: "Asia/Kolkata" }), instant)).toBe(true);
   });
 
+  it("keeps an overnight shift open into the next local day until its end", () => {
+    const config = cfg({ timezone: "Asia/Kolkata" });
+    config.schedule[6] = { open: true, start: "22:00", end: "02:00" };
+    expect(isWithinBusinessHours(config, new Date("2026-06-20T17:00:00Z"))).toBe(true);
+    expect(isWithinBusinessHours(config, new Date("2026-06-20T20:00:00Z"))).toBe(true);
+    expect(isWithinBusinessHours(config, new Date("2026-06-20T20:30:00Z"))).toBe(false);
+  });
+
   it("does not enforce when the timezone is invalid", () => {
     expect(isWithinBusinessHours(cfg({ timezone: "Mars/Phobos" }), new Date("2026-06-21T10:00:00Z"))).toBe(
       true,

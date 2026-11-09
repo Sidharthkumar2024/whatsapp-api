@@ -97,7 +97,7 @@ export default function ContactsPage() {
     }
   }
 
-  async function reOptIn(contactId: string, name: string) {
+  async function reOptIn(contactId: string, name: string, optedOutAt: string | null) {
     if (
       !confirm(
         `Re-opt-in ${name}? Only do this if you have explicit consent from the customer. Marketing without consent violates Meta Commerce Policy.`,
@@ -105,7 +105,10 @@ export default function ContactsPage() {
     )
       return;
     try {
-      await api.patch(`/api/v1/contacts/${contactId}`, { optedOut: false });
+      await api.post(`/api/v1/contacts/${contactId}/opt-in`, {
+        consentConfirmed: true,
+        expectedOptedOutAt: optedOutAt,
+      });
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Re-opt-in failed");
@@ -332,7 +335,7 @@ export default function ContactsPage() {
                       )}
                       {user.role !== "AGENT" && (
                         <button
-                          onClick={() => reOptIn(c.id, c.name)}
+                          onClick={() => reOptIn(c.id, c.name, c.optedOutAt)}
                           className="block text-[11px] text-emerald-700 hover:underline"
                           title="Only re-opt-in with explicit consent (Meta policy)"
                         >

@@ -71,6 +71,11 @@ const updateSchema = z.object({
   source: z.enum(LEAD_SOURCES).optional(),
 });
 
+const optInSchema = z.object({
+  consentConfirmed: z.literal(true),
+  expectedOptedOutAt: z.string().datetime().nullable(),
+});
+
 const bulkImportSchema = z.object({
   contacts: z
     .array(
@@ -288,6 +293,57 @@ router.get(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Contact not found.");
       }
       res.json({ success: true, data: contact });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /contacts/:id/opt-in — operator records explicit customer consent.
+router.post(
+  "/:id/opt-in",
+  requirePermission(Permissions.CONTACT_CREATE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = optInSchema.parse(req.body);
+      const tenantId = req.tenantId!;
+      const contactId = req.params.id;
+      const scope = { id: contactId, tenantId };
+      const result = await prisma.contact.updateMany({
+        where: {
+          ...scope,
+          optedOut: true,
+          optedOutAt: body.expectedOptedOutAt === null ? null : new Date(body.expectedOptedOutAt),
+        },
+        data: { optedOut: false, optedOutAt: null },
+      });
+      if (result.count === 0) {
+        const contact = await prisma.contact.findFirst({ where: scope, select: { optedOut: true } });
+        if (!contact) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Contact not found.");
+        if (contact.optedOut) {
+          throw new ApiError(ErrorCodes.CONFLICT, 409, "The contact's opt-out changed. Refresh and confirm consent again.");
+        }
+        res.json({ success: true, data: { changed: false } });
+        return;
+      }
+
+      await logAudit({
+        tenantId,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "Contact",
+        resourceId: contactId,
+        oldValues: { optedOut: true, optedOutAt: body.expectedOptedOutAt },
+        newValues: { optedOut: false, optedOutAt: null, consentConfirmed: true },
+        ...extractRequestMeta(req),
+      });
+      void dispatchFlowTriggers({
+        tenantId,
+        trigger: "opt_in",
+        contactId,
+        initialVars: { consentSource: "operator_confirmation" },
+      });
+      res.json({ success: true, data: { changed: true } });
     } catch (err) {
       next(err);
     }

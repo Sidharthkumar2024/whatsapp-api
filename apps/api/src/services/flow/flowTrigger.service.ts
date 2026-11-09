@@ -1,17 +1,23 @@
 import { prisma } from "@nexaflow/db";
 import { findFlowForInbound, startFlowRun } from "./engine";
 import { maybeRunDefaultAgentReply } from "../aiAgentInbound.service";
+import { getBusinessHours, isWithinBusinessHours } from "../businessHours.service";
 
 /** Matches `ChatbotFlow.trigger` string values. */
 export type FlowTriggerType =
   | "keyword"
   | "message_received"
   | "ad_referral"
+  | "first_message"
+  | "outside_business_hours"
   | "unmatched_message"
   | "lead_created"
   | "lead_stage_changed"
   | "tag_added"
   | "form_submitted"
+  | "opt_in"
+  | "order_created"
+  | "order_status_changed"
   | "appointment_booked";
 
 const MAX_RUNS_PER_EVENT = 5;
@@ -22,6 +28,7 @@ export async function dispatchFlowTriggers(args: {
   contactId?: string | null;
   conversationId?: string | null;
   triggerText?: string;
+  inboundAt?: Date;
   /** For tag_added: the tag that was newly applied. */
   tag?: string;
   initialVars?: Record<string, unknown>;
@@ -50,6 +57,14 @@ export async function dispatchFlowTriggers(args: {
           })
         : flows;
 
+    let initialVars = args.initialVars;
+    if (args.trigger === "outside_business_hours") {
+      if (!args.inboundAt || matched.length === 0) return 0;
+      const hours = await getBusinessHours(args.tenantId);
+      if (isWithinBusinessHours(hours, args.inboundAt)) return 0;
+      initialVars = { ...initialVars, businessHoursTimezone: hours.timezone };
+    }
+
     for (const flow of matched) {
       if (started >= MAX_RUNS_PER_EVENT) break;
       await startFlowRun({
@@ -59,7 +74,7 @@ export async function dispatchFlowTriggers(args: {
         conversationId: args.conversationId,
         triggerText: args.triggerText,
         initialVars: {
-          ...(args.initialVars ?? {}),
+          ...initialVars,
           ...(args.tag ? { triggerTag: args.tag } : {}),
         },
       });
@@ -90,8 +105,9 @@ export function dispatchLeadStageChange(lead: {
  * Inbound WhatsApp:
  *   1. Keyword flow match → start run.
  *   2. Otherwise, an ad referral can start an `ad_referral` flow.
- *   3. Otherwise, try `message_received`, then `unmatched_message`.
- *   4. Otherwise, if `Tenant.aiAgentAutoReply` and a default AI agent
+ *   3. Otherwise, try first message, then outside business hours.
+ *   4. Otherwise, try `message_received`, then `unmatched_message`.
+ *   5. Otherwise, if `Tenant.aiAgentAutoReply` and a default AI agent
  *      is configured → run the agent and send its reply.
  *
  * The T-052 AI fallback fires only when the preceding steps
@@ -105,9 +121,11 @@ export async function dispatchInboundMessageFlows(args: {
   conversationId: string;
   text: string;
   adReferral?: { adId: string | null; headline: string | null };
+  firstMessage?: boolean;
+  inboundAt?: Date;
 }): Promise<void> {
   try {
-    const flowId = await findFlowForInbound(args.tenantId, args.text);
+    const flowId = args.text ? await findFlowForInbound(args.tenantId, args.text) : null;
     if (flowId) {
       await startFlowRun({
         tenantId: args.tenantId,
@@ -125,11 +143,26 @@ export async function dispatchInboundMessageFlows(args: {
       conversationId: args.conversationId,
       triggerText: args.text,
     };
-    if (args.adReferral) {
+    if (args.text && args.adReferral) {
       const started = await dispatchFlowTriggers({
         ...event,
         trigger: "ad_referral",
         initialVars: { adReferral: args.adReferral },
+      });
+      if (started > 0) return;
+    }
+    if (args.firstMessage) {
+      const started = await dispatchFlowTriggers({ ...event, trigger: "first_message" });
+      if (started > 0) return;
+    }
+    // First inbound media can start a welcome flow. Existing reply-driven
+    // automations and the default AI agent still require routable text.
+    if (!args.text) return;
+    if (args.inboundAt) {
+      const started = await dispatchFlowTriggers({
+        ...event,
+        trigger: "outside_business_hours",
+        inboundAt: args.inboundAt,
       });
       if (started > 0) return;
     }

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   findOrder: vi.fn(),
   createOrder: vi.fn(),
   updateOrder: vi.fn(),
+  dispatchFlowTriggers: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => {
@@ -21,6 +22,9 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
     },
   };
 });
+vi.mock("./flow/flowTrigger.service", () => ({
+  dispatchFlowTriggers: mocks.dispatchFlowTriggers,
+}));
 
 const item = { title: "Manual service", unitPrice: 500, quantity: 2 };
 const order = {
@@ -62,11 +66,13 @@ describe("createOrder", () => {
       }),
     }));
     expect(result.items[0]).toMatchObject({ ...item, productId: null });
+    expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
   });
 
   it("validates a same-tenant contact and checks each distinct catalog product once", async () => {
     mocks.findContact.mockResolvedValue({ id: "contact-a" });
     mocks.countProducts.mockResolvedValue(1);
+    mocks.createOrder.mockResolvedValue({ ...order, contactId: "contact-a" });
     const catalogLine = { ...item, productId: "product-a" };
 
     await createOrder("tenant-a", { contactId: "contact-a", items: [catalogLine, catalogLine, item] });
@@ -83,6 +89,14 @@ describe("createOrder", () => {
         contactId: "contact-a",
         items: { create: [catalogLine, catalogLine, { ...item, productId: null }] },
       }),
+    }));
+    await vi.waitFor(() => expect(mocks.dispatchFlowTriggers).toHaveBeenCalledWith({
+      tenantId: "tenant-a",
+      contactId: "contact-a",
+      trigger: "order_created",
+      initialVars: {
+        order: { id: order.id, status: "PLACED", previousStatus: null, totalMinor: 1000, currency: "INR" },
+      },
     }));
   });
 
@@ -115,7 +129,8 @@ describe("createOrder", () => {
 
 describe("setOrderStatus", () => {
   it("uses the original status and payment snapshot in the atomic update", async () => {
-    mocks.updateOrder.mockResolvedValue({ ...order, status: "PAID", paymentRef: "payment-a" });
+    mocks.findOrder.mockResolvedValue({ ...order, contactId: "contact-a" });
+    mocks.updateOrder.mockResolvedValue({ ...order, contactId: "contact-a", status: "PAID", paymentRef: "payment-a" });
 
     await expect(setOrderStatus("tenant-a", order.id, "PAID", "payment-a"))
       .resolves.toMatchObject({ status: "PAID", paymentRef: "payment-a" });
@@ -132,6 +147,14 @@ describe("setOrderStatus", () => {
       include: { items: true },
     });
     expect(mocks.findOrder).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(mocks.dispatchFlowTriggers).toHaveBeenCalledWith({
+      tenantId: "tenant-a",
+      contactId: "contact-a",
+      trigger: "order_status_changed",
+      initialVars: {
+        order: { id: order.id, status: "PAID", previousStatus: "PLACED", totalMinor: 1000, currency: "INR" },
+      },
+    }));
   });
 
   it("returns 409 when the order changed between the read and write", async () => {
@@ -142,11 +165,12 @@ describe("setOrderStatus", () => {
 
     await expect(setOrderStatus("tenant-a", order.id, "CANCELLED"))
       .rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
+    expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
   });
 
   it("preserves an explicit payment reference edit at the same status", async () => {
-    mocks.findOrder.mockResolvedValue({ ...order, paymentRef: "old-ref" });
-    mocks.updateOrder.mockResolvedValue(order);
+    mocks.findOrder.mockResolvedValue({ ...order, contactId: "contact-a", paymentRef: "old-ref" });
+    mocks.updateOrder.mockResolvedValue({ ...order, contactId: "contact-a" });
 
     await setOrderStatus("tenant-a", order.id, "PLACED", null);
 
@@ -154,6 +178,7 @@ describe("setOrderStatus", () => {
       where: expect.objectContaining({ status: "PLACED", paymentRef: "old-ref" }),
       data: { status: "PLACED", paymentRef: null },
     }));
+    expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
   });
 
   it("preserves 404 for an order outside the tenant and 400 for an invalid transition", async () => {

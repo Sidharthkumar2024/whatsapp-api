@@ -427,6 +427,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             // any future replay of this exact message.
             metaMessageId: msg.id ?? null,
             replyToId,
+            whatsappScope: { tenantId: tenant.id, contactId: contact.id, phoneNumberId },
             // Persist an unsubscribe before starting customer-facing automation.
             optOut: isOptOut ? { tenantId: tenant.id, contactId: contact.id } : undefined,
           });
@@ -558,25 +559,29 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             text: inboundBody,
           }).catch(() => undefined);
 
-          // Flow trigger: if any active flow matches a keyword in the inbound,
-          // start a run. Skipped if the contact just opted out (handled above).
-          if (flowReplyText && !isOptOut && !contact.optedOut) {
+          // Form submissions have their own event. A first media message can
+          // trigger a flow without resuming one that is waiting for text.
+          if ((flowReplyText || inboundMessage.isFirstMessage) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
             const freshContact = await prisma.contact.findFirst({
               where: { id: contact.id, tenantId: tenant.id },
               select: { optedOut: true },
             });
             if (freshContact && !freshContact.optedOut) {
-              void resumeWaitingFlowRuns({
-                tenantId: tenant.id,
-                contactId: contact.id,
-                conversationId: conversation.id,
-                inboundText: flowReplyText,
-              });
+              if (flowReplyText) {
+                void resumeWaitingFlowRuns({
+                  tenantId: tenant.id,
+                  contactId: contact.id,
+                  conversationId: conversation.id,
+                  inboundText: flowReplyText,
+                });
+              }
               void dispatchInboundMessageFlows({
                 tenantId: tenant.id,
                 contactId: contact.id,
                 conversationId: conversation.id,
-                text: flowReplyText,
+                text: flowReplyText ?? "",
+                firstMessage: inboundMessage.isFirstMessage,
+                inboundAt: inboundMessage.createdAt,
                 adReferral: referral && (referral.source_type === "ad" || referral.ctwa_clid)
                   ? { adId: referral.source_id ?? null, headline: referral.headline ?? null }
                   : undefined,

@@ -25,6 +25,12 @@ interface Line {
   qty: string;
 }
 
+interface OrderContact {
+  id: string;
+  name: string;
+  phoneNumber: string;
+}
+
 const STATUSES = ["PLACED", "CONFIRMED", "PAID", "SHIPPED", "CANCELLED"] as const;
 const STATUS_STYLES: Record<string, string> = {
   PLACED: "bg-slate-100 text-slate-600",
@@ -44,6 +50,11 @@ export default function OrdersPage() {
   const [err, setErr] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [note, setNote] = useState("");
+  const [contact, setContact] = useState<OrderContact | null>(null);
+  const [contactQuery, setContactQuery] = useState("");
+  const [contactResults, setContactResults] = useState<OrderContact[]>([]);
+  const [contactSearchError, setContactSearchError] = useState<string | null>(null);
+  const [searchingContacts, setSearchingContacts] = useState(false);
   const [lines, setLines] = useState<Line[]>([{ title: "", priceMajor: "", qty: "1" }]);
   const [busy, setBusy] = useState(false);
 
@@ -59,6 +70,38 @@ export default function OrdersPage() {
     if (user) void refresh();
   }, [user]);
 
+  useEffect(() => {
+    const query = contactQuery.trim();
+    if (!user || !creating || contact || !query) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const matches = await api.get<OrderContact[]>(
+          `/api/v1/contacts?limit=20&search=${encodeURIComponent(query)}`,
+          { signal: controller.signal },
+        );
+        if (!controller.signal.aborted) setContactResults(matches);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setContactSearchError(error instanceof ApiClientError ? error.message : "Unable to search contacts.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setSearchingContacts(false);
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [contact, contactQuery, creating, user]);
+
+  function setContactSearch(query: string) {
+    setContactQuery(query);
+    setContactResults([]);
+    setContactSearchError(null);
+    setSearchingContacts(Boolean(query.trim()));
+  }
+
   function setLine(i: number, patch: Partial<Line>) {
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   }
@@ -70,11 +113,17 @@ export default function OrdersPage() {
   }
   function resetForm() {
     setNote("");
+    setContact(null);
+    setContactSearch("");
     setLines([{ title: "", priceMajor: "", qty: "1" }]);
     setCreating(false);
   }
 
   async function createOrder() {
+    if (!contact && contactQuery.trim()) {
+      setErr("Choose a contact from the results or clear the search to continue.");
+      return;
+    }
     const items = lines
       .filter((l) => l.title.trim())
       .map((l) => ({
@@ -89,7 +138,11 @@ export default function OrdersPage() {
     setBusy(true);
     setErr(null);
     try {
-      await api.post("/api/v1/commerce/orders", { note: note.trim() || undefined, items });
+      await api.post("/api/v1/commerce/orders", {
+        contactId: contact?.id,
+        note: note.trim() || undefined,
+        items,
+      });
       resetForm();
       await refresh();
     } catch (e) {
@@ -148,6 +201,59 @@ export default function OrdersPage() {
       {creating && (
         <div className="mb-6 rounded-lg border border-slate-200 bg-white p-5">
           <h2 className="mb-3 font-medium text-slate-900">New order</h2>
+          <div className="mb-3">
+            {contact ? (
+              <div className="flex items-center gap-3 text-sm">
+                <span>Contact: {contact.name} · {contact.phoneNumber}</span>
+                <button
+                  type="button"
+                  className="text-emerald-700 underline"
+                  onClick={() => {
+                    setContact(null);
+                    setContactSearch("");
+                  }}
+                >
+                  Remove contact
+                </button>
+              </div>
+            ) : (
+              <>
+                <label className="block text-sm text-slate-700">
+                  Contact (optional)
+                  <input
+                    value={contactQuery}
+                    maxLength={80}
+                    onChange={(event) => setContactSearch(event.target.value)}
+                    placeholder="Search by name, phone or email"
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </label>
+                {contactSearchError && <p className="mt-1 text-sm text-red-700" role="alert">{contactSearchError}</p>}
+                {searchingContacts && <p className="mt-1 text-sm text-slate-500" role="status">Searching contacts…</p>}
+                {!searchingContacts && !contactSearchError && contactQuery.trim() && contactResults.length === 0 && (
+                  <p className="mt-1 text-sm text-slate-500" role="status">No matching contacts.</p>
+                )}
+                {contactResults.length > 0 && (
+                  <ul className="mt-1 max-h-40 overflow-auto rounded-md border border-slate-200">
+                    {contactResults.map((match) => (
+                      <li key={match.id}>
+                        <button
+                          type="button"
+                          className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50"
+                          onClick={() => {
+                            setContact(match);
+                            setContactSearch("");
+                          }}
+                        >
+                          {match.name} · {match.phoneNumber}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
           <div className="space-y-2">
             {lines.map((l, i) => (
               <div key={i} className="grid gap-2 sm:grid-cols-[2fr_1fr_0.6fr_auto]">

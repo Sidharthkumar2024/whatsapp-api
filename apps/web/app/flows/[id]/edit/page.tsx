@@ -34,11 +34,16 @@ const FLOW_TRIGGERS = [
   { value: "keyword", label: "Keyword (WhatsApp)" },
   { value: "message_received", label: "Any inbound message" },
   { value: "ad_referral", label: "Message from Click-to-WhatsApp ad" },
+  { value: "first_message", label: "Contact’s first message to this number" },
+  { value: "outside_business_hours", label: "Message outside business hours" },
   { value: "unmatched_message", label: "Unmatched inbound message" },
   { value: "lead_created", label: "Lead created" },
   { value: "lead_stage_changed", label: "Lead stage changed" },
   { value: "tag_added", label: "Tag added to contact" },
   { value: "form_submitted", label: "WhatsApp form submitted" },
+  { value: "opt_in", label: "WhatsApp opt-in restored" },
+  { value: "order_created", label: "Order created for a contact" },
+  { value: "order_status_changed", label: "Order status changed" },
   { value: "appointment_booked", label: "Appointment booked" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
@@ -211,6 +216,16 @@ export default function FlowEditPage() {
             ))}
           </select>
         </label>
+        {trigger === "outside_business_hours" && (
+          <p className="max-w-48 self-center text-xs text-slate-600">
+            {user.role === "BUSINESS_ADMIN" ? (
+              <>
+                Enable and set your weekly schedule in{" "}
+                <Link className="font-medium text-emerald-700 underline" href="/settings/business-hours">Business Hours</Link>.
+              </>
+            ) : "This trigger uses the weekly schedule set by your workspace admin."}
+          </p>
+        )}
         {(trigger === "keyword" || trigger === "tag_added") && (
           <label className="min-w-[12rem] flex-1 text-xs font-medium text-slate-600">
             {trigger === "tag_added" ? "Tags (comma-separated)" : "Keywords (comma-separated)"}

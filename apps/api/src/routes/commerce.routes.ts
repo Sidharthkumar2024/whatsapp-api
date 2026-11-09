@@ -8,6 +8,7 @@ import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   connectMetaCatalog,
   createCatalog,
@@ -177,7 +178,17 @@ router.get("/orders", async (req: RequestWithAuth, res: Response, next: NextFunc
 router.post("/orders", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = createOrderSchema.parse(req.body);
-    res.status(201).json({ success: true, data: await createOrder(req.tenantId!, body) });
+    const order = await createOrder(req.tenantId!, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "CREATE",
+      resource: "Order",
+      resourceId: order.id,
+      newValues: { contactId: order.contactId, status: order.status, totalMinor: order.total, currency: order.currency },
+      ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: order });
   } catch (err) {
     next(err);
   }
@@ -194,10 +205,17 @@ router.get("/orders/:id", async (req: RequestWithAuth, res: Response, next: Next
 router.patch("/orders/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = orderStatusSchema.parse(req.body);
-    res.json({
-      success: true,
-      data: await setOrderStatus(req.tenantId!, req.params.id, body.status, body.paymentRef),
+    const order = await setOrderStatus(req.tenantId!, req.params.id, body.status, body.paymentRef);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "Order",
+      resourceId: order.id,
+      newValues: { status: order.status },
+      ...extractRequestMeta(req),
     });
+    res.json({ success: true, data: order });
   } catch (err) {
     next(err);
   }

@@ -104,9 +104,17 @@ export function isWithinBusinessHours(config: BusinessHoursConfig, now: Date): b
     config.schedule.length === 7 ? config.schedule : normalizeSchedule(config.schedule);
   const zoned = getZonedDayMinute(config.timezone, now);
   if (!zoned) return true; // unknown timezone → don't enforce
+  const previous = schedule[(zoned.dayIndex + 6) % 7];
+  if (previous?.open) {
+    const previousStart = minutesOfDay(previous.start);
+    const previousEnd = minutesOfDay(previous.end);
+    if (previousEnd < previousStart && zoned.minutes < previousEnd) return true;
+  }
   const day = schedule[zoned.dayIndex];
   if (!day || !day.open) return false;
-  return zoned.minutes >= minutesOfDay(day.start) && zoned.minutes < minutesOfDay(day.end);
+  const start = minutesOfDay(day.start);
+  const end = minutesOfDay(day.end);
+  return zoned.minutes >= start && (end < start || zoned.minutes < end);
 }
 
 export function isValidTimezone(tz: string): boolean {

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   getBusinessHours,
   isWithinBusinessHours,
@@ -42,6 +43,14 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
   try {
     const body = putSchema.parse(req.body);
     const config = await upsertBusinessHours(req.tenantId!, body);
+    await logAudit({
+      tenantId: req.tenantId!,
+      userId: req.userId!,
+      action: "UPDATE",
+      resource: "BusinessHours",
+      newValues: config,
+      ...extractRequestMeta(req),
+    });
     res.json({
       success: true,
       data: { ...config, openNow: isWithinBusinessHours(config, new Date()) },

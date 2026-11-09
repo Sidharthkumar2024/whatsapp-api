@@ -1,7 +1,6 @@
 "use client";
 
-// Settings → Business Hours. Per-tenant operating hours used for after-hours
-// awareness (and, later, after-hours automation).
+// Settings → Business Hours. Workspace schedule for inbox availability and flows.
 
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -89,7 +88,7 @@ export default function BusinessHoursPage() {
         <div>
           <h1 className="text-2xl font-semibold text-slate-950">Business Hours</h1>
           <p className="max-w-2xl text-sm text-slate-500">
-            Set when your team is available. Used for after-hours awareness across the inbox.
+            Set when your team is available. Flows using the outside business hours trigger follow this schedule.
           </p>
         </div>
         {openNow !== null && enabled && (
@@ -134,6 +133,9 @@ export default function BusinessHoursPage() {
           </label>
         </div>
 
+        <p className="text-xs text-slate-600">
+          If the end time is earlier than the start time, the shift ends the next day.
+        </p>
         <div className="divide-y divide-slate-100 rounded-md border border-slate-200">
           {schedule.map((d, i) => (
             <div key={i} className="flex items-center gap-3 px-3 py-2">

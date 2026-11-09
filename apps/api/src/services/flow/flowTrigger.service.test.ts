@@ -3,6 +3,7 @@ import { tagsAdded } from "./flowTrigger.service";
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
+  findHours: vi.fn(),
   startFlowRun: vi.fn(),
   findFlowForInbound: vi.fn(),
   maybeRunDefaultAgentReply: vi.fn(),
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     chatbotFlow: { findMany: mocks.findMany },
+    businessHours: { findUnique: mocks.findHours },
   },
 }));
 
@@ -181,6 +183,62 @@ describe("dispatchInboundMessageFlows", () => {
     expect(mocks.findMany.mock.calls.map(([query]) => query.where.trigger)).toEqual(["message_received", "unmatched_message"]);
     expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({ flowId: "fallback" }));
     expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();
+  });
+
+  it("lets a first message start a welcome flow without routing textless media to the AI agent", async () => {
+    mocks.findMany.mockResolvedValueOnce([{ id: "welcome", triggerKeywords: [] }]);
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    await dispatchInboundMessageFlows({
+      tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "", firstMessage: true,
+    });
+
+    expect(mocks.findMany.mock.calls.map(([query]) => query.where.trigger)).toEqual(["first_message"]);
+    expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({ flowId: "welcome" }));
+    expect(mocks.findFlowForInbound).not.toHaveBeenCalled();
+    expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();
+  });
+
+  it("runs the closed-hours flow when the workspace is closed in its own timezone", async () => {
+    mocks.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "away", triggerKeywords: [] }]);
+    mocks.findHours.mockResolvedValueOnce({ timezone: "Asia/Kolkata", enabled: true, schedule: [] });
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    await dispatchInboundMessageFlows({
+      tenantId: "t1",
+      contactId: "c1",
+      conversationId: "conv-1",
+      text: "hello",
+      firstMessage: true,
+      inboundAt: new Date("2026-06-22T12:00:00Z"), // Monday 17:30 IST
+    });
+
+    expect(mocks.findMany.mock.calls.map(([query]) => query.where.trigger))
+      .toEqual(["first_message", "outside_business_hours"]);
+    expect(mocks.findHours).toHaveBeenCalledWith({ where: { tenantId: "t1" } });
+    expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({
+      flowId: "away", initialVars: { businessHoursTimezone: "Asia/Kolkata" },
+    }));
+  });
+
+  it.each([
+    { timezone: "Asia/Kolkata", enabled: true, schedule: [] },
+    { timezone: "UTC", enabled: false, schedule: [] },
+    null,
+  ])("keeps regular inbound routing when the schedule is open or disabled (%j)", async (schedule) => {
+    mocks.findMany
+      .mockResolvedValueOnce([{ id: "away", triggerKeywords: [] }])
+      .mockResolvedValueOnce([{ id: "inbound", triggerKeywords: [] }]);
+    mocks.findHours.mockResolvedValueOnce(schedule);
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    await dispatchInboundMessageFlows({
+      tenantId: "t1",
+      contactId: "c1",
+      conversationId: "conv-1",
+      text: "hello",
+      inboundAt: new Date("2026-06-22T05:00:00Z"), // Monday 10:30 IST
+    });
+
+    expect(mocks.startFlowRun).toHaveBeenCalledTimes(1);
+    expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({ flowId: "inbound" }));
   });
 
   it("does not start a fallback after one matching flow started and a second failed", async () => {

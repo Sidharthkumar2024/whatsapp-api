@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
-import { prisma } from "@nexaflow/db";
+import { ConversationChannel, Message, Prisma, prisma } from "@nexaflow/db";
 import { MessageDirection, MessageStatus } from "@nexaflow/shared";
+import { withWhatsAppConversationTransaction } from "./whatsappConversation.service";
 
 function hasConfiguredSecret(secret: string | undefined): secret is string {
   return Boolean(
@@ -68,7 +69,9 @@ export async function createInboundMessageOnce(input: {
   /** Local id of the message this inbound quotes (reply-to), if resolved. */
   replyToId?: string | null;
   optOut?: { tenantId: string; contactId: string };
-}) {
+  /** The verified receiving phone from the WhatsApp webhook metadata. */
+  whatsappScope?: { tenantId: string; contactId: string; phoneNumberId: string };
+}): Promise<(Message & { isFirstMessage?: boolean }) | null> {
   const data = {
     conversationId: input.conversationId,
     direction: MessageDirection.INBOUND,
@@ -78,23 +81,66 @@ export async function createInboundMessageOnce(input: {
     metaMessageId: input.metaMessageId ?? null,
     replyToId: input.replyToId ?? null,
   };
-  try {
-    if (!input.optOut) return await prisma.message.create({ data });
 
-    const { tenantId, contactId } = input.optOut;
-    // Replay protection and consent updates commit together.
-    const [message] = await prisma.$transaction([
-      prisma.message.create({ data }),
-      prisma.contact.updateMany({
+  const persist = async (tx: Prisma.TransactionClient, optOut?: { tenantId: string; contactId: string }) => {
+    const message = await tx.message.create({ data });
+    if (optOut) {
+      const { tenantId, contactId } = optOut;
+      // Replay protection and consent updates commit together.
+      await tx.contact.updateMany({
         where: { id: contactId, tenantId, optedOut: false },
         data: { optedOut: true, optedOutAt: data.deliveredAt },
-      }),
-      prisma.conversation.update({
+      });
+      await tx.conversation.update({
         where: { id: input.conversationId, tenantId, contactId },
         data: { isActive: false },
-      }),
-    ]);
+      });
+    }
     return message;
+  };
+
+  try {
+    if (!input.whatsappScope) {
+      return await (input.optOut
+        ? prisma.$transaction((tx) => persist(tx, input.optOut))
+        : prisma.message.create({ data }));
+    }
+
+    const { tenantId, contactId, phoneNumberId } = input.whatsappScope;
+    const scope = { tenantId, contactId, channel: ConversationChannel.WHATSAPP };
+    return await withWhatsAppConversationTransaction(async (tx) => {
+      const thread = await tx.conversation.findUnique({
+        where: { id: input.conversationId, ...scope, contact: { tenantId } },
+        select: {
+          contact: { select: { optedOut: true } },
+          tenant: { select: { wabaPhoneNumber: true } },
+          wabaNumber: { select: { tenantId: true, phoneNumberId: true } },
+        },
+      });
+      if (!thread) return null;
+
+      const isPrimary = thread.tenant.wabaPhoneNumber === phoneNumberId;
+      const receivingNumber = { tenantId, phoneNumberId };
+      if (thread.wabaNumber
+        ? thread.wabaNumber.tenantId !== tenantId || thread.wabaNumber.phoneNumberId !== phoneNumberId
+        : !isPrimary) return null;
+
+      // Include closed threads and count only inbound messages. Unbound
+      // history is the legacy representation of the current primary.
+      // Serializable isolation makes this read and insert choose one winner
+      // when two webhooks arrive together for the same contact and number.
+      const isFirstMessage = !input.optOut && !thread.contact.optedOut && !(await tx.conversation.findFirst({
+        where: {
+          ...scope,
+          OR: [{ wabaNumber: receivingNumber }, ...(isPrimary ? [{ wabaNumberId: null }] : [])],
+          messages: { some: { direction: MessageDirection.INBOUND } },
+        },
+        select: { id: true },
+      }));
+
+      const message = await persist(tx, input.optOut ? { tenantId, contactId } : undefined);
+      return { ...message, isFirstMessage };
+    });
   } catch (err) {
     if (isUniqueConstraintError(err)) {
       return null;
