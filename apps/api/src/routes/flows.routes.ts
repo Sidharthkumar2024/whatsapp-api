@@ -15,6 +15,9 @@ import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
 import { summarizeFlowRuns } from "../services/flowAnalytics.service";
 import { incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
+import {
+  cancelFlowSchedule, findScheduleConversations, listFlowSchedules, scheduledDateTrigger, scheduleFlowRun, startedFlowRunFilter,
+} from "../services/flow/flowSchedule.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("flows"));
@@ -64,6 +67,7 @@ const createFlowSchema = z.object({
       "shopify_order_created",
       "shopify_order_paid",
       "incoming_webhook",
+      scheduledDateTrigger,
       "appointment_booked",
     ])
     .default("keyword"),
@@ -76,6 +80,12 @@ const createFlowSchema = z.object({
 });
 
 const updateFlowSchema = createFlowSchema.partial();
+const scheduleFlowSchema = z.object({
+  conversationId: z.string().trim().min(1).max(80),
+  dateTime: z.string().datetime({ offset: true }),
+});
+const listSchedulesSchema = z.object({ cursor: z.string().max(100).optional() });
+const findScheduleConversationsSchema = z.object({ q: z.string().trim().max(80).optional() });
 
 function validateIncomingTrigger(trigger: string, keywords: string[]) {
   if (trigger === "incoming_webhook" &&
@@ -154,7 +164,7 @@ router.get("/", requirePermission(Permissions.FLOW_PUBLISH), async (req: Request
     // Interactions = number of FlowRuns per bot (no FK relation, so group).
     const counts = await prisma.flowRun.groupBy({
       by: ["flowId"],
-      where: { tenantId: req.tenantId },
+      where: { tenantId: req.tenantId, ...startedFlowRunFilter },
       _count: { _all: true },
     });
     const interactions = new Map(counts.map((c) => [c.flowId, c._count._all]));
@@ -401,6 +411,45 @@ router.post(
   },
 );
 
+router.get("/:id/schedule-conversations", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { q } = findScheduleConversationsSchema.parse(req.query);
+    res.json({ success: true, data: await findScheduleConversations(req.tenantId!, req.params.id, q) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/:id/schedules", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { cursor } = listSchedulesSchema.parse(req.query);
+    res.json({ success: true, data: await listFlowSchedules(req.tenantId!, req.params.id, cursor) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/schedules", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const body = scheduleFlowSchema.parse(req.body);
+    const schedule = await scheduleFlowRun({ ...body, tenantId: req.tenantId!, flowId: req.params.id,
+      userId: req.actorUserId ?? req.userId!, ...extractRequestMeta(req) });
+    res.json({ success: true, data: schedule });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/:id/schedules/:scheduleId", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const schedule = await cancelFlowSchedule({ tenantId: req.tenantId!, flowId: req.params.id,
+      scheduleId: req.params.scheduleId, userId: req.actorUserId ?? req.userId!, ...extractRequestMeta(req) });
+    res.json({ success: true, data: schedule });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /flows/:id/runs — list recent runs of this flow
 router.get(
   "/:id/runs",
@@ -408,7 +457,7 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const runs = await prisma.flowRun.findMany({
-        where: { tenantId: req.tenantId, flowId: req.params.id },
+        where: { tenantId: req.tenantId, flowId: req.params.id, ...startedFlowRunFilter },
         orderBy: { startedAt: "desc" },
         take: 25,
       });
@@ -433,7 +482,7 @@ router.get(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
       }
       const runs = await prisma.flowRun.findMany({
-        where: { tenantId: req.tenantId, flowId: flow.id },
+        where: { tenantId: req.tenantId, flowId: flow.id, ...startedFlowRunFilter },
         orderBy: { startedAt: "desc" },
         take: 1000,
         select: {

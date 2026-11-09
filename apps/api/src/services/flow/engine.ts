@@ -2,6 +2,7 @@ import { Worker } from "bullmq";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { nodeRegistry } from "./nodes";
+import { eligibleScheduledConversation, isInitialScheduledRun, isSchedulableFlow } from "./flowSchedule.service";
 import {
   FlowDefinition,
   FlowExecutionContext,
@@ -60,7 +61,20 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     return;
   }
 
-  const flow = await prisma.chatbotFlow.findUnique({ where: { id: run.flowId } });
+  const flow = await prisma.chatbotFlow.findUnique({ where: { id: run.flowId, tenantId: run.tenantId } });
+  if (isInitialScheduledRun(run)) {
+    // A future run only starts through the worker's atomic due claim.
+    if (!resumeDue || run.status !== "RUNNING" || !run.resumeAt || run.resumeAt > new Date()) return;
+    const stillEligible = isSchedulableFlow(flow) &&
+      run.conversationId && run.contactId && await eligibleScheduledConversation(run.tenantId, run.conversationId, run.contactId);
+    if (!stillEligible) {
+      await prisma.flowRun.update({ where: { id: run.id, tenantId: run.tenantId }, data: {
+        status: "ABORTED", resumeAt: null, completedAt: new Date(),
+        error: "The flow or WhatsApp conversation is no longer eligible.",
+      } });
+      return;
+    }
+  }
   if (!flow) {
     await prisma.flowRun.update({
       where: { id: run.id },
@@ -403,17 +417,26 @@ async function tickResumeDue(): Promise<void> {
       status: "WAITING",
       resumeAt: { lte: new Date() },
     },
-    select: { id: true },
+    select: { id: true, tenantId: true, resumeAt: true, currentNodeId: true, trail: true },
+    orderBy: [{ resumeAt: "asc" }, { id: "asc" }],
     take: 25,
   });
   for (const r of due) {
     // Atomic claim: only flip RUNNING if still WAITING.
     const claim = await prisma.flowRun.updateMany({
-      where: { id: r.id, status: "WAITING" },
-      data: { status: "RUNNING" },
+      where: { id: r.id, tenantId: r.tenantId, status: "WAITING", resumeAt: r.resumeAt },
+      data: { status: "RUNNING", ...(isInitialScheduledRun(r) && { startedAt: new Date() }) },
     });
     if (claim.count === 0) continue; // another worker beat us
-    await executeFlowRun(r.id, true);
+    try {
+      await executeFlowRun(r.id, true);
+    } catch (error) {
+      console.error(`[flow-worker] run ${r.id} failed:`, error instanceof Error ? error.message : "Unknown error");
+      await prisma.flowRun.updateMany({
+        where: { id: r.id, tenantId: r.tenantId, status: "RUNNING" },
+        data: { status: "FAILED", resumeAt: null, completedAt: new Date(), error: "The flow stopped before it finished." },
+      });
+    }
   }
 }
 

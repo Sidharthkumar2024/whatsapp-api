@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
+import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
 import { api, ApiClientError } from "../../../../src/lib/api";
 import {
   FlowEditor,
@@ -48,6 +49,7 @@ const FLOW_TRIGGERS = [
   { value: "shopify_order_created", label: "Shopify order created" },
   { value: "shopify_order_paid", label: "Shopify order paid" },
   { value: "incoming_webhook", label: "Incoming webhook" },
+  { value: "scheduled_date", label: "Scheduled date and time" },
   { value: "appointment_booked", label: "Appointment booked" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
@@ -69,6 +71,7 @@ export default function FlowEditPage() {
   const [trigger, setTrigger] = useState("keyword");
   const [keywords, setKeywords] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
+  const [changingStatus, setChangingStatus] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -120,15 +123,14 @@ export default function FlowEditPage() {
     setSavingSettings(true);
     setNotice(null);
     try {
+      const triggerKeywords = trigger === "scheduled_date" ? [] : keywords.split(",").map((k) => k.trim()).filter(Boolean);
       await api.patch(`/api/v1/flows/${flow.id}`, {
         timeoutMinutes,
         fallbackMessage,
         trigger,
-        triggerKeywords: keywords
-          .split(",")
-          .map((k) => k.trim())
-          .filter(Boolean),
+        triggerKeywords,
       });
+      setFlow((current) => current ? { ...current, trigger, triggerKeywords } : current);
       setNotice("Settings saved.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Save failed");
@@ -140,6 +142,7 @@ export default function FlowEditPage() {
   const togglePublish = async () => {
     if (!flow) return;
     const next = !isPublished;
+    setChangingStatus(true);
     setNotice(null);
     try {
       await api.patch(`/api/v1/flows/${flow.id}`, { isPublished: next });
@@ -147,6 +150,23 @@ export default function FlowEditPage() {
       setNotice(next ? "Published." : "Moved back to draft.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Publish failed");
+    } finally {
+      setChangingStatus(false);
+    }
+  };
+
+  const toggleActive = async () => {
+    const isActive = !flow.isActive;
+    setChangingStatus(true);
+    setNotice(null);
+    try {
+      await api.patch(`/api/v1/flows/${flow.id}`, { isActive });
+      setFlow((current) => current ? { ...current, isActive } : current);
+      setNotice(isActive ? "Flow activated." : "Flow paused.");
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to update flow activation.");
+    } finally {
+      setChangingStatus(false);
     }
   };
 
@@ -182,6 +202,7 @@ export default function FlowEditPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => void togglePublish()}
+            disabled={changingStatus}
             className={`rounded-md px-3 py-1.5 text-xs font-medium ${
               isPublished
                 ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
@@ -190,6 +211,12 @@ export default function FlowEditPage() {
           >
             {isPublished ? "Unpublish" : "Publish"}
           </button>
+          {flow.trigger === "scheduled_date" ? (
+            <button type="button" onClick={() => void toggleActive()} disabled={changingStatus}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 disabled:opacity-50">
+              {flow.isActive ? "Pause flow" : "Activate flow"}
+            </button>
+          ) : null}
           <button
             onClick={() => router.push(`/flows`)}
             className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
@@ -209,6 +236,7 @@ export default function FlowEditPage() {
         <label className="text-xs font-medium text-slate-600">
           Trigger
           <select
+            aria-label="Trigger"
             value={trigger}
             onChange={(e) => setTrigger(e.target.value)}
             className="mt-1 block w-48 rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
@@ -284,6 +312,9 @@ export default function FlowEditPage() {
           {savingSettings ? "Saving…" : "Save settings"}
         </button>
       </div>
+
+      <FlowSchedulePanel key={flow.id} flowId={flow.id} configured={flow.trigger === "scheduled_date"}
+        enabled={flow.trigger === "scheduled_date" && isPublished && flow.isActive} />
 
       <FlowEditor
         initialNodes={initialNodes}

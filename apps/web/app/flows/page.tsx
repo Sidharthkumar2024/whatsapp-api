@@ -73,6 +73,7 @@ const FLOW_TRIGGERS = [
   { value: "shopify_order_created", label: "Shopify order created" },
   { value: "shopify_order_paid", label: "Shopify order paid" },
   { value: "incoming_webhook", label: "Incoming webhook" },
+  { value: "scheduled_date", label: "Scheduled date and time" },
   { value: "appointment_booked", label: "Appointment booked" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
@@ -641,6 +642,9 @@ export default function FlowsPage() {
                         </span>
                       </label>
                     )}
+                    {triggerDraft === "scheduled_date" ? (
+                      <p className="self-end text-sm text-slate-600">Save the trigger, then open the flow editor to schedule a WhatsApp conversation.</p>
+                    ) : null}
                   </div>
                   <button
                     type="button"

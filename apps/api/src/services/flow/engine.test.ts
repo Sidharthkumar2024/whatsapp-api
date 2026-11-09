@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => {
   const runs = new Map<string, FakeRun>();
   const flows = new Map<
     string,
-    { id: string; nodes: string; edges: string | null }
+    { id: string; nodes: string; edges: string | null; trigger?: string; isActive?: boolean; isPublished?: boolean }
   >();
   return {
     runs,
@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
     fetch: vi.fn(),
     inbound: vi.fn(),
     eligible: vi.fn(),
+    scheduledChat: vi.fn(),
   };
 });
 
@@ -93,7 +94,7 @@ vi.mock("@nexaflow/db", () => ({
       update: vi.fn(),
     },
     message: { findFirst: mocks.inbound },
-    conversation: { update: vi.fn() },
+    conversation: { update: vi.fn(), findFirst: mocks.scheduledChat },
     $queryRaw: vi.fn(() => Promise.resolve([1])),
   },
 }));
@@ -169,7 +170,7 @@ function seedRun(
     trail: "[]",
     ...overrides,
   };
-  mocks.runs.set(id, run);
+  mocks.runs.set(run.id, run);
   return run;
 }
 
@@ -179,6 +180,7 @@ beforeEach(() => {
   mocks.fetch.mockReset();
   mocks.inbound.mockReset().mockResolvedValue(null);
   mocks.eligible.mockReset().mockResolvedValue({ id: "contact-1" });
+  mocks.scheduledChat.mockReset().mockResolvedValue({ contactId: "contact-1" });
   vi.stubGlobal("fetch", mocks.fetch);
 });
 
@@ -203,6 +205,51 @@ describe("simulateFlow", () => {
     expect(simulateFlow(flow, { triggerText: "no" }).status).toBe("COMPLETED");
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(mocks.runs.size).toBe(0);
+  });
+});
+
+describe("executeFlowRun — one-time scheduled starts", () => {
+  const scheduledId = `scheduled_1790000000000_${"a".repeat(64)}`;
+
+  function seedScheduledRun(overrides: Partial<FakeRun> = {}) {
+    const flowId = seedFlow([{ id: "start", type: "START", next: "end" }, { id: "end", type: "END" }]);
+    Object.assign(mocks.flows.get(flowId)!, { trigger: "scheduled_date", isActive: true, isPublished: true });
+    return seedRun(flowId, { id: scheduledId, resumeAt: new Date(0), conversationId: "conv-1", contactId: "contact-1", ...overrides });
+  }
+
+  it("will not start a scheduled flow before a due worker claims it", async () => {
+    const run = seedScheduledRun({ status: "WAITING" });
+    await executeFlowRun(run.id, true);
+    await executeFlowRun(run.id);
+    expect(run.status).toBe("WAITING");
+    expect(run.trail).toBe("[]");
+    expect(mocks.scheduledChat).not.toHaveBeenCalled();
+  });
+
+  it("runs once after a due claim and revalidates the original tenant/contact/conversation", async () => {
+    const run = seedScheduledRun();
+    await executeFlowRun(run.id, true);
+    await executeFlowRun(run.id, true);
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.trail).map(({ nodeId }: { nodeId: string }) => nodeId)).toEqual(["start", "end"]);
+    expect(mocks.scheduledChat).toHaveBeenCalledTimes(1);
+    expect(mocks.scheduledChat).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+      id: "conv-1", tenantId: "t1", contactId: "contact-1", contact: { tenantId: "t1", optedOut: false },
+    }) }));
+  });
+
+  it("aborts before execution if the flow or the conversation loses eligibility", async () => {
+    const paused = seedScheduledRun();
+    mocks.flows.get(paused.flowId)!.isActive = false;
+    await executeFlowRun(paused.id, true);
+    expect(paused.status).toBe("ABORTED");
+    expect(mocks.scheduledChat).not.toHaveBeenCalled();
+
+    const optedOut = seedScheduledRun();
+    mocks.scheduledChat.mockResolvedValue(null);
+    await executeFlowRun(optedOut.id, true);
+    expect(optedOut.status).toBe("ABORTED");
+    expect(optedOut.trail).toBe("[]");
   });
 });
 
