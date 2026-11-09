@@ -8,3 +8,7 @@ dist/
 dist-export-android/
 dist-export-ios/
 # @end expo-cli
+
+/google-services.json
+/GoogleService-Info.plist
+/credentials.json

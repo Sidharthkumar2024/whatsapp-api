@@ -61,29 +61,35 @@ cd apps/mobile && npx expo export --platform all --output-dir /tmp/nexaflow-mobi
 
 ## EAS builds
 
-`eas.json` provides development, internal preview and production profiles for
-both platforms. Before a native build:
+Run EAS from `apps/mobile`. Link the organization’s Expo project with `eas init`
+and configure Android and iOS Firebase apps for `com.nexaflow.ai`. In each EAS
+environment you build (`development`, `preview`, or `production`), upload the
+matching Firebase configuration as a file variable with secret visibility.
 
-1. Set `EXPO_PUBLIC_API_URL` in the matching EAS environment.
-2. Add the Firebase Android and iOS app configurations to the EAS build without
-   committing credentials. Android needs `google-services.json`; iOS needs
-   `GoogleService-Info.plist` plus an APNs key uploaded to EAS/Firebase.
-3. Set backend `FIREBASE_SERVICE_ACCOUNT_JSON` for server-side FCM delivery.
-4. Run `eas build --profile development --platform android|ios`, then verify
-   sign-in, receipt and notification-tap deep links on physical devices.
-5. Use `eas build --profile production --platform all` only after the focused
-   production audit is clean or the recorded upstream Expo/Metro advisory has
-   an approved release exception.
+| File variable | Firebase file |
+| --- | --- |
+| `GOOGLE_SERVICES_JSON` | Android `google-services.json` |
+| `GOOGLE_SERVICE_INFO_PLIST` | iOS `GoogleService-Info.plist` |
 
-App identities are `com.nexaflow.ai` on both Android and iOS. Signing material,
-APNs/FCM credentials and store accounts are external release gates and are not
-stored in this repository.
+For local native generation, set those same variables to paths to your local
+files. Each platform needs its own file. Store the APNs key in Firebase for
+iPhone push and set `FIREBASE_SERVICE_ACCOUNT_JSON` on the API for FCM delivery.
+
+| Target | Build command | Signing or device requirement |
+| --- | --- | --- |
+| Android internal APK | `eas build --profile preview --platform android` | Android signing keystore |
+| iOS simulator | `eas build --profile preview --platform ios` | iOS simulator |
+| iPhone internal build | `eas build --profile preview-device --platform ios` | Apple distribution certificate and ad hoc profile for registered devices |
+| Play Store AAB and App Store IPA | `eas build --profile production --platform all` | Android upload keystore, Apple distribution certificate and store provisioning |
+
+Android internal, iPhone internal, and store builds use `https://api.nexadly.com`.
+Development and the iOS simulator use their configured API environment or the
+existing localhost default. Before store submission, verify sign-in, push
+delivery and notification-tap deep links on physical devices. Store accounts,
+privacy metadata and platform review are separate release requirements.
 
 ## Current release boundary
 
-TypeScript, ESLint, seven focused tests, Expo Doctor and Android/iOS/Web bundle
-export pass. The old high/critical advisories are gone; the focused production
-audit currently reports 1 low and 13 moderate upstream toolchain advisories,
-with 0 high and 0 critical. Native store publication still requires signing,
-APNs/FCM configuration, physical-device delivery checks, privacy/store metadata
-and Apple/Google review.
+TypeScript, ESLint, Jest, Expo Doctor and Metro export check the source and
+bundles. Run the focused production dependency audit before the store build
+and record any approved release exception for upstream advisories.

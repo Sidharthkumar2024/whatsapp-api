@@ -7,14 +7,19 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "environment": "development",
       "env": {
         "APP_ENV": "development"
       }
     },
     "preview": {
       "distribution": "internal",
+      "environment": "preview",
       "android": {
-        "buildType": "apk"
+        "buildType": "apk",
+        "env": {
+          "EXPO_PUBLIC_API_URL": "https://api.nexadly.com"
+        }
       },
       "ios": {
         "simulator": true
@@ -23,10 +28,21 @@
         "APP_ENV": "preview"
       }
     },
+    "preview-device": {
+      "extends": "preview",
+      "ios": {
+        "simulator": false,
+        "env": {
+          "EXPO_PUBLIC_API_URL": "https://api.nexadly.com"
+        }
+      }
+    },
     "production": {
       "autoIncrement": true,
+      "environment": "production",
       "env": {
-        "APP_ENV": "production"
+        "APP_ENV": "production",
+        "EXPO_PUBLIC_API_URL": "https://api.nexadly.com"
       }
     }
   },
