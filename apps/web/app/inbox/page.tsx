@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { platformWebHost } from "@nexaflow/shared";
+import { Suspense, useEffect } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { platformWebHost, type AuthUserPublic } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
 import { WhatsAppInbox } from "../../src/components/WhatsAppInbox";
+
+function InboxConversationView({ user, agentPortal }: { user: AuthUserPublic; agentPortal: boolean }) {
+  const params = useSearchParams();
+  const numberId = user.role === "BUSINESS_ADMIN" ? params?.get("number") || undefined : undefined;
+  return <WhatsAppInbox key={numberId ?? "all-chats"} user={user} agentPortal={agentPortal} numberId={numberId} />;
+}
 
 // WhatsApp-styled inbox: a two-pane chat (conversation list + message thread
 // with bubbles) in light and dark themes. The data layer is unchanged —
@@ -33,7 +39,9 @@ export default function InboxPage() {
 
   return (
     <Shell user={user} signOut={signOut} features={features}>
-      <WhatsAppInbox user={user} agentPortal={agentPortal} />
+      <Suspense fallback={<p className="p-4 text-sm text-slate-500">Loading chats…</p>}>
+        <InboxConversationView user={user} agentPortal={agentPortal} />
+      </Suspense>
     </Shell>
   );
 }

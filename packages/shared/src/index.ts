@@ -852,3 +852,5 @@ export interface GeneratedCopyVariant {
 
 // WhatsApp interactive-message limits + validators (Meta policy).
 export * from "./whatsappLimits";
+
+export * from "./supportGuides";

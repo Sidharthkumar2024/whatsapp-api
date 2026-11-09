@@ -1,6 +1,6 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma, prismaRead } from "@nexaflow/db";
+import { prisma, prismaRead, type Prisma } from "@nexaflow/db";
 import {
   ApiError,
   ErrorCodes,
@@ -74,6 +74,7 @@ const listSchema = z.object({
   // Multi-number inbox (T-035): filter threads by the WABA number they
   // arrived on / reply from.
   wabaNumberId: z.string().trim().min(1).max(40).optional(),
+  includePrimaryFallback: z.literal("true").optional(),
   // Omnichannel (T-042): filter by channel (WHATSAPP/INSTAGRAM/FACEBOOK/WEBCHAT).
   channel: z.enum(["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"]).optional(),
 });
@@ -132,12 +133,39 @@ router.get(
       // q.assignment === "all" (or undefined) → no agent filter
       if (typeof q.isActive === "boolean") where.isActive = q.isActive;
       if (q.label) where.labels = { has: q.label };
-      if (q.wabaNumberId) where.wabaNumberId = q.wabaNumberId;
       if (q.channel) where.channel = q.channel;
       if (q.slaBreached === true) where.slaBreachedAt = { not: null };
       if (q.slaBreached === false) where.slaBreachedAt = null;
       // Conversations snoozed until a future time drop out of the active inbox.
-      where.AND = [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] }];
+      const inboxConditions: Prisma.ConversationWhereInput[] = [
+        { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },
+      ];
+      if (q.wabaNumberId) {
+        if (!q.includePrimaryFallback) {
+          where.wabaNumberId = q.wabaNumberId;
+        } else {
+          const number = await prisma.wabaNumber.findFirst({
+            where: { id: q.wabaNumberId, tenantId: req.tenantId },
+            select: { isPrimary: true },
+          });
+          if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
+          where.channel = "WHATSAPP";
+          if (number.isPrimary) {
+            inboxConditions.push({
+              OR: [
+                { wabaNumberId: q.wabaNumberId },
+                {
+                  wabaNumberId: null,
+                  tenant: { wabaNumbers: { some: { id: q.wabaNumberId, isPrimary: true } } },
+                },
+              ],
+            });
+          } else {
+            where.wabaNumberId = q.wabaNumberId;
+          }
+        }
+      }
+      where.AND = inboxConditions;
 
       // Cursor pagination (T-102). The composite (lastMessageAt, id) cursor
       // tolerates ties when many conversations share the same millisecond

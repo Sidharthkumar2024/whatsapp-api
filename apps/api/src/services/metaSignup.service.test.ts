@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   tenantFindFirst: vi.fn(),
   tenantUpdate: vi.fn(),
   tenantUpdateMany: vi.fn(),
+  tenantCompareAndUpdate: vi.fn(),
   numberFindUnique: vi.fn(),
   numberFindMany: vi.fn(),
   numberUpdateMany: vi.fn(),
@@ -55,7 +56,7 @@ describe("metaSignup.service", () => {
     mocks.numberFindMany.mockResolvedValue([]);
     mocks.transaction.mockImplementation((callback) => callback({
       subscription: { findFirst: mocks.subscriptionFindFirst },
-      tenant: { findFirst: mocks.tenantFindFirst, findUnique: mocks.tenantFindUnique, update: mocks.tenantUpdate },
+      tenant: { findFirst: mocks.tenantFindFirst, findUnique: mocks.tenantFindUnique, update: mocks.tenantUpdate, updateMany: mocks.tenantCompareAndUpdate },
       wabaNumber: { findUnique: mocks.numberFindUnique, findMany: mocks.numberFindMany, updateMany: mocks.numberUpdateMany, create: mocks.numberCreate, update: mocks.numberUpdate },
     }));
   });
@@ -277,6 +278,105 @@ describe("metaSignup.service", () => {
   });
 
   const connectedTenant = { metaBusinessId: stampVerifiedMetaBusinessId(businessId), wabaId: "waba_2", wabaPhoneNumber: "phone_3", wabaAccessToken: "saved_token" };
+
+  describe("reconnect", () => {
+    const saved = { id: "t_1", ...connectedTenant, wabaDisplayPhoneNumber: "+919000000000" };
+    const reconnect = async (input = signupInput) => {
+      const { completeEmbeddedSignup } = await import("./metaSignup.service");
+      return completeEmbeddedSignup({ tenantId: "t_1", input, mode: "reconnect" });
+    };
+
+    beforeEach(() => {
+      mocks.tenantFindUnique.mockResolvedValue(saved);
+      mocks.numberFindUnique.mockResolvedValue({ id: "primary-mirror", tenantId: "t_1" });
+      mocks.tenantCompareAndUpdate.mockResolvedValue({ count: 1 });
+    });
+
+    it("rejects a different WABA, secondary phone or missing primary before redeeming the Meta code", async () => {
+      await expect(reconnect({ ...signupInput, wabaId: "another_waba" })).rejects.toMatchObject({ statusCode: 409 });
+      await expect(reconnect({ ...signupInput, phoneNumberId: "secondary_phone" })).rejects.toMatchObject({ statusCode: 409 });
+      mocks.tenantFindUnique.mockResolvedValue({ ...saved, wabaPhoneNumber: null });
+      await expect(reconnect()).rejects.toMatchObject({ statusCode: 409 });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(mocks.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["direct", saved.metaBusinessId, saved.wabaAccessToken],
+      ["legacy", businessId, saved.wabaAccessToken],
+      ["manual without a token", null, null],
+    ])("refreshes %s credentials without rewriting billing, number identity or profile", async (_label, metaBusinessId, oldToken) => {
+      mocks.tenantFindUnique.mockResolvedValue({ ...saved, metaBusinessId, wabaAccessToken: oldToken });
+      const freshToken = "EAAlonglivedtoken_X1Y2Z3";
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: freshToken, expires_in: 60 }));
+      queueVerifiedAssets();
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true }));
+
+      await expect(reconnect()).resolves.toMatchObject({
+        tenantId: "t_1", metaBusinessId: businessId, wabaId: "waba_2", phoneNumberId: "phone_3",
+        accessTokenPreview: "EAAlon…Y2Z3", webhookSubscribed: true,
+      });
+
+      const [update] = mocks.tenantCompareAndUpdate.mock.calls[0];
+      expect(update.where).toEqual({
+        id: "t_1", metaBusinessId, wabaId: "waba_2", wabaPhoneNumber: "phone_3", wabaAccessToken: oldToken,
+      });
+      expect(update.data).toEqual({
+        wabaAccessToken: expect.stringMatching(/^v1:/), wabaTokenExpiresAt: expect.any(Date),
+        wabaTokenExpiryWarnedAt: null, wabaLastSyncError: expect.stringContaining("Webhook subscription needs attention"),
+      });
+      const { decryptTokenIfNeeded } = await import("../lib/tokenCrypto");
+      expect(decryptTokenIfNeeded(update.data.wabaAccessToken)).toBe(freshToken);
+      expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+      expect(mocks.numberCreate).not.toHaveBeenCalled();
+      expect(mocks.numberUpdate).toHaveBeenCalledWith({
+        where: { id: "primary-mirror" },
+        data: { wabaId: "waba_2", displayPhoneNumber: saved.wabaDisplayPhoneNumber, accessToken: null, isPrimary: true, status: "ACTIVE" },
+      });
+      expect(fetchMock).toHaveBeenNthCalledWith(3, expect.stringContaining("/waba_2/phone_numbers"), expect.objectContaining({ headers: { Authorization: `Bearer ${freshToken}` } }));
+      expect(fetchMock).toHaveBeenNthCalledWith(4, expect.stringMatching(/\/waba_2\/subscribed_apps$/), expect.objectContaining({ method: "POST", headers: { Authorization: `Bearer ${freshToken}` } }));
+      expect(mocks.numberUpdate.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[3]);
+      expect(mocks.tenantUpdateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({ id: "t_1", wabaId: "waba_2", wabaPhoneNumber: "phone_3", wabaAccessToken: update.data.wabaAccessToken }),
+        data: { wabaLastSyncError: null },
+      });
+    });
+
+    it("rejects a changed verified owner or unverified phone with no local write or subscription", async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fresh_token" }))
+        .mockResolvedValueOnce(jsonResponse(200, { id: "waba_2", owner_business_info: { id: "100000000099" } }))
+        .mockResolvedValueOnce(jsonResponse(200, { data: [{ id: "phone_3" }] }));
+      await expect(reconnect()).rejects.toMatchObject({ statusCode: 409 });
+
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fresh_token" }));
+      queueVerifiedAssets("another_phone");
+      await expect(reconnect()).rejects.toMatchObject({ statusCode: 400 });
+      expect(mocks.transaction).not.toHaveBeenCalled();
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes("subscribed_apps"))).toBe(false);
+    });
+
+    it("rejects a concurrent change instead of overwriting the newer connection or subscribing", async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fresh_token" }));
+      queueVerifiedAssets();
+      mocks.tenantCompareAndUpdate.mockResolvedValue({ count: 0 });
+
+      await expect(reconnect()).rejects.toMatchObject({ statusCode: 409, message: /changed while reconnecting/ });
+      expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+      expect(mocks.numberUpdate).not.toHaveBeenCalled();
+      expect(mocks.tenantUpdateMany).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("keeps the newly saved token and retry state when Meta does not subscribe", async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fresh_token" }));
+      queueVerifiedAssets();
+      fetchMock.mockResolvedValueOnce(jsonResponse(403, { success: false }));
+
+      await expect(reconnect()).resolves.toMatchObject({ webhookSubscribed: false });
+      expect(mocks.tenantCompareAndUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.tenantUpdateMany).not.toHaveBeenCalled();
+    });
+  });
 
   it("registers only the saved primary number with the provided PIN", async () => {
     const { registerTenantWhatsAppPhone } = await import("./metaSignup.service");

@@ -5,6 +5,7 @@ import type { AuthUserPublic } from "@nexaflow/shared";
 import { api, uploadInboxMedia, API_BASE } from "../lib/api";
 import { resolveSendKind, previewText } from "../lib/inboxFormat";
 import { useInbox } from "../hooks/useInbox";
+import { platformAppHref } from "../lib/platformOrigins";
 import { FollowUpComposer } from "./FollowUpComposer";
 import {
   ArrowLeft,
@@ -281,9 +282,11 @@ const CHANNEL_LABEL: Record<string, string> = {
 export function WhatsAppInbox({
   user,
   agentPortal,
+  numberId,
 }: {
   user: AuthUserPublic;
   agentPortal: boolean;
+  numberId?: string;
 }) {
   const { dark, toggle } = useTheme();
   const [assignment, setAssignment] = useState<Assignment>("all");
@@ -328,11 +331,17 @@ export function WhatsAppInbox({
     const params = new URLSearchParams({ limit: "50" });
     if (user.role === "AGENT") params.set("assignedToMe", "true");
     else if (assignment !== "all") params.set("assignment", assignment);
+    if (numberId) {
+      params.set("wabaNumberId", numberId);
+      params.set("includePrimaryFallback", "true");
+    }
     return `/api/v1/conversations?${params.toString()}`;
-  }, [user.role, assignment]);
+  }, [user.role, assignment, numberId]);
 
   const {
     data: convos,
+    loading: listLoading,
+    error: listError,
     refresh,
     realtimeConnected,
   } = useInbox<ConvoListItem>({
@@ -685,6 +694,13 @@ export function WhatsAppInbox({
           </div>
         </div>
 
+        {numberId && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ececf1] px-4 py-2 text-xs dark:border-[#2a3942]">
+            <span className="font-medium">Chats for this WhatsApp number</span>
+            <a href={platformAppHref("/inbox")} className="font-semibold underline underline-offset-2">All chats</a>
+          </div>
+        )}
+
         {/* Search */}
         <div className="bg-white px-3 py-2 dark:bg-[#111b21]">
           <div className="flex items-center gap-2 rounded-xl border border-transparent bg-[#f1f1f5] px-3 py-2 dark:bg-[#202c33]">
@@ -720,9 +736,16 @@ export function WhatsAppInbox({
 
         {/* Conversation rows */}
         <div className="flex-1 overflow-y-auto">
-          {filtered.length === 0 ? (
+          {listError ? (
+            <div role="alert" className="p-6 text-center text-sm text-[#667781] dark:text-[#b7c2c9]">
+              <p>{listError}</p>
+              <button type="button" onClick={() => void refresh()} className="mt-2 font-semibold underline" disabled={listLoading}>Retry</button>
+            </div>
+          ) : listLoading && convos.length === 0 ? (
+            <p role="status" className="p-6 text-center text-sm text-[#667781] dark:text-[#8696a0]">Loading chats…</p>
+          ) : filtered.length === 0 ? (
             <div className="p-6 text-center text-sm text-[#667781] dark:text-[#8696a0]">
-              No conversations yet. Inbound WhatsApp messages will appear here.
+              {search.trim() ? "No chats match your search." : numberId ? "No chats for this number yet." : "No conversations yet. Inbound WhatsApp messages will appear here."}
             </div>
           ) : (
             filtered.map((c) => {

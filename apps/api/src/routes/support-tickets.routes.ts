@@ -8,10 +8,12 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { SupportTicketPriority } from "@nexaflow/db";
-import { Permissions } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, SUPPORT_QUESTION_MAX_LENGTH, UserRole } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requirePermission, requireRole } from "../middleware/rbac";
+import { redisRateLimit } from "../middleware/redisRateLimit";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
+import { answerSupportQuestion } from "../services/supportAnswer.service";
 import {
   listCustomerTickets,
   getCustomerTicket,
@@ -31,6 +33,38 @@ const createSchema = z.object({
 const replySchema = z.object({
   content: z.string().trim().min(1).max(5000),
 });
+
+const askSchema = z.object({
+  question: z.string().trim().min(3).max(SUPPORT_QUESTION_MAX_LENGTH),
+  useWorkspaceCredits: z.literal(true),
+}).strict();
+
+const askLimiter = redisRateLimit({
+  name: "support-guidance",
+  windowMs: 60_000,
+  max: 5,
+  key: (req) => (req as RequestWithAuth).tenantId!,
+});
+
+router.post(
+  "/ask",
+  requireRole(UserRole.BUSINESS_ADMIN),
+  requirePermission(Permissions.SUPPORT_TICKET_MANAGE),
+  (req: RequestWithAuth, _res: Response, next: NextFunction) => {
+    if (req.impersonating) return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "AI answers are unavailable during impersonation."));
+    next();
+  },
+  askLimiter,
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      const { question } = askSchema.parse(req.body);
+      res.json({ success: true, data: await answerSupportQuestion(req.tenantId!, question) });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 // List the tenant's own tickets (newest activity first, open before closed).
 router.get(

@@ -874,10 +874,8 @@ router.get(
   },
 );
 
-router.post(
-  "/embedded-signup",
-  requirePermission(Permissions.WABA_CONFIGURE),
-  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+function embeddedSignupHandler(mode: "connect" | "reconnect") {
+  return async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = embeddedSignupSchema.parse(req.body);
       const { completeEmbeddedSignup } = await import(
@@ -885,13 +883,8 @@ router.post(
       );
       const result = await completeEmbeddedSignup({
         tenantId: req.tenantId!,
-        input: {
-          code: body.code,
-          businessId: body.businessId,
-          wabaId: body.wabaId,
-          phoneNumberId: body.phoneNumberId,
-          redirectUri: body.redirectUri,
-        },
+        input: body,
+        mode,
       });
       await logAudit({
         tenantId: req.tenantId!,
@@ -901,7 +894,7 @@ router.post(
         resourceId: req.tenantId!,
         // Never log the raw token — only the masked preview.
         newValues: {
-          source: "embedded-signup",
+          source: mode === "reconnect" ? "embedded-signup-reconnect" : "embedded-signup",
           metaBusinessId: result.metaBusinessId,
           wabaId: result.wabaId,
           phoneNumberId: result.phoneNumberId,
@@ -914,7 +907,19 @@ router.post(
     } catch (err) {
       next(err);
     }
-  },
+  };
+}
+
+router.post(
+  "/embedded-signup",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  embeddedSignupHandler("connect"),
+);
+
+router.post(
+  "/embedded-signup/reconnect",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  embeddedSignupHandler("reconnect"),
 );
 
 router.post(

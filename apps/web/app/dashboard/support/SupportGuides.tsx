@@ -1,86 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, BookOpen, ChevronDown, Search } from "lucide-react";
-
-const guides = [
-  {
-    id: "account",
-    title: "Account and sign-in",
-    summary: "Sign in, recover access, and manage two-step verification.",
-    keywords: "login log password forgot reset email verify verification invite invitation otp 2fa authenticator security",
-    steps: [
-      "Use the email address tied to your workspace or team invitation. Check your inbox for any verification or invitation email.",
-      "Use Forgot password on the login page to request a reset link. Once signed in, open Security to manage two-step verification.",
-      "If an invitation has expired or your account has been suspended, contact your workspace administrator.",
-    ],
-    links: [{ label: "Open account security", href: "/security" }, { label: "Reset password", href: "/reset-password" }],
-  },
-  {
-    id: "subscription",
-    title: "Subscription and number slots",
-    summary: "Find your software plan and request a plan change.",
-    keywords: "pricing billing plan price payment invoices upgrade downgrade cancel renew limit capacity slots device subscription",
-    steps: [
-      "Open Billing to see your current software plan and the plans offered for your workspace. A plan request may need approval before it takes effect.",
-      "Open WhatsApp Settings to see your number slots and current usage. Your primary number and enabled additional numbers count toward the configured limit.",
-      "If your number uses direct Meta billing, manage its messaging payment method in WhatsApp Manager. The software plan is billed separately.",
-    ],
-    links: [{ label: "Open workspace billing", href: "/dashboard/billing" }, { label: "View number usage", href: "/whatsapp-settings" }],
-  },
-  {
-    id: "team",
-    title: "Agents and roles",
-    summary: "Invite staff and understand who can see a conversation.",
-    keywords: "agent agents team roles role assign assignment unassigned owner permissions access seats members invite staff supervisor",
-    steps: [
-      "As a business admin, open Team to invite a team lead or agent. Select the role and, if relevant, assign the person to a team.",
-      "Business admins and team leads can review inbox conversations in their workspace. Agents can open conversations assigned to them.",
-      "If an agent cannot open a conversation, check their workspace membership and the conversation's assignment.",
-    ],
-    links: [{ label: "Open team settings", href: "/settings/teams" }, { label: "Open inbox", href: "/inbox" }],
-  },
-  {
-    id: "numbers",
-    title: "WhatsApp numbers",
-    summary: "Connect your primary number and check an inbox number.",
-    keywords: "whatsapp number numbers phone add connect embedded signup primary secondary meta business waba webhook token billing registration health",
-    steps: [
-      "In WhatsApp Settings, use Connect with Meta when it is available. Choose the business and number you manage and complete any verification and registration steps Meta requests.",
-      "Use WhatsApp Numbers to manage inbox labels and additional numbers. Health check shows information Meta reports for that number.",
-      "After setup, confirm a controlled send and reply. For direct Meta billing, add or update the payment method in WhatsApp Manager.",
-    ],
-    links: [{ label: "Open WhatsApp Settings", href: "/whatsapp-settings" }],
-  },
-  {
-    id: "mobile",
-    title: "Android and iOS",
-    summary: "Open your inbox on a phone and check native app availability.",
-    keywords: "mobile android ios iphone ipad apk app install download native device store push notifications browser",
-    steps: [
-      "Open the inbox in your phone's browser and sign in with the same workspace account.",
-      "For a native Android or iOS installation, ask support about a signed build available to your workspace.",
-      "Push notifications depend on the installed build, device permission, and the workspace's notification setup.",
-    ],
-    links: [{ label: "Open the mobile-friendly inbox", href: "/inbox" }],
-  },
-  {
-    id: "api",
-    title: "API and webhooks",
-    summary: "Find the exact API reference, OpenAPI file, and webhook quickstart.",
-    keywords: "developer api docs openapi rest endpoint endpoints key keys token webhook webhooks zapier make n8n integrations sdk curl auth",
-    steps: [
-      "Use the API reference for routes and payloads. The workspace API is under /api/public/v1.",
-      "In Developer, create a scoped workspace key and download the OpenAPI JSON. Verify the key against GET /api/public/v1/status.",
-      "Use the public quickstart for the named flow webhook request and its event ID rules. Keep API keys and signing secrets in your integration's secure settings.",
-    ],
-    links: [
-      { label: "Open API reference", href: "/api-docs" },
-      { label: "Open Developer and OpenAPI JSON", href: "/developer" },
-      { label: "Open API and webhook quickstart", href: "/docs#api" },
-    ],
-  },
-];
+import { ArrowRight, BookOpen, ChevronDown, Search, Sparkles } from "lucide-react";
+import { SUPPORT_GUIDES, SUPPORT_QUESTION_MAX_LENGTH, type SupportAnswer } from "@nexaflow/shared";
+import { api, ApiClientError } from "../../../src/lib/api";
 
 const stopWords = new Set(["about", "and", "are", "can", "could", "for", "how", "into", "need", "the", "want", "what", "where", "with", "would", "you", "your"]);
 
@@ -90,9 +13,9 @@ function terms(value: string) {
 
 function searchGuides(query: string) {
   const queryTerms = terms(query);
-  if (!queryTerms.size) return guides;
+  if (!queryTerms.size) return SUPPORT_GUIDES;
 
-  return guides
+  return SUPPORT_GUIDES
     .map((guide) => {
       const titleTerms = terms(guide.title);
       const guideTerms = terms(`${guide.summary} ${guide.keywords}`);
@@ -107,10 +30,68 @@ function searchGuides(query: string) {
     .map(({ guide }) => guide);
 }
 
+type AnswerRequest =
+  | { question: string; state: "pending" }
+  | { question: string; state: "complete"; result: SupportAnswer }
+  | { question: string; state: "error"; message: string };
+
+const answerFallback = {
+  no_answer: "The product guides do not have enough information to answer this question. Browse the guides or open a support ticket.",
+  unavailable: "AI answers are unavailable right now. You can still search the guides or open a support ticket.",
+  credits_required: "Your workspace needs AI credits for this answer. Guide search and support tickets are still available.",
+};
+
+function AnswerCard({ request }: { request: AnswerRequest }) {
+  if (request.state === "pending") return <p role="status" className="mt-3 text-sm text-[#475940]">Asking AI…</p>;
+  if (request.state === "error") return <p role="alert" className="mt-3 text-sm text-[#475940]">{request.message}</p>;
+  const { result } = request;
+  if (result.status !== "answered") return <p role="status" className="mt-3 text-sm text-[#475940]">{answerFallback[result.status]}</p>;
+
+  const sources = SUPPORT_GUIDES.filter((guide) => result.guideIds.includes(guide.id));
+  return (
+    <div role="status" className="mt-3 rounded-lg border border-[#dce8d3] bg-white px-4 py-3">
+      <h3 className="text-sm font-semibold text-slate-900">AI answer</h3>
+      <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">{result.answer}</p>
+      <p className="mt-3 text-xs font-semibold text-slate-700">Sources</p>
+      <ul className="mt-1 space-y-2">
+        {sources.map((source) => (
+          <li key={source.id}>
+            <p className="text-xs text-slate-700">{source.title}</p>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-2">
+              {source.links.map((link) => (
+                <a key={link.href} href={link.href} className="text-xs font-semibold text-[#34571b] underline underline-offset-4">{link.label}</a>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function SupportGuides({ onContact, contactDisabled }: { onContact: (question: string) => void; contactDisabled: boolean }) {
   const [query, setQuery] = useState("");
+  const [answer, setAnswer] = useState<AnswerRequest | null>(null);
   const question = query.trim();
   const results = searchGuides(question);
+  const asking = answer?.state === "pending";
+
+  async function askAi() {
+    if (asking || question.length < 3) return;
+    setAnswer({ question, state: "pending" });
+    try {
+      const result = await api.post<SupportAnswer>("/api/v1/support-tickets/ask", {
+        question,
+        useWorkspaceCredits: true,
+      });
+      setAnswer({ question, state: "complete", result });
+    } catch (error) {
+      const message = error instanceof ApiClientError && error.status === 429
+        ? "The workspace reached the AI answer limit. Try again in a minute or use the guides."
+        : answerFallback.unavailable;
+      setAnswer({ question, state: "error", message });
+    }
+  }
 
   return (
     <section aria-labelledby="support-guides-heading" className="mb-6 rounded-xl border border-[#dce8d3] bg-[#f5f8ef] p-4 sm:p-5">
@@ -120,7 +101,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
         </span>
         <div>
           <h2 id="support-guides-heading" className="text-base font-semibold text-[#17271b]">Ask Nexa Flow</h2>
-          <p className="mt-1 text-sm text-[#475940]">Search product guides or browse a topic below.</p>
+          <p className="mt-1 text-sm text-[#475940]">Search product guides for free or request an AI answer.</p>
         </div>
       </div>
       <label className="mt-4 flex max-w-lg items-center gap-2 rounded-lg border border-[#80937b] bg-white px-3">
@@ -129,12 +110,27 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
         <input
           type="search"
           value={query}
-          maxLength={240}
+          maxLength={SUPPORT_QUESTION_MAX_LENGTH}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="How do I add a WhatsApp number?"
           className="min-h-11 w-full min-w-0 bg-transparent text-sm text-slate-900"
         />
       </label>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => void askAi()}
+          disabled={asking || question.length < 3}
+          aria-describedby="support-ai-credits"
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#80937b] bg-white px-3 py-2 text-sm font-semibold text-[#34571b] hover:bg-[#e7efd9] disabled:opacity-50"
+        >
+          <Sparkles aria-hidden="true" className="h-4 w-4" /> {asking ? "Asking AI…" : "Ask AI"}
+        </button>
+        <p id="support-ai-credits" className="max-w-md text-xs leading-5 text-[#475940]">
+          AI requests may use workspace AI credits. Your question and product guides go to the AI provider. Leave out passwords, keys, and customer details.
+        </p>
+      </div>
+      {answer?.question === question && <AnswerCard request={answer} />}
       {question && (
         <p role="status" className="mt-3 text-xs text-[#475940]">
           {results.length ? `${results.length} matching ${results.length === 1 ? "guide" : "guides"}` : "No guides matched your search."}

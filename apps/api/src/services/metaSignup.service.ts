@@ -198,13 +198,29 @@ async function verifyEmbeddedSignupAssets(input: ExchangeInput, accessToken: str
 export async function completeEmbeddedSignup(args: {
   tenantId: string;
   input: ExchangeInput;
+  mode?: "connect" | "reconnect";
 }): Promise<ExchangeResult> {
+  const reconnecting = args.mode === "reconnect";
   const tenant = await prisma.tenant.findUnique({
     where: { id: args.tenantId },
-    select: { id: true },
+    select: {
+      id: true,
+      wabaId: true,
+      wabaPhoneNumber: true,
+      wabaAccessToken: true,
+      wabaDisplayPhoneNumber: true,
+      metaBusinessId: true,
+    },
   });
   if (!tenant) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
+  }
+  if (reconnecting && (tenant.wabaId !== args.input.wabaId || tenant.wabaPhoneNumber !== args.input.phoneNumberId)) {
+    throw new ApiError(
+      ErrorCodes.CONFLICT,
+      409,
+      "Reconnect requires the same WhatsApp Business account and primary phone number saved in this workspace.",
+    );
   }
 
   const { accessToken, expiresAt } = await exchangeMetaCodeForToken({
@@ -213,30 +229,58 @@ export async function completeEmbeddedSignup(args: {
   });
 
   const { businessId, phone } = await verifyEmbeddedSignupAssets(args.input, accessToken);
+  const savedOwner = reconnecting ? parseVerifiedMetaBusinessId(tenant.metaBusinessId) : null;
+  if (savedOwner && savedOwner !== businessId) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "The verified Meta business owner changed. Check the account before reconnecting.");
+  }
+
   const encryptedToken = encryptToken(accessToken);
+  const credentials = {
+    wabaAccessToken: encryptedToken,
+    wabaTokenExpiresAt: expiresAt,
+    wabaTokenExpiryWarnedAt: null,
+    wabaLastSyncError: WHATSAPP_WEBHOOK_SYNC_ERROR,
+  };
   try {
     await prisma.$transaction(async (tx) => {
+      if (reconnecting) {
+        // Match the connection read before the OAuth exchange. Changing the
+        // token must not overwrite a replacement, rotation, or billing change.
+        const { count } = await tx.tenant.updateMany({
+          where: {
+            id: args.tenantId,
+            wabaId: tenant.wabaId,
+            wabaPhoneNumber: tenant.wabaPhoneNumber,
+            wabaAccessToken: tenant.wabaAccessToken,
+            metaBusinessId: tenant.metaBusinessId,
+          },
+          data: credentials,
+        });
+        if (count !== 1) {
+          throw new ApiError(ErrorCodes.CONFLICT, 409, "The WhatsApp connection changed while reconnecting. Reload WhatsApp settings before retrying.");
+        }
+      }
+
       await claimPrimaryWhatsAppNumber(tx, {
         tenantId: args.tenantId,
         wabaId: args.input.wabaId,
         phoneNumberId: phone.id,
-        displayPhoneNumber: phone.display_phone_number ?? null,
+        displayPhoneNumber: reconnecting ? tenant.wabaDisplayPhoneNumber : phone.display_phone_number ?? null,
       });
+      if (reconnecting) return;
+
       await tx.tenant.update({
         where: { id: args.tenantId },
         data: {
+          ...credentials,
           metaBusinessId: stampVerifiedMetaBusinessId(businessId),
           wabaId: args.input.wabaId,
           wabaPhoneNumber: phone.id,
-          wabaAccessToken: encryptedToken,
-          wabaTokenExpiresAt: expiresAt,
-          wabaTokenExpiryWarnedAt: null,
           wabaDisplayPhoneNumber: phone.display_phone_number ?? null,
           wabaQualityRating: null,
           wabaMessagingLimitTier: null,
           wabaAccountStatus: null,
           wabaLastSyncedAt: null,
-          wabaLastSyncError: WHATSAPP_WEBHOOK_SYNC_ERROR,
           wabaBusinessName: phone.verified_name ?? null,
           wabaBusinessVertical: null,
           wabaBusinessAbout: null,
@@ -258,6 +302,8 @@ export async function completeEmbeddedSignup(args: {
     await prisma.tenant.updateMany({
       where: {
         id: args.tenantId,
+        wabaId: args.input.wabaId,
+        wabaPhoneNumber: phone.id,
         wabaAccessToken: encryptedToken,
         wabaLastSyncError: WHATSAPP_WEBHOOK_SYNC_ERROR,
       },
@@ -267,14 +313,11 @@ export async function completeEmbeddedSignup(args: {
 
   // Best-effort business profile sync. Failure here doesn't undo the
   // onboarding — operator can refresh manually from /whatsapp-settings.
-  void syncWhatsAppBusinessProfile({ tenantId: args.tenantId }).catch(
-    (err) => {
-      console.warn(
-        "[meta-signup] business profile sync failed (non-fatal):",
-        (err as Error).message,
-      );
-    },
-  );
+  if (!reconnecting) {
+    void syncWhatsAppBusinessProfile({ tenantId: args.tenantId }).catch((err) => {
+      console.warn("[meta-signup] business profile sync failed (non-fatal):", (err as Error).message);
+    });
+  }
 
   return {
     tenantId: args.tenantId,

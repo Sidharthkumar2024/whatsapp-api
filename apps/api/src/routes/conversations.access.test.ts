@@ -8,6 +8,8 @@ import conversations from "./conversations.routes";
 
 const mocks = vi.hoisted(() => ({
   findConversation: vi.fn(),
+  listConversations: vi.fn(),
+  findNumber: vi.fn(),
   findUsers: vi.fn(),
   findAssignee: vi.fn(),
   findDevices: vi.fn(),
@@ -17,8 +19,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     conversation: { findFirst: mocks.findConversation, update: vi.fn() },
+    wabaNumber: { findFirst: mocks.findNumber },
     user: { findMany: mocks.findUsers, findFirst: mocks.findAssignee },
     userDevice: { findMany: mocks.findDevices },
+  },
+  prismaRead: {
+    conversation: {
+      findMany: mocks.listConversations,
+      count: vi.fn().mockResolvedValue(0),
+    },
   },
 }));
 vi.mock("../middleware/auth", () => ({
@@ -72,10 +81,61 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.listConversations.mockResolvedValue([]);
+  mocks.findNumber.mockResolvedValue(null);
   mocks.findConversation.mockImplementation(async ({ where }) => rows.find((row) => (
     row.id === where.id && row.tenantId === where.tenantId &&
     (where.agentId === undefined || row.agentId === where.agentId)
   )) ?? null);
+});
+
+describe("number inbox routing", () => {
+  it("adds WhatsApp fallback chats for the current primary while retaining tenant and agent filters", async () => {
+    mocks.findNumber.mockResolvedValue({ isPrimary: true });
+    const response = await fetch(`${base}?wabaNumberId=primary&includePrimaryFallback=true`);
+    expect(response.status).toBe(200);
+    expect(mocks.findNumber).toHaveBeenCalledWith({
+      where: { id: "primary", tenantId: "tenant-a" },
+      select: { isPrimary: true },
+    });
+    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        tenantId: "tenant-a",
+        agentId: "agent-a",
+        channel: "WHATSAPP",
+        AND: expect.arrayContaining([{
+          OR: [
+            { wabaNumberId: "primary" },
+            { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: "primary", isPrimary: true } } } },
+          ],
+        }]),
+      }),
+    }));
+  });
+
+  it("filters a secondary view by its exact WhatsApp number", async () => {
+    mocks.findNumber.mockResolvedValue({ isPrimary: false });
+    const response = await fetch(`${base}?wabaNumberId=secondary&includePrimaryFallback=true`);
+    expect(response.status).toBe(200);
+    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: "tenant-a", channel: "WHATSAPP", wabaNumberId: "secondary" }),
+    }));
+  });
+
+  it("rejects a missing or foreign number instead of showing all chats", async () => {
+    const response = await fetch(`${base}?wabaNumberId=foreign&includePrimaryFallback=true`);
+    expect(response.status).toBe(404);
+    expect(mocks.listConversations).not.toHaveBeenCalled();
+  });
+
+  it("preserves the existing exact filter without the inbox fallback option", async () => {
+    const response = await fetch(`${base}?wabaNumberId=primary`);
+    expect(response.status).toBe(200);
+    expect(mocks.findNumber).not.toHaveBeenCalled();
+    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ wabaNumberId: "primary", tenantId: "tenant-a" }),
+    }));
+  });
 });
 
 describe("direct conversation authorization", () => {

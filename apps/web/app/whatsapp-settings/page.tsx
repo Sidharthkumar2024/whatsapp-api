@@ -106,7 +106,7 @@ export default function WhatsAppSettingsPage() {
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncingProfile, setSyncingProfile] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
+  const [signupAction, setSignupAction] = useState<"connect" | "reconnect" | null>(null);
   const [signupSetup, setSignupSetup] = useState<{
     configId: string;
     sdk: Awaited<ReturnType<typeof loadMetaSignupSdk>>;
@@ -123,6 +123,11 @@ export default function WhatsAppSettingsPage() {
   const [profileAbout, setProfileAbout] = useState("");
   const [profileVertical, setProfileVertical] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const savedPrimary = config?.wabaId && config.phoneNumberId
+    ? { wabaId: config.wabaId, phoneNumberId: config.phoneNumberId }
+    : null;
+  const connected = Boolean(savedPrimary && config?.hasAccessToken);
+  const signupReady = Boolean(signupSetup && config && !signupAction && !busy);
 
   async function resubscribeWebhook() {
     setResubscribing(true);
@@ -164,13 +169,15 @@ export default function WhatsAppSettingsPage() {
     }
   }
 
-  async function startEmbeddedSignup() {
-    if (!signupSetup || signupAttempt.current) return;
+  async function startEmbeddedSignup(action: "connect" | "reconnect") {
+    if (!signupSetup || !signupReady || signupAttempt.current) return;
+    const reconnectPrimary = action === "reconnect" ? savedPrimary : null;
+    if (action === "reconnect" && !reconnectPrimary) return;
     const attempt = new AbortController();
     signupAttempt.current = attempt;
     setErr(null);
     setNotice(null);
-    setSigningIn(true);
+    setSignupAction(action);
 
     try {
       const authorization = await launchMetaEmbeddedSignup(
@@ -178,28 +185,42 @@ export default function WhatsAppSettingsPage() {
         signupSetup.configId,
         attempt.signal,
       );
+      if (attempt.signal.aborted) return;
+      if (reconnectPrimary && (
+        authorization.wabaId !== reconnectPrimary.wabaId ||
+        authorization.phoneNumberId !== reconnectPrimary.phoneNumberId
+      )) {
+        setErr("Choose the saved primary WhatsApp account and phone number in Meta to reconnect.");
+        return;
+      }
       const saved = await api.post<{ webhookSubscribed: boolean }>(
-        "/api/v1/whatsapp/embedded-signup",
+        action === "reconnect" ? "/api/v1/whatsapp/embedded-signup/reconnect" : "/api/v1/whatsapp/embedded-signup",
         authorization,
         { signal: attempt.signal },
       );
-      setSignupPhone(authorization.phoneNumberId);
-      setRegisteredPhone(null);
-      setRegistrationPin("");
-      setBillingCheck(null);
-      setNotice(
-        saved.webhookSubscribed
+      if (attempt.signal.aborted) return;
+      if (action === "reconnect") {
+        setNotice(saved.webhookSubscribed
+          ? "Primary WhatsApp number reconnected. Meta confirmed the webhook subscription."
+          : "Primary WhatsApp credentials refreshed. Use Re-subscribe webhook to retry incoming message setup.");
+      } else {
+        setSignupPhone(authorization.phoneNumberId);
+        setRegisteredPhone(null);
+        setRegistrationPin("");
+        setBillingCheck(null);
+        setNotice(saved.webhookSubscribed
           ? "WhatsApp account connected. Finish phone registration and Meta payment setup below."
-          : "WhatsApp account connected. Webhook subscription needs a retry. Use Re-subscribe webhook below.",
-      );
+          : "WhatsApp account connected. Webhook subscription needs a retry. Use Re-subscribe webhook below.");
+      }
       await loadConfig();
     } catch (error) {
       if (!attempt.signal.aborted) {
-        setErr(error instanceof Error ? error.message : "Meta connection failed.");
+        const fallback = action === "reconnect" ? "Primary WhatsApp reconnect failed." : "Meta connection failed.";
+        setErr(error instanceof Error ? error.message : fallback);
       }
     } finally {
       signupAttempt.current = null;
-      if (!attempt.signal.aborted) setSigningIn(false);
+      if (!attempt.signal.aborted) setSignupAction(null);
     }
   }
 
@@ -275,6 +296,7 @@ export default function WhatsAppSettingsPage() {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (signupAttempt.current) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -362,8 +384,10 @@ export default function WhatsAppSettingsPage() {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
 
-  const connected = Boolean(config?.wabaId && config.phoneNumberId && config.hasAccessToken);
   const billingStatus = billingCheck?.connection === directConnection ? billingCheck : null;
+  const primaryActionLabel = savedPrimary
+    ? signupAction === "reconnect" ? "Reconnecting…" : "Reconnect primary number"
+    : signupAction === "connect" ? "Connecting…" : "Connect with Meta";
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -399,8 +423,7 @@ export default function WhatsAppSettingsPage() {
                   : "Access token expires within 14 days."}
               </div>
               <div className="mt-0.5 text-xs opacity-80">
-                {formatExpiry(config.tokenExpiresAt)}. Re-run Connect with
-                Meta to refresh before it lapses.
+                {formatExpiry(config.tokenExpiresAt)}. Reconnect the primary number to refresh its Meta access.
               </div>
             </div>
           </div>
@@ -409,20 +432,19 @@ export default function WhatsAppSettingsPage() {
       <section className="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-2xl">
-            <h2 className="text-sm font-semibold text-blue-950">Connect a new number</h2>
+            <h2 className="text-sm font-semibold text-blue-950">{savedPrimary ? "Primary WhatsApp number" : "Connect your primary number"}</h2>
             <p className="mt-1 text-xs leading-relaxed text-blue-900">
-              Sign in with Meta to choose your business portfolio and WhatsApp Business Account,
-              then verify a phone number. If this workspace already has a primary number, choosing
-              a different number replaces it.
+              {savedPrimary
+                ? "Reconnect to refresh access for the saved WhatsApp Business Account and phone number with the current billing setup."
+                : "Sign in with Meta to choose your business portfolio and WhatsApp Business Account, then verify a phone number."}
             </p>
-            {connected && (
+            {savedPrimary && (
               <p className="mt-2 text-xs font-semibold text-emerald-800">
-                Account connected{config?.displayPhoneNumber ? ` · ${config.displayPhoneNumber}` : ""}
+                {connected ? "Account connected" : "Primary number saved"} · {config?.displayPhoneNumber || savedPrimary.phoneNumberId}
               </p>
             )}
-            {connected && !directConnection && (
-              <p className="mt-1 text-xs text-blue-900">Reconnect this number through Meta to enable direct Meta billing.</p>
-            )}
+            {signupAction === "reconnect" && <p role="status" className="mt-2 text-xs text-blue-900">Reconnecting the saved primary number with Meta…</p>}
+            {signupSetup === undefined && <p className="mt-2 text-xs text-blue-900">Loading Meta sign-in…</p>}
             {signupError && (
               <p className="mt-2 text-xs text-amber-800">
                 {signupError}{" "}
@@ -439,11 +461,11 @@ export default function WhatsAppSettingsPage() {
           </div>
           <button
             type="button"
-            disabled={!signupSetup || signingIn}
-            onClick={() => void startEmbeddedSignup()}
+            disabled={!signupReady}
+            onClick={() => void startEmbeddedSignup(savedPrimary ? "reconnect" : "connect")}
             className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
           >
-            {signingIn ? "Connecting…" : signupSetup === undefined ? "Loading Meta sign-in…" : "Connect with Meta"}
+            {primaryActionLabel}
           </button>
         </div>
         {connected && (
@@ -455,6 +477,17 @@ export default function WhatsAppSettingsPage() {
               {resubscribing ? "Re-subscribing…" : "Re-subscribe webhook"}
             </button>
           </div>
+        )}
+        {savedPrimary && (
+          <details className="mt-4 border-t border-blue-200 pt-3">
+            <summary className="cursor-pointer text-xs font-semibold text-blue-950">Full Meta setup and primary replacement</summary>
+            <p className="mt-2 text-xs leading-relaxed text-blue-900">
+              Choosing a different number in the full setup replaces the saved primary number. Review registration and direct Meta billing after setup.
+            </p>
+            <button type="button" className={`${actionButton} mt-2`} disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect")}>
+              {signupAction === "connect" ? "Connecting…" : "Open full Meta setup"}
+            </button>
+          </details>
         )}
       </section>
 
@@ -592,7 +625,7 @@ export default function WhatsAppSettingsPage() {
 
             <div className="mt-5 flex flex-wrap gap-2">
               <button
-                disabled={busy}
+                disabled={busy || signupAction !== null}
                 className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busy ? "Saving..." : "Save settings"}

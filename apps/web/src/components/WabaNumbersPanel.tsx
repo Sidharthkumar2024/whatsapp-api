@@ -1,8 +1,9 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { Activity, LayoutGrid, List, Plus, RefreshCw, Search } from "lucide-react";
+import { Activity, Inbox, LayoutGrid, List, Plus, RefreshCw, Search } from "lucide-react";
 import { api, ApiClientError } from "../lib/api";
+import { platformAppHref } from "../lib/platformOrigins";
 
 interface WabaNumber {
   id: string;
@@ -379,6 +380,9 @@ export function WabaNumbersPanel() {
                     </dl>
                   </div>
                   <div className="flex flex-wrap items-start gap-2">
+                    <a href={platformAppHref(`/inbox?number=${encodeURIComponent(number.id)}`)} className={buttonClass}>
+                      <Inbox aria-hidden="true" className="h-3.5 w-3.5" /> Open inbox
+                    </a>
                     <button type="button" onClick={() => void checkHealth(number)} disabled={busy || check?.state === "checking"} className={buttonClass}>
                       <Activity aria-hidden="true" className="h-3.5 w-3.5" /> {check?.state === "checking" ? "Checking…" : "Health check"}
                     </button>
