@@ -78,13 +78,43 @@ function parseNumbers(blob: string, allowDuplicates: boolean): string[] {
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
-function renderBody(text: string): string {
+function templateVariables(template: TemplateLite | null): number[] {
+  return [...new Set(Array.from((template?.bodyText ?? "").matchAll(/\{\{\s*(\d+)\s*\}\}/g), (match) => Number(match[1])))].sort((a, b) => a - b);
+}
+
+function renderBody(text: string, values: string[]): string {
   return escapeHtml(text)
     .replace(
-      /\{\{(\d+)\}\}/g,
-      '<span class="rounded bg-amber-100 px-1 text-amber-800">{{$1}}</span>',
+      /\{\{\s*(\d+)\s*\}\}/g,
+      (_, variable: string) => values[Number(variable) - 1]?.trim()
+        ? escapeHtml(values[Number(variable) - 1])
+        : `<span class="rounded bg-amber-100 px-1 text-amber-800">{{${variable}}}</span>`,
     )
     .replace(/\n/g, "<br/>");
+}
+
+function TemplateVariableFields({ variables, values, onChange }: { variables: number[]; values: string[]; onChange: (values: string[]) => void }) {
+  if (variables.length === 0) return null;
+  return (
+    <div className="mt-3 space-y-2">
+      <p className="text-xs text-slate-600">Set the actual message values. These apply to every recipient in this variant.</p>
+      {variables.map((number) => (
+        <label key={number} className="block text-xs font-medium text-slate-700">
+          {`Message value {{${number}}}`}
+          <input
+            value={values[number - 1] ?? ""}
+            maxLength={1024}
+            onChange={(event) => {
+              const next = [...values];
+              next[number - 1] = event.target.value;
+              onChange(next);
+            }}
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          />
+        </label>
+      ))}
+    </div>
+  );
 }
 
 export default function CreateBroadcastPage() {
@@ -102,8 +132,10 @@ export default function CreateBroadcastPage() {
   const [labels, setLabels] = useState("");
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
   const [templateId, setTemplateId] = useState("");
+  const [valuesA, setValuesA] = useState<string[]>([]);
   const [abEnabled, setAbEnabled] = useState(false);
   const [templateBId, setTemplateBId] = useState("");
+  const [valuesB, setValuesB] = useState<string[]>([]);
   const [allocationA, setAllocationA] = useState(50);
   const [previewVariant, setPreviewVariant] = useState<"A" | "B">("A");
   const [picking, setPicking] = useState(false);
@@ -138,6 +170,10 @@ export default function CreateBroadcastPage() {
   );
   const previewTemplate =
     previewVariant === "B" && abEnabled ? selectedTemplateB : selectedTemplate;
+  const variablesA = templateVariables(selectedTemplate);
+  const variablesB = templateVariables(selectedTemplateB);
+  const valuesAComplete = variablesA.every((number, index) => number === index + 1 && valuesA[number - 1]?.trim());
+  const valuesBComplete = variablesB.every((number, index) => number === index + 1 && valuesB[number - 1]?.trim());
 
   function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -153,10 +189,10 @@ export default function CreateBroadcastPage() {
   const stepValid = [
     name.trim().length > 0,
     numbers.length > 0,
-    Boolean(templateId),
+    Boolean(selectedTemplate) && valuesAComplete,
     !abEnabled ||
       (numbers.length >= 2 &&
-        Boolean(templateBId) &&
+        Boolean(selectedTemplateB) && valuesBComplete &&
         templateBId !== templateId),
     sendMode === "now" || Boolean(scheduleAt),
   ];
@@ -167,11 +203,11 @@ export default function CreateBroadcastPage() {
     if (!name.trim()) return setErr("Broadcast name is required.");
     if (numbers.length === 0)
       return setErr("Upload at least one valid recipient number.");
-    if (!templateId) return setErr("Choose a message template.");
+    if (!selectedTemplate || !valuesAComplete) return setErr("Choose an approved template and fill in each message value.");
     if (abEnabled && numbers.length < 2)
       return setErr("An A/B test needs at least two valid recipients.");
-    if (abEnabled && (!templateBId || templateBId === templateId))
-      return setErr("Choose a different approved template for Variant B.");
+    if (abEnabled && (!selectedTemplateB || templateBId === templateId || !valuesBComplete))
+      return setErr("Choose a different approved template and fill in each message value for Variant B.");
     if (sendMode === "schedule" && !scheduleAt)
       return setErr("Pick a schedule date/time.");
 
@@ -193,6 +229,8 @@ export default function CreateBroadcastPage() {
           name: name.trim(),
           templateAId: templateId,
           templateBId,
+          bodyParamsA: variablesA.map((number) => valuesA[number - 1].trim()),
+          bodyParamsB: variablesB.map((number) => valuesB[number - 1].trim()),
           allocationA,
           audience,
           ...(sendMode === "schedule"
@@ -210,7 +248,7 @@ export default function CreateBroadcastPage() {
           name: name.trim(),
           type: "BROADCAST",
           templateId,
-          audience,
+          audience: { ...audience, bodyParams: variablesA.map((number) => valuesA[number - 1].trim()) },
           ...(sendMode === "schedule"
             ? { scheduledFor: new Date(scheduleAt).toISOString() }
             : {}),
@@ -363,6 +401,7 @@ export default function CreateBroadcastPage() {
                     value={templateId}
                     onChange={(e) => {
                       setTemplateId(e.target.value);
+                      setValuesA([]);
                       setTemplateBId((current) =>
                         current === e.target.value ? "" : current,
                       );
@@ -377,6 +416,7 @@ export default function CreateBroadcastPage() {
                       </option>
                     ))}
                   </select>
+                  <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} />
                   {templates.length === 0 && (
                     <p className="mt-2 text-[11px] text-amber-700">
                       No approved templates yet.{" "}
@@ -452,9 +492,10 @@ export default function CreateBroadcastPage() {
                         Variant B template
                         <select
                           value={templateBId}
-                          onChange={(event) =>
-                            setTemplateBId(event.target.value)
-                          }
+                          onChange={(event) => {
+                            setTemplateBId(event.target.value);
+                            setValuesB([]);
+                          }}
                           className="nx-input mt-1"
                         >
                           <option value="">
@@ -469,6 +510,7 @@ export default function CreateBroadcastPage() {
                             ))}
                         </select>
                       </label>
+                      <TemplateVariableFields variables={variablesB} values={valuesB} onChange={setValuesB} />
                       <label className="block text-xs font-semibold text-[#656273]">
                         Audience allocation
                         <input
@@ -643,7 +685,7 @@ export default function CreateBroadcastPage() {
                       )}
                     <div
                       dangerouslySetInnerHTML={{
-                        __html: renderBody(previewTemplate.bodyText),
+                        __html: renderBody(previewTemplate.bodyText, previewVariant === "B" && abEnabled ? valuesB : valuesA),
                       }}
                     />
                     {previewTemplate.footerText && (

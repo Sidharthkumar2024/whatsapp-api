@@ -3,6 +3,8 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken, decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { parseVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 import { verifyMetaWhatsAppPhone } from "./whatsapp/metaPhoneAccess";
+import { rethrowWhatsAppConnectionError } from "./whatsappConfig.service";
+import { assertWhatsAppNumberCapacity } from "./whatsappNumberEntitlement.service";
 
 // =====================================================================
 // Multi-number inbox (T-035). A tenant can run several WABA phone numbers
@@ -197,19 +199,36 @@ export async function addNumber(
   const wabaId = input.wabaId?.trim() || (suppliedToken ? null : tenant?.wabaId ?? null);
   const verifiedPhone = await verifyMetaWhatsAppPhone({ phoneNumberId, wabaId, accessToken });
 
-  const created = await prisma.wabaNumber.create({
-    data: {
-      tenantId,
-      phoneNumberId,
-      displayPhoneNumber: input.displayPhoneNumber?.trim() || verifiedPhone.display_phone_number || null,
-      label: input.label?.trim() || null,
-      wabaId,
-      accessToken: suppliedToken ? encryptToken(suppliedToken) : null,
-      isPrimary: false,
-      status: "ACTIVE",
-    },
-  });
-  return toView(created);
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      const current = await tx.tenant.findUnique({
+        where: { id: tenantId }, select: { wabaPhoneNumber: true, wabaId: true, wabaAccessToken: true },
+      });
+      if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
+      if (current.wabaPhoneNumber === phoneNumberId || (!suppliedToken &&
+          (current.wabaId !== tenant?.wabaId || current.wabaAccessToken !== tenant?.wabaAccessToken))) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "The primary WhatsApp connection changed while saving. Reload and try again.");
+      }
+      const legacyOwner = await tx.tenant.findFirst({
+        where: { id: { not: tenantId }, wabaPhoneNumber: phoneNumberId }, select: { id: true },
+      });
+      if (legacyOwner) throw new ApiError(ErrorCodes.CONFLICT, 409, "This WhatsApp phone is already connected to another workspace.");
+      await assertWhatsAppNumberCapacity(tx, tenantId, phoneNumberId);
+      return tx.wabaNumber.create({ data: {
+        tenantId,
+        phoneNumberId,
+        displayPhoneNumber: input.displayPhoneNumber?.trim() || verifiedPhone.display_phone_number || null,
+        label: input.label?.trim() || null,
+        wabaId,
+        accessToken: suppliedToken ? encryptToken(suppliedToken) : null,
+        isPrimary: false,
+        status: "ACTIVE",
+      } });
+    }, { isolationLevel: "Serializable" });
+    return toView(created);
+  } catch (error) {
+    rethrowWhatsAppConnectionError(error);
+  }
 }
 
 export interface UpdateNumberInput {
@@ -227,32 +246,34 @@ export async function updateNumber(
   id: string,
   input: UpdateNumberInput,
 ): Promise<WabaNumberView> {
-  const row = await prisma.wabaNumber.findFirst({ where: { id, tenantId } });
-  if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Number not found.");
-
   const data: Record<string, unknown> = {};
   if (input.label !== undefined) data.label = input.label?.trim() || null;
   if (input.displayPhoneNumber !== undefined) {
     data.displayPhoneNumber = input.displayPhoneNumber?.trim() || null;
   }
-  if (input.status !== undefined) {
-    if (row.isPrimary && input.status === "DISABLED") {
-      throw new ApiError(
-        ErrorCodes.BAD_REQUEST,
-        400,
-        "The primary number cannot be disabled.",
-      );
-    }
-    data.status = input.status;
-  }
+  if (input.status !== undefined) data.status = input.status;
   if (input.clearAccessToken) {
     data.accessToken = null;
   } else if (input.accessToken?.trim()) {
     data.accessToken = encryptToken(input.accessToken.trim());
   }
 
-  const updated = await prisma.wabaNumber.update({ where: { id: row.id }, data });
-  return toView(updated);
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.wabaNumber.findFirst({ where: { id, tenantId } });
+      if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Number not found.");
+      if (row.isPrimary && input.status === "DISABLED") {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The primary number cannot be disabled.");
+      }
+      if (input.status === "ACTIVE" && row.status !== "ACTIVE") {
+        await assertWhatsAppNumberCapacity(tx, tenantId, row.phoneNumberId);
+      }
+      return tx.wabaNumber.update({ where: { id: row.id }, data });
+    }, { isolationLevel: "Serializable" });
+    return toView(updated);
+  } catch (error) {
+    rethrowWhatsAppConnectionError(error);
+  }
 }
 
 /** Remove an extra number. The primary can't be removed here (it's the

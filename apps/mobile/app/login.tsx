@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import {
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -14,8 +15,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ErrorBanner, PrimaryButton } from "../src/components/ui";
+import { API_BASE } from "../src/lib/api";
+import { resolveAuthWebLinks } from "../src/lib/authWebLinks";
 import { radius, shadow, space, usePalette } from "../src/theme";
 import { useAuth } from "../src/store/auth";
+
+const authWebLinks = resolveAuthWebLinks(API_BASE, __DEV__);
 
 export default function LoginScreen() {
   const colors = usePalette();
@@ -28,6 +33,16 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+
+  async function openAccountPage(action: keyof typeof authWebLinks) {
+    setLinkError(null);
+    try {
+      await Linking.openURL(authWebLinks[action]);
+    } catch {
+      setLinkError("Couldn't open the browser. Try the link again.");
+    }
+  }
 
   async function handleSubmit() {
     if (!email.trim() || !password) return;
@@ -82,6 +97,7 @@ export default function LoginScreen() {
             </View>
 
             {error ? <ErrorBanner message={error} /> : null}
+            {linkError ? <ErrorBanner message={linkError} /> : null}
 
             <View style={styles.field}>
               <Text style={[styles.label, { color: colors.text }]}>Work email</Text>
@@ -130,6 +146,9 @@ export default function LoginScreen() {
                   />
                 </Pressable>
               </View>
+              <Pressable accessibilityRole="link" hitSlop={8} style={styles.forgotPassword} onPress={() => void openAccountPage("resetPassword")}>
+                <Text style={[styles.accountLink, { color: colors.primary }]}>Forgot password?</Text>
+              </Pressable>
             </View>
 
             {twoFactorRequired ? (
@@ -172,9 +191,12 @@ export default function LoginScreen() {
             </View>
           </View>
 
-          <Text style={[styles.footer, { color: colors.textMuted }]}>
-            Need an account? Ask your workspace admin for a secure invitation.
-          </Text>
+          <View style={styles.footer}>
+            <Text style={[styles.helper, { color: colors.textMuted }]}>Need an account?</Text>
+            <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void openAccountPage("signup")}>
+              <Text style={[styles.accountLink, { color: colors.primary }]}>Create account</Text>
+            </Pressable>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -210,5 +232,7 @@ const styles = StyleSheet.create({
   helper: { fontSize: 11, lineHeight: 16 },
   securityNote: { flexDirection: "row", alignItems: "flex-start", gap: 9, borderRadius: radius.md, padding: 11 },
   securityText: { flex: 1, fontSize: 11, lineHeight: 16 },
-  footer: { alignSelf: "center", maxWidth: 520, textAlign: "center", fontSize: 11, lineHeight: 17, marginTop: 18, paddingHorizontal: 12 },
+  accountLink: { fontSize: 13, fontWeight: "700" },
+  forgotPassword: { alignSelf: "flex-end", paddingVertical: 4 },
+  footer: { alignSelf: "center", alignItems: "center", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 7, marginTop: 18 },
 });

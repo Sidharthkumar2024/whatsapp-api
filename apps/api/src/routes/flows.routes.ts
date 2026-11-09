@@ -14,6 +14,7 @@ import { listNodeTypes, nodeRegistry } from "../services/flow/nodes";
 import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
 import { summarizeFlowRuns } from "../services/flowAnalytics.service";
+import { incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("flows"));
@@ -59,6 +60,10 @@ const createFlowSchema = z.object({
       "opt_in",
       "order_created",
       "order_status_changed",
+      "payment_confirmed",
+      "shopify_order_created",
+      "shopify_order_paid",
+      "incoming_webhook",
       "appointment_booked",
     ])
     .default("keyword"),
@@ -71,6 +76,13 @@ const createFlowSchema = z.object({
 });
 
 const updateFlowSchema = createFlowSchema.partial();
+
+function validateIncomingTrigger(trigger: string, keywords: string[]) {
+  if (trigger === "incoming_webhook" &&
+      (keywords.length !== 1 || !incomingTriggerNamePattern.test(keywords[0]))) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Use one webhook name with up to 40 letters, numbers, dashes or underscores.");
+  }
+}
 
 const generateFlowSchema = z.object({
   prompt: z.string().trim().min(10).max(2000),
@@ -255,6 +267,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createFlowSchema.parse(req.body);
+      validateIncomingTrigger(body.trigger, body.triggerKeywords);
       validateFlowDefinition(body.definition);
       const created = await prisma.chatbotFlow.create({
         data: {
@@ -302,6 +315,7 @@ router.patch(
       if (!existing) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
       }
+      validateIncomingTrigger(body.trigger ?? existing.trigger, body.triggerKeywords ?? existing.triggerKeywords);
       if (body.definition) {
         validateFlowDefinition(body.definition);
       }

@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthTokens } from "@nexaflow/shared";
 import { api } from "../../../../src/lib/api";
+import { navigatePlatform } from "../../../../src/lib/platformOrigins";
 import { clearGoogleTwoFactor, completeGoogleSession, readGoogleTwoFactor } from "../../../../src/lib/googleLogin";
 
 export default function SsoTwoFactorPage() {
@@ -30,7 +31,7 @@ export default function SsoTwoFactorPage() {
         pendingToken: challenge.pendingToken, code: code.trim(),
       }, { auth: false });
       clearGoogleTwoFactor();
-      router.replace(await completeGoogleSession(tokens, challenge.billingIntent));
+      navigatePlatform(await completeGoogleSession(tokens, challenge.billingIntent, challenge.inboxRequested), router.replace);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Invalid verification code.");
     } finally {

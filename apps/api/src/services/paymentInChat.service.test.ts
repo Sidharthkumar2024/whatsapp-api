@@ -7,12 +7,17 @@ const mocks = vi.hoisted(() => ({
   vaultFindFirst: vi.fn(),
   conversationFindFirst: vi.fn(),
   orderUpdate: vi.fn(),
+  orderUpdateMany: vi.fn(),
+  transaction: vi.fn(),
+  findFlows: vi.fn(),
+  createRuns: vi.fn(),
+  findAudit: vi.fn(),
+  createAudit: vi.fn(),
   decryptToken: vi.fn(),
   createLink: vi.fn(),
   getLink: vi.fn(),
   sendReply: vi.fn(),
   createOrder: vi.fn(),
-  setOrderStatus: vi.fn(),
   getOrder: vi.fn(),
 }));
 
@@ -21,6 +26,8 @@ vi.mock("@nexaflow/db", () => ({
     secretVaultEntry: { findFirst: mocks.vaultFindFirst },
     conversation: { findFirst: mocks.conversationFindFirst },
     order: { update: mocks.orderUpdate },
+    auditLog: { findFirst: mocks.findAudit },
+    $transaction: mocks.transaction,
   },
 }));
 vi.mock("../lib/tokenCrypto", () => ({ decryptToken: mocks.decryptToken }));
@@ -33,9 +40,9 @@ vi.mock("./conversationSend.service", () => ({
 }));
 vi.mock("./order.service", () => ({
   createOrder: mocks.createOrder,
-  setOrderStatus: mocks.setOrderStatus,
   getOrder: mocks.getOrder,
 }));
+vi.mock("./flow/flowTrigger.service", () => ({ MAX_RUNS_PER_EVENT: 5 }));
 
 import {
   getTenantRazorpayCreds,
@@ -63,12 +70,25 @@ beforeEach(() => {
   });
   mocks.orderUpdate.mockResolvedValue({});
   mocks.sendReply.mockResolvedValue({ message: { id: "msg-1" } });
+  mocks.orderUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.findAudit.mockResolvedValue(null);
+  mocks.findFlows.mockResolvedValue([]);
+  mocks.createRuns.mockResolvedValue({ count: 1 });
+  mocks.transaction.mockImplementation((run) => run({
+    order: { updateMany: mocks.orderUpdateMany },
+    chatbotFlow: { findMany: mocks.findFlows },
+    flowRun: { createMany: mocks.createRuns },
+    auditLog: { create: mocks.createAudit },
+  }));
 });
 
 describe("getTenantRazorpayCreds", () => {
   it("resolves keyId from metadata and decrypts the secret", async () => {
     const creds = await getTenantRazorpayCreds("t1");
     expect(creds).toEqual({ keyId: "rzp_test_123", keySecret: "secret_xyz" });
+    expect(mocks.vaultFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: "t1", scope: "CUSTOMER", provider: "RAZORPAY", status: "ACTIVE" },
+    }));
   });
 
   it("400s with setup guidance when no vault entry exists", async () => {
@@ -115,12 +135,13 @@ describe("requestPaymentInConversation", () => {
         keyId: "rzp_test_123",
         amount: 49900,
         referenceId: "order-1",
+        conversationId: "conv-1",
         customerContact: "+919999988888",
       }),
     );
     // Link id lands on the order for later reconciliation.
     expect(mocks.orderUpdate).toHaveBeenCalledWith({
-      where: { id: "order-1" },
+      where: { id: "order-1", tenantId: "t1" },
       data: { paymentRef: "plink_1" },
     });
     // The reply body carries the pay URL and goes through the full pipeline.
@@ -152,45 +173,103 @@ describe("requestPaymentInConversation", () => {
 
 describe("refreshPaymentStatus", () => {
   const args = { tenantId: "t1", conversationId: "conv-1", orderId: "order-1" };
+  const order = {
+    id: "order-1", contactId: "c-1", status: "PLACED", paymentRef: "plink_1", total: 49900, currency: "INR",
+  };
+  const payment = { status: "captured", amount: 49900, plink_id: "plink_1", payment_id: "pay_1" };
+  const paidLink = {
+    id: "plink_1", status: "paid", reference_id: "order-1", amount: 49900, amount_paid: 49900,
+    currency: "INR", payments: [payment], notes: { nexaflow_conversation_id: "conv-1" },
+  };
 
-  it("flips the order to PAID when Razorpay reports paid", async () => {
-    mocks.getOrder.mockResolvedValue({
-      id: "order-1",
-      contactId: "c-1",
-      status: "PLACED",
-      paymentRef: "plink_1",
-    });
-    mocks.getLink.mockResolvedValue({ id: "plink_1", status: "paid" });
-    mocks.setOrderStatus.mockResolvedValue({ id: "order-1", status: "PAID" });
-
-    const result = await refreshPaymentStatus(args);
-
-    expect(mocks.setOrderStatus).toHaveBeenCalledWith(
-      "t1",
-      "order-1",
-      "PAID",
-      "plink_1",
-    );
-    expect(result).toEqual({
-      orderId: "order-1",
-      orderStatus: "PAID",
-      linkStatus: "paid",
-    });
+  beforeEach(() => {
+    mocks.getOrder.mockResolvedValue(order);
+    mocks.getLink.mockResolvedValue(paidLink);
   });
 
-  it("leaves the order untouched while the link is pending", async () => {
-    mocks.getOrder.mockResolvedValue({
-      id: "order-1",
-      contactId: "c-1",
-      status: "PLACED",
-      paymentRef: "plink_1",
+  function useLiveKeys() {
+    mocks.vaultFindFirst.mockResolvedValue({
+      ciphertext: "v1:blob", metadata: JSON.stringify({ keyId: "rzp_live_fixture" }),
     });
-    mocks.getLink.mockResolvedValue({ id: "plink_1", status: "created" });
+  }
 
-    const result = await refreshPaymentStatus(args);
+  it("reconciles a fully captured live payment and durably queues its tenant's published flows in the same transaction", async () => {
+    useLiveKeys();
+    mocks.findFlows.mockResolvedValueOnce([{ id: "status-flow" }]).mockResolvedValueOnce([{ id: "payment-flow" }]);
+    const result = await refreshPaymentStatus({ ...args, actorUserId: "user-1" });
 
-    expect(mocks.setOrderStatus).not.toHaveBeenCalled();
-    expect(result.orderStatus).toBe("PLACED");
+    expect(mocks.orderUpdateMany).toHaveBeenCalledWith({
+      where: { id: "order-1", tenantId: "t1", contactId: "c-1", status: "PLACED", paymentRef: "plink_1", total: 49900, currency: "INR" },
+      data: { status: "PAID" },
+    });
+    expect(mocks.findFlows).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: "t1", isActive: true, isPublished: true, trigger: "payment_confirmed" },
+    }));
+    const { data } = mocks.createRuns.mock.calls[0][0];
+    expect(data).toEqual([
+      expect.objectContaining({ flowId: "status-flow", status: "WAITING" }),
+      expect.objectContaining({ flowId: "payment-flow", status: "WAITING", tenantId: "t1", contactId: "c-1", conversationId: "conv-1", resumeAt: expect.any(Date) }),
+    ]);
+    expect(JSON.parse(data[1].context).payment).toEqual({
+      provider: "razorpay", orderId: "order-1", linkId: "plink_1", amountMinor: 49900, currency: "INR",
+    });
+    expect(mocks.createAudit).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "t1", userId: "user-1", resourceId: "order-1" }) });
+    expect(result).toEqual({ orderId: "order-1", orderStatus: "PAID", linkStatus: "paid" });
+  });
+
+  it("does not queue a second flow when a concurrent refresh already won", async () => {
+    useLiveKeys();
+    mocks.orderUpdateMany.mockResolvedValue({ count: 0 });
+    mocks.getOrder.mockResolvedValueOnce(order).mockResolvedValueOnce({ ...order, status: "PAID" });
+    await expect(refreshPaymentStatus(args)).resolves.toMatchObject({ orderStatus: "PAID" });
+    expect(mocks.findFlows).not.toHaveBeenCalled();
+    expect(mocks.createRuns).not.toHaveBeenCalled();
+  });
+
+  it("recognizes an earlier link via the tenant's creation audit and rejects other conversations for that contact", async () => {
+    useLiveKeys();
+    mocks.getLink.mockResolvedValue({ ...paidLink, notes: null });
+    mocks.findAudit.mockResolvedValue({ newValues: JSON.stringify({ paymentLinkId: "plink_1", conversationId: "conv-2" }) });
+    await expect(refreshPaymentStatus(args)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mocks.findAudit).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: "t1", action: "CREATE", resource: "payment_link", resourceId: "order-1" },
+    }));
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("reconciles a test-key capture without dispatching a customer payment flow", async () => {
+    await expect(refreshPaymentStatus(args)).resolves.toMatchObject({ orderStatus: "PAID" });
+    expect(mocks.findFlows).toHaveBeenCalledTimes(1);
+    expect(mocks.createRuns).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { status: "created" },
+    { status: "partially_paid", amount_paid: 100 },
+    { payments: null },
+    { payments: [{ ...payment, status: "authorized" }] },
+    { payments: [{ ...payment, amount: 100 }] },
+    { payments: [{ ...payment, plink_id: "plink_other" }] },
+    { payments: [{ ...payment, amount: 24950 }, { ...payment, amount: 24950 }] },
+  ])("leaves the order unchanged for incomplete provider evidence %j", async (override) => {
+    mocks.getLink.mockResolvedValue({ ...paidLink, ...override });
+    await expect(refreshPaymentStatus(args)).resolves.toMatchObject({ orderStatus: "PLACED" });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([{ id: "plink_other" }, { reference_id: "other-order" }, { currency: "USD" }, { amount: 500 }])(
+    "rejects provider details for another order %j", async (override) => {
+      mocks.getLink.mockResolvedValue({ ...paidLink, ...override });
+      await expect(refreshPaymentStatus(args)).rejects.toMatchObject({ statusCode: 409 });
+      expect(mocks.transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not replay a payment on an order already marked paid manually", async () => {
+    useLiveKeys();
+    mocks.getOrder.mockResolvedValue({ ...order, status: "PAID" });
+    await expect(refreshPaymentStatus(args)).resolves.toMatchObject({ orderStatus: "PAID" });
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
   it("400s when the order has no payment link", async () => {
@@ -214,6 +293,6 @@ describe("refreshPaymentStatus", () => {
       select: { contactId: true },
     });
     expect(mocks.getLink).not.toHaveBeenCalled();
-    expect(mocks.setOrderStatus).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 });

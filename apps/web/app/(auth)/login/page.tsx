@@ -10,6 +10,7 @@ export default async function LoginPage({
   return (
     <LoginForm
       billingIntent={readBillingIntentFromSearchParams(resolvedSearchParams)}
+      inboxRequested={resolvedSearchParams.continue === "inbox"}
     />
   );
 }

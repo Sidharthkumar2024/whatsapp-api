@@ -11,8 +11,11 @@ const mocks = vi.hoisted(() => ({
   tenantUpdate: vi.fn(),
   tenantUpdateMany: vi.fn(),
   numberFindUnique: vi.fn(),
+  numberFindMany: vi.fn(),
   numberUpdateMany: vi.fn(),
   numberCreate: vi.fn(),
+  numberUpdate: vi.fn(),
+  subscriptionFindFirst: vi.fn(),
   platformFindUnique: vi.fn(),
   transaction: vi.fn(),
 }));
@@ -48,9 +51,12 @@ describe("metaSignup.service", () => {
     fetchMock.mockReset();
     vi.resetAllMocks();
     mocks.platformFindUnique.mockResolvedValue(null);
+    mocks.subscriptionFindFirst.mockResolvedValue(null);
+    mocks.numberFindMany.mockResolvedValue([]);
     mocks.transaction.mockImplementation((callback) => callback({
-      tenant: { findFirst: mocks.tenantFindFirst, update: mocks.tenantUpdate },
-      wabaNumber: { findUnique: mocks.numberFindUnique, updateMany: mocks.numberUpdateMany, create: mocks.numberCreate },
+      subscription: { findFirst: mocks.subscriptionFindFirst },
+      tenant: { findFirst: mocks.tenantFindFirst, findUnique: mocks.tenantFindUnique, update: mocks.tenantUpdate },
+      wabaNumber: { findUnique: mocks.numberFindUnique, findMany: mocks.numberFindMany, updateMany: mocks.numberUpdateMany, create: mocks.numberCreate, update: mocks.numberUpdate },
     }));
   });
 
@@ -73,6 +79,31 @@ describe("metaSignup.service", () => {
   }
 
   const signupInput = { code: "code_xyz", wabaId: "waba_2", phoneNumberId: "phone_3" };
+
+  it("blocks a first primary at capacity before changing the connection or subscribing", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fixture-token" }));
+    queueVerifiedAssets();
+    mocks.tenantFindUnique.mockResolvedValue({ id: "t_1", wabaPhoneNumber: null });
+    mocks.subscriptionFindFirst.mockResolvedValue({ plan: { connectedNumberLimit: 1 } });
+    mocks.numberFindMany.mockResolvedValue([{ phoneNumberId: "existing-secondary" }]);
+    const { completeEmbeddedSignup } = await import("./metaSignup.service");
+    await expect(completeEmbeddedSignup({ tenantId: "t_1", input: signupInput })).rejects.toMatchObject({ statusCode: 403 });
+    expect(mocks.numberCreate).not.toHaveBeenCalled();
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("allows a primary replacement even when the current workspace is over its new limit", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fixture-token" }));
+    queueVerifiedAssets();
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true }));
+    mocks.tenantFindUnique.mockResolvedValue({ id: "t_1", wabaPhoneNumber: "old-primary" });
+    mocks.subscriptionFindFirst.mockResolvedValue({ plan: { connectedNumberLimit: 1 } });
+    mocks.numberFindMany.mockResolvedValue([{ phoneNumberId: "existing-secondary" }]);
+    const { completeEmbeddedSignup } = await import("./metaSignup.service");
+    await expect(completeEmbeddedSignup({ tenantId: "t_1", input: signupInput })).resolves.toMatchObject({ phoneNumberId: "phone_3" });
+    expect(mocks.numberCreate).toHaveBeenCalledTimes(1);
+  });
 
   it("verifies the owner and number, claims the phone, and persists the encrypted token before subscribing", async () => {
     fetchMock

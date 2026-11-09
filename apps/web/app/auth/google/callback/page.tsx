@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthTokens } from "@nexaflow/shared";
 import { api } from "../../../../src/lib/api";
+import { isPlatformSessionOrigin, navigatePlatform } from "../../../../src/lib/platformOrigins";
 import {
   completeGoogleSession,
   consumeGoogleBrowserFlow,
@@ -21,27 +22,29 @@ export default function GoogleCallbackPage() {
     if (started.current) return;
     started.current = true;
     const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const hosted = isPlatformSessionOrigin();
     const ticket = params.get("ticket");
-    const isLink = params.get("link") === "1";
+    const isLink = params.get("link") === "1" || new URLSearchParams(window.location.search).get("link") === "1";
     setLinking(isLink);
     window.history.replaceState(null, "", window.location.pathname);
 
     void (async () => {
-      const flow = ticket && consumeGoogleBrowserFlow(isLink ? "link" : "login");
-      if (!ticket || !flow) throw new Error("Your Google sign-in expired. Please try again.");
-      const input = { ticket, verifier: flow.verifier };
+      const flow = (hosted || ticket) && consumeGoogleBrowserFlow(isLink ? "link" : "login");
+      if (!flow) throw new Error("Your Google sign-in expired. Please try again.");
+      const input = { ...(ticket && { ticket }), verifier: flow.verifier };
+      const credentials = hosted ? "include" : "same-origin";
       if (isLink) {
-        await api.post("/api/v1/auth/google/link/complete", input);
+        await api.post("/api/v1/auth/google/link/complete", input, { credentials });
         router.replace("/security?google=connected");
         return;
       }
-      const result = await api.post<AuthTokens | GoogleTwoFactor>("/api/v1/auth/google/complete", input, { auth: false });
+      const result = await api.post<AuthTokens | GoogleTwoFactor>("/api/v1/auth/google/complete", input, { auth: false, credentials });
       if ("pendingToken" in result) {
-        saveGoogleTwoFactor(result, flow.billingIntent);
+        saveGoogleTwoFactor(result, flow.billingIntent, flow.inboxRequested);
         router.replace("/login/2fa");
         return;
       }
-      router.replace(await completeGoogleSession(result, flow.billingIntent));
+      navigatePlatform(await completeGoogleSession(result, flow.billingIntent, flow.inboxRequested), router.replace);
     })().catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Google sign-in could not be completed.");
     });

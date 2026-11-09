@@ -9,10 +9,10 @@ import {
   ApiClientError,
 } from "../../../src/lib/api";
 import { beginGoogleBrowserFlow, getGoogleLoginAvailability } from "../../../src/lib/googleLogin";
-import { roleHome } from "../../../src/hooks/useAuth";
+import { signInDestination } from "../../../src/hooks/useAuth";
+import { navigatePlatform } from "../../../src/lib/platformOrigins";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import {
-  billingDestinationForRole,
   billingIntentHref,
   type BillingIntent,
 } from "../../../src/lib/billingIntent";
@@ -61,11 +61,13 @@ const GOOGLE_LOGIN_ERRORS: Record<string, string> = {
   google_no_account: "Sign in with your password, then connect Google in Security settings.",
 };
 
-export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
+export function LoginForm({ billingIntent, inboxRequested = false }: { billingIntent: BillingIntent; inboxRequested?: boolean }) {
   const router = useRouter();
   const { t } = useI18n();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+  const [twoFactorCode, setTwoFactorCode] = useState("");
   const [error, setError] = useState<LoginError | null>(null);
   const [resendDone, setResendDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,7 +90,7 @@ export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
     setGoogleBusy(true);
     setGoogleError(null);
     try {
-      const challenge = await beginGoogleBrowserFlow("login", billingIntent);
+      const challenge = await beginGoogleBrowserFlow("login", billingIntent, inboxRequested);
       const url = new URL(`${googleStart}/start`);
       url.searchParams.set("challenge", challenge);
       window.location.assign(url.toString());
@@ -104,15 +106,10 @@ export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
     setResendDone(null);
     setBusy(true);
     try {
-      const { user } = await login(email.trim(), password);
-      router.push(
-        billingDestinationForRole(
-          user.role,
-          billingIntent,
-          roleHome(user.role, user.partnerRole),
-        ),
-      );
+      const { user } = await login(email.trim(), password, twoFactorCode.trim() || undefined);
+      navigatePlatform(signInDestination(user, billingIntent, inboxRequested), router.push);
     } catch (err) {
+      if (err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED") setTwoFactorRequired(true);
       setError(explainLoginError(err));
     } finally {
       setBusy(false);
@@ -167,10 +164,19 @@ export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
             type="email"
             required
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => { setEmail(e.target.value); setTwoFactorRequired(false); setTwoFactorCode(""); }}
             className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
           />
         </div>
+
+        {twoFactorRequired && (
+          <div>
+            <label htmlFor="two-factor-code" className="block text-sm font-medium text-slate-700">Verification or recovery code</label>
+            <input id="two-factor-code" autoComplete="one-time-code" value={twoFactorCode}
+              onChange={(e) => setTwoFactorCode(e.target.value)} required maxLength={32}
+              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+        )}
         <div>
           <label
             className="block text-sm font-medium text-slate-700"

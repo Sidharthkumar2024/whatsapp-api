@@ -1,6 +1,8 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { NEXTEDLY_ORIGINS } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
@@ -12,14 +14,20 @@ import { WhatsAppInbox } from "../../src/components/WhatsAppInbox";
 // previous feature-rich card-grid inbox remains in git history.
 export default function InboxPage() {
   const pathname = usePathname() ?? "";
+  const router = useRouter();
   const agentPortal = pathname.startsWith("/agent");
   const { user, features, loading, signOut } = useAuth({
     required: true,
     roles: agentPortal ? ["AGENT"] : ["AGENT", "TEAM_LEAD", "BUSINESS_ADMIN"],
   });
   const Shell = agentPortal ? AgentShell : DashboardShell;
+  const needsAgentInbox = !agentPortal && user?.role === "AGENT" &&
+    typeof window !== "undefined" && window.location.origin === NEXTEDLY_ORIGINS.inbox;
+  useEffect(() => {
+    if (needsAgentInbox) router.replace(`/agent/inbox${window.location.search}`);
+  }, [needsAgentInbox, router]);
 
-  if (loading || !user) {
+  if (loading || !user || needsAgentInbox) {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
   }
 

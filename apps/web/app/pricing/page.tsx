@@ -35,21 +35,20 @@ export default function PricingPage() {
       <section className="border-b border-slate-200 bg-white px-4 py-16 text-center sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <span className="nx-mono text-[10px] font-semibold text-[#1769e0]">
-            0% platform markup on Meta messaging rates
+            Direct Meta billing on eligible numbers
           </span>
           <h1 className="nx-display mt-4 text-4xl text-slate-950 md:text-6xl">
-            Simple WhatsApp plans. No hidden platform fee.
+            Start free. Upgrade when your team needs more.
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-            Start free, add team inbox and campaigns when you are ready, then
-            move to advanced automation, APIs, or managed operations.
+            Create a workspace without adding a card. Use Billing after signup to request a plan with more team capacity, automation or API access.
           </p>
         </div>
       </section>
 
       <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
-          <PricingPlans showSourceNote segment="primary" />
+          <PricingPlans segment="primary" />
         </div>
       </section>
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, TenantStatus, UserRole, UserStatus } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { loginWebOrigin, splitOriginsEnabled, workspaceWebOrigin } from "../lib/webOrigins";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { authService } from "../services/auth.service";
 import { CONFIRMED_GOOGLE_PROVIDER } from "../services/connectedAccounts.service";
@@ -33,9 +34,9 @@ const router = Router();
 const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const linkInput = z.object({ password: z.string().min(1).max(1024), challenge: opaque });
 
-const webBase = (): string =>
-  (process.env.WEB_URL || process.env.WEB_BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
 const authApi = () => getLoginRedirectUri().replace(/\/callback$/, "");
+const hostedHandoffCookie = "__Host-nextedly-google-handoff";
+const hostedHandoffOptions = { secure: true, httpOnly: true, sameSite: "strict" as const, path: "/" };
 
 const accountSelect = {
   id: true,
@@ -83,7 +84,17 @@ function cookieSecret(req: Request, name: string): string {
 
 function loginError(res: Response, code: string, flow?: Purpose): void {
   const target = flow?.link ? "/security?google=" : "/login?error=";
-  res.redirect(`${webBase()}${target}${code}`);
+  res.redirect(`${flow?.link ? workspaceWebOrigin() : loginWebOrigin()}${target}${code}`);
+}
+
+function redirectHandoff(res: Response, ticket: string, link: boolean): void {
+  const callback = `${link ? workspaceWebOrigin() : loginWebOrigin()}/auth/google/callback`;
+  if (splitOriginsEnabled()) {
+    res.cookie(hostedHandoffCookie, ticket, { ...hostedHandoffOptions, maxAge: 60_000 });
+    res.redirect(`${callback}${link ? "?link=1" : ""}`);
+    return;
+  }
+  res.redirect(`${callback}#${new URLSearchParams({ ticket, ...(link && { link: "1" }) })}`);
 }
 
 router.use((_req, res, next) => {
@@ -96,7 +107,10 @@ router.get("/enabled", async (_req: Request, res: Response, next: NextFunction) 
   try {
     res.json({
       success: true,
-      data: { enabled: await isGoogleLoginEnabled(), startUrl: authApi(), webOrigin: new URL(webBase()).origin },
+      data: {
+        enabled: await isGoogleLoginEnabled(), startUrl: authApi(),
+        webOrigin: new URL(loginWebOrigin()).origin, linkOrigin: new URL(workspaceWebOrigin()).origin,
+      },
     });
   } catch (err) {
     next(err);
@@ -133,6 +147,9 @@ router.get("/start", async (req: Request, res: Response, next: NextFunction) => 
 // The bearer-authenticated step binds the link to this exact user and tenant.
 router.post("/link", requireAuth, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
+    if (splitOriginsEnabled() && req.get("Origin") !== workspaceWebOrigin()) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Open Security from your workspace.");
+    }
     if (req.impersonating) {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Connect Google from your own account.");
     }
@@ -173,7 +190,7 @@ router.post("/link/start", async (req: Request, res: Response, next: NextFunctio
     const ticket = opaque.safeParse(req.body?.ticket);
     const flow = ticket.success ? await readGoogleLoginStep<LinkFlow>("link", ticket.data) : null;
     if (!flow) {
-      res.redirect(303, `${webBase()}/security?google=google_state`);
+      res.redirect(303, `${workspaceWebOrigin()}/security?google=google_state`);
       return;
     }
     await startGoogleFlow(res, flow);
@@ -218,7 +235,7 @@ router.get("/callback", async (req: Request, res: Response, next: NextFunction) 
       await saveGoogleLoginStep("link-complete", ticket + flow.handoffChallenge, {
         link: flow.link, identity,
       }, 60);
-      res.redirect(`${webBase()}/auth/google/callback#${new URLSearchParams({ ticket, link: "1" })}`);
+      redirectHandoff(res, ticket, true);
       return;
     }
 
@@ -227,7 +244,7 @@ router.get("/callback", async (req: Request, res: Response, next: NextFunction) 
     await saveGoogleLoginStep<ConfirmedIdentity>("handoff", ticket + flow.handoffChallenge, {
       sub: identity.sub, userId: account.user.id,
     }, 60);
-    res.redirect(`${webBase()}/auth/google/callback#${new URLSearchParams({ ticket })}`);
+    redirectHandoff(res, ticket, false);
   } catch (err) {
     next(err);
   }
@@ -258,12 +275,24 @@ async function finishSignIn(user: Awaited<ReturnType<typeof accountForSignIn>>, 
   return tokens;
 }
 
-const handoffInput = z.object({ ticket: opaque, verifier: opaque });
+const handoffInput = z.object({ ticket: opaque.optional(), verifier: opaque });
 const pendingInput = z.object({ pendingToken: opaque });
+
+function parseHandoff(req: Request, link: boolean) {
+  const { ticket, verifier } = handoffInput.parse(req.body);
+  if (!splitOriginsEnabled()) {
+    if (!ticket) throw invalidSignIn();
+    return { ticket, verifier };
+  }
+  if (req.get("Origin") !== (link ? workspaceWebOrigin() : loginWebOrigin())) throw invalidSignIn();
+  const cookie = opaque.safeParse(cookieSecret(req, hostedHandoffCookie));
+  if (!cookie.success) throw invalidSignIn();
+  return { ticket: cookie.data, verifier };
+}
 
 router.post("/link/complete", requireAuth, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const { ticket, verifier } = handoffInput.parse(req.body);
+    const { ticket, verifier } = parseHandoff(req, true);
     if (req.impersonating) throw invalidSignIn();
     const proof = await readGoogleLoginStep<{ link: LinkAccount; identity: GoogleIdentity }>(
       "link-complete", ticket + googleLoginProof(verifier),
@@ -271,6 +300,7 @@ router.post("/link/complete", requireAuth, async (req: RequestWithAuth, res: Res
     const creds = await getActiveGoogleLoginCreds();
     if (!proof || !creds || proof.link.userId !== req.userId ||
         proof.link.tenantId !== (req.tenantId ?? null)) throw invalidSignIn();
+    if (splitOriginsEnabled()) res.clearCookie(hostedHandoffCookie, hostedHandoffOptions);
     const { link, identity } = proof;
     const user = await prisma.user.findUnique({
       where: { id: link.userId },
@@ -318,9 +348,10 @@ router.post("/link/complete", requireAuth, async (req: RequestWithAuth, res: Res
 
 router.post("/complete", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { ticket, verifier } = handoffInput.parse(req.body);
+    const { ticket, verifier } = parseHandoff(req, false);
     const identity = await readGoogleLoginStep<ConfirmedIdentity>("handoff", ticket + googleLoginProof(verifier));
     const user = await accountForSignIn(identity);
+    if (splitOriginsEnabled()) res.clearCookie(hostedHandoffCookie, hostedHandoffOptions);
     if (user.twoFactorEnabled) {
       await maybeSendLoginOtp(user.id);
       const pendingToken = newGoogleLoginSecret();

@@ -48,7 +48,7 @@ export function HeroProductMockup() {
             <span className="h-3 w-3 rounded-full bg-amber-400" />
             <span className="h-3 w-3 rounded-full bg-emerald-400" />
           </div>
-          <span className="nx-mono text-[9px] font-semibold text-[#8b8b97]">NexaFlow live workspace</span>
+          <span className="nx-mono text-[9px] font-semibold text-[#8b8b97]">NexaFlow workspace preview</span>
         </div>
 
         <div className="grid min-h-[520px] bg-[#f7f7fa] md:grid-cols-[210px_1fr]">

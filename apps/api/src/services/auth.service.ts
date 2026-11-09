@@ -7,6 +7,8 @@ export interface TokenPayload {
   userId: string;
   role: UserRole;
   tenantId?: string;
+  /** Redis-bound browser session for the split Nextedly web origins. */
+  platformSessionId?: string;
   /**
    * Impersonation claims (set only when a SUPER_ADMIN started an
    * impersonation session). The token presents as the *target* (userId
@@ -62,11 +64,13 @@ export class AuthService {
     userId: string,
     role: UserRole,
     tenantId?: string,
+    platformSessionId?: string,
   ): string {
     const payload: TokenPayload = {
       userId,
       role,
       ...(tenantId && { tenantId }),
+      ...(platformSessionId && { platformSessionId }),
     };
     const options: SignOptions = {
       expiresIn: ACCESS_TOKEN_TTL_SECONDS,
@@ -88,6 +92,7 @@ export class AuthService {
     targetRole: UserRole;
     targetTenantId?: string;
     supportAccessGrantId?: string;
+    platformSessionId?: string;
   }): string {
     const payload: TokenPayload = {
       userId: args.targetUserId,
@@ -98,6 +103,7 @@ export class AuthService {
         supportAccessGrantId: args.supportAccessGrantId,
       }),
       ...(args.targetTenantId && { tenantId: args.targetTenantId }),
+      ...(args.platformSessionId && { platformSessionId: args.platformSessionId }),
     };
     const options: SignOptions = {
       expiresIn: ACCESS_TOKEN_TTL_SECONDS,

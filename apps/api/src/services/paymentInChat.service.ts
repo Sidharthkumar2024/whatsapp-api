@@ -18,16 +18,18 @@
 // SECRET; the non-secret `metadata` JSON carries `{ "keyId": "rzp_..." }`.
 // ============================================================================
 
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { decryptToken } from "../lib/tokenCrypto";
 import {
   createRazorpayPaymentLink,
   getRazorpayPaymentLink,
+  type RazorpayPaymentLink,
 } from "../lib/razorpay";
 import { sendConversationReply } from "./conversationSend.service";
 import { conversationAssignmentScope } from "./conversationAccess";
-import { createOrder, setOrderStatus, getOrder } from "./order.service";
+import { createOrder, getOrder, type OrderDetail } from "./order.service";
+import { MAX_RUNS_PER_EVENT } from "./flow/flowTrigger.service";
 
 interface TenantRazorpayCreds {
   keyId: string;
@@ -44,6 +46,7 @@ export async function getTenantRazorpayCreds(
   const entry = await prisma.secretVaultEntry.findFirst({
     where: {
       tenantId,
+      scope: "CUSTOMER",
       provider: "RAZORPAY",
       status: "ACTIVE",
     },
@@ -142,12 +145,13 @@ export async function requestPaymentInConversation(args: {
     currency,
     description,
     referenceId: order.id,
+    conversationId: conversation.id,
     customerName: conversation.contact.name || undefined,
     customerContact: conversation.contact.phoneNumber || undefined,
   });
 
   await prisma.order.update({
-    where: { id: order.id },
+    where: { id: order.id, tenantId: args.tenantId },
     data: { paymentRef: link.id },
   });
 
@@ -174,6 +178,79 @@ export interface PaymentStatusResult {
   orderId: string;
   orderStatus: string;
   linkStatus: string;
+}
+
+function isFullyCaptured(link: RazorpayPaymentLink, total: number): boolean {
+  if (total <= 0 || link.amount_paid !== total || !Array.isArray(link.payments)) return false;
+
+  const ids = new Set<string>();
+  let captured = 0;
+  for (const payment of link.payments) {
+    if (payment?.status !== "captured" || payment.plink_id !== link.id ||
+        typeof payment.payment_id !== "string" || !payment.payment_id.startsWith("pay_") ||
+        !Number.isSafeInteger(payment.amount) || payment.amount <= 0 || ids.has(payment.payment_id)) {
+      return false;
+    }
+    ids.add(payment.payment_id);
+    captured += payment.amount;
+  }
+  return captured === total;
+}
+
+async function getPaymentConversationId(tenantId: string, orderId: string, link: RazorpayPaymentLink): Promise<string | null> {
+  // Earlier links have no conversation note. Their API creation audit binds the
+  // exact link and the originating chat without guessing from a contact's threads.
+  const note = link.notes?.nexaflow_conversation_id;
+  if (typeof note === "string" && note) return note;
+
+  const audit = await prisma.auditLog.findFirst({
+    where: { tenantId, action: "CREATE", resource: "payment_link", resourceId: orderId },
+    select: { newValues: true },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!audit?.newValues) return null;
+  try {
+    const values = JSON.parse(audit.newValues);
+    return values?.paymentLinkId === link.id && typeof values.conversationId === "string"
+      ? values.conversationId : null;
+  } catch {
+    return null;
+  }
+}
+
+async function queueOrderFlows(
+  tx: Prisma.TransactionClient,
+  args: {
+    tenantId: string;
+    contactId: string;
+    conversationId: string | null;
+    order: OrderDetail;
+    orderStatus: "PAID" | "CANCELLED";
+    liveCapture: boolean;
+  },
+) {
+  const { tenantId, contactId, conversationId, order, orderStatus, liveCapture } = args;
+  const scope = { tenantId, isActive: true };
+  const select = { id: true };
+  const limit = { take: MAX_RUNS_PER_EVENT, orderBy: { id: "asc" as const }, select };
+  const statusFlows = await tx.chatbotFlow.findMany({ where: { ...scope, trigger: "order_status_changed" }, ...limit });
+  const paymentFlows = liveCapture ? await tx.chatbotFlow.findMany({
+    where: { ...scope, isPublished: true, trigger: "payment_confirmed" },
+    ...limit,
+  }) : [];
+  if (statusFlows.length === 0 && paymentFlows.length === 0) return;
+
+  const orderContext = { id: order.id, status: orderStatus, previousStatus: order.status, totalMinor: order.total, currency: order.currency };
+  const paymentContext = { provider: "razorpay", orderId: order.id, linkId: order.paymentRef, amountMinor: order.total, currency: order.currency };
+  const dueRun = { tenantId, contactId, status: "WAITING" as const, resumeAt: new Date() };
+  await tx.flowRun.createMany({
+    data: [
+      ...statusFlows.map(({ id }) => ({ ...dueRun, flowId: id, context: JSON.stringify({ order: orderContext }) })),
+      ...paymentFlows.map(({ id }) => ({
+        ...dueRun, flowId: id, conversationId, context: JSON.stringify({ order: orderContext, payment: paymentContext }),
+      })),
+    ],
+  });
 }
 
 /**
@@ -217,19 +294,47 @@ export async function refreshPaymentStatus(args: {
     paymentLinkId: order.paymentRef,
   });
 
-  let orderStatus = String(order.status);
-  if (link.status === "paid" && orderStatus !== "PAID") {
-    const updated = await setOrderStatus(
-      args.tenantId,
-      order.id,
-      "PAID",
-      order.paymentRef,
-    );
-    orderStatus = String(updated.status);
-  } else if (link.status === "cancelled" && orderStatus === "PLACED") {
-    const updated = await setOrderStatus(args.tenantId, order.id, "CANCELLED");
-    orderStatus = String(updated.status);
+  if (link.id !== order.paymentRef || link.reference_id !== order.id || link.currency !== order.currency || link.amount !== order.total) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "Razorpay payment link does not match the order.");
   }
 
+  const conversationId = await getPaymentConversationId(args.tenantId, order.id, link);
+  if (conversationId && conversationId !== args.conversationId) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Order not found for this conversation.");
+  }
+
+  const status = link.status === "paid" && (order.status === "PLACED" || order.status === "CONFIRMED") && isFullyCaptured(link, order.total)
+    ? "PAID"
+    : link.status === "cancelled" && order.status === "PLACED" ? "CANCELLED" : null;
+  let orderStatus = order.status;
+  if (status) {
+    const won = await prisma.$transaction(async (tx) => {
+      const claim = await tx.order.updateMany({
+        where: {
+          id: order.id, tenantId: args.tenantId, contactId: conversation.contactId,
+          status: order.status as "PLACED" | "CONFIRMED", paymentRef: link.id,
+          total: order.total, currency: order.currency,
+        },
+        data: { status },
+      });
+      if (claim.count === 0) return false;
+
+      await queueOrderFlows(tx, {
+        tenantId: args.tenantId, contactId: conversation.contactId, conversationId, order, orderStatus: status,
+        liveCapture: status === "PAID" && conversationId !== null && creds.keyId.startsWith("rzp_live_"),
+      });
+      if (args.actorUserId) {
+        await tx.auditLog.create({
+          data: {
+            tenantId: args.tenantId, userId: args.actorUserId, action: "UPDATE", resource: "payment_link", resourceId: order.id,
+            oldValues: JSON.stringify({ orderStatus: order.status }),
+            newValues: JSON.stringify({ orderStatus: status, paymentLinkId: link.id, source: "razorpay_refresh" }),
+          },
+        });
+      }
+      return true;
+    });
+    orderStatus = won ? status : (await getOrder(args.tenantId, order.id)).status;
+  }
   return { orderId: order.id, orderStatus, linkStatus: link.status };
 }

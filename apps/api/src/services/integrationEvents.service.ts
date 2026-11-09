@@ -20,9 +20,10 @@
 // ============================================================================
 
 import crypto from "node:crypto";
-import { prisma } from "@nexaflow/db";
-import { dispatchFlowTriggers } from "./flow/flowTrigger.service";
+import { Prisma, prisma } from "@nexaflow/db";
+import { dispatchFlowTriggers, MAX_RUNS_PER_EVENT } from "./flow/flowTrigger.service";
 import { decryptToken } from "../lib/tokenCrypto";
+import { shopifyDomain, verifiedShopifyDomain } from "../lib/shopifyDomain";
 
 export function verifyBase64Hmac(args: {
   rawBody: Buffer | undefined;
@@ -51,6 +52,7 @@ export interface IntegrationEventOutcome {
     | "skipped_no_phone"
     | "skipped_unhandled_topic"
     | "skipped_invalid_payload"
+    | "skipped_duplicate"
     | "skipped_integration_inactive";
   tag?: string;
   contactId?: string;
@@ -71,10 +73,31 @@ interface StoreEventInput {
 }
 
 function normalizeStorePhone(raw: string | null | undefined): string | null {
-  if (!raw) return null;
+  if (typeof raw !== "string") return null;
   const digits = raw.replace(/[^\d+]/g, "").replace(/^\+/, "");
   if (!/^[1-9]\d{6,14}$/.test(digits)) return null;
   return `+${digits}`;
+}
+
+function upsertStoreContact(
+  db: Pick<Prisma.TransactionClient, "contact">,
+  input: StoreEventInput,
+  phoneNumber: string,
+) {
+  const email = typeof input.email === "string" && input.email ? input.email : null;
+  return db.contact.upsert({
+    where: { tenantId_phoneNumber: { tenantId: input.tenantId, phoneNumber } },
+    update: { lastInteractionAt: new Date(), ...(email ? { email } : {}) },
+    create: {
+      tenantId: input.tenantId,
+      phoneNumber,
+      name: (typeof input.name === "string" && input.name.trim()) || phoneNumber,
+      email,
+      tags: [],
+      source: input.source,
+      lastInteractionAt: new Date(),
+    },
+  });
 }
 
 /**
@@ -90,29 +113,12 @@ async function applyStoreEvent(
     return { outcome: "skipped_no_phone" };
   }
 
-  const contact = await prisma.contact.upsert({
-    where: {
-      tenantId_phoneNumber: { tenantId: input.tenantId, phoneNumber },
-    },
-    update: {
-      lastInteractionAt: new Date(),
-      ...(input.email ? { email: input.email } : {}),
-    },
-    create: {
-      tenantId: input.tenantId,
-      phoneNumber,
-      name: input.name?.trim() || phoneNumber,
-      email: input.email ?? null,
-      tags: [],
-      source: input.source,
-      lastInteractionAt: new Date(),
-    },
-  });
+  const contact = await upsertStoreContact(prisma, input, phoneNumber);
 
   const alreadyTagged = contact.tags.includes(input.tag);
   if (!alreadyTagged) {
     await prisma.contact.update({
-      where: { id: contact.id },
+      where: { id: contact.id, tenantId: input.tenantId },
       data: { tags: [...contact.tags, input.tag] },
     });
     // Only a NEW tag fires flows — Shopify re-sends checkouts/update on
@@ -127,7 +133,7 @@ async function applyStoreEvent(
   }
 
   await prisma.integration.update({
-    where: { id: input.integrationId },
+    where: { id: input.integrationId, tenantId: input.tenantId },
     data: { lastSyncedAt: new Date(), error: null },
   });
 
@@ -140,6 +146,7 @@ async function applyStoreEvent(
 
 interface ShopifyPayload {
   id?: number | string;
+  admin_graphql_api_id?: string;
   name?: string; // order name e.g. "#1001"
   abandoned_checkout_url?: string;
   total_price?: string;
@@ -182,16 +189,115 @@ const SHOPIFY_TOPIC_TAGS: Record<string, string> = {
   "orders/paid": "shopify-order-paid",
 };
 
+function shopifyOrderId(payload: ShopifyPayload): string | null {
+  const gid = typeof payload.admin_graphql_api_id === "string"
+    ? /^gid:\/\/shopify\/Order\/([1-9]\d{0,19})$/.exec(payload.admin_graphql_api_id)?.[1]
+    : undefined;
+  if (gid) return gid;
+  const id = typeof payload.id === "number" && Number.isSafeInteger(payload.id)
+    ? String(payload.id)
+    : payload.id;
+  return typeof id === "string" && /^[1-9]\d{0,19}$/.test(id) ? id : null;
+}
+
+async function scheduleShopifyOrderFlows(
+  tx: Prisma.TransactionClient,
+  input: StoreEventInput,
+  contactId: string,
+  trigger: "shopify_order_created" | "shopify_order_paid",
+  tagged: boolean,
+) {
+  const select = { id: true };
+  const scope = { tenantId: input.tenantId, isActive: true };
+  const orderFlows = await tx.chatbotFlow.findMany({
+    where: { ...scope, trigger }, select, take: MAX_RUNS_PER_EVENT,
+  });
+  const tagFlows = tagged ? await tx.chatbotFlow.findMany({
+    where: {
+      ...scope,
+      trigger: "tag_added",
+      OR: [{ triggerKeywords: { isEmpty: true } }, { triggerKeywords: { has: input.tag } }],
+    },
+    select, take: MAX_RUNS_PER_EVENT,
+  }) : [];
+  if (orderFlows.length === 0 && tagFlows.length === 0) return;
+
+  const vars = { ...input.vars, integrationTag: input.tag };
+  const orderContext = JSON.stringify(vars);
+  const tagContext = JSON.stringify({ ...vars, triggerTag: input.tag });
+  // The existing flow worker claims due WAITING runs. Keep the scheduled
+  // runs and the order receipt in one transaction so a retry cannot lose a run.
+  const schedule = { tenantId: input.tenantId, contactId, status: "WAITING" as const, resumeAt: new Date() };
+  await tx.flowRun.createMany({
+    data: [
+      ...orderFlows.map((flow) => ({ ...schedule, flowId: flow.id, context: orderContext })),
+      ...tagFlows.map((flow) => ({ ...schedule, flowId: flow.id, context: tagContext })),
+    ],
+  });
+}
+
+async function applyShopifyOrder(
+  input: StoreEventInput,
+  orderId: string,
+  trigger: "shopify_order_created" | "shopify_order_paid",
+  secretId?: string | null,
+): Promise<IntegrationEventOutcome> {
+  const phoneNumber = normalizeStorePhone(input.phone);
+  if (!phoneNumber) return { outcome: "skipped_no_phone" };
+
+  return prisma.$transaction(async (tx) => {
+    const { count: active } = await tx.integration.updateMany({
+      where: {
+        id: input.integrationId,
+        tenantId: input.tenantId,
+        provider: "SHOPIFY",
+        status: "CONNECTED",
+        tenant: { status: "ACTIVE" },
+        ...(secretId !== undefined ? { secretId } : {}),
+      },
+      data: { lastSyncedAt: new Date(), error: null },
+    });
+    if (!active) return { outcome: "skipped_integration_inactive" } as const;
+
+    // A signed order ID and its lifecycle topic stay stable even when several
+    // Shopify subscriptions send different delivery IDs for the same order.
+    const { count: claimed } = await tx.integrationObjectLink.createMany({
+      data: {
+        tenantId: input.tenantId,
+        integrationId: input.integrationId,
+        objectType: trigger,
+        localId: orderId,
+        remoteId: orderId,
+      },
+      skipDuplicates: true,
+    });
+    if (!claimed) return { outcome: "skipped_duplicate" } as const;
+
+    const contact = await upsertStoreContact(tx, input, phoneNumber);
+    const { count: tagged } = await tx.contact.updateMany({
+      where: { id: contact.id, tenantId: input.tenantId, NOT: { tags: { has: input.tag } } },
+      data: { tags: { push: input.tag } },
+    });
+    await scheduleShopifyOrderFlows(tx, input, contact.id, trigger, tagged > 0);
+    return { outcome: "processed", tag: input.tag, contactId: contact.id } as const;
+  });
+}
+
 export async function handleShopifyEvent(args: {
   tenantId: string;
   integrationId: string;
   topic: string;
   payload: ShopifyPayload;
+  secretId?: string | null;
 }): Promise<IntegrationEventOutcome> {
+  if (!Object.prototype.hasOwnProperty.call(SHOPIFY_TOPIC_TAGS, args.topic)) {
+    return { outcome: "skipped_unhandled_topic" };
+  }
   const tag = SHOPIFY_TOPIC_TAGS[args.topic];
-  if (!tag) return { outcome: "skipped_unhandled_topic" };
-
-  return applyStoreEvent({
+  if (!args.payload || typeof args.payload !== "object" || Array.isArray(args.payload)) {
+    return { outcome: "skipped_invalid_payload" };
+  }
+  const input: StoreEventInput = {
     tenantId: args.tenantId,
     integrationId: args.integrationId,
     phone: shopifyPhone(args.payload),
@@ -207,7 +313,20 @@ export async function handleShopifyEvent(args: {
       currency: args.payload.currency ?? null,
       checkoutUrl: args.payload.abandoned_checkout_url ?? null,
     },
-  });
+  };
+  if (args.topic === "orders/create" || args.topic === "orders/paid") {
+    if (!normalizeStorePhone(input.phone)) return { outcome: "skipped_no_phone" };
+    const orderId = shopifyOrderId(args.payload);
+    if (!orderId) return { outcome: "skipped_invalid_payload" };
+    input.vars.orderId = orderId;
+    return applyShopifyOrder(
+      input,
+      orderId,
+      args.topic === "orders/create" ? "shopify_order_created" : "shopify_order_paid",
+      args.secretId,
+    );
+  }
+  return applyStoreEvent(input);
 }
 
 // ----------------------------------------------------------------------------
@@ -394,6 +513,8 @@ export interface ResolvedIntegration {
   provider: string;
   /** Webhook signing secret from the vault; null when none configured. */
   webhookSecret: string | null;
+  shopDomain?: string;
+  secretId?: string | null;
 }
 
 export async function resolveIntegrationForEvent(
@@ -401,15 +522,17 @@ export async function resolveIntegrationForEvent(
   provider: "SHOPIFY" | "WOOCOMMERCE" | "SHIPROCKET",
 ): Promise<ResolvedIntegration | null> {
   const integration = await prisma.integration.findFirst({
-    where: { id: integrationId, provider, status: "CONNECTED" },
-    select: { id: true, tenantId: true, provider: true, secretId: true, authMethod: true },
+    where: {
+      id: integrationId, provider, status: "CONNECTED",
+      ...(provider === "SHOPIFY" ? { tenant: { status: "ACTIVE" } } : {}),
+    },
+    select: { id: true, tenantId: true, provider: true, secretId: true, authMethod: true, config: true },
   });
   if (!integration) return null;
 
   let webhookSecret: string | null = null;
-  if (provider === "SHOPIFY" && integration.authMethod === "OAUTH") {
-    webhookSecret = process.env.SHOPIFY_CLIENT_SECRET?.trim() || null;
-  } else if (integration.secretId) {
+  let boundShop: string | null = null;
+  if (integration.secretId) {
     const entry = await prisma.secretVaultEntry.findFirst({
       where: {
         id: integration.secretId,
@@ -426,10 +549,24 @@ export async function resolveIntegrationForEvent(
       }
     }
   }
+  if (provider === "SHOPIFY") {
+    if (integration.authMethod === "OAUTH") {
+      const appSecret = process.env.SHOPIFY_CLIENT_SECRET?.trim();
+      // Existing OAuth credentials without a verified store require reconnection.
+      boundShop = appSecret && webhookSecret
+        ? verifiedShopifyDomain(appSecret, integration.tenantId, webhookSecret)
+        : null;
+      webhookSecret = boundShop && appSecret ? appSecret : null;
+    } else {
+      boundShop = shopifyDomain((integration.config as { shopDomain?: unknown } | null)?.shopDomain);
+    }
+  }
   return {
     id: integration.id,
     tenantId: integration.tenantId,
     provider: integration.provider,
     webhookSecret,
+    ...(boundShop ? { shopDomain: boundShop } : {}),
+    ...(provider === "SHOPIFY" ? { secretId: integration.secretId } : {}),
   };
 }

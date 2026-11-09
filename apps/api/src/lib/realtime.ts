@@ -5,6 +5,8 @@ import { createClient } from "redis";
 import { authService } from "../services/auth.service";
 import { conversationViewerIds } from "../services/conversationAccess";
 import { getAuthContext } from "./redis";
+import { getAllowedWebOrigins } from "./webOrigins";
+import { isPlatformSessionActive } from "../services/platformSession.service";
 
 // ----------------------------------------------------------------------------
 // Realtime layer (T-100). Socket.io attached to the same HTTP server as
@@ -22,14 +24,6 @@ import { getAuthContext } from "./redis";
 const REDIS_URL = process.env.REDIS_URL ?? "redis://localhost:6379";
 const REDIS_CLUSTER_URLS = process.env.REDIS_CLUSTER_URLS;
 
-function getAllowedWebOrigins(): string[] {
-  const origins = [
-    process.env.WEB_URL ?? "http://localhost:3000",
-    ...(process.env.WEB_ORIGINS ?? "").split(","),
-  ];
-  return Array.from(new Set(origins.map((origin) => origin.trim()).filter(Boolean)));
-}
-
 export type RealtimeEvent =
   | "message:received"
   | "message:sent"
@@ -44,6 +38,9 @@ interface AuthedSocketData {
   userId: string;
   role: string;
   tenantId: string | null;
+  platformSessionId?: string;
+  actorUserId?: string;
+  expiresAt?: number;
 }
 
 let io: SocketIOServer | null = null;
@@ -108,6 +105,9 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
         return next(new Error("Missing access token"));
       }
       const payload = authService.verifyAccessToken(token);
+      if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId)) {
+        return next(new Error("Browser session has expired"));
+      }
 
       // Re-validate via the cached auth context so suspended users + tenants
       // can't open new WS connections (HTTP middleware already does this for
@@ -121,6 +121,9 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
         userId: payload.userId,
         role: payload.role,
         tenantId: ctx ? ctx.tenantId : (payload.tenantId ?? null),
+        platformSessionId: payload.platformSessionId,
+        actorUserId: payload.actorUserId,
+        expiresAt: payload.exp ? payload.exp * 1000 : undefined,
       };
       // socket.data is `any` on the socket.io type; assign directly rather
       // than via a cast-LHS expression so this stays a normal LHS.
@@ -133,18 +136,37 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
 
   io.on("connection", (socket: Socket) => {
     const data = socket.data as AuthedSocketData;
-    if (data.tenantId) {
-      socket.join(`tenant:${data.tenantId}`);
-      socket.join(tenantUserRoom(data.tenantId, data.userId));
-    }
-    socket.join(`user:${data.userId}`);
-
-    if (process.env.REALTIME_LOG_CONNECTIONS === "true") {
-      console.log(
-        `[realtime] connect user=${data.userId} tenant=${data.tenantId ?? "(none)"} id=${socket.id}`,
-      );
-    }
+    void (async () => {
+      if (data.platformSessionId) {
+        // Join the revocation room first, then verify again before joining
+        // rooms carrying data so a concurrent logout cannot leave a live socket.
+        await socket.join(`platform-session:${data.platformSessionId}`);
+        if (!await isPlatformSessionActive(data.platformSessionId, data.actorUserId ?? data.userId) || !socket.connected) {
+          socket.disconnect(true);
+          return;
+        }
+        if (data.expiresAt) {
+          const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, data.expiresAt - Date.now()));
+          expiry.unref();
+          socket.once("disconnect", () => clearTimeout(expiry));
+        }
+      }
+      if (data.tenantId) {
+        await socket.join(`tenant:${data.tenantId}`);
+        await socket.join(tenantUserRoom(data.tenantId, data.userId));
+      }
+      await socket.join(`user:${data.userId}`);
+      if (process.env.REALTIME_LOG_CONNECTIONS === "true") {
+        console.log(
+          `[realtime] connect user=${data.userId} tenant=${data.tenantId ?? "(none)"} id=${socket.id}`,
+        );
+      }
+    })().catch(() => socket.disconnect(true));
   });
+}
+
+export function disconnectPlatformSession(id: string): void {
+  io?.in(`platform-session:${id}`).disconnectSockets(true);
 }
 
 export function emitToTenant(

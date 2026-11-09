@@ -130,10 +130,10 @@ beforeEach(() => {
 
 const verifier = "A".repeat(43);
 const challenge = googleLoginProof(verifier);
-const post = (path: string, data: object, bearer?: string) =>
+const post = (path: string, data: object, bearer?: string, headers: Record<string, string> = {}) =>
   fetch(base + path, {
     method: "POST", redirect: "manual",
-    headers: { "Content-Type": "application/json", ...(bearer && { Authorization: `Bearer ${bearer}` }) },
+    headers: { "Content-Type": "application/json", ...(bearer && { Authorization: `Bearer ${bearer}` }), ...headers },
     body: JSON.stringify(data),
   });
 
@@ -238,5 +238,23 @@ describe("Google sign-in over HTTP", () => {
     fixture.sendOtp.mockResolvedValueOnce(false);
     expect((await post("/2fa-resend", { pendingToken: data.pendingToken })).status).toBe(429);
     expect((await post("/2fa-resend", { pendingToken: data.pendingToken })).status).toBe(200);
+  });
+
+  it("keeps the hosted handoff out of the redirect and requires the login origin and cookie", async () => {
+    vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
+    vi.stubEnv("API_URL", "https://api.nextedly.com");
+    try {
+      fixture.accounts.set("google_oidc:google-sub", { id: "confirmed", userId: fixture.userB.id });
+      const response = await callback(await startLogin());
+      expect(response.headers.get("location")).toBe("https://login.nextedly.com/auth/google/callback");
+      const cookie = response.headers.getSetCookie().find((entry) => entry.startsWith("__Host-nextedly-google-handoff="))!;
+      expect(cookie).toContain("HttpOnly; Secure; SameSite=Strict");
+      const Cookie = cookie.split(";")[0];
+      expect((await post("/complete", { verifier }, undefined, { Origin: "https://login.nextedly.com" })).status).toBe(401);
+      expect((await post("/complete", { verifier }, undefined, { Origin: "https://evil.nextedly.com", Cookie })).status).toBe(401);
+      expect((await post("/complete", { verifier }, undefined, { Origin: "https://login.nextedly.com", Cookie })).status).toBe(200);
+    } finally {
+      vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "false");
+    }
   });
 });

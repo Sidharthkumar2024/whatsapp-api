@@ -1344,8 +1344,12 @@ export function previewFlowNode(node: FlowNode, vars: Record<string, unknown>, t
     }
     case "DELAY":
       return { nextNodeId, detail: `Would wait ${Math.max(1, getConfig<number>(node, "seconds", 60))} seconds.` };
-    case "WAIT_FOR_REPLY":
-      return { nextNodeId, paused: true, detail: "A live run waits for a reply here." };
+    case "WAIT_FOR_REPLY": {
+      const seconds = getConfig<number>(node, "timeoutSeconds", 0);
+      return { nextNodeId, paused: true, detail: seconds > 0
+        ? `A live run waits up to ${seconds} seconds, then follows the no-reply setting.`
+        : "A live run waits for a reply here." };
+    }
     case "WEBHOOK":
       return { nextNodeId, paused: true, detail: "A live run calls the configured webhook here. Its response may change the next steps." };
     default:

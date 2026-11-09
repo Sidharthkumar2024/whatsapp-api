@@ -197,7 +197,7 @@ export const TEMPLATE_LIMITS = {
 } as const;
 
 /** Distinct {{n}} variable numbers in a string, ascending. */
-function variableNumbers(text: string): number[] {
+export function variableNumbers(text: string): number[] {
   const nums = new Set<number>();
   for (const m of String(text).matchAll(/\{\{\s*(\d+)\s*\}\}/g)) nums.add(Number(m[1]));
   return [...nums].sort((a, b) => a - b);
@@ -266,9 +266,11 @@ export function mapMetaTemplateStatus(value: unknown): MappedMetaTemplate["statu
   if (v === "APPROVED") return "APPROVED";
   if (v === "REJECTED") return "REJECTED";
   if (v === "PENDING" || v === "SUBMITTED" || v === "IN_APPEAL" || v === "PENDING_DELETION") return "SUBMITTED";
-  if (v === "PAUSED" || v === "DISABLED" || v === "FLAGGED") return "FLAGGED";
+  if (["PAUSED", "DISABLED", "FLAGGED", "ARCHIVED", "DELETED", "LIMIT_EXCEEDED"].includes(v)) return "FLAGGED";
   return "DRAFT";
 }
+
+export const AWAITING_META_TEMPLATE_CONFIRMATION = "Meta submission is awaiting confirmation. Sync from Meta before retrying.";
 
 /** Map a single Meta button object to our TemplateButton (null if unknown). */
 function mapMetaButton(raw: Record<string, unknown>): TemplateButton | null {

@@ -10,6 +10,7 @@ export interface PlanCatalogRecord {
   agentLimit: number;
   aiCreditsPerMonth: number;
   campaignLimit: number;
+  connectedNumberLimit?: number | null;
   chatbotEnabled: boolean;
   adsIntegrationEnabled: boolean;
   creativeStudioEnabled: boolean;
@@ -24,7 +25,7 @@ export interface PublicPlan extends PlanCatalogRecord {
 export function defaultPlanDescription(name: string): string {
   switch (name) {
     case "STARTER":
-      return "Free forever workspace for testing NexaFlow with basic CRM, inbox, landing page, and trial AI credits.";
+      return "Start with a free workspace for your contacts and team inbox. No card is required at signup.";
     case "GROWTH":
       return "For businesses ready to scale customer engagement with campaigns, flows, and a shared team inbox.";
     case "PRO":
@@ -39,21 +40,25 @@ export function defaultPlanDescription(name: string): string {
 }
 
 export function planFeatures(plan: PlanCatalogRecord): string[] {
+  const capacity = plan.connectedNumberLimit == null ? [] : [
+    `${plan.connectedNumberLimit.toLocaleString("en-IN")} connected WhatsApp ${plan.connectedNumberLimit === 1 ? "number" : "numbers"}`,
+  ];
   switch (plan.name) {
     case "STARTER":
       return [
         "Guided onboarding checklist",
         `${plan.agentLimit.toLocaleString("en-IN")} team inbox seat`,
         "WhatsApp shared inbox",
-        "3 chatbot workspaces",
+        ...capacity,
         `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
-        "Trial wallet and AI credits",
+        "No payment card required at signup",
         "NexaFlow branding",
       ];
     case "GROWTH":
       return [
         `${plan.agentLimit.toLocaleString("en-IN")} users`,
-        "1 WhatsApp number and shared team inbox",
+        "WhatsApp shared team inbox",
+        ...capacity,
         `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
         "CRM pipeline, inbox, campaigns, templates",
         "Opt-in management and basic analytics",
@@ -68,6 +73,7 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
       return [
         `${plan.agentLimit.toLocaleString("en-IN")} users`,
         "Multiple WhatsApp workspaces",
+        ...capacity,
         `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
         "Advanced CRM and team assignment inbox",
         "Campaign scheduling and template manager",
@@ -84,11 +90,13 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
         "Creative and content support",
         "Reporting and optimisation",
         "Dedicated operating team",
+        ...capacity,
       ];
     case "CUSTOM":
       return [
         "Large or custom user limits",
-        "Multiple WhatsApp numbers and custom provider rates",
+        "Custom provider rates",
+        ...capacity,
         "Partner/customer credit line options",
         "Advanced AI automation and custom workflows",
         "Full API access and white-label options",
@@ -98,6 +106,7 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
     default:
       return [
         "Pay-as-you-go WhatsApp usage via wallet",
+        ...capacity,
         `${plan.contactLimit.toLocaleString("en-IN")} contacts`,
         `${plan.agentLimit.toLocaleString("en-IN")} team ${
           plan.agentLimit === 1 ? "seat" : "seats"
@@ -122,6 +131,7 @@ export function publicPlan(plan: PlanCatalogRecord | null): PublicPlan | null {
     agentLimit: plan.agentLimit,
     aiCreditsPerMonth: plan.aiCreditsPerMonth,
     campaignLimit: plan.campaignLimit,
+    connectedNumberLimit: plan.connectedNumberLimit ?? null,
     chatbotEnabled: plan.chatbotEnabled,
     adsIntegrationEnabled: plan.adsIntegrationEnabled,
     creativeStudioEnabled: plan.creativeStudioEnabled,

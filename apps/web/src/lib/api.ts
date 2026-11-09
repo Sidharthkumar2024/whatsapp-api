@@ -1,5 +1,7 @@
 import type { ApiResponse, AuthTokens, AuthUserPublic } from "@nexaflow/shared";
 import { resolveApiBase } from "./apiBase";
+import { NEXTEDLY_ORIGINS } from "@nexaflow/shared";
+import { currentWebOrigin, isPlatformSessionOrigin } from "./platformOrigins";
 
 export const API_BASE = resolveApiBase();
 
@@ -25,6 +27,11 @@ export const tokenStore = {
     if (typeof window === "undefined") return;
     window.localStorage.setItem(ACCESS_KEY, tokens.accessToken);
     window.localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
+  },
+  setPlatformAccess(accessToken: string): void {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(ACCESS_KEY, accessToken);
+    window.localStorage.removeItem(REFRESH_KEY);
   },
   clear(): void {
     if (typeof window === "undefined") return;
@@ -96,7 +103,7 @@ async function request<T>(path: string, opts: FetchOpts = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
   if (opts.auth !== false) {
-    const token = tokenStore.getAccess();
+    const token = await getBrowserAccessToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
   }
 
@@ -131,6 +138,49 @@ export const api = {
     request<T>(path, { ...opts, method: "DELETE" }),
 };
 
+let browserAccessRequest: Promise<string | null> | undefined;
+
+function accessTokenIsFresh(token: string): boolean {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp, platformSessionId } = JSON.parse(window.atob(payload)) as { exp?: number; platformSessionId?: string };
+    return Boolean(platformSessionId) && typeof exp === "number" && exp > Date.now() / 1000 + 10;
+  } catch {
+    return false;
+  }
+}
+
+export async function getBrowserAccessToken(force = false): Promise<string | null> {
+  const local = tokenStore.getAccess();
+  if (!isPlatformSessionOrigin()) return local;
+  if (!force && local && accessTokenIsFresh(local)) return local;
+  browserAccessRequest ??= api.post<{ accessToken: string }>("/api/v1/auth/platform-session/access", {}, {
+    auth: false, credentials: "include", cache: "no-store",
+  }).then(({ accessToken }) => {
+    tokenStore.setPlatformAccess(accessToken);
+    return accessToken;
+  }).catch(() => {
+    tokenStore.clear();
+    return null;
+  }).finally(() => { browserAccessRequest = undefined; });
+  return browserAccessRequest;
+}
+
+export async function saveSignInTokens(tokens: AuthTokens): Promise<void> {
+  if (currentWebOrigin() !== NEXTEDLY_ORIGINS.login) {
+    tokenStore.set(tokens);
+    return;
+  }
+  const { accessToken } = await api.post<{ accessToken: string }>("/api/v1/auth/platform-session/establish", {
+    refreshToken: tokens.refreshToken,
+  }, {
+    auth: false,
+    credentials: "include",
+    headers: { Authorization: `Bearer ${tokens.accessToken}` },
+  });
+  tokenStore.setPlatformAccess(accessToken);
+}
+
 /**
  * Upload a file to send in a conversation, returning an absolute, publicly
  * servable URL. The /media/file route is public (unguessable id) so Meta can
@@ -141,7 +191,7 @@ export async function uploadInboxMedia(
   file: File,
   kind: "image" | "video" | "audio" | "document",
 ): Promise<{ url: string; mimeType: string }> {
-  const token = tokenStore.getAccess();
+  const token = await getBrowserAccessToken();
   const qs = `?kind=${kind}&fileName=${encodeURIComponent(file.name || "file")}`;
   const res = await fetch(`${API_BASE}/api/v1/media/upload${qs}`, {
     method: "POST",
@@ -181,13 +231,14 @@ export interface LoginResult extends AuthTokens {
 export async function login(
   email: string,
   password: string,
+  twoFactorCode?: string,
 ): Promise<LoginResult> {
   const data = await api.post<LoginResult>(
     "/api/v1/auth/login",
-    { email, password },
+    { email, password, ...(twoFactorCode && { twoFactorCode }) },
     { auth: false },
   );
-  tokenStore.set(data);
+  await saveSignInTokens(data);
   return data;
 }
 
@@ -218,11 +269,15 @@ export async function signup(payload: {
 }
 
 export async function logout(): Promise<void> {
-  const refreshToken = tokenStore.getRefresh();
-  try {
-    await api.post("/api/v1/auth/logout", { refreshToken });
-  } catch {
-    // ignore — clearing locally is the important part
+  if (isPlatformSessionOrigin()) {
+    await api.post("/api/v1/auth/platform-session/logout", {}, { auth: false, credentials: "include" });
+  } else {
+    const refreshToken = tokenStore.getRefresh();
+    try {
+      await api.post("/api/v1/auth/logout", { refreshToken });
+    } catch {
+      // Local sign-out still clears this browser when the API is unreachable.
+    }
   }
   tokenStore.clear();
   // Defensive: wipe per-user draft autosaves so the next user doesn't see them.

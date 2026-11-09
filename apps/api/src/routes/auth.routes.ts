@@ -41,10 +41,9 @@ import {
 } from "../services/twoFactor.service";
 import { notifyLogin } from "../services/whatsappNotification.service";
 import { recordLoginFailureSignal } from "../services/securitySignal.service";
+import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
 
 const router = Router();
-
-const WEB_URL = process.env.WEB_URL ?? "http://localhost:3000";
 
 // ----------------------------------------------------------------------------
 // Validation schemas
@@ -159,11 +158,10 @@ function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   return result.data;
 }
 
-async function sendFreshVerificationEmail(user: {
-  id: string;
-  email: string;
-  tenantId: string | null;
-}): Promise<void> {
+async function sendFreshVerificationEmail(
+  user: { id: string; email: string; tenantId: string | null },
+  requestedPlan?: PlanName | null,
+): Promise<void> {
   const { raw, hash } = authService.generateUrlSafeToken();
   await prisma.emailVerificationToken.create({
     data: {
@@ -173,8 +171,13 @@ async function sendFreshVerificationEmail(user: {
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     },
   });
-  const verifyUrl = `${WEB_URL}/verify-email?token=${raw}`;
-  await sendEmail(buildVerifyEmailEmail(user.email, verifyUrl));
+  const params = new URLSearchParams({ token: raw });
+  if (requestedPlan && requestedPlan !== PlanName.STARTER) {
+    params.set("billing", "1");
+    params.set("plan", requestedPlan);
+  }
+  const verifyUrl = `${signupWebOrigin()}/verify-email?${params}`;
+  await sendEmail({ ...buildVerifyEmailEmail(user.email, verifyUrl), authentication: true });
 }
 
 function planPeriodEnd(start: Date, billingCycle: string): Date {
@@ -220,7 +223,7 @@ router.post(
           existing.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
           existing.tenantId
         ) {
-          await sendFreshVerificationEmail(existing);
+          await sendFreshVerificationEmail(existing, normalizeRequestedPlanName(selectedPlanName));
           res.status(200).json({
             success: true,
             data: {
@@ -240,11 +243,22 @@ router.post(
 
       const passwordHash = await authService.hashPassword(password);
 
-      const { tenant, user, selectedPlan, subscription } =
+      const { tenant, user, freePlan, requestedPlan, subscription } =
         await prisma.$transaction(async (tx) => {
+          const freePlan = await tx.plan.findFirst({
+            where: { name: PlanName.STARTER, priceInPaisa: 0 },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          });
+          if (!freePlan) {
+            throw new ApiError(
+              ErrorCodes.INTERNAL_SERVER_ERROR,
+              503,
+              "Free workspace signups are temporarily unavailable.",
+            );
+          }
           const requestedPlanEnum =
             normalizeRequestedPlanName(selectedPlanName);
-          const selectedPlan = selectedPlanName
+          const requestedPlan = selectedPlanName
             ? await tx.plan.findFirst({
                 where: {
                   OR: [
@@ -266,14 +280,11 @@ router.post(
               name: companyName,
               type: TenantType.DIRECT,
               status: TenantStatus.ACTIVE,
-              ...(selectedPlan
-                ? {
-                    contactLimit: selectedPlan.contactLimit,
-                    agentLimit: selectedPlan.agentLimit,
-                    aiCreditsPerMonth: selectedPlan.aiCreditsPerMonth,
-                    campaignLimit: selectedPlan.campaignLimit,
-                  }
-                : {}),
+              messageQuotaPerMonth: freePlan.messageQuota,
+              contactLimit: freePlan.contactLimit,
+              agentLimit: freePlan.agentLimit,
+              aiCreditsPerMonth: freePlan.aiCreditsPerMonth,
+              campaignLimit: freePlan.campaignLimit,
             },
           });
           const user = await tx.user.create({
@@ -287,24 +298,17 @@ router.post(
             },
           });
           const subscriptionStart = new Date();
-          const subscription = selectedPlan
-            ? await tx.subscription.create({
-                data: {
-                  tenantId: tenant.id,
-                  planId: selectedPlan.id,
-                  status: SubscriptionStatus.ACTIVE,
-                  currentPeriodStart: subscriptionStart,
-                  currentPeriodEnd: planPeriodEnd(
-                    subscriptionStart,
-                    selectedPlan.billingCycle,
-                  ),
-                },
-              })
-            : null;
-          return { tenant, user, selectedPlan, subscription };
+          const subscription = await tx.subscription.create({
+            data: {
+              tenantId: tenant.id,
+              planId: freePlan.id,
+              status: SubscriptionStatus.ACTIVE,
+              currentPeriodStart: subscriptionStart,
+              currentPeriodEnd: planPeriodEnd(subscriptionStart, freePlan.billingCycle),
+            },
+          });
+          return { tenant, user, freePlan, requestedPlan, subscription };
         });
-
-      await sendFreshVerificationEmail(user);
 
       const meta = extractRequestMeta(req);
       await logAudit({
@@ -316,33 +320,31 @@ router.post(
         newValues: {
           email: user.email,
           role: user.role,
-          requestedPlan: selectedPlanName ?? null,
-          selectedPlan: selectedPlan
-            ? {
-                id: selectedPlan.id,
-                name: selectedPlan.name,
-                displayName: selectedPlan.displayName,
-              }
-            : null,
-          subscriptionId: subscription?.id ?? null,
+          requestedPlan: requestedPlan?.name ?? selectedPlanName ?? null,
+          selectedPlan: {
+            id: freePlan.id,
+            name: freePlan.name,
+            displayName: freePlan.displayName,
+          },
+          subscriptionId: subscription.id,
         },
         ...meta,
       });
+
+      await sendFreshVerificationEmail(user, normalizeRequestedPlanName(requestedPlan?.name));
 
       res.status(201).json({
         success: true,
         data: {
           user: toPublicUser(user),
-          selectedPlan: selectedPlan
-            ? {
-                id: selectedPlan.id,
-                name: selectedPlan.name,
-                displayName: selectedPlan.displayName,
-              }
-            : null,
-          message: selectedPlan
-            ? `Account created on the ${selectedPlan.displayName} plan. Check your email to verify your address before logging in.`
-            : "Account created. Check your email to verify your address before logging in.",
+          selectedPlan: {
+            id: freePlan.id,
+            name: freePlan.name,
+            displayName: freePlan.displayName,
+          },
+          message: requestedPlan && requestedPlan.priceInPaisa > 0
+            ? `Your free workspace is ready. Verify your email to sign in and request ${requestedPlan.displayName} from Billing.`
+            : "Your free workspace is ready. Check your email to verify your address before signing in.",
         },
       });
     } catch (err) {
@@ -666,8 +668,10 @@ router.post(
             expiresAt: new Date(Date.now() + 30 * 60 * 1000),
           },
         });
-        const resetUrl = `${WEB_URL}/reset-password?token=${raw}`;
-        await sendEmail(buildPasswordResetEmail(user.email, resetUrl));
+        const resetUrl = `${loginWebOrigin()}/reset-password?token=${raw}`;
+        await sendEmail({ ...buildPasswordResetEmail(user.email, resetUrl), authentication: true }).catch(() => {
+          console.warn("[auth] Password reset email delivery was unavailable.");
+        });
         if (user.tenantId) {
           await logAudit({
             tenantId: user.tenantId,
@@ -791,19 +795,26 @@ router.post(
         );
       }
 
-      await prisma.$transaction([
-        prisma.user.update({
-          where: { id: record.userId },
+      const now = new Date();
+      await prisma.$transaction(async (tx) => {
+        const claimed = await tx.emailVerificationToken.updateMany({
+          where: { id: record.id, usedAt: null, expiresAt: { gt: now } },
+          data: { usedAt: now },
+        });
+        if (claimed.count !== 1) {
+          throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Verification link is invalid or expired.");
+        }
+        const activated = await tx.user.updateMany({
+          where: { id: record.userId, tenantId: record.tenantId, status: UserStatus.PENDING_EMAIL_VERIFICATION },
           data: {
-            emailVerified: new Date(),
+            emailVerified: now,
             status: UserStatus.ACTIVE,
           },
-        }),
-        prisma.emailVerificationToken.update({
-          where: { id: record.id },
-          data: { usedAt: new Date() },
-        }),
-      ]);
+        });
+        if (activated.count !== 1) {
+          throw new ApiError(ErrorCodes.CONFLICT, 409, "This account can no longer be verified with this link.");
+        }
+      });
 
       if (record.tenantId) {
         await logAudit({

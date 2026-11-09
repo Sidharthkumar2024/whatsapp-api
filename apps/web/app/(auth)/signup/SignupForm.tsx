@@ -49,7 +49,7 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
     return (
       <>
         <h1 className="text-xl font-semibold">{t("auth.signup.checkEmailTitle")}</h1>
-        <p className="mt-2 text-sm text-slate-600">{done}</p>
+        <p role="status" className="mt-2 text-sm text-slate-600">{done}</p>
         <p className="mt-6 text-sm">
           <Link
             href={billingIntentHref("/login", billingIntent)}
@@ -131,7 +131,7 @@ export function SignupForm({ billingIntent }: { billingIntent: BillingIntent }) 
         </div>
 
         {error && (
-          <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {error}
           </div>
         )}

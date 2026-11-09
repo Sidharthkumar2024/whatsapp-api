@@ -1,9 +1,11 @@
 import Link from "next/link";
 import {
   ArrowRight,
-  BookOpen,
   CheckCircle2,
+  MessageCircle,
+  Smartphone,
   Sparkles,
+  Users,
 } from "lucide-react";
 import {
   CheckList,
@@ -32,6 +34,14 @@ const workflowSteps = [
 
 const faqs = [
   {
+    q: "Can I start without adding a card?",
+    a: "Yes. Create a workspace, verify your email, and start on the Free plan. You can request a paid upgrade from Billing when you need more capacity.",
+  },
+  {
+    q: "Who bills me for WhatsApp messages?",
+    a: "When your number is connected with direct Meta billing, add your payment method in WhatsApp Manager. Meta bills that number’s messaging usage separately from your NexaFlow plan.",
+  },
+  {
     q: "Is NexaFlow only for broadcasts?",
     a: "No. Broadcasts are one part of the platform. NexaFlow also covers team inbox, CRM, automations, AI agents, compliance, appointments, webhooks, wallets, and partner operations.",
   },
@@ -47,6 +57,7 @@ const faqs = [
 
 export default function LandingPage() {
   const signupHref = customerPortalHref("/signup");
+  const loginHref = customerPortalHref("/login");
 
   return (
     <MarketingPageShell>
@@ -58,7 +69,7 @@ export default function LandingPage() {
             <div className="flex flex-wrap items-center justify-center gap-3">
               <span className="nx-mono inline-flex items-center gap-2 rounded-full border border-[#d8d5ff] bg-white/85 px-3 py-2 text-[9px] font-semibold text-[#5449c9] shadow-sm">
                 <Sparkles className="h-3.5 w-3.5" />
-                AI-powered WhatsApp customer operations
+                WhatsApp by Nextedly
               </span>
               <span className="inline-flex items-center gap-2 rounded-full border border-[#ccecdf] bg-[#f3fbf7] px-3 py-2 text-xs font-semibold text-[#0f7a57]">
                 <span className="h-2 w-2 rounded-full bg-[#25d366] shadow-[0_0_0_5px_rgba(37,211,102,.12)]" />
@@ -66,31 +77,33 @@ export default function LandingPage() {
               </span>
             </div>
             <h1 className="nx-display mx-auto mt-7 max-w-5xl text-5xl leading-[0.98] text-[#17171f] md:text-7xl lg:text-[5rem]">
-              WhatsApp sales, support and automation.{" "}
+              Sell, support and follow up on WhatsApp.{" "}
               <span className="bg-gradient-to-r from-[#1769e0] via-[#5c52d6] to-[#159669] bg-clip-text text-transparent">
-                One clean workspace.
+                Give your team one inbox.
               </span>
             </h1>
             <p className="mx-auto mt-7 max-w-3xl text-lg leading-8 text-[#63636f]">
-              Connect your official WhatsApp number, manage every customer chat,
-              run broadcasts, build no-code chatbots, and keep teams accountable
-              from one tenant-safe operating system.
+              Assign conversations, send approved broadcasts, and build chatbots that hand off to your team. Start with the Free workspace and connect WhatsApp when you are ready.
             </p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-              <Link
+              <a
                 href={signupHref}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1769e0] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_14px_34px_rgba(23,105,224,.22)] transition hover:-translate-y-0.5 hover:bg-[#125cc7]"
               >
-                Start free workspace
+                Create free workspace
                 <ArrowRight className="h-4 w-4" />
-              </Link>
+              </a>
               <Link
-                href="/docs"
+                href="#product"
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#d9d9e2] bg-white/85 px-6 py-3.5 text-sm font-semibold text-[#3f3f49] transition hover:border-[#bdb9f2] hover:bg-white"
               >
-                <BookOpen className="h-4 w-4" /> Read documentation
+                <MessageCircle className="h-4 w-4" /> See how it works
               </Link>
             </div>
+            <p className="mt-4 text-sm text-[#63636f]">
+              No card required for the Free plan. Already have a workspace?{" "}
+              <a href={loginHref} className="font-semibold text-[#1769e0] underline-offset-4 hover:underline">Log in</a>
+            </p>
           </div>
 
           <div className="relative mx-auto mt-14 max-w-6xl">
@@ -124,8 +137,8 @@ export default function LandingPage() {
         <div className="mx-auto max-w-7xl">
           <SectionHeader
             align="center"
-            title="One workspace for the full WhatsApp revenue loop"
-            description="NexaFlow brings the daily operating pieces together: inbox, campaigns, workflows, AI, compliance, analytics, and partner controls."
+            title="From the first conversation to the next order"
+            description="Bring the inbox, contacts, campaigns and customer workflows together so your team can see what happened and what needs a reply."
           />
           <div className="mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {productPillars.map((item) => (
@@ -149,6 +162,27 @@ export default function LandingPage() {
                 </span>
               </Link>
             ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="mobile" className="border-y border-[#e4e4eb] bg-white px-4 py-16 sm:px-6 lg:px-8">
+        <div className="mx-auto grid max-w-7xl gap-4 md:grid-cols-2">
+          <div className="rounded-[20px] border border-[#e4e4eb] bg-[#f7f7fa] p-6 sm:p-8">
+            <Smartphone className="h-6 w-6 text-[#1769e0]" />
+            <h2 className="nx-display mt-4 text-2xl">Take your inbox with you</h2>
+            <p className="mt-2 text-sm leading-6 text-[#63636f]">Open NexaFlow in your phone browser to reply, assign conversations and keep your customer history with you.</p>
+            <a href={customerPortalHref("/inbox")} className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#1769e0]">
+              Open team inbox <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+          <div className="rounded-[20px] border border-[#e4e4eb] bg-[#f7f7fa] p-6 sm:p-8">
+            <Users className="h-6 w-6 text-[#5147c3]" />
+            <h2 className="nx-display mt-4 text-2xl">Manage client workspaces</h2>
+            <p className="mt-2 text-sm leading-6 text-[#63636f]">Partner teams can provision customers, manage their plans and apply their own branding from a dedicated portal.</p>
+            <Link href="/partner-portal" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#5147c3]">
+              Open the Partner Portal <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
         </div>
       </section>
@@ -243,7 +277,7 @@ export default function LandingPage() {
             description="Start with the core WhatsApp workspace, then unlock AI, compliance, automation, and partner controls as operations scale."
           />
           <div className="mt-12">
-            <PricingPlans compact showSourceNote />
+            <PricingPlans compact />
           </div>
           <div className="mt-8 text-center">
             <Link
@@ -275,12 +309,12 @@ export default function LandingPage() {
       </section>
 
       <div className="fixed inset-x-0 bottom-4 z-30 mx-auto flex w-[calc(100%-2rem)] max-w-sm items-center gap-2 rounded-2xl border border-white/20 bg-[#17171f]/95 p-2 shadow-[0_20px_55px_rgba(18,18,26,.3)] backdrop-blur md:hidden">
-        <Link href={signupHref} className="flex-1 rounded-xl bg-[#1769e0] px-3 py-3 text-center text-xs font-bold text-white">
+        <a href={signupHref} className="flex-1 rounded-xl bg-[#1769e0] px-3 py-3 text-center text-xs font-bold text-white">
           Start free
-        </Link>
-        <Link href="/docs" className="flex-1 rounded-xl bg-white px-3 py-3 text-center text-xs font-bold text-[#17171f]">
-          View docs
-        </Link>
+        </a>
+        <a href={loginHref} className="flex-1 rounded-xl bg-white px-3 py-3 text-center text-xs font-bold text-[#17171f]">
+          Log in
+        </a>
       </div>
     </MarketingPageShell>
   );

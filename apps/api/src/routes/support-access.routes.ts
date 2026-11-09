@@ -179,6 +179,7 @@ router.post(
         targetRole: target.role as UserRole,
         targetTenantId: targetTenant.id,
         supportAccessGrantId: consumed.grantId,
+        platformSessionId: req.platformSessionId,
       });
 
       await logAudit({

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import { api, ApiClientError, tokenStore } from "../lib/api";
+import { api, ApiClientError, getBrowserAccessToken, tokenStore } from "../lib/api";
 import { resolveApiBase } from "../lib/apiBase";
+import { isPlatformSessionOrigin } from "../lib/platformOrigins";
 
 // useInbox (T-103). WS-first realtime updates with a polling fallback so
 // the page works on any network that blocks WebSocket upgrades. The hook
@@ -76,7 +77,9 @@ export function useInbox<T>({
     const socket = io(getApiBase(), {
       path: WS_PATH,
       transports: ["websocket", "polling"],
-      auth: { token },
+      auth: (authorize) => {
+        void getBrowserAccessToken().then((access) => authorize(access ? { token: access } : {}));
+      },
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 10_000,
@@ -84,7 +87,14 @@ export function useInbox<T>({
     socketRef.current = socket;
 
     socket.on("connect", () => setRealtimeConnected(true));
-    socket.on("disconnect", () => setRealtimeConnected(false));
+    socket.on("disconnect", (reason) => {
+      setRealtimeConnected(false);
+      if (reason === "io server disconnect" && isPlatformSessionOrigin()) {
+        void getBrowserAccessToken(true).then((access) => {
+          if (access && socketRef.current === socket) socket.connect();
+        });
+      }
+    });
     socket.on("connect_error", () => setRealtimeConnected(false));
 
     // Any of these events can change the list — easiest correctness move

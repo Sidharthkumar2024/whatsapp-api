@@ -8,6 +8,7 @@ describe("buildPublicOpenApiSpec", () => {
     expect(spec.openapi).toBe("3.0.3");
     expect(spec.servers[0].url).toBe("https://api.example.com");
     expect(spec.paths["/api/public/v1/status"].get.summary).toMatch(/validate/i);
+    expect(spec.paths["/api/public/v1/flows/webhook"].post.responses["202"]).toBeDefined();
     expect(spec.paths["/api/public/v1/contacts"].post.requestBody.required).toBe(
       true,
     );

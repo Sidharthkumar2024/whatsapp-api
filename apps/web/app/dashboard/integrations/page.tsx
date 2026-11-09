@@ -4,6 +4,7 @@
 // import/export capabilities, signed inbound webhook setup and sync evidence.
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -84,7 +85,7 @@ const CONFIG_FIELD: Record<
   },
   SHOPIFY: {
     key: "shopDomain",
-    label: "Shop domain (reference only)",
+    label: "Shopify store domain",
     placeholder: "mystore.myshopify.com",
     required: true,
   },
@@ -99,12 +100,6 @@ const CONFIG_FIELD: Record<
     label: "Shiprocket channel name (optional)",
     placeholder: "Primary Shiprocket account",
     required: false,
-  },
-  ZAPIER: {
-    key: "webhookUrl",
-    label: "Zapier catch hook URL",
-    placeholder: "https://hooks.zapier.com/hooks/catch/…",
-    required: true,
   },
   MAKE: {
     key: "webhookUrl",
@@ -139,7 +134,7 @@ const INBOUND_WEBHOOK_PATH: Record<string, string> = {
   SHIPROCKET: "shiprocket",
 };
 
-const SECRET_REQUIRED = new Set(["SHIPROCKET"]);
+const SECRET_REQUIRED = new Set(["SHIPROCKET", "WOOCOMMERCE"]);
 
 const OAUTH_PROVIDERS = new Set([
   "GOOGLE_SHEETS",
@@ -241,7 +236,9 @@ export default function IntegrationsPage() {
       return;
     }
     if (SECRET_REQUIRED.has(connectingProvider) && !secretValue.trim()) {
-      setError("Shiprocket requires the same security token you configure as its x-api-key.");
+      setError(connectingProvider === "WOOCOMMERCE"
+        ? "Enter the signing secret that you configure on the WooCommerce webhook."
+        : "Shiprocket requires the same security token you configure as its x-api-key.");
       return;
     }
     setSubmitting(true);
@@ -253,12 +250,18 @@ export default function IntegrationsPage() {
           setError(`${connector?.name ?? connectingProvider} OAuth is not configured by the platform operator.`);
           return;
         }
-        const result = await api.post<{ authorizationUrl: string }>("/api/v1/integrations/oauth/start", {
-          provider: connectingProvider,
-          label: label.trim() || undefined,
-          config,
-          syncMode: connector?.supportedDirections.length === 2 ? "BIDIRECTIONAL" : "IMPORT",
-        });
+        const result = await api.post<{ authorizationUrl: string }>(
+          "/api/v1/integrations/oauth/start",
+          {
+            provider: connectingProvider,
+            label: label.trim() || undefined,
+            config,
+            syncMode: connector?.supportedDirections.length === 2 ? "BIDIRECTIONAL" : "IMPORT",
+          },
+          ["SHOPIFY", "GOOGLE_SHEETS", "GOOGLE_CALENDAR"].includes(connectingProvider)
+            ? { credentials: "include" }
+            : undefined,
+        );
         window.location.assign(result.authorizationUrl);
         return;
       }
@@ -281,7 +284,7 @@ export default function IntegrationsPage() {
       const path = INBOUND_WEBHOOK_PATH[connectingProvider];
       setNotice(
         path
-          ? `Connected. Paste this webhook URL into your ${connector?.name} admin: ${apiBase}/webhooks/integrations/${path}/${created.id}${connectingProvider === "SHIPROCKET" ? ". Use the same secret as Shiprocket's x-api-key security token." : ""}`
+          ? `Connection saved. Paste the signed webhook URL below into your ${connector?.name} admin and send a test delivery.`
           : `Connected "${created.label}".`,
       );
       await refresh();
@@ -309,6 +312,9 @@ export default function IntegrationsPage() {
   }
 
   async function syncNow(id: string, direction: "IMPORT" | "EXPORT") {
+    const integration = integrations?.find((item) => item.id === id);
+    if (direction === "EXPORT" && integration?.provider === "GOOGLE_SHEETS" &&
+        !window.confirm("Export contacts to the connected spreadsheet? Existing cells in the configured range can be overwritten.")) return;
     setBusyId(id);
     setError(null);
     setNotice(null);
@@ -489,13 +495,17 @@ export default function IntegrationsPage() {
                       )}
 
                       <div className="mt-4">
-                        <button
+                        {connector.provider === "ZAPIER" ? (
+                          <Link href="/integrations/zapier" className="inline-flex rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700">
+                            Set up Zapier
+                          </Link>
+                        ) : <button
                           onClick={() => openConnectForm(connector.provider)}
                           disabled={!connector.codeComplete && connected.length === 0}
                           className="inline-flex items-center rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                         >
                           {!connector.codeComplete ? "Adapter unavailable" : connected.length > 0 ? "Add another connection" : "Connect"}
-                        </button>
+                        </button>}
                       </div>
                     </section>
                   );

@@ -46,7 +46,7 @@ export function createContextLogger(context: Record<string, unknown>) {
 
 export function requestLogUrl(url: string): string {
   const path = url.split("?", 1)[0];
-  return /^(?:\/api\/v1\/auth\/google\/(?:start|callback)|\/webhooks\/whatsapp)\/?$/i.test(path) ? path : url;
+  return /^(?:\/api\/v1\/auth\/google\/(?:start|callback)|\/api\/v1\/integrations\/oauth\/(?:google|shopify)\/callback|\/webhooks\/whatsapp)\/?$/i.test(path) ? path : url;
 }
 
 /**

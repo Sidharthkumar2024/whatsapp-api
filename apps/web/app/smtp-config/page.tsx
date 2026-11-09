@@ -25,7 +25,7 @@ interface SafeSmtpConfig {
 }
 
 export default function SmtpConfigPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
   const [host, setHost] = useState("");
   const [port, setPort] = useState(587);
   const [secure, setSecure] = useState(false);

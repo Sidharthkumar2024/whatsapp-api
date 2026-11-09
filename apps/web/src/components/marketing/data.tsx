@@ -166,13 +166,12 @@ export const fallbackPlans = [
     price: "₹0",
     priceInPaisa: 0,
     description:
-      "Free forever workspace for testing NexaFlow with basic CRM, inbox, landing page, and trial AI credits.",
+      "Start with a free workspace for your contacts and team inbox. No card is required at signup.",
     features: [
       "1 user",
       "100 contacts",
       "Basic CRM and inbox",
-      "1 NexaFlow landing page",
-      "Limited AI trial credits",
+      "No payment card required at signup",
       "NexaFlow branding",
     ],
   },
@@ -184,7 +183,6 @@ export const fallbackPlans = [
       "For businesses ready to scale customer engagement with campaigns, flows, and a shared team inbox.",
     features: [
       "10 users",
-      "1 WhatsApp number",
       "1,000 contacts",
       "CRM pipeline, inbox, campaigns, templates",
       "3 landing pages and 1 AI website",
@@ -200,7 +198,6 @@ export const fallbackPlans = [
     featured: true,
     features: [
       "25 users",
-      "2 WhatsApp numbers",
       "10,000 contacts",
       "Advanced CRM and team inbox",
       "No-code chatbot and basic workflows",
@@ -216,7 +213,6 @@ export const fallbackPlans = [
       "Campaign planning, template operations, broadcast management, creative support, and reporting by our specialists.",
     features: [
       "15 users",
-      "5 WhatsApp numbers",
       "50,000 contacts",
       "AI agents and workflow builder",
       "AI review replies and content generation",

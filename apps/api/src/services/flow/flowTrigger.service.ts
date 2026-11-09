@@ -18,13 +18,16 @@ export type FlowTriggerType =
   | "opt_in"
   | "order_created"
   | "order_status_changed"
+  | "payment_confirmed"
+  | "shopify_order_created"
+  | "shopify_order_paid"
   | "appointment_booked";
 
-const MAX_RUNS_PER_EVENT = 5;
+export const MAX_RUNS_PER_EVENT = 5;
 
 export async function dispatchFlowTriggers(args: {
   tenantId: string;
-  trigger: FlowTriggerType;
+  trigger: Exclude<FlowTriggerType, "payment_confirmed">;
   contactId?: string | null;
   conversationId?: string | null;
   triggerText?: string;

@@ -218,6 +218,8 @@ export async function createCampaignExperiment(input: {
   description?: string;
   templateAId: string;
   templateBId: string;
+  bodyParamsA?: string[];
+  bodyParamsB?: string[];
   contactIds: string[];
   allocationA: number;
   scheduledFor: Date | null;
@@ -249,6 +251,7 @@ export async function createCampaignExperiment(input: {
         templateId: input.templateAId,
         targetContacts: JSON.stringify({
           contactIds: split.A,
+          bodyParams: input.bodyParamsA,
           abTestGroupId: groupId,
           variant: "A",
         }),
@@ -269,6 +272,7 @@ export async function createCampaignExperiment(input: {
         templateId: input.templateBId,
         targetContacts: JSON.stringify({
           contactIds: split.B,
+          bodyParams: input.bodyParamsB,
           abTestGroupId: groupId,
           variant: "B",
         }),

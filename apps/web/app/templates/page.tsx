@@ -30,6 +30,8 @@ interface Template {
   bodyText: string;
   footerText: string | null;
   status: TemplateStatus;
+  metaTemplateId: string | null;
+  samples?: { body?: string[]; header?: string } | null;
   approvalReason: string | null;
   variants: string[];
   aiScoreApprovalChance: number | null;
@@ -80,6 +82,7 @@ function emptyDraft() {
     headerText: "",
     bodyText: "",
     footerText: "",
+    bodyExamples: [] as string[],
   };
 }
 
@@ -127,6 +130,8 @@ export default function TemplatesPage() {
     () => templates.find((t) => t.id === selectedId) ?? null,
     [templates, selectedId],
   );
+  const canEditDraft = selected?.status === "DRAFT" && !selected.metaTemplateId && (selected.templateType ?? "CUSTOM") === "CUSTOM";
+  const bodyVariables = [...new Set([...draft.bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((match) => Number(match[1])))].sort((a, b) => a - b);
 
   const visibleTemplates = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -174,7 +179,7 @@ export default function TemplatesPage() {
   }
 
   useEffect(() => {
-    if (user) void refresh();
+    if (user) void refresh(new URLSearchParams(window.location.search).get("draft"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
@@ -189,6 +194,7 @@ export default function TemplatesPage() {
       headerText: selected.headerText ?? "",
       bodyText: selected.bodyText,
       footerText: selected.footerText ?? "",
+      bodyExamples: selected.samples?.body ?? [],
     });
     setPredict(null);
   }, [selected]);
@@ -203,14 +209,7 @@ export default function TemplatesPage() {
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (selected) {
-      // Backend doesn't ship a PATCH yet — for now, "edit" means
-      // create a new template since names are unique per tenant.
-      setErr(
-        "Templates are immutable after creation (Meta requirement). Create a new template instead.",
-      );
-      return;
-    }
+    if (selected && !canEditDraft) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -222,9 +221,15 @@ export default function TemplatesPage() {
         headerText: draft.headerText.trim() || undefined,
         bodyText: draft.bodyText,
         footerText: draft.footerText.trim() || undefined,
+        samples: {
+          body: bodyVariables.map((number) => draft.bodyExamples[number - 1]?.trim() || ""),
+          header: selected?.samples?.header,
+        },
       };
-      const created = await api.post<Template>("/api/v1/templates", body);
-      setNotice(`Template "${created.name}" created as DRAFT.`);
+      const created = selected
+        ? await api.patch<Template>(`/api/v1/templates/${selected.id}`, body)
+        : await api.post<Template>("/api/v1/templates", body);
+      setNotice(selected ? "Draft saved." : `Draft saved. Review it before submitting to Meta.`);
       await refresh(created.id);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Save failed.");
@@ -308,11 +313,14 @@ export default function TemplatesPage() {
     setErr(null);
     setNotice(null);
     try {
-      await api.post(`/api/v1/templates/${templateId}/submit`, {});
-      setNotice("Template submitted to Meta for approval.");
+      const result = await api.post<Template>(`/api/v1/templates/${templateId}/submit`, {});
+      setNotice(result.status === "APPROVED" ? "Meta approved the template."
+        : result.status === "SUBMITTED" ? "Submitted to Meta. Review is pending."
+          : `Meta returned ${result.status.toLowerCase()}. Check the template status below.`);
       await refresh(templateId);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Submit to Meta failed.");
+      await refresh(templateId);
     } finally {
       setBusy(false);
     }
@@ -372,6 +380,9 @@ export default function TemplatesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href="/templates/create?starter=diwali" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100">
+            Diwali marketing starter
+          </Link>
           <button
             type="button"
             onClick={() => {
@@ -396,7 +407,7 @@ export default function TemplatesPage() {
             disabled={busy}
             className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
           >
-            ⟳ Sync Templates
+            ⟳ Sync from Meta
           </button>
           <Link
             href="/templates/create"
@@ -598,7 +609,7 @@ export default function TemplatesPage() {
               Body (required, ≤ 1024 chars)
               <textarea
                 required
-                disabled={!!selected}
+                disabled={!!selected && !canEditDraft}
                 maxLength={1024}
                 rows={6}
                 value={draft.bodyText}
@@ -616,7 +627,7 @@ export default function TemplatesPage() {
             <label className="block text-xs font-medium text-slate-700">
               Footer (≤ 60 chars, optional)
               <input
-                disabled={!!selected}
+                disabled={!!selected && !canEditDraft}
                 maxLength={60}
                 value={draft.footerText}
                 onChange={(e) =>
@@ -630,14 +641,32 @@ export default function TemplatesPage() {
               </span>
             </label>
 
+            {bodyVariables.length > 0 && (!selected || canEditDraft) && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {bodyVariables.map((number) => (
+                  <label key={number} className="text-xs font-medium text-slate-700">
+                    {`Meta review example {{${number}}}`}
+                    <input
+                      value={draft.bodyExamples[number - 1] ?? ""}
+                      onChange={(e) => setDraft((current) => {
+                        const bodyExamples = [...current.bodyExamples];
+                        bodyExamples[number - 1] = e.target.value;
+                        return { ...current, bodyExamples };
+                      })}
+                      className="mt-1 block w-full rounded border border-slate-200 px-2 py-1.5 text-sm"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
-              {!selected && (
+              {(!selected || canEditDraft) && (
                 <button
                   type="submit"
                   disabled={busy}
                   className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  Create template
+                  Save draft
                 </button>
               )}
               <button
@@ -683,11 +712,11 @@ export default function TemplatesPage() {
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {(selected.status === "DRAFT" || selected.status === "REJECTED") && (
+                {selected.status === "DRAFT" && !selected.metaTemplateId && (
                   <button
                     type="button"
                     onClick={() => void submitToMeta(selected.id)}
-                    disabled={busy}
+                    disabled={busy || draft.bodyText !== selected.bodyText || draft.footerText !== (selected.footerText ?? "") || draft.bodyExamples.some((example, index) => example !== selected.samples?.body?.[index])}
                     className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                   >
                     Submit to Meta for approval
@@ -902,7 +931,7 @@ function StatusPill({ status }: { status: TemplateStatus }) {
     <span
       className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${styles[status]}`}
     >
-      {status}
+      {status === "SUBMITTED" ? "In review" : status === "FLAGGED" ? "Unavailable" : status}
     </span>
   );
 }

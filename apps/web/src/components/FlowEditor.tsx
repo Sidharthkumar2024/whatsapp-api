@@ -203,6 +203,9 @@ function makeSubtitle(node: NexaNode): string | undefined {
   if (node.type === "DELAY" && typeof c.seconds === "number") {
     return `${c.seconds}s`;
   }
+  if (node.type === "WAIT_FOR_REPLY") {
+    return typeof c.timeoutSeconds === "number" && c.timeoutSeconds > 0 ? `No reply after ${c.timeoutSeconds}s` : "Waits for a reply";
+  }
   if (node.type === "WEBHOOK" && typeof c.url === "string") {
     return c.url.length > 50 ? `${c.url.slice(0, 50)}…` : c.url;
   }
@@ -838,6 +841,30 @@ export function FlowEditor({
                 Entry node (flow starts here)
               </label>
             </div>
+
+            {selectedNode.type === "WAIT_FOR_REPLY" && (
+              <div className="space-y-3 rounded-md border border-rose-200 bg-rose-50 p-3">
+                <label className="block text-xs font-medium text-slate-700">
+                  No-reply timeout in seconds
+                  <input type="number" min={0} max={2592000} step={1}
+                    value={typeof selectedNode.config.timeoutSeconds === "number" ? selectedNode.config.timeoutSeconds : 0}
+                    onChange={(event) => patchSelectedConfig({ timeoutSeconds: Number(event.target.value) })}
+                    className="mt-1 w-full rounded-md border border-rose-200 bg-white px-2 py-1.5" />
+                </label>
+                <p className="text-xs text-slate-600">Use 0 to wait without a deadline. A reply follows the normal connection.</p>
+                <label className="block text-xs font-medium text-slate-700">
+                  If there is no reply
+                  <select value={typeof selectedNode.config.timeoutNodeId === "string" ? selectedNode.config.timeoutNodeId : ""}
+                    onChange={(event) => patchSelectedConfig({ timeoutNodeId: event.target.value })}
+                    className="mt-1 w-full rounded-md border border-rose-200 bg-white px-2 py-1.5">
+                    <option value="">Finish the run</option>
+                    {nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => (
+                      <option key={node.id} value={node.id}>{node.type} · {node.id}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
 
             {selectedNode.type === "AI_AGENT" && (
               <div className="rounded-md border border-violet-200 bg-violet-50/70 p-3">

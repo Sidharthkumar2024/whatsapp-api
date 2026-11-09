@@ -57,6 +57,7 @@ const planUpdateSchema = z.object({
   agentLimit: z.number().int().positive().optional(),
   aiCreditsPerMonth: z.number().int().nonnegative().optional(),
   campaignLimit: z.number().int().positive().optional(),
+  connectedNumberLimit: z.number().int().nonnegative().max(2_147_483_647).nullable().optional(),
   chatbotEnabled: z.boolean().optional(),
   adsIntegrationEnabled: z.boolean().optional(),
   creativeStudioEnabled: z.boolean().optional(),
@@ -857,22 +858,21 @@ router.patch(
         data: body,
       });
 
-      if (req.tenantId) {
-        await logAudit({
-          tenantId: req.tenantId,
-          userId: req.userId!,
-          action: "UPDATE",
-          resource: "Plan",
-          resourceId: updated.id,
-          oldValues: {
-            name: existing.name,
-            priceInPaisa: existing.priceInPaisa,
-            messageQuota: existing.messageQuota,
-          },
-          newValues: body,
-          ...extractRequestMeta(req),
-        });
-      }
+      await logAudit({
+        tenantId: req.tenantId ?? null,
+        userId: req.userId!,
+        action: "UPDATE",
+        resource: "Plan",
+        resourceId: updated.id,
+        oldValues: {
+          name: existing.name,
+          priceInPaisa: existing.priceInPaisa,
+          messageQuota: existing.messageQuota,
+          connectedNumberLimit: existing.connectedNumberLimit,
+        },
+        newValues: body,
+        ...extractRequestMeta(req),
+      });
 
       res.json({ success: true, data: updated });
     } catch (err) {

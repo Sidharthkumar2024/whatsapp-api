@@ -2,32 +2,42 @@
 // mapping, contact upsert + one-shot flow trigger.
 
 import crypto from "node:crypto";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { shopifyBindingProof } from "../lib/shopifyDomain";
 
 const mocks = vi.hoisted(() => ({
   contactUpsert: vi.fn(),
   contactUpdate: vi.fn(),
+  contactUpdateMany: vi.fn(),
   integrationUpdate: vi.fn(),
   integrationUpdateMany: vi.fn(),
   integrationFindFirst: vi.fn(),
   vaultFindFirst: vi.fn(),
   dispatchFlowTriggers: vi.fn(),
   decryptToken: vi.fn(),
+  linkCreateMany: vi.fn(),
+  flowFindMany: vi.fn(),
+  flowRunCreateMany: vi.fn(),
 }));
 
-vi.mock("@nexaflow/db", () => ({
-  prisma: {
-    contact: { upsert: mocks.contactUpsert, update: mocks.contactUpdate },
+vi.mock("@nexaflow/db", () => {
+  const tx = {
+    contact: { upsert: mocks.contactUpsert, update: mocks.contactUpdate, updateMany: mocks.contactUpdateMany },
     integration: {
       update: mocks.integrationUpdate,
       updateMany: mocks.integrationUpdateMany,
       findFirst: mocks.integrationFindFirst,
     },
     secretVaultEntry: { findFirst: mocks.vaultFindFirst },
-  },
-}));
+    integrationObjectLink: { createMany: mocks.linkCreateMany },
+    chatbotFlow: { findMany: mocks.flowFindMany },
+    flowRun: { createMany: mocks.flowRunCreateMany },
+  };
+  return { prisma: { ...tx, $transaction: (work: (client: typeof tx) => unknown) => work(tx) } };
+});
 vi.mock("./flow/flowTrigger.service", () => ({
   dispatchFlowTriggers: mocks.dispatchFlowTriggers,
+  MAX_RUNS_PER_EVENT: 5,
 }));
 vi.mock("../lib/tokenCrypto", () => ({ decryptToken: mocks.decryptToken }));
 
@@ -44,10 +54,16 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.contactUpsert.mockResolvedValue({ id: "c-1", tags: [] });
   mocks.contactUpdate.mockResolvedValue({});
+  mocks.contactUpdateMany.mockResolvedValue({ count: 1 });
   mocks.integrationUpdate.mockResolvedValue({});
   mocks.integrationUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.linkCreateMany.mockResolvedValue({ count: 1 });
+  mocks.flowFindMany.mockImplementation(({ where }) => Promise.resolve([{ id: where.trigger }]));
+  mocks.flowRunCreateMany.mockResolvedValue({ count: 1 });
   mocks.dispatchFlowTriggers.mockResolvedValue(undefined);
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("verifyBase64Hmac", () => {
   const secret = "shpss_test_secret";
@@ -146,6 +162,49 @@ describe("handleShopifyEvent", () => {
     });
     expect(result.outcome).toBe("skipped_no_phone");
     expect(mocks.contactUpsert).not.toHaveBeenCalled();
+  });
+
+  it("claims a signed order once per integration and dispatches subsequent orders for the same contact", async () => {
+    const created = {
+      ...base,
+      secretId: "secret-version",
+      topic: "orders/create",
+      payload: { id: 123, phone: "+919999988888" },
+    };
+    mocks.linkCreateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+    mocks.contactUpdateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    expect(await handleShopifyEvent(created)).toMatchObject({ outcome: "processed" });
+    expect(await handleShopifyEvent(created)).toEqual({ outcome: "skipped_duplicate" });
+    expect(await handleShopifyEvent({ ...created, payload: { ...created.payload, id: 124 } }))
+      .toMatchObject({ outcome: "processed" });
+    expect(mocks.contactUpsert).toHaveBeenCalledTimes(2);
+    expect(mocks.linkCreateMany).toHaveBeenCalledWith({
+      data: { tenantId: "t1", integrationId: "int-1", objectType: "shopify_order_created", localId: "123", remoteId: "123" },
+      skipDuplicates: true,
+    });
+    expect(mocks.integrationUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: "t1", secretId: "secret-version", status: "CONNECTED" }),
+    }));
+    const runs = mocks.flowRunCreateMany.mock.calls.flatMap(([call]) => call.data);
+    expect(runs.map((run) => [run.flowId, JSON.parse(run.context).orderId]))
+      .toEqual([["shopify_order_created", "123"], ["tag_added", "123"], ["shopify_order_created", "124"]]);
+    expect(runs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ tenantId: "t1", contactId: "c-1", status: "WAITING", resumeAt: expect.any(Date) }),
+    ]));
+    expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
+  });
+
+  it("preserves a signed GraphQL order ID without JavaScript number truncation", async () => {
+    const payload = { id: 9007199254740993, admin_graphql_api_id: "gid://shopify/Order/9007199254740993", phone: "+919999988888" };
+    expect(await handleShopifyEvent({ ...base, topic: "orders/paid", payload })).toMatchObject({ outcome: "processed" });
+    expect(mocks.linkCreateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ objectType: "shopify_order_paid", remoteId: "9007199254740993" }),
+    }));
   });
 
   it("ignores unhandled topics", async () => {
@@ -281,7 +340,34 @@ describe("resolveIntegrationForEvent", () => {
       tenantId: "t1",
       provider: "SHOPIFY",
       webhookSecret: "whsec",
+      secretId: "sec-1",
     });
+  });
+
+  it("uses app HMAC only with an OAuth shop proof issued for the integration tenant", async () => {
+    const secret = "test-shopify-app-key";
+    const shopDomain = "verified-store.myshopify.com";
+    const accessToken = "test-shopify-offline-token";
+    vi.stubEnv("SHOPIFY_CLIENT_SECRET", secret);
+    mocks.integrationFindFirst.mockResolvedValue({
+      id: "int-1", tenantId: "t1", provider: "SHOPIFY", secretId: "sec-1", authMethod: "OAUTH",
+      config: { shopDomain: "forged.myshopify.com" },
+    });
+    mocks.vaultFindFirst.mockResolvedValue({ ciphertext: "encrypted" });
+    mocks.decryptToken
+      .mockReturnValueOnce(JSON.stringify({ accessToken, shopDomain }))
+      .mockReturnValueOnce(JSON.stringify({
+        accessToken, shopDomain, shopifyProof: shopifyBindingProof(secret, "foreign-tenant", shopDomain, accessToken),
+      }))
+      .mockReturnValueOnce(JSON.stringify({
+        accessToken, shopDomain, shopifyProof: shopifyBindingProof(secret, "t1", shopDomain, accessToken),
+      }));
+    expect(await resolveIntegrationForEvent("int-1", "SHOPIFY")).toMatchObject({ webhookSecret: null });
+    expect(await resolveIntegrationForEvent("int-1", "SHOPIFY")).toMatchObject({ webhookSecret: null });
+    expect(await resolveIntegrationForEvent("int-1", "SHOPIFY")).toMatchObject({ webhookSecret: secret, shopDomain });
+    expect(mocks.vaultFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "sec-1", tenantId: "t1", status: "ACTIVE" }),
+    }));
   });
 
   it("returns null for unknown or inactive integrations", async () => {

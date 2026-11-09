@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
+import { SignInNotice } from "./SignInNotice";
+import { platformAppHref } from "../lib/platformOrigins";
 import {
   api,
   fetchCurrencySettings,
@@ -1146,7 +1148,7 @@ export function NavItem({
   const label = translatedNavLabel(t, item.label);
   return (
     <Link
-      href={item.href}
+      href={platformAppHref(item.href)}
       title={collapsed ? label : undefined}
       aria-current={active ? "page" : undefined}
       data-nav-href={item.href}
@@ -1278,7 +1280,7 @@ export function Sidebar({
           collapsed ? "justify-center" : "justify-between gap-3",
         )}
       >
-        <Link href="/dashboard" className="flex min-w-0 items-center gap-3">
+        <Link href={platformAppHref("/dashboard")} className="flex min-w-0 items-center gap-3">
           <span className="nx-brand-orb inline-flex h-9 w-9 flex-none items-center justify-center rounded-xl text-white">
             <MessageCircle className="h-[18px] w-[18px]" />
           </span>
@@ -1352,7 +1354,7 @@ export function Sidebar({
       {!collapsed && user.role !== "SUPER_ADMIN" && (
         <div className="px-3 pb-2">
           <Link
-            href="/dashboard/billing"
+            href={platformAppHref("/dashboard/billing")}
             className="block overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#29263f] to-[#1c1b29] p-4 text-white shadow-medium transition hover:border-[#6f66df]/50"
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-[#a7a1ff]">
@@ -1474,7 +1476,7 @@ export function MobileDrawer({
       >
         <div className="flex h-16 items-center justify-between border-b border-[#e3eaf2] px-4">
           <Link
-            href="/dashboard"
+            href={platformAppHref("/dashboard")}
             onClick={onClose}
             className="flex items-center gap-3"
           >
@@ -1644,7 +1646,7 @@ export function Topbar({
         {user.role !== "SUPER_ADMIN" && (
           <>
             <Link
-              href="/dashboard/wallet"
+              href={platformAppHref("/dashboard/wallet")}
               className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#dedcff] bg-[#f2f1ff] px-3 text-xs font-bold text-[#5147c3] hover:border-[#c9c5fb]"
             >
               <Coins className="h-4 w-4" />
@@ -1653,7 +1655,7 @@ export function Topbar({
                 : (currencySettings?.setting.currencyCode ?? "Wallet")}
             </Link>
             <Link
-              href="/dashboard/billing"
+              href={platformAppHref("/dashboard/billing")}
               className="hidden h-10 items-center gap-2 rounded-xl bg-[#17171f] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#292934] lg:inline-flex"
             >
               <Zap className="h-4 w-4" />
@@ -1726,7 +1728,7 @@ export function Topbar({
                 return (
                   <Link
                     key={item.href}
-                    href={item.href}
+                    href={platformAppHref(item.href)}
                     onClick={closeSearch}
                     className="group flex items-center gap-3 rounded-2xl px-3 py-3 hover:bg-[#f5f8fc]"
                   >
@@ -1823,7 +1825,7 @@ export function BottomNav({
           return (
             <Link
               key={item.href}
-              href={item.href}
+              href={platformAppHref(item.href)}
               aria-current={active ? "page" : undefined}
               className={cn(
                 "flex flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-semibold",
@@ -2030,6 +2032,7 @@ export function AppShell({
       data-active-href={activeHref ?? ""}
     >
       <ImpersonationBanner />
+      <SignInNotice />
       <Sidebar
         sections={sections}
         activeHref={activeHref}

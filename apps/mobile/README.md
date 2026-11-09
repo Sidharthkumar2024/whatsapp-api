@@ -36,7 +36,10 @@ When using the Expo web preview, include `http://localhost:8091` in the API's
 comma-separated `WEB_ORIGINS`. `EXPO_PUBLIC_API_URL` is the API origin only;
 the client appends `/api/v1` to route paths.
 
-Use existing NexaFlow credentials. Account creation stays on the web app.
+Use existing NexaFlow credentials to sign in. The **Create account** and
+**Forgot password?** links open the Nextedly signup and login sites. In a
+development build with a loopback API or Android emulator API on port 3001 or
+3201, they open the same host on web port 3000. These links carry no auth data.
 `@react-native-firebase/messaging` requires a development build or store build;
 push does not run in Expo Go.
 

@@ -34,11 +34,13 @@ services:
       - "443:443/udp"      # HTTP/3
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro
       - caddy_data:/data       # ACME certs + state — DO NOT lose this volume
       - caddy_config:/config
     environment:
       DOMAIN_API: ${DOMAIN_API}
       DOMAIN_WEB: ${DOMAIN_WEB}
+      CADDY_SPLIT_SITES: ${CADDY_SPLIT_SITES:-legacy-www.caddy}
       API_UPSTREAM: api:3001
       WEB_UPSTREAM: web:3000
     depends_on:
@@ -66,6 +68,8 @@ services:
       # CORS — must match the web origin. Set by bootstrap.sh to
       # https://${DOMAIN_WEB} (or set WEB_URL manually to override).
       WEB_URL: ${WEB_URL:-https://${DOMAIN_WEB}}
+      WEB_ORIGINS: ${WEB_ORIGINS:-}
+      NEXTEDLY_SPLIT_ORIGINS: ${NEXTEDLY_SPLIT_ORIGINS:-false}
       # Public origin for OAuth callbacks, including Google sign-in.
       API_URL: https://${DOMAIN_API}
       # Wired by the compose network
@@ -90,6 +94,8 @@ services:
       WHATSAPP_WEBHOOK_TOKEN: ${WHATSAPP_WEBHOOK_TOKEN:-placeholder}
       META_PHONE_NUMBER_ID: ${META_PHONE_NUMBER_ID:-placeholder}
       META_BUSINESS_ACCOUNT_ID: ${META_BUSINESS_ACCOUNT_ID:-placeholder}
+      SHOPIFY_CLIENT_ID: ${SHOPIFY_CLIENT_ID:-}
+      SHOPIFY_CLIENT_SECRET: ${SHOPIFY_CLIENT_SECRET:-}
       # AI providers — leave blank to disable
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

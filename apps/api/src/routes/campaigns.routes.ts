@@ -17,8 +17,11 @@ import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertCampaignQuota } from "../services/quota.service";
 import {
+  campaignTemplateIssue,
   enqueueCampaign,
   enqueueCampaignResume,
+  parseAudience,
+  renderCampaignTemplateBody,
   resolveAudience,
 } from "../services/campaign.service";
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
@@ -42,6 +45,7 @@ import {
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("campaigns"));
 
+const bodyParamsSchema = z.array(z.string().trim().min(1).max(1024)).max(20).optional();
 const audienceSchema = z.object({
   contactIds: z.array(z.string().cuid()).optional(),
   tags: z.array(z.string()).optional(),
@@ -51,6 +55,7 @@ const audienceSchema = z.object({
   numbers: z.array(z.string()).max(100_000).optional(),
   allowDuplicates: z.boolean().optional(),
   labels: z.array(z.string()).optional(),
+  bodyParams: bodyParamsSchema,
 });
 
 const createSchema = z.object({
@@ -67,6 +72,8 @@ const experimentCreateSchema = z.object({
   description: z.string().max(2000).optional(),
   templateAId: z.string().cuid(),
   templateBId: z.string().cuid(),
+  bodyParamsA: bodyParamsSchema,
+  bodyParamsB: bodyParamsSchema,
   allocationA: z.number().int().min(10).max(90).default(50),
   audience: audienceSchema,
   scheduledFor: z.string().datetime().optional(),
@@ -107,6 +114,8 @@ router.post(
       if (!template) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
       }
+      const issue = campaignTemplateIssue(template, body.audience.bodyParams);
+      if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
 
       // Pre-send Compliance Firewall check. Throws ComplianceBlockedError
       // (→ 403) when the tenant's mode enforces the verdict; otherwise
@@ -115,7 +124,7 @@ router.post(
         tenantId: req.tenantId!,
         userId: req.userId,
         scope: ComplianceScope.CAMPAIGN,
-        content: template.bodyText,
+        content: renderCampaignTemplateBody(template.bodyText, body.audience.bodyParams),
         heuristicsOnly: true,
       });
 
@@ -214,13 +223,17 @@ router.post(
           "One or more templates were not found.",
         );
       }
+      for (const template of templates) {
+        const issue = campaignTemplateIssue(template, template.id === body.templateAId ? body.bodyParamsA : body.bodyParamsB);
+        if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
+      }
       await Promise.all(
         templates.map((template) =>
           enforceCompliance({
             tenantId: req.tenantId!,
             userId: req.userId,
             scope: ComplianceScope.CAMPAIGN,
-            content: template.bodyText,
+            content: renderCampaignTemplateBody(template.bodyText, template.id === body.templateAId ? body.bodyParamsA : body.bodyParamsB),
             heuristicsOnly: true,
           }),
         ),
@@ -241,6 +254,8 @@ router.post(
         description: body.description,
         templateAId: body.templateAId,
         templateBId: body.templateBId,
+        bodyParamsA: body.bodyParamsA,
+        bodyParamsB: body.bodyParamsB,
         contactIds: contacts.map((contact) => contact.id),
         allocationA: body.allocationA,
         scheduledFor: body.scheduledFor ? new Date(body.scheduledFor) : null,
@@ -301,7 +316,17 @@ router.post(
         req.tenantId!,
         req.params.id,
       );
-      for (const variant of variants) {
+      const dispatchable = variants.filter((variant) => variant.status === CampaignStatus.PAUSED || variant.status === CampaignStatus.DRAFT || variant.status === CampaignStatus.SCHEDULED);
+      const templates = await prisma.whatsAppTemplate.findMany({
+        where: { tenantId: req.tenantId, id: { in: dispatchable.map((variant) => variant.templateId) } },
+        select: { id: true, status: true, bodyText: true },
+      });
+      for (const variant of dispatchable) {
+        const template = templates.find((entry) => entry.id === variant.templateId);
+        const issue = template ? campaignTemplateIssue(template, parseAudience(variant.targetContacts).bodyParams) : "Campaign template was not found.";
+        if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
+      }
+      for (const variant of dispatchable) {
         if (variant.status === CampaignStatus.PAUSED) {
           await enqueueCampaignResume(variant.id);
         } else if (
@@ -377,9 +402,14 @@ router.post(
     try {
       const campaign = await prisma.campaign.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
+        include: { template: { select: { status: true, bodyText: true } } },
       });
       if (!campaign) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
+      }
+      if (campaign.type !== CampaignType.REVIEW_REQUEST) {
+        const issue = campaignTemplateIssue(campaign.template, parseAudience(campaign.targetContacts).bodyParams);
+        if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
       }
       // Enqueue into BullMQ. The worker processes one dispatch at a time and
       // the jobId dedupes against the scan scheduler racing the same campaign.
@@ -487,6 +517,7 @@ const retargetSchema = z.object({
   // Defaults to the source campaign's template; a nudge usually wants a
   // different (approved) template though.
   templateId: z.string().cuid().optional(),
+  bodyParams: bodyParamsSchema,
   scheduledFor: z.string().datetime().optional(),
 });
 
@@ -501,7 +532,7 @@ router.post(
 
       const source = await prisma.campaign.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
-        select: { id: true, name: true, type: true, templateId: true },
+        select: { id: true, name: true, type: true, templateId: true, targetContacts: true },
       });
       if (!source) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
@@ -514,6 +545,9 @@ router.post(
       if (!template) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
       }
+      const bodyParams = body.bodyParams ?? (templateId === source.templateId ? parseAudience(source.targetContacts).bodyParams : undefined);
+      const issue = campaignTemplateIssue(template, bodyParams);
+      if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
 
       const audience = await resolveRetargetAudience({
         tenantId: req.tenantId!,
@@ -533,7 +567,7 @@ router.post(
         tenantId: req.tenantId!,
         userId: req.userId,
         scope: ComplianceScope.CAMPAIGN,
-        content: template.bodyText,
+        content: renderCampaignTemplateBody(template.bodyText, bodyParams),
         heuristicsOnly: true,
       });
 
@@ -554,6 +588,7 @@ router.post(
           templateId: template.id,
           targetContacts: JSON.stringify({
             contactIds: audience.contactIds,
+            bodyParams,
             retargetOf: source.id,
             retargetStates: body.states,
           }),

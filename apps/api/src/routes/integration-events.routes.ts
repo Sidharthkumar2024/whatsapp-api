@@ -11,12 +11,12 @@
 // tenant copies from the Integrations page into their store's webhook
 // config.
 //
-// Responses are always 200 for verified deliveries (stores treat non-2xx
-// as retry-forever); signature failures return 401 so the store surfaces
-// the misconfiguration to the operator.
+// Verified Shopify deliveries acknowledge success or a deliberate skip.
+// Transient Shopify processing failures return 503 for provider retry.
 // ============================================================================
 
 import { Router, Request, Response } from "express";
+import { shopifyDomain } from "../lib/shopifyDomain";
 import {
   handleShiprocketTrackingEvent,
   handleShopifyEvent,
@@ -58,11 +58,13 @@ router.post("/shopify/:integrationId", async (req: Request, res: Response) => {
       return;
     }
     if (
-      !signatureOk({
+      !integration.webhookSecret ||
+      !verifyBase64Hmac({
         rawBody: (req as RawBodyRequest).rawBody,
-        header: req.headers["x-shopify-hmac-sha256"] as string | undefined,
+        signatureHeader: req.get("x-shopify-hmac-sha256"),
         secret: integration.webhookSecret,
-      })
+      }) ||
+      (integration.shopDomain && shopifyDomain(req.get("x-shopify-shop-domain")) !== integration.shopDomain)
     ) {
       res.status(401).json({ success: false, error: "Invalid signature." });
       return;
@@ -72,15 +74,14 @@ router.post("/shopify/:integrationId", async (req: Request, res: Response) => {
     const result = await handleShopifyEvent({
       tenantId: integration.tenantId,
       integrationId: integration.id,
+      secretId: integration.secretId,
       topic,
       payload: req.body ?? {},
     });
     res.status(200).json({ success: true, data: result });
   } catch (err) {
-    // Store webhooks retry on 5xx; a handler bug shouldn't cause a
-    // week-long retry storm. Log + acknowledge.
-    console.error("[integration-events] shopify handler failed:", err);
-    res.status(200).json({ success: true, data: { outcome: "handler_error" } });
+    console.error("[integration-events] Shopify handler failed", err instanceof Error ? err.name : "UnknownError");
+    res.status(503).json({ success: false, error: "Unable to process Shopify delivery." });
   }
 });
 

@@ -21,6 +21,20 @@ Use a dedicated host or a separate deployment where the existing proxy can route
 4. Start API, worker, web and Caddy. Confirm public HTTPS for `/login`, `/live` and `/api/v1/ready`, then use a staging-only account to check portal access. Verify that a harmless job is consumed by the worker. For Meta, verify the challenge and signed webhook processing on `/webhooks/whatsapp` with a test number.
 5. Register `https://<api-hostname>/api/v1/auth/google/callback` as the Google Web application's redirect URI. Enter the client ID and secret in the Super Admin Google Login configuration and test with an account linked under Security on the canonical web hostname. Configure and verify production mail delivery before testing an account with email two-factor authentication.
 
+## Nextedly subdomains
+
+The corporate site at `https://nextedly.com` remains independently hosted. Its WhatsApp navigation link should point to `https://whatsapp.nextedly.com/`. This stack serves these five exact hosts with the same API, Redis, and Next.js application:
+
+| Host | Entry point |
+|---|---|
+| `whatsapp.nextedly.com` | WhatsApp marketing, Business and Super Admin dashboard, Partner portal, and Agent workspace |
+| `login.nextedly.com` | Sign-in and password reset |
+| `signup.nextedly.com` | Account creation and email verification |
+| `inbox.nextedly.com` | WhatsApp Inbox, including the Agent Inbox variant |
+| `api.nextedly.com` | Express, realtime, provider callbacks, and the shared browser session |
+
+Set `DOMAIN_WEB=whatsapp.nextedly.com`, `DOMAIN_API=api.nextedly.com`, `WEB_URL=https://whatsapp.nextedly.com`, `NEXTEDLY_SPLIT_ORIGINS=true` and `CADDY_SPLIT_SITES=nextedly.caddy` together. Point only the five listed subdomains to this deployment and verify their certificates. The split profile leaves the corporate apex and `www` outside the proxy. The generic profile retains its `www` redirect. Register `https://api.nextedly.com/api/v1/auth/google/callback` exactly in Google Cloud if Google login is enabled. Configure SMTP for verification and recovery mail. An opaque API-host cookie provides a 24-hour browser session across the dedicated login, workspace, and inbox origins. Account roles and tenant permissions are still enforced by the API. Previously signed-in web users may need to sign in again when switching to this profile.
+
 ---
 
 ## 0. Prerequisites

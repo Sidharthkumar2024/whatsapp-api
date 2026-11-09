@@ -6,6 +6,7 @@ import { prisma } from "@nexaflow/db";
 import { closeRedis, pingRedis } from "./lib/redis";
 import { closeQueues } from "./lib/queue";
 import { attachRealtime, closeRealtime } from "./lib/realtime";
+import { getAllowedWebOrigins } from "./lib/webOrigins";
 import {
   initSentry,
   httpMetricsMiddleware,
@@ -19,6 +20,7 @@ import {
 } from "./middleware/auth";
 import { requestLoggerMiddleware, logger } from "./lib/logger";
 import authRoutes from "./routes/auth.routes";
+import platformSessionRoutes from "./routes/platform-session.routes";
 import tenantsRoutes from "./routes/tenants.routes";
 import contactsRoutes from "./routes/contacts.routes";
 import leadsRoutes from "./routes/leads.routes";
@@ -285,41 +287,7 @@ const PUBLIC_BOOKING_RATE_LIMIT_MAX = Number(
   process.env.PUBLIC_BOOKING_RATE_LIMIT_MAX ?? 20,
 );
 
-function getAllowedWebOrigins(): string[] {
-  const origins = [
-    process.env.WEB_URL ?? "http://localhost:3000",
-    ...(process.env.WEB_ORIGINS ?? "").split(","),
-  ];
-  return Array.from(
-    new Set(origins.map((origin) => origin.trim()).filter(Boolean)),
-  );
-}
-
-/**
- * Validates that an origin is a properly formatted URL with http/https protocol.
- * In production, also blocks localhost origins for security.
- */
-function isValidOrigin(origin: string): boolean {
-  try {
-    const url = new URL(origin);
-    // Only allow http/https protocols
-    if (!["http:", "https:"].includes(url.protocol)) {
-      return false;
-    }
-    // Block localhost in production
-    if (
-      process.env.NODE_ENV === "production" &&
-      (url.hostname === "localhost" || url.hostname === "127.0.0.1")
-    ) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const allowedWebOrigins = getAllowedWebOrigins().filter(isValidOrigin);
+const allowedWebOrigins = getAllowedWebOrigins();
 
 function configuredTrustProxy(): number | false {
   const raw = process.env.TRUST_PROXY?.trim();
@@ -462,6 +430,7 @@ app.get(["/ready", "/api/v1/ready"], async (_req: Request, res: Response) => {
 });
 
 app.use("/api/v1/auth/google", googleAuthRoutes);
+app.use("/api/v1/auth/platform-session", platformSessionRoutes);
 app.use("/api/v1/auth/connected-accounts", connectedAccountsRoutes);
 app.use("/api/v1/auth/login-activity", loginActivityRoutes);
 app.use("/api/v1/auth", authRoutes);

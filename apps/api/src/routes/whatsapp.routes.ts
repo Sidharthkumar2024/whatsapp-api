@@ -68,6 +68,7 @@ import {
   removeNumber,
   resolveInboundNumber,
 } from "../services/wabaNumber.service";
+import { getWhatsAppNumberEntitlement } from "../services/whatsappNumberEntitlement.service";
 import { emitToConversation } from "../lib/realtime";
 import {
   ComplianceScope,
@@ -975,6 +976,14 @@ const updateNumberSchema = z.object({
   status: z.enum(["ACTIVE", "DISABLED"]).optional(),
   accessToken: z.string().trim().min(10).max(5000).nullable().optional(),
   clearAccessToken: z.boolean().optional(),
+});
+
+router.get("/numbers/capacity", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    res.json({ success: true, data: await getWhatsAppNumberEntitlement(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.get(

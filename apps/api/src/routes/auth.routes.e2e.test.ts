@@ -105,6 +105,12 @@ const userModel = {
     Object.assign(row, data);
     return row;
   }),
+  updateMany: vi.fn(async ({ where, data }: { where: { id: string; tenantId: string | null; status: string }; data: Partial<FakeUser> }) => {
+    const row = users.get(where.id);
+    if (!row || row.tenantId !== where.tenantId || row.status !== where.status) return { count: 0 };
+    Object.assign(row, data);
+    return { count: 1 };
+  }),
 };
 
 const tenantModel = {
@@ -121,12 +127,25 @@ const tenantModel = {
   }),
 };
 
+const freePlan = {
+  id: "free-plan",
+  name: "STARTER",
+  displayName: "Free Forever",
+  priceInPaisa: 0,
+  billingCycle: "monthly",
+  messageQuota: 100,
+  contactLimit: 100,
+  agentLimit: 1,
+  aiCreditsPerMonth: 0,
+  campaignLimit: 1,
+};
+
 const planModel = {
-  findFirst: vi.fn(async () => null),
+  findFirst: vi.fn(async (): Promise<typeof freePlan | null> => freePlan),
 };
 
 const subscriptionModel = {
-  create: vi.fn(async () => null),
+  create: vi.fn(async () => ({ id: "initial-subscription" })),
 };
 
 const emailVerificationTokenModel = {
@@ -148,11 +167,11 @@ const emailVerificationTokenModel = {
   findUnique: vi.fn(async ({ where }: { where: { tokenHash: string } }) => {
     return [...verificationTokens.values()].find((t) => t.tokenHash === where.tokenHash) ?? null;
   }),
-  update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<FakeEmailVerificationToken> }) => {
+  updateMany: vi.fn(async ({ where, data }: { where: { id: string; expiresAt: { gt: Date } }; data: Partial<FakeEmailVerificationToken> }) => {
     const row = verificationTokens.get(where.id);
-    if (!row) throw new Error("verification token not found");
+    if (!row || row.usedAt || row.expiresAt <= where.expiresAt.gt) return { count: 0 };
     Object.assign(row, data);
-    return row;
+    return { count: 1 };
   }),
 };
 
@@ -297,6 +316,7 @@ beforeEach(() => {
   loginFailCounts.clear();
   lastVerifyUrl = null;
   vi.clearAllMocks();
+  planModel.findFirst.mockReset().mockResolvedValue(freePlan);
 });
 
 async function post(path: string, body: unknown) {
@@ -325,6 +345,8 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
     expect(signup.json.success).toBe(true);
     expect(signup.json.data.user.email).toBe(SIGNUP_BODY.email);
     expect(signup.json.data.user.emailVerified).toBe(false);
+    expect(signup.json.data.selectedPlan).toMatchObject({ id: freePlan.id, name: "STARTER" });
+    expect(subscriptionModel.create).toHaveBeenCalledWith({ data: expect.objectContaining({ planId: freePlan.id, status: "ACTIVE" }) });
     expect(lastVerifyUrl).toMatch(/\/verify-email\?token=/);
 
     const createdUser = [...users.values()][0];
@@ -409,6 +431,43 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
       password: SIGNUP_BODY.password, // even the CORRECT password is refused once locked
     });
     expect(locked.status).toBe(429);
+  });
+
+  it("keeps a paid signup selection as intent and activates only Free", async () => {
+    const paidPlan = { ...freePlan, id: "paid-plan", name: "PRO", displayName: "Advanced", priceInPaisa: 199900 };
+    planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValueOnce(paidPlan);
+
+    const signup = await post("/signup", { ...SIGNUP_BODY, selectedPlanName: "PRO" });
+
+    expect(signup.status).toBe(201);
+    expect(signup.json.data.selectedPlan).toMatchObject({ id: freePlan.id, name: "STARTER" });
+    expect(signup.json.data.message).toContain("request Advanced from Billing");
+    expect(new URL(lastVerifyUrl!).searchParams.get("plan")).toBe("PRO");
+    expect(subscriptionModel.create).toHaveBeenCalledTimes(1);
+    expect(subscriptionModel.create).toHaveBeenCalledWith({ data: expect.objectContaining({ planId: freePlan.id }) });
+  });
+
+  it("leaves accounts and subscriptions untouched when the Free catalog is unavailable", async () => {
+    planModel.findFirst.mockResolvedValueOnce(null);
+    const signup = await post("/signup", SIGNUP_BODY);
+    expect(signup.status).toBe(503);
+    expect(tenantModel.create).not.toHaveBeenCalled();
+    expect(userModel.create).not.toHaveBeenCalled();
+    expect(subscriptionModel.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects email verification if an operator suspended the pending account", async () => {
+    const signup = await post("/signup", SIGNUP_BODY);
+    expect(signup.status).toBe(201);
+    const user = [...users.values()][0];
+    user.status = "SUSPENDED";
+    const token = new URL(lastVerifyUrl!).searchParams.get("token");
+
+    const verify = await post("/verify-email", { token });
+
+    expect(verify.status).toBe(409);
+    expect(user.status).toBe("SUSPENDED");
+    expect(user.emailVerified).toBeNull();
   });
 
   it("rejects signup with a validation error for a short password", async () => {

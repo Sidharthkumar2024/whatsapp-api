@@ -69,6 +69,10 @@ const FLOW_TRIGGERS = [
   { value: "opt_in", label: "WhatsApp opt-in restored" },
   { value: "order_created", label: "Order created for a contact" },
   { value: "order_status_changed", label: "Order status changed" },
+  { value: "payment_confirmed", label: "Razorpay payment confirmed on status refresh" },
+  { value: "shopify_order_created", label: "Shopify order created" },
+  { value: "shopify_order_paid", label: "Shopify order paid" },
+  { value: "incoming_webhook", label: "Incoming webhook" },
   { value: "appointment_booked", label: "Appointment booked" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
@@ -620,6 +624,21 @@ export default function FlowsPage() {
                           onChange={(e) => setKeywordsDraft(e.target.value)}
                           placeholder="book, price, vip"
                         />
+                      </label>
+                    )}
+                    {triggerDraft === "incoming_webhook" && (
+                      <label className="block text-sm sm:col-span-2">
+                        Webhook name
+                        <input
+                          className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm"
+                          value={keywordsDraft}
+                          onChange={(e) => setKeywordsDraft(e.target.value)}
+                          placeholder="new_booking"
+                          maxLength={40}
+                        />
+                        <span className="mt-1 block text-xs text-slate-600">
+                          Use a name unique among your active flows. <Link href="/integrations/zapier" className="underline">Webhook setup</Link>
+                        </span>
                       </label>
                     )}
                   </div>

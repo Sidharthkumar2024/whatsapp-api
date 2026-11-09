@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
   viewers: vi.fn(),
   authContext: vi.fn(),
+  verifyAccessToken: vi.fn(),
+  sessionActive: vi.fn(),
 }));
 
 vi.mock("socket.io", () => ({
@@ -22,8 +24,9 @@ vi.mock("socket.io", () => ({
 vi.mock("redis", () => ({ createClient: () => { throw new Error("No test Redis adapter"); } }));
 vi.mock("./redis", () => ({ getAuthContext: mocks.authContext }));
 vi.mock("../services/auth.service", () => ({
-  authService: { verifyAccessToken: () => ({ userId: "agent-a", tenantId: "old-tenant" }) },
+  authService: { verifyAccessToken: mocks.verifyAccessToken },
 }));
+vi.mock("../services/platformSession.service", () => ({ isPlatformSessionActive: mocks.sessionActive }));
 vi.mock("../services/conversationAccess", () => ({ conversationViewerIds: mocks.viewers }));
 
 afterEach(async () => {
@@ -32,6 +35,7 @@ afterEach(async () => {
 });
 
 it("targets only authorized tenant-qualified user rooms and does not allow arbitrary room joins", async () => {
+  mocks.verifyAccessToken.mockReturnValue({ userId: "agent-a", tenantId: "old-tenant" });
   mocks.to.mockReturnValue({ emit: mocks.emit });
   mocks.authContext.mockResolvedValue({ userStatus: "ACTIVE", tenantId: "tenant-a" });
   mocks.viewers.mockResolvedValue(["team-lead", "agent-a"]);
@@ -42,7 +46,7 @@ it("targets only authorized tenant-qualified user rooms and does not allow arbit
   await mocks.use.mock.calls[0][0](socket, next);
   expect(next).toHaveBeenCalledWith();
   mocks.on.mock.calls.find(([event]) => event === "connection")?.[1](socket);
-  expect(socket.join).toHaveBeenCalledWith("tenant:tenant-a:user:agent-a");
+  await vi.waitFor(() => expect(socket.join).toHaveBeenCalledWith("tenant:tenant-a:user:agent-a"));
   expect(socket.join).not.toHaveBeenCalledWith("tenant:old-tenant:user:agent-a");
   expect(socket.on).not.toHaveBeenCalledWith("conversation:subscribe", expect.anything());
 
@@ -58,4 +62,20 @@ it("targets only authorized tenant-qualified user rooms and does not allow arbit
   emitToConversation("tenant-b", "conversation-1", "message:received", payload);
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(mocks.to).toHaveBeenCalledOnce();
+});
+
+it("does not join tenant data rooms if the browser session is revoked during connection", async () => {
+  mocks.verifyAccessToken.mockReturnValue({ userId: "agent-a", tenantId: "tenant-a", platformSessionId: "session-a" });
+  mocks.authContext.mockResolvedValue({ userStatus: "ACTIVE", tenantId: "tenant-a" });
+  mocks.sessionActive.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await attachRealtime({} as HttpServer);
+
+  const socket = { handshake: { auth: { token: "test-token" } }, connected: true, join: vi.fn(), disconnect: vi.fn() };
+  const next = vi.fn();
+  await mocks.use.mock.calls[0][0](socket, next);
+  expect(next).toHaveBeenCalledWith();
+  mocks.on.mock.calls.find(([event]) => event === "connection")?.[1](socket);
+
+  await vi.waitFor(() => expect(socket.disconnect).toHaveBeenCalledWith(true));
+  expect(socket.join.mock.calls).toEqual([["platform-session:session-a"]]);
 });

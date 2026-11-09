@@ -1,5 +1,7 @@
 // Shared types across NexaFlow AI platform
 
+export { NEXTEDLY_ORIGINS, nextedlyWebHost, type NextedlyWebHost } from "./nextedlyOrigins.js";
+
 // ============================================================================
 // USER & AUTH TYPES
 // ============================================================================

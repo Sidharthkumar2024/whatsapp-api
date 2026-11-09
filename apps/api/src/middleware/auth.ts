@@ -8,6 +8,7 @@ import {
   type CachedAuthContext,
 } from "../lib/redis";
 import { assertNotDangerousAction } from "../services/impersonation.service";
+import { isPlatformSessionActive } from "../services/platformSession.service";
 
 export interface RequestWithAuth extends Request {
   tenantId?: string;
@@ -29,6 +30,7 @@ export interface RequestWithAuth extends Request {
   actorRole?: UserRole;
   /** True when this request is impersonating (i.e. actorUserId is set). */
   impersonating?: boolean;
+  platformSessionId?: string;
 }
 
 function extractToken(req: Request): string | null {
@@ -39,17 +41,19 @@ function extractToken(req: Request): string | null {
   return token;
 }
 
-export const authMiddleware = (
+export const authMiddleware = async (
   req: RequestWithAuth,
   _res: Response,
   next: NextFunction,
-): void => {
+): Promise<void> => {
   const token = extractToken(req);
   if (!token) {
     return next();
   }
   try {
     const payload = authService.verifyAccessToken(token);
+    if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId)) return next();
+    req.platformSessionId = payload.platformSessionId;
     req.userId = payload.userId;
     req.userRole = payload.role;
     if (payload.tenantId) req.tenantId = payload.tenantId;
@@ -136,6 +140,10 @@ export const requireAuth = async (
   try {
     if (!userId && token) {
       const payload = authService.verifyAccessToken(token);
+      if (payload.platformSessionId && !await isPlatformSessionActive(payload.platformSessionId, payload.actorUserId ?? payload.userId)) {
+        throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Browser session has expired.");
+      }
+      req.platformSessionId = payload.platformSessionId;
       req.userId = payload.userId;
       req.userRole = payload.role;
       if (payload.tenantId) req.tenantId = payload.tenantId;

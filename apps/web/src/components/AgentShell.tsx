@@ -17,6 +17,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { platformAppHref } from "../lib/platformOrigins";
+import { SignInNotice } from "./SignInNotice";
 
 const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/agent/home", label: "My Queue", icon: LayoutDashboard },
@@ -58,6 +60,7 @@ export function AgentShell({
 
   return (
     <div className="flex min-h-full bg-[#f7f7fa]">
+      <SignInNotice />
       <aside className="hidden w-64 shrink-0 border-r border-[#e3eaf2] bg-white md:flex md:flex-col">
         <div className="flex h-16 items-center gap-3 border-b border-[#e3eaf2] px-4 text-sm font-semibold">
           <span className="nx-brand-orb inline-flex h-9 w-9 items-center justify-center rounded-xl text-white">
@@ -80,7 +83,7 @@ export function AgentShell({
             return (
               <Link
                 key={item.href}
-                href={item.href}
+                href={platformAppHref(item.href)}
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
                   active
                     ? "bg-[#eaf2ff] text-[#1769e0] shadow-[inset_3px_0_0_#1769e0]"
@@ -169,7 +172,7 @@ export function AgentShell({
           return (
             <Link
               key={item.href}
-              href={item.href}
+              href={platformAppHref(item.href)}
               aria-current={active ? "page" : undefined}
               className={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-medium ${
                 active ? "bg-[#eeedff] text-[#5147c3]" : "text-[#777783]"

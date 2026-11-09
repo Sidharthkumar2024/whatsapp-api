@@ -53,7 +53,7 @@ interface TrailEntry {
  * itself and returns; the flow worker (or a manual resume) will pick it back
  * up when `resumeAt` arrives.
  */
-export async function executeFlowRun(runId: string): Promise<void> {
+export async function executeFlowRun(runId: string, resumeDue = false): Promise<void> {
   const run = await prisma.flowRun.findUnique({ where: { id: runId } });
   if (!run) return;
   if (run.status === "COMPLETED" || run.status === "FAILED" || run.status === "ABORTED") {
@@ -72,7 +72,7 @@ export async function executeFlowRun(runId: string): Promise<void> {
   const def = parseDefinition(flow);
   const nodeById = new Map(def.nodes.map((n) => [n.id, n]));
 
-  let currentNodeId =
+  let currentNodeId: string | null =
     run.currentNodeId ?? findEntryNode(def).id;
   let vars = (() => {
     try {
@@ -89,6 +89,44 @@ export async function executeFlowRun(runId: string): Promise<void> {
     }
   })();
 
+  const previousStep = trail.at(-1);
+  if (resumeDue && run.resumeAt && previousStep?.type === "WAIT_FOR_REPLY" &&
+      previousStep.nodeId === currentNodeId && previousStep.result?.waiting === true) {
+    const waitNode = nodeById.get(currentNodeId);
+    const timeoutTarget = waitNode?.config?.timeoutNodeId;
+    const eligible = flow.isActive !== false && (!run.contactId || await prisma.contact.findFirst({
+      where: { id: run.contactId, tenantId: run.tenantId, optedOut: false },
+      select: { id: true },
+    }));
+    const recentInbound = eligible && run.conversationId && run.contactId
+      ? await prisma.message.findFirst({
+          where: {
+            conversationId: run.conversationId,
+            conversation: { tenantId: run.tenantId, contactId: run.contactId },
+            direction: "INBOUND",
+            createdAt: { gt: new Date(previousStep.at), lte: run.resumeAt },
+          },
+          select: { content: true },
+          orderBy: { createdAt: "asc" },
+        })
+      : null;
+    currentNodeId = !eligible ? null : recentInbound ? waitNode?.next ?? null :
+      (typeof timeoutTarget === "string" && timeoutTarget ? timeoutTarget : waitNode?.branches?.timeout ?? null);
+    vars = {
+      ...vars,
+      waitingForReply: false,
+      waitOutcome: !eligible ? "cancelled" : recentInbound ? "reply" : "no_reply",
+      ...(recentInbound && { lastReplyText: recentInbound.content, triggerText: recentInbound.content }),
+    };
+    trail.push({ nodeId: previousStep.nodeId, type: "WAIT_FOR_REPLY", at: new Date().toISOString(), result: { outcome: vars.waitOutcome } });
+    if (!currentNodeId) {
+      await prisma.flowRun.update({ where: { id: run.id }, data: {
+        status: "COMPLETED", currentNodeId: null, resumeAt: null,
+        context: JSON.stringify(vars), trail: JSON.stringify(trail), completedAt: new Date(),
+      } });
+      return;
+    }
+  }
   let steps = 0;
   while (currentNodeId && steps < MAX_NODES_PER_RUN) {
     steps += 1;
@@ -161,7 +199,7 @@ export async function executeFlowRun(runId: string): Promise<void> {
           data: {
             status: "WAITING",
             currentNodeId: node.id,
-            resumeAt: null,
+            resumeAt: result.waitUntil ?? null,
             context: JSON.stringify({ ...vars, waitingForReply: true }),
             trail: JSON.stringify(trail),
           },
@@ -375,7 +413,7 @@ async function tickResumeDue(): Promise<void> {
       data: { status: "RUNNING" },
     });
     if (claim.count === 0) continue; // another worker beat us
-    await executeFlowRun(r.id);
+    await executeFlowRun(r.id, true);
   }
 }
 

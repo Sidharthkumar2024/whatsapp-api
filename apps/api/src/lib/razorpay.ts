@@ -221,8 +221,16 @@ export interface RazorpayPaymentLink {
   short_url: string;
   status: string; // created | partially_paid | paid | cancelled | expired
   amount: number;
+  amount_paid?: number;
   currency: string;
   reference_id?: string;
+  notes?: Record<string, unknown> | null;
+  payments?: Array<{
+    amount: number;
+    payment_id: string;
+    plink_id: string;
+    status: string;
+  }> | null;
 }
 
 export async function createRazorpayPaymentLink(params: {
@@ -232,6 +240,7 @@ export async function createRazorpayPaymentLink(params: {
   currency: string;
   description: string;
   referenceId: string; // our Order id — echoed back for reconciliation
+  conversationId: string;
   customerName?: string;
   customerContact?: string;
 }): Promise<RazorpayPaymentLink> {
@@ -249,6 +258,7 @@ export async function createRazorpayPaymentLink(params: {
       currency: params.currency,
       description: params.description.slice(0, 2048),
       reference_id: params.referenceId,
+      notes: { nexaflow_conversation_id: params.conversationId },
       customer: {
         name: params.customerName,
         contact: params.customerContact,

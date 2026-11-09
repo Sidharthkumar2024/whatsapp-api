@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { api, ApiClientError } from "../../lib/api";
 import { pricingSignupHref } from "../../lib/billingIntent";
+import { customerPortalHref } from "../../lib/portalLinks";
 import { CheckList } from "./MarketingShell";
 import {
   billingLabel,
@@ -136,17 +136,17 @@ export function PricingPlans({
                   </span>
                 )}
               </div>
-              <Link
-                href={pricingSignupHref(plan.name)}
+              <a
+                href={custom ? "/contact-us" : customerPortalHref(plan.priceInPaisa === 0 ? "/signup" : pricingSignupHref(plan.name))}
                 className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-md px-4 py-3 text-sm font-semibold ${
                   featured
                     ? "bg-[#1769e0] text-white hover:bg-[#125cc7]"
                     : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
                 }`}
               >
-                {custom ? "Talk to sales" : plan.priceInPaisa === 0 ? "Start free" : "Start now"}
+                {custom ? "Talk to sales" : plan.priceInPaisa === 0 ? "Create free workspace" : "Choose after signup"}
                 <ArrowRight className="h-4 w-4" />
-              </Link>
+              </a>
               <div className="mt-6">
                 <CheckList items={plan.features} />
               </div>

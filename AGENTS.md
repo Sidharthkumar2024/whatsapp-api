@@ -37,6 +37,10 @@ The final positioning is: **AI-powered no-code customer automation operating sys
 Track implementation status in `docs/BLUEPRINT_PHASE_AUDIT.md`.
 Track scale architecture in `docs/10M_SCALE_ARCHITECTURE.md`.
 
+Use [the Shopify connector guide](docs/SHOPIFY_CONNECTOR.md) for standalone OAuth, existing connection upgrades, and signed order automation.
+
+Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/webhook`. The endpoint uses a tenant API key, an existing contact, and a stable event ID per flow target. The flow builder supports named incoming webhooks and links to the setup instructions.
+
 ---
 
 ## 🏗 Architecture Overview
@@ -98,12 +102,18 @@ Track scale architecture in `docs/10M_SCALE_ARCHITECTURE.md`.
 - Customers connect their primary number in `/whatsapp-settings` through the platform's Meta Tech Provider Embedded Signup configuration. The API verifies the selected business account and phone, encrypts the token, and subscribes the webhook.
 - Customers register the phone with their Meta two-step PIN and manage the payment method in WhatsApp Manager. The settings page can recheck Meta's messaging eligibility and show payment errors when Meta reports one.
 - Sends using the verified primary number and its stored credentials go directly to Meta. They skip NexaFlow's message wallet and provider failover. Legacy and manually configured connections, platform-sent notifications, and AI usage keep their existing billing rules.
+- Super Admin can set a connected WhatsApp number limit on an existing plan in Billing. A blank limit preserves uncapped legacy behavior. The tenant's primary number and each active secondary count once. The limit applies when adding or enabling a number, and existing connections can still send or replace their primary.
 
 ### Google account sign-in
 
 - The platform configures the login OAuth client in `/google-login-config`. `API_URL` determines the exact Google callback URI, and `WEB_URL` determines the web origin where the Google button and browser handoff are supported. Use HTTPS in deployed environments and allow the configured web origin in API CORS when web and API origins differ.
 - Existing active accounts link Google in **Security → Connected accounts** after confirming their current password. Sign-in follows the linked Google subject and the account's existing tenant, role, and two-factor requirements. Earlier email-matched connections require reconnection.
-- Google sign-in is available on the canonical `WEB_URL` origin. Accounts using email two-factor authentication require a working production email transport.
+- Google sign-in is available on the canonical login origin. In split-domain mode it uses `login.nextedly.com`. Accounts using email two-factor authentication require a working production email transport.
+
+### Nextedly web and public signup
+
+- The opt-in split deployment serves marketing and dashboards on `whatsapp.nextedly.com`, sign-in on `login.nextedly.com`, signup and email verification on `signup.nextedly.com`, and inbox routes on `inbox.nextedly.com`. The existing corporate site can link to the WhatsApp landing page. See [the VPS guide](docs/DEPLOY_VPS.md) for the domains and activation flags.
+- Direct public signup requires the zero-price `STARTER` catalog entry. It creates a Free subscription and applies that plan's limits. A paid plan chosen from pricing is an upgrade intent until the authorized Billing workflow activates it. The verification email preserves the requested plan.
 
 ### Automation and partner reporting
 

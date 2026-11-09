@@ -44,8 +44,44 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
       { name: "Contacts", description: "CRM contact management." },
       { name: "Leads", description: "Sales pipeline records." },
       { name: "Conversations", description: "WhatsApp conversation reads." },
+      { name: "Automation", description: "API-key authenticated flow events." },
     ],
     paths: {
+      "/api/public/v1/flows/webhook": {
+        post: {
+          tags: ["Automation"],
+          summary: "Queue a flow once per incoming webhook event",
+          description: "Use one active flow ID or a named Incoming webhook trigger. The event ID is scoped to the workspace and target. A retry returns the original run ID, and the first accepted variables are preserved.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["eventId", "contactId"],
+                  additionalProperties: false,
+                  oneOf: [{ required: ["flowId"] }, { required: ["triggerName"] }],
+                  properties: {
+                    eventId: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", example: "booking-101" },
+                    contactId: { type: "string", description: "ID of an existing contact in this workspace." },
+                    flowId: { type: "string", description: "ID of an active flow in this workspace." },
+                    triggerName: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$", example: "new_booking" },
+                    vars: { type: "object", additionalProperties: true, description: "Optional flow variables. The stored context is limited to 16 KiB." },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "202": { description: "Flow queued. Returns data.runId and duplicate=false." },
+            "200": { description: "Event already queued. Returns the original data.runId and duplicate=true." },
+            "400": { description: "Invalid body or variables exceed the context limit." },
+            "401": { description: "An active tenant API key is required." },
+            "404": { description: "The tenant contact or active flow does not exist." },
+            "409": { description: "The event was already used for a different contact, or the name matches several active flows." },
+          },
+        },
+      },
       "/api/public/v1/status": {
         get: {
           tags: ["Status"],

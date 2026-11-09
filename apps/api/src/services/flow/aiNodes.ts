@@ -14,7 +14,7 @@ import {
   ToolDispatchResult,
 } from "../aiAgentTool.service";
 import { getEligibleRoutingCandidates } from "../agentWorkforce.service";
-import { FlowNode, NodeHandler, NodeRunResult } from "./types";
+import { FlowNode, FlowRuntimeError, NodeHandler, NodeRunResult } from "./types";
 
 function getConfig<T>(node: FlowNode, key: string, fallback?: T): T {
   const v = node.config?.[key];
@@ -242,9 +242,14 @@ const waitForReplyHandler: NodeHandler = {
   type: "WAIT_FOR_REPLY",
   label: "Wait for reply",
   async run(node): Promise<NodeRunResult> {
+    const seconds = getConfig<number>(node, "timeoutSeconds", 0);
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > 30 * 86400) {
+      throw new FlowRuntimeError("Reply timeout must be between 0 and 2592000 seconds.", node.id);
+    }
     return {
       nextNodeId: node.next ?? null,
       waitForReply: true,
+      waitUntil: seconds > 0 ? new Date(Date.now() + seconds * 1000) : undefined,
       trail: { waiting: true },
     };
   },

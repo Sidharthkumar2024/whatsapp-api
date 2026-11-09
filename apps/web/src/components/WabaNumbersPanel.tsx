@@ -28,6 +28,7 @@ const emptyForm = {
 
 export function WabaNumbersPanel() {
   const [numbers, setNumbers] = useState<WabaNumber[] | null>(null);
+  const [capacity, setCapacity] = useState<{ limit: number | null; used: number } | null>(null);
   const [form, setForm] = useState({ ...emptyForm });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,8 +36,12 @@ export function WabaNumbersPanel() {
 
   const load = useCallback(async () => {
     try {
-      const data = await api.get<WabaNumber[]>("/api/v1/whatsapp/numbers");
+      const [data, entitlement] = await Promise.all([
+        api.get<WabaNumber[]>("/api/v1/whatsapp/numbers"),
+        api.get<{ limit: number | null; used: number }>("/api/v1/whatsapp/numbers/capacity").catch(() => null),
+      ]);
       setNumbers(data);
+      setCapacity(entitlement);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load numbers.");
     }
@@ -101,6 +106,9 @@ export function WabaNumbersPanel() {
             Run multiple WhatsApp numbers behind one inbox. Each conversation
             replies from the number it arrived on.
           </p>
+          {capacity?.limit != null && (
+            <p className="mt-2 text-xs text-slate-600">{capacity.used} of {capacity.limit} connected WhatsApp numbers on your plan</p>
+          )}
         </div>
         {!adding && (
           <button

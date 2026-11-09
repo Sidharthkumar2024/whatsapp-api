@@ -21,6 +21,7 @@ import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { ApiError } from "@nexaflow/shared";
+import { variableNumbers } from "./whatsappTemplate.service";
 import {
   ComplianceScope,
   complianceStopMessage,
@@ -41,13 +42,33 @@ export interface CampaignAudience {
   groupIds?: string[]; // saved ContactGroups to broadcast to
   filterSpec?: SegmentFilterSpec;
   numbers?: string[]; // broadcast: raw recipient numbers (CSV upload)
-  bodyParams?: string[]; // Meta template variables (review requests)
+  bodyParams?: string[]; // Fixed Meta template body values for the audience.
   optedOut?: false;
 }
 
-function parseAudience(json: string): CampaignAudience {
+export function campaignTemplateIssue(template: { status: string; bodyText: string }, bodyParams?: string[]): string | null {
+  if (template.status !== TemplateStatus.APPROVED) return "Choose a template approved by Meta before sending.";
+  const variables = variableNumbers(template.bodyText);
+  if ((bodyParams !== undefined && !Array.isArray(bodyParams)) || variables.length !== (bodyParams?.length ?? 0) || variables.some((number, index) => {
+    const value = bodyParams?.[index];
+    return number !== index + 1 || typeof value !== "string" || !value.trim();
+  })) {
+    return "Enter one message value for each template body variable.";
+  }
+  return null;
+}
+
+export function renderCampaignTemplateBody(bodyText: string, bodyParams?: string[]): string {
+  return bodyText.replace(/\{\{\s*(\d+)\s*\}\}/g, (placeholder, number: string) => {
+    const value = bodyParams?.[Number(number) - 1];
+    return typeof value === "string" ? value : placeholder;
+  });
+}
+
+export function parseAudience(json: string): CampaignAudience {
   try {
-    return JSON.parse(json) as CampaignAudience;
+    const parsed: unknown = JSON.parse(json);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as CampaignAudience : {};
   } catch {
     return {};
   }
@@ -153,7 +174,6 @@ interface CampaignForRecord {
   id: string;
   tenantId: string;
   templateId: string | null;
-  template: { bodyText: string };
 }
 
 /** Upsert the contact's active conversation + persist an outbound campaign
@@ -164,6 +184,7 @@ async function recordCampaignMessage(
   contactId: string,
   opts: {
     status: MessageStatus;
+    content: string;
     metaMessageId?: string;
     failureReason?: string;
   },
@@ -196,7 +217,7 @@ async function recordCampaignMessage(
       conversationId: convoId,
       direction: MessageDirection.OUTBOUND,
       status: opts.status,
-      content: campaign.template.bodyText,
+      content: opts.content,
       templateId: campaign.templateId,
       campaignId: campaign.id,
       metaMessageId: opts.metaMessageId ?? null,
@@ -340,6 +361,11 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
   }
 
   const reviewCampaign = isReviewCampaign(campaign);
+  const audience = parseAudience(campaign.targetContacts);
+  if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams)) {
+    await prisma.campaign.update({ where: { id: campaign.id }, data: { status: CampaignStatus.FAILED } });
+    return;
+  }
   let reviewConfig = null;
   if (reviewCampaign) {
     try {
@@ -394,11 +420,12 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       : undefined,
   );
 
+  const renderedBody = renderCampaignTemplateBody(campaign.template.bodyText, audience.bodyParams);
   const compliance = await runComplianceCheck({
     tenantId: campaign.tenantId,
     scope: ComplianceScope.CAMPAIGN,
     refId: campaign.id,
-    content: campaign.template.bodyText,
+    content: renderedBody,
     useAi: true,
   });
   if (!compliance.decision.allowed) {
@@ -416,7 +443,6 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
     return;
   }
 
-  const audience = parseAudience(campaign.targetContacts);
   const resolvedContacts = await resolveAudience(campaign.tenantId, audience);
   const acceptedContactIds = await findProviderAcceptedRecipientIds(
     campaign.id,
@@ -493,6 +519,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
           : `Campaign ${campaign.id}`,
       });
       await recordCampaignMessage(campaign, contact.id, {
+        content: renderedBody,
         status: MessageStatus.SENT,
         metaMessageId,
       });
@@ -504,6 +531,7 @@ export async function dispatchCampaign(campaignId: string): Promise<void> {
       const reason =
         err instanceof Error ? err.message.slice(0, 500) : "send failed";
       await recordCampaignMessage(campaign, contact.id, {
+        content: renderedBody,
         status: MessageStatus.FAILED,
         metaMessageId: acceptedMessageId,
         failureReason: reason,
@@ -560,6 +588,10 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     });
   if (campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
   const reviewCampaign = isReviewCampaign(campaign);
+  const audience = parseAudience(campaign.targetContacts);
+  if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams)) {
+    return void (await clear());
+  }
   let reviewConfig = null;
   if (reviewCampaign) {
     try {
@@ -613,7 +645,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
 
   const recipients = await findFailedRecipients(campaign.tenantId, campaign.id);
   const throttleOpts = { phoneNumberId };
-  const audience = parseAudience(campaign.targetContacts);
+  const renderedBody = renderCampaignTemplateBody(campaign.template.bodyText, audience.bodyParams);
   let recovered = 0;
 
   for (const contact of recipients) {
@@ -651,6 +683,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
         reason: `Campaign ${campaign.id} retry`,
       });
       await recordCampaignMessage(campaign, contact.id, {
+        content: renderedBody,
         status: MessageStatus.SENT,
         metaMessageId,
       });
@@ -659,6 +692,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       const reason =
         err instanceof Error ? err.message.slice(0, 500) : "retry failed";
       await recordCampaignMessage(campaign, contact.id, {
+        content: renderedBody,
         status: MessageStatus.FAILED,
         metaMessageId: acceptedMessageId,
         failureReason: reason,

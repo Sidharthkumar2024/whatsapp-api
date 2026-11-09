@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthUserPublic, UserRole } from "@nexaflow/shared";
-import { fetchMeFull, logout, tokenStore } from "../lib/api";
+import { fetchMeFull, getBrowserAccessToken, logout, tokenStore } from "../lib/api";
+import { billingDestinationForRole, type BillingIntent } from "../lib/billingIntent";
+import { inboxDestination, isPlatformSessionOrigin, loginHref, navigatePlatform, platformAppHref, platformPathHost } from "../lib/platformOrigins";
 
 type RoleName =
   | "SUPER_ADMIN"
@@ -28,24 +30,23 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
 
   useEffect(() => {
     let cancelled = false;
-    const access = tokenStore.getAccess();
-    if (!access) {
-      setLoading(false);
-      if (required) router.replace("/login");
-      return;
-    }
+    const loginTarget = () => loginHref(
+      isPlatformSessionOrigin() && platformPathHost(window.location.pathname) === "inbox" ? "/login?continue=inbox" : "/login",
+    );
     (async () => {
-      const me = await fetchMeFull();
+      const access = await getBrowserAccessToken();
+      let me = access ? await fetchMeFull() : null;
+      if (!me && access && isPlatformSessionOrigin() && await getBrowserAccessToken(true)) me = await fetchMeFull();
       if (cancelled) return;
       if (!me) {
         tokenStore.clear();
         setLoading(false);
-        if (required) router.replace("/login");
+        if (required) navigatePlatform(loginTarget(), router.replace);
         return;
       }
       if (roles && !roles.includes(me.user.role as RoleName)) {
         setLoading(false);
-        router.replace(roleHome(me.user.role, me.user.partnerRole));
+        navigatePlatform(platformAppHref(roleHome(me.user.role, me.user.partnerRole)), router.replace);
         return;
       }
       setUser(me.user);
@@ -63,8 +64,22 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
     features,
     products,
     loading,
-    signOut: () => logout().then(() => router.push("/login")),
+    signOut: () => logout()
+      .then(() => navigatePlatform(loginHref(), router.push))
+      .catch(() => window.alert("Unable to sign out of your browser session. Please try again.")),
   };
+}
+
+export function signInDestination(user: AuthUserPublic, billingIntent: BillingIntent, inboxRequested = false): string {
+  const fallback = inboxDestination(user.role, inboxRequested) ?? roleHome(user.role, user.partnerRole);
+  const destination = platformAppHref(billingDestinationForRole(user.role, billingIntent, fallback));
+  if (destination.startsWith("https://")) {
+    const url = new URL(destination);
+    url.searchParams.set("welcome", "1");
+    return url.href;
+  }
+  try { window.sessionStorage.setItem("nx_login_welcome", "1"); } catch { /* Welcome is optional. */ }
+  return destination;
 }
 
 export function roleHome(

@@ -4,6 +4,7 @@ import { parseVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { verifyMetaWhatsAppPhone } from "./whatsapp/metaPhoneAccess";
 import { decryptTokenIfNeeded, encryptToken } from "../lib/tokenCrypto";
+import { assertWhatsAppNumberCapacity } from "./whatsappNumberEntitlement.service";
 
 export interface WhatsAppConfigPublic {
   wabaId: string | null;
@@ -132,6 +133,8 @@ export async function claimPrimaryWhatsAppNumber(
   if (legacyClash || (byNumber && byNumber.tenantId !== tenantId)) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "This WhatsApp account or phone number is already connected to another workspace.");
   }
+
+  await assertWhatsAppNumberCapacity(tx, tenantId, phoneNumberId, true);
 
   // Conversations hold the mirror row ID. Leave an old number's ID intact so
   // its historical conversations cannot start sending from the new primary.

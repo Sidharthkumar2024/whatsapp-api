@@ -9,6 +9,7 @@ import {
 import { emitWebhookEvent } from "../services/webhook.service";
 import { dispatchFlowTriggers, dispatchLeadStageChange } from "../services/flow/flowTrigger.service";
 import { startFlowRun } from "../services/flow/engine";
+import { acceptIncomingFlowWebhook, incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
 import { sendTemplateToPhone } from "../services/templateSend.service";
 
 const router = Router();
@@ -562,5 +563,28 @@ router.post(
     }
   },
 );
+
+const incomingFlowWebhookSchema = z.object({
+  eventId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/),
+  contactId: z.string().cuid(),
+  flowId: z.string().cuid().optional(),
+  triggerName: z.string().regex(incomingTriggerNamePattern).optional(),
+  vars: z.record(z.unknown()).optional(),
+}).strict().refine((body) => Boolean(body.flowId) !== Boolean(body.triggerName), {
+  message: "Provide exactly one of flowId or triggerName.",
+});
+
+router.post("/flows/webhook", async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+  try {
+    const { flowId, triggerName, ...body } = incomingFlowWebhookSchema.parse(req.body);
+    const result = await acceptIncomingFlowWebhook({
+      tenantId: req.tenantId!, ...body,
+      ...(flowId ? { flowId } : { triggerName: triggerName! }),
+    });
+    res.status(result.duplicate ? 200 : 202).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+});
 
 export default router;

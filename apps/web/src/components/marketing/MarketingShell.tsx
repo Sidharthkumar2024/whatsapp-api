@@ -15,6 +15,7 @@ const navItems = [
   { label: "Solutions", href: "/#solutions" },
   { label: "Docs", href: "/docs" },
   { label: "Pricing", href: "/pricing" },
+  { label: "Mobile", href: "/#mobile" },
 ];
 
 const featureItems = [
@@ -46,7 +47,7 @@ const industryItems = [
 export function MarketingHeader() {
   const loginHref = customerPortalHref("/login");
   const signupHref = customerPortalHref("/signup");
-  const demoHref = customerPortalHref("/signup?intent=demo");
+  const demoHref = "/contact-us";
 
   return (
     <header className="sticky top-0 z-40 bg-[#f7f7fa]/88 px-3 py-3 backdrop-blur-xl sm:px-5">
@@ -99,25 +100,25 @@ export function MarketingHeader() {
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          <Link
+          <a
             href={loginHref}
             className="hidden rounded-xl px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:bg-[#f4f4f8] hover:text-[#17171f] sm:inline-flex"
           >
             Log in
-          </Link>
+          </a>
           <Link
             href={demoHref}
             className="hidden rounded-xl border border-[#d9d9e2] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#555560] hover:border-[#bdb9f2] hover:text-[#17171f] xl:inline-flex"
           >
             Book demo
           </Link>
-          <Link
+          <a
             href={signupHref}
             className="inline-flex items-center gap-2 rounded-xl bg-[#1769e0] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(23,105,224,.22)] transition hover:-translate-y-0.5 hover:bg-[#125cc7]"
           >
             Start free
             <ArrowRight className="h-4 w-4" />
-          </Link>
+          </a>
           <details className="group relative lg:hidden">
             <summary className="inline-flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-xl border border-[#e4e4eb] text-[#5c5c68]" aria-label="Open navigation">
               <Menu className="h-5 w-5" />
@@ -129,6 +130,9 @@ export function MarketingHeader() {
                 </Link>
               ))}
               <div className="my-2 h-px bg-[#ececf2]" />
+              <a href={loginHref} className="block rounded-xl px-3 py-3 text-sm font-semibold text-[#555560] hover:bg-[#f7f7fa]">
+                Log in
+              </a>
               <Link href={partnerPortalHref("/login")} className="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff]">
                 <Users className="h-4 w-4" /> Partner login
               </Link>
@@ -189,7 +193,7 @@ export function MarketingFooter() {
             links={[
               ["Contact us", "/contact-us"],
               ["Privacy policy", "/privacy-policy"],
-              ["Book a demo", customerPortalHref("/signup?intent=demo")],
+              ["Book a demo", "/contact-us"],
               ["Support", customerPortalHref("/dashboard/support")],
             ]}
           />

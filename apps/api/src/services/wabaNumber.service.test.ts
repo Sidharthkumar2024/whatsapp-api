@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   wabaFindUnique: vi.fn(),
   wabaFindFirst: vi.fn(),
+  wabaFindMany: vi.fn(),
   wabaCreate: vi.fn(),
+  wabaUpdate: vi.fn(),
+  subscriptionFindFirst: vi.fn(),
+  transaction: vi.fn(),
   tenantFindFirst: vi.fn(),
   tenantFindUnique: vi.fn(),
   verifyPhone: vi.fn(),
@@ -11,16 +15,21 @@ const mocks = vi.hoisted(() => ({
   decryptTokenIfNeeded: vi.fn((s: string) => (s?.startsWith("enc(") ? s.slice(4, -1) : s)),
 }));
 
-vi.mock("@nexaflow/db", () => ({
-  prisma: {
+vi.mock("@nexaflow/db", () => {
+  const prisma = {
+    $transaction: mocks.transaction,
     wabaNumber: {
       findUnique: mocks.wabaFindUnique,
       findFirst: mocks.wabaFindFirst,
+      findMany: mocks.wabaFindMany,
       create: mocks.wabaCreate,
+      update: mocks.wabaUpdate,
     },
     tenant: { findUnique: mocks.tenantFindUnique, findFirst: mocks.tenantFindFirst },
-  },
-}));
+    subscription: { findFirst: mocks.subscriptionFindFirst },
+  };
+  return { prisma };
+});
 vi.mock("../lib/tokenCrypto", () => ({
   encryptToken: mocks.encryptToken,
   decryptTokenIfNeeded: mocks.decryptTokenIfNeeded,
@@ -30,10 +39,11 @@ vi.mock("./whatsapp/metaPhoneAccess", () => ({ verifyMetaWhatsAppPhone: mocks.ve
 import {
   addNumber,
   resolveSendIdentity,
+  updateNumber,
 } from "./wabaNumber.service";
 import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 
-beforeEach(() => {
+beforeEach(async () => {
   Object.values(mocks).forEach((m) => {
     if (typeof m === "function" && "mockReset" in m) (m as ReturnType<typeof vi.fn>).mockReset();
   });
@@ -41,6 +51,10 @@ beforeEach(() => {
   mocks.decryptTokenIfNeeded.mockImplementation((s: string) =>
     s?.startsWith("enc(") ? s.slice(4, -1) : s,
   );
+  const { prisma } = await import("@nexaflow/db");
+  mocks.transaction.mockImplementation((callback) => callback(prisma));
+  mocks.subscriptionFindFirst.mockResolvedValue(null);
+  mocks.wabaFindMany.mockResolvedValue([]);
 });
 
 describe("resolveSendIdentity", () => {
@@ -153,6 +167,7 @@ describe("addNumber", () => {
     // View never leaks the encrypted token.
     expect(view).not.toHaveProperty("accessToken");
     expect(view.hasOwnToken).toBe(true);
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
   });
 
   it("does not claim an extra phone without verified Meta access", async () => {
@@ -162,5 +177,26 @@ describe("addNumber", () => {
     await expect(addNumber("t1", { phoneNumberId: "PN-OTHER" })).rejects.toThrow(/verify access/);
     expect(mocks.verifyPhone).toHaveBeenCalledWith({ phoneNumberId: "PN-OTHER", wabaId: null, accessToken: "primary" });
     expect(mocks.wabaCreate).not.toHaveBeenCalled();
+  });
+
+  it("counts an unmirrored primary before allowing another active number", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ wabaPhoneNumber: "PN-PRIMARY", wabaAccessToken: "enc(primary)" });
+    mocks.subscriptionFindFirst.mockResolvedValue({ plan: { connectedNumberLimit: 1 } });
+    mocks.verifyPhone.mockResolvedValue({ id: "PN-NEW" });
+    await expect(addNumber("t1", { phoneNumberId: "PN-NEW" })).rejects.toMatchObject({ statusCode: 403 });
+    expect(mocks.wabaCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("reactivating WhatsApp numbers", () => {
+  it("rejects reactivation at capacity, while allowing existing edits", async () => {
+    const row = { id: "wn", phoneNumberId: "PN-OLD", status: "DISABLED", isPrimary: false };
+    mocks.wabaFindFirst.mockResolvedValue(row);
+    mocks.tenantFindUnique.mockResolvedValue({ wabaPhoneNumber: "PN-PRIMARY" });
+    mocks.subscriptionFindFirst.mockResolvedValue({ plan: { connectedNumberLimit: 1 } });
+    await expect(updateNumber("t1", row.id, { status: "ACTIVE" })).rejects.toMatchObject({ statusCode: 403 });
+    expect(mocks.wabaUpdate).not.toHaveBeenCalled();
+    mocks.wabaUpdate.mockResolvedValue({ ...row, label: "Retired" });
+    await expect(updateNumber("t1", row.id, { label: "Retired" })).resolves.toMatchObject({ label: "Retired" });
   });
 });

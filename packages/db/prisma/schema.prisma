@@ -2101,6 +2101,7 @@ model Plan {
   agentLimit        Int
   aiCreditsPerMonth Int
   campaignLimit     Int
+  connectedNumberLimit Int? // Null preserves legacy uncapped WhatsApp connections.
 
   // Features
   chatbotEnabled        Boolean @default(false)

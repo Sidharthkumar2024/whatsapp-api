@@ -1,7 +1,7 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { IntegrationProvider, IntegrationStatus } from "@nexaflow/db";
-import { Permissions } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import {
   requireAuth,
   requireTenantScope,
@@ -23,6 +23,7 @@ import {
 } from "../services/integrationSync.service";
 import {
   OAUTH_CONNECTOR_PROVIDERS,
+  INTEGRATION_OAUTH_COOKIE_TTL_MS,
   completeGoogleConnectorOAuth,
   completeHubspotOAuth,
   completeShopifyOAuth,
@@ -40,24 +41,41 @@ import {
 
 const router = Router();
 
+const oauthNonce = /^[A-Za-z0-9_-]{43}$/;
+const oauthCookieName = (state: string, secure: boolean) =>
+  `${secure ? "__Host-" : ""}nx_integration_oauth_${state}`;
+
+function readOAuthBrowserCookie(req: RequestWithAuth, state: string): { name: string; value: string } | null {
+  if (!oauthNonce.test(state)) return null;
+  const names = [oauthCookieName(state, true), oauthCookieName(state, false)];
+  const matches = (req.headers.cookie ?? "").split(";").map((part) => part.trim().split("="))
+    .filter(([name]) => names.includes(name));
+  if (matches.length !== 1 || !oauthNonce.test(matches[0][1] ?? "")) return null;
+  const [name, value] = matches[0];
+  return { name, value };
+}
+
 async function oauthCallback(
   provider: "google" | "hubspot" | "zoho" | "shopify",
   req: RequestWithAuth,
   res: Response,
 ) {
   try {
+    const browserBound = provider === "shopify" || provider === "google";
+    if (browserBound) res.set("Cache-Control", "no-store").set("Referrer-Policy", "no-referrer");
     if (req.query.error) {
       return res.redirect(await integrationOAuthRedirect("error"));
     }
     const code = typeof req.query.code === "string" ? req.query.code : "";
     const state = typeof req.query.state === "string" ? req.query.state : "";
     if (!code || !state) return res.redirect(await integrationOAuthRedirect("error"));
-    if (provider === "shopify" && !verifyShopifyOAuthHmac(req.query as Record<string, unknown>)) {
+    const browserCookie = browserBound ? readOAuthBrowserCookie(req, state) : null;
+    if ((browserBound && !browserCookie) || (provider === "shopify" && !verifyShopifyOAuthHmac(req.query))) {
       return res.redirect(await integrationOAuthRedirect("error"));
     }
     const integration =
       provider === "google"
-        ? await completeGoogleConnectorOAuth({ code, state })
+        ? await completeGoogleConnectorOAuth({ code, state, browserNonce: browserCookie!.value })
         : provider === "hubspot"
           ? await completeHubspotOAuth({ code, state })
           : provider === "zoho"
@@ -65,8 +83,14 @@ async function oauthCallback(
             : await completeShopifyOAuth({
                 code,
                 state,
-                shop: typeof req.query.shop === "string" ? req.query.shop : undefined,
+                shop: typeof req.query.shop === "string" ? req.query.shop : "",
+                browserNonce: browserCookie!.value,
               });
+    if (browserCookie) {
+      res.clearCookie(browserCookie.name, {
+        httpOnly: true, secure: browserCookie.name.startsWith("__Host-"), sameSite: "lax", path: "/",
+      });
+    }
     await logAudit({
       tenantId: integration.tenantId,
       userId: integration.createdByUserId!,
@@ -108,17 +132,25 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = oauthStartSchema.parse(req.body);
-      res.json({
-        success: true,
-        data: await startIntegrationOAuth({
-          tenantId: req.tenantId!,
-          userId: req.userId!,
-          provider: body.provider as (typeof OAUTH_CONNECTOR_PROVIDERS)[number],
-          label: body.label,
-          config: body.config,
-          syncMode: body.syncMode,
-        }),
+      if (req.impersonating && (body.provider === "SHOPIFY" || body.provider === "GOOGLE_SHEETS" || body.provider === "GOOGLE_CALENDAR")) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Connect this integration from your own account.");
+      }
+      const result = await startIntegrationOAuth({
+        tenantId: req.tenantId!,
+        userId: req.userId!,
+        provider: body.provider as (typeof OAUTH_CONNECTOR_PROVIDERS)[number],
+        label: body.label,
+        config: body.config,
+        syncMode: body.syncMode,
       });
+      if (result.browserCookie) {
+        const { state, browserNonce, secure } = result.browserCookie;
+        res.set("Cache-Control", "no-store");
+        res.cookie(oauthCookieName(state, secure), browserNonce, {
+          httpOnly: true, secure, sameSite: "lax", path: "/", maxAge: INTEGRATION_OAUTH_COOKIE_TTL_MS,
+        });
+      }
+      res.json({ success: true, data: { authorizationUrl: result.authorizationUrl } });
     } catch (err) {
       next(err);
     }

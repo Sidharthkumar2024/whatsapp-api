@@ -144,7 +144,7 @@ export default function SecurityPage() {
     void refresh();
     void loadAccounts();
     void loadActivity();
-    void getGoogleLoginAvailability().then((url) => setGoogleAvailable(Boolean(url))).catch(() => undefined);
+    void getGoogleLoginAvailability("link").then((url) => setGoogleAvailable(Boolean(url))).catch(() => undefined);
   }, [user]);
 
   useEffect(() => {

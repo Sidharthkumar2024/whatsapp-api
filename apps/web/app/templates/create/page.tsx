@@ -13,7 +13,7 @@
 // inline quick-create form on /templates still exists for power users; this
 // is the friendly, preview-driven path.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -217,6 +217,17 @@ export default function CreateTemplatePage() {
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const cardBodyRef = useRef<HTMLTextAreaElement | null>(null);
   const nextBtnId = useRef(1);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("starter") !== "diwali") return;
+    setCategory("MARKETING");
+    setTemplateType("CUSTOM");
+    setName("diwali_festive_offer");
+    setBodyText("Hi {{1}}, wishing you a joyful Diwali! 🪔\n\nOur festive offer is {{2}}.\nOffer details and terms are {{3}}.\n\nReply to learn more.");
+    setFooterText("Reply STOP to unsubscribe.");
+    setSamples({ 1: "Asha", 2: "Festive collection offer", 3: "On selected items. Ask us for availability and full terms." });
+    setStep(2);
+  }, []);
 
   const types = TEMPLATE_TYPES[category];
 
@@ -451,7 +462,7 @@ export default function CreateTemplatePage() {
 
     setBusy(true);
     try {
-      await api.post("/api/v1/templates", {
+      const draft = await api.post<{ id: string }>("/api/v1/templates", {
         name: cleanName,
         category,
         templateType,
@@ -473,7 +484,7 @@ export default function CreateTemplatePage() {
         carousel: carouselPayload && carouselPayload.length ? carouselPayload : undefined,
         samples: samplesPayload,
       });
-      router.push("/templates");
+      router.push(`/templates?draft=${encodeURIComponent(draft.id)}`);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed to create template.");
       setBusy(false);
@@ -1123,7 +1134,7 @@ export default function CreateTemplatePage() {
               <div className="rounded-md border border-slate-100 bg-slate-50/60 p-3">
                 <span className="text-xs font-semibold text-slate-700">Sample values</span>
                 <p className="text-[10px] text-slate-400">
-                  Used only to preview how variables look. Not saved.
+                  Saved as review examples. Enter the actual message values when creating a broadcast.
                 </p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   {allPlaceholders.map((n) => (
@@ -1155,7 +1166,7 @@ export default function CreateTemplatePage() {
                 disabled={busy}
                 className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
               >
-                {busy ? "Submitting…" : "Submit"}
+                {busy ? "Saving…" : "Save draft"}
               </button>
             </div>
           </section>

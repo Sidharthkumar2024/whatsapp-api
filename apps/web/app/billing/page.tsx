@@ -17,6 +17,7 @@ interface Plan {
   agentLimit: number;
   aiCreditsPerMonth: number;
   campaignLimit: number;
+  connectedNumberLimit?: number | null;
   chatbotEnabled: boolean;
   adsIntegrationEnabled: boolean;
   creativeStudioEnabled: boolean;
@@ -34,6 +35,7 @@ interface PlanDraft {
   agentLimit: string;
   aiCreditsPerMonth: string;
   campaignLimit: string;
+  connectedNumberLimit: string;
   chatbotEnabled: boolean;
   adsIntegrationEnabled: boolean;
   creativeStudioEnabled: boolean;
@@ -135,6 +137,7 @@ function planToDraft(plan: Plan): PlanDraft {
     agentLimit: String(plan.agentLimit),
     aiCreditsPerMonth: String(plan.aiCreditsPerMonth),
     campaignLimit: String(plan.campaignLimit),
+    connectedNumberLimit: plan.connectedNumberLimit == null ? "" : String(plan.connectedNumberLimit),
     chatbotEnabled: plan.chatbotEnabled,
     adsIntegrationEnabled: plan.adsIntegrationEnabled,
     creativeStudioEnabled: plan.creativeStudioEnabled,
@@ -236,6 +239,7 @@ export default function BillingPage() {
         agentLimit: parsePositiveInt(planDraft.agentLimit, 1),
         aiCreditsPerMonth: parsePositiveInt(planDraft.aiCreditsPerMonth, 0),
         campaignLimit: parsePositiveInt(planDraft.campaignLimit, 1),
+        connectedNumberLimit: planDraft.connectedNumberLimit === "" ? null : Number(planDraft.connectedNumberLimit),
         chatbotEnabled: planDraft.chatbotEnabled,
         adsIntegrationEnabled: planDraft.adsIntegrationEnabled,
         creativeStudioEnabled: planDraft.creativeStudioEnabled,
@@ -690,6 +694,11 @@ export default function BillingPage() {
                   onChange={(value) =>
                     setPlanDraft({ ...planDraft, campaignLimit: value })
                   }
+                />
+                <NumberField
+                  label="Connected WhatsApp numbers (blank for uncapped)"
+                  value={planDraft.connectedNumberLimit}
+                  onChange={(value) => setPlanDraft({ ...planDraft, connectedNumberLimit: value })}
                 />
               </div>
               <div className="mt-4 grid gap-2 text-sm">

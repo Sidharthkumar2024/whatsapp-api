@@ -8,12 +8,14 @@ import {
   SecretStatus,
   prisma,
 } from "@nexaflow/db";
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
-import { encryptToken } from "../lib/tokenCrypto";
+import { ApiError, ErrorCodes, Permissions, RolePermissions } from "@nexaflow/shared";
+import { decryptTokenIfNeeded, encryptToken } from "../lib/tokenCrypto";
+import { shopifyBindingProof, shopifyDomain } from "../lib/shopifyDomain";
 import { normalizeZohoAccountsUrl, resolveZohoCrmApiOrigin } from "../lib/zohoDomains";
 import { getApiUrl, getWebUrl } from "./platformSettings.service";
 
 const STATE_TTL_MS = 10 * 60 * 1000;
+export const INTEGRATION_OAUTH_COOKIE_TTL_MS = STATE_TTL_MS;
 const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 const HUBSPOT_AUTH = "https://app.hubspot.com/oauth/authorize";
@@ -33,6 +35,7 @@ type OAuthMetadata = {
   config?: Record<string, unknown>;
   syncMode?: string;
   shopDomain?: string;
+  browserNonceHash?: string;
   accountsUrl?: string;
 };
 
@@ -93,8 +96,8 @@ function shopifyCredentials() {
 }
 
 function normalizeShopDomain(raw: string) {
-  const value = raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
-  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(value)) {
+  const value = shopifyDomain(raw);
+  if (!value) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
@@ -133,6 +136,23 @@ async function createState(args: {
   return raw;
 }
 
+function requiresBrowserBinding(provider: IntegrationProvider): boolean {
+  return provider === "SHOPIFY" || provider === "GOOGLE_SHEETS" || provider === "GOOGLE_CALENDAR";
+}
+
+async function createBoundState(args: Parameters<typeof createState>[0], redirectUri: string) {
+  const secure = redirectUri.startsWith("https:");
+  if (!secure && process.env.NODE_ENV === "production") {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "Connector OAuth requires a public HTTPS API URL.");
+  }
+  const browserNonce = crypto.randomBytes(32).toString("base64url");
+  const state = await createState({
+    ...args,
+    metadata: { ...args.metadata, browserNonceHash: hash(browserNonce) },
+  });
+  return { state, browserNonce, secure };
+}
+
 export function connectorOAuthReadiness() {
   return {
     GOOGLE_SHEETS:
@@ -166,7 +186,8 @@ export async function startIntegrationOAuth(args: {
   ) {
     const creds = googleCredentials();
     const verifier = crypto.randomBytes(48).toString("base64url");
-    const state = await createState({ ...args, metadata, codeVerifier: verifier });
+    const redirectUri = await callbackUrl("google");
+    const browserCookie = await createBoundState({ ...args, metadata, codeVerifier: verifier }, redirectUri);
     const scopes =
       args.provider === IntegrationProvider.GOOGLE_SHEETS
         ? [
@@ -181,17 +202,17 @@ export async function startIntegrationOAuth(args: {
           ];
     const params = new URLSearchParams({
       client_id: creds.clientId,
-      redirect_uri: await callbackUrl("google"),
+      redirect_uri: redirectUri,
       response_type: "code",
       scope: scopes.join(" "),
       access_type: "offline",
       prompt: "consent select_account",
       include_granted_scopes: "true",
-      state,
+      state: browserCookie.state,
       code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
     });
-    return { authorizationUrl: `${GOOGLE_AUTH}?${params.toString()}` };
+    return { authorizationUrl: `${GOOGLE_AUTH}?${params.toString()}`, browserCookie };
   }
   if (args.provider === IntegrationProvider.HUBSPOT) {
     const creds = hubspotCredentials();
@@ -230,14 +251,18 @@ export async function startIntegrationOAuth(args: {
     );
     metadata.shopDomain = shopDomain;
     metadata.config = { ...(args.config ?? {}), shopDomain };
-    const state = await createState({ ...args, metadata });
+    const redirectUri = await callbackUrl("shopify");
+    const browserCookie = await createBoundState({ ...args, metadata }, redirectUri);
     const params = new URLSearchParams({
       client_id: creds.clientId,
-      scope: "read_customers,write_customers,read_orders,write_orders",
-      redirect_uri: await callbackUrl("shopify"),
-      state,
+      scope: "read_orders",
+      redirect_uri: redirectUri,
+      state: browserCookie.state,
     });
-    return { authorizationUrl: `https://${shopDomain}/admin/oauth/authorize?${params.toString()}` };
+    return {
+      authorizationUrl: `https://${shopDomain}/admin/oauth/authorize?${params.toString()}`,
+      browserCookie,
+    };
   }
   throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This connector does not use OAuth.");
 }
@@ -245,6 +270,7 @@ export async function startIntegrationOAuth(args: {
 async function consumeState(
   rawState: string,
   allowed: readonly IntegrationProvider[],
+  browserNonce?: string,
 ) {
   const row = await prisma.integrationOAuthState.findUnique({
     where: { stateHash: hash(rawState) },
@@ -257,6 +283,10 @@ async function consumeState(
     row.expiresAt <= now
   ) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "OAuth state is invalid, expired, or used.");
+  }
+  if (requiresBrowserBinding(row.provider) &&
+      (!browserNonce || (row.metadata as OAuthMetadata | null)?.browserNonceHash !== hash(browserNonce))) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Connector OAuth must finish in the browser that started it.");
   }
   const changed = await prisma.integrationOAuthState.updateMany({
     where: { id: row.id, consumedAt: null, expiresAt: { gt: now } },
@@ -296,6 +326,7 @@ async function saveOAuthIntegration(args: {
   tokenType?: string;
   externalAccountLabel?: string;
   extraConfig?: Record<string, unknown>;
+  shopifyBinding?: { domain: string; proof: string };
 }) {
   const metadata = args.state.metadata as OAuthMetadata;
   const expiresAt = args.expiresIn
@@ -306,8 +337,40 @@ async function saveOAuthIntegration(args: {
     refreshToken: args.refreshToken ?? null,
     tokenType: args.tokenType ?? "Bearer",
     expiresAt: expiresAt?.toISOString() ?? null,
+    ...(args.shopifyBinding ? {
+      shopDomain: args.shopifyBinding.domain, shopifyProof: args.shopifyBinding.proof,
+    } : {}),
   };
-  return prisma.$transaction(async (tx) => {
+  const save = async (tx: Prisma.TransactionClient) => {
+    let previousId: string | undefined;
+    if (requiresBrowserBinding(args.state.provider)) {
+      const user = await tx.user.findFirst({
+        where: { id: args.state.userId, tenantId: args.state.tenantId, status: "ACTIVE", tenant: { status: "ACTIVE" } },
+        select: { role: true },
+      });
+      if (!user || !RolePermissions[user.role]?.includes(Permissions.INTEGRATION_MANAGE)) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Connector permissions have changed.");
+      }
+    }
+    if (args.shopifyBinding) {
+      const claim = {
+        provider: IntegrationProvider.SHOPIFY,
+        authMethod: "OAUTH",
+        externalAccountLabel: args.shopifyBinding.domain,
+      };
+      const otherTenant = await tx.integration.findFirst({
+        where: { ...claim, tenantId: { not: args.state.tenantId } },
+        select: { id: true },
+      });
+      if (otherTenant) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "This Shopify store is already connected.");
+      }
+      previousId = (await tx.integration.findFirst({
+        where: { ...claim, tenantId: args.state.tenantId },
+        orderBy: { createdAt: "asc" },
+        select: { id: true },
+      }))?.id;
+    }
     const secret = await tx.secretVaultEntry.create({
       data: {
         scope: SecretScope.CUSTOMER,
@@ -321,37 +384,49 @@ async function saveOAuthIntegration(args: {
         createdByUserId: args.state.userId,
       },
     });
-    return tx.integration.create({
-      data: {
-        tenantId: args.state.tenantId,
-        provider: args.state.provider,
-        label: metadata.label || args.state.provider.replace(/_/g, " "),
-        config: {
-          ...(metadata.config ?? {}),
-          ...(args.extraConfig ?? {}),
-        } as Prisma.InputJsonValue,
-        secretId: secret.id,
-        externalAccountLabel: args.externalAccountLabel ?? null,
-        status: IntegrationStatus.CONNECTED,
-        authMethod: "OAUTH",
-        syncMode: metadata.syncMode ?? "BIDIRECTIONAL",
-        tokenExpiresAt: expiresAt,
-        lastAuthenticatedAt: new Date(),
-        nextSyncAt: new Date(),
-        createdByUserId: args.state.userId,
-      },
-    });
-  });
+    const data = {
+      tenantId: args.state.tenantId,
+      provider: args.state.provider,
+      label: metadata.label || args.state.provider.replace(/_/g, " "),
+      config: {
+        ...(metadata.config ?? {}),
+        ...(args.extraConfig ?? {}),
+      } as Prisma.InputJsonValue,
+      secretId: secret.id,
+      externalAccountLabel: args.externalAccountLabel ?? null,
+      status: IntegrationStatus.CONNECTED,
+      authMethod: "OAUTH",
+      syncMode: args.shopifyBinding ? "IMPORT" : (metadata.syncMode ?? "BIDIRECTIONAL"),
+      tokenExpiresAt: expiresAt,
+      lastAuthenticatedAt: new Date(),
+      nextSyncAt: new Date(),
+      createdByUserId: args.state.userId,
+    };
+    return previousId
+      ? tx.integration.update({ where: { id: previousId, tenantId: args.state.tenantId }, data })
+      : tx.integration.create({ data });
+  };
+  if (!args.shopifyBinding) return prisma.$transaction(save);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await prisma.$transaction(save, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2034") throw error;
+      if (attempt === 2) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "Shopify connection changed. Please reconnect.");
+      }
+    }
+  }
 }
 
-export async function completeGoogleConnectorOAuth(args: { state: string; code: string }) {
+export async function completeGoogleConnectorOAuth(args: { state: string; code: string; browserNonce: string }) {
   const state = await consumeState(args.state, [
     IntegrationProvider.GOOGLE_SHEETS,
     IntegrationProvider.GOOGLE_CALENDAR,
-  ]);
+  ], args.browserNonce);
   const creds = googleCredentials();
   const verifier = state.codeVerifierEncrypted
-    ? (await import("../lib/tokenCrypto")).decryptTokenIfNeeded(state.codeVerifierEncrypted)
+    ? decryptTokenIfNeeded(state.codeVerifierEncrypted)
     : null;
   if (!verifier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Google PKCE verifier is unavailable.");
   const response = await fetch(GOOGLE_TOKEN, {
@@ -442,26 +517,44 @@ export async function completeZohoOAuth(args: { state: string; code: string }) {
   });
 }
 
-export async function completeShopifyOAuth(args: { state: string; code: string; shop?: string }) {
-  const state = await consumeState(args.state, [IntegrationProvider.SHOPIFY]);
+export async function completeShopifyOAuth(args: { state: string; code: string; shop: string; browserNonce: string }) {
+  const shop = normalizeShopDomain(args.shop);
+  const state = await consumeState(args.state, [IntegrationProvider.SHOPIFY], args.browserNonce);
   const creds = shopifyCredentials();
   const metadata = state.metadata as OAuthMetadata;
-  const shopDomain = normalizeShopDomain(metadata.shopDomain || args.shop || "");
-  if (args.shop && normalizeShopDomain(args.shop) !== shopDomain) {
+  if (shop !== metadata.shopDomain) {
     throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Shopify shop does not match OAuth state.");
   }
-  const response = await fetch(`https://${shopDomain}/admin/oauth/access_token`, {
+  const response = await fetch(`https://${shop}/admin/oauth/access_token`, {
     method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_id: creds.clientId, client_secret: creds.clientSecret, code: args.code }),
+    body: JSON.stringify({
+      client_id: creds.clientId,
+      client_secret: creds.clientSecret,
+      code: args.code,
+      expiring: 1,
+    }),
   });
   const token = await tokenJson(response);
-  if (typeof token.access_token !== "string") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Shopify access token missing.");
+  if (typeof token.access_token !== "string" || !token.access_token) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Shopify access token missing.");
+  }
+  if (typeof token.scope !== "string" || !token.scope.split(",").map((scope) => scope.trim()).includes("read_orders")) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Shopify did not grant read access to orders.");
+  }
   return saveOAuthIntegration({
     state,
     accessToken: token.access_token,
-    externalAccountLabel: shopDomain,
-    extraConfig: { shopDomain },
+    refreshToken: typeof token.refresh_token === "string" ? token.refresh_token : undefined,
+    expiresIn: typeof token.expires_in === "number" ? token.expires_in : undefined,
+    externalAccountLabel: shop,
+    extraConfig: { shopDomain: shop },
+    shopifyBinding: {
+      domain: shop,
+      proof: shopifyBindingProof(creds.clientSecret, state.tenantId, shop, token.access_token),
+    },
   });
 }
 
@@ -469,13 +562,12 @@ export function verifyShopifyOAuthHmac(
   query: Record<string, unknown>,
 ): boolean {
   const provided = typeof query.hmac === "string" ? query.hmac.toLowerCase() : "";
-  if (!/^[a-f0-9]{64}$/.test(provided)) return false;
+  if (!/^[a-f0-9]{64}$/.test(provided) || Object.values(query).some((value) => typeof value !== "string")) return false;
   const secret = shopifyCredentials().clientSecret;
   const message = Object.entries(query)
-    .filter(([key]) => key !== "hmac" && key !== "signature")
-    .flatMap(([key, value]) => typeof value === "string" ? [[key, value] as const] : [])
-    .sort(([a], [b]) => a.localeCompare(b))
+    .filter(([key]) => key !== "hmac")
     .map(([key, value]) => `${key}=${value}`)
+    .sort()
     .join("&");
   const expected = crypto.createHmac("sha256", secret).update(message).digest("hex");
   return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));

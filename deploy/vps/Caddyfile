@@ -1,6 +1,6 @@
 # NexaFlow — Caddy reverse proxy (single VPS, all-in-one)
 #
-# Two vhosts, both with auto-SSL via Let's Encrypt. Caddy picks the cert
+# The API and web hosts use auto-SSL via Let's Encrypt. Caddy picks the cert
 # via SNI on :443. State (cert + ACME account) lives in the caddy_data
 # Docker volume — losing that volume means re-issuing from scratch and
 # you'll burn through Let's Encrypt rate limits.
@@ -8,7 +8,7 @@
 # `{$DOMAIN_API}`, `{$DOMAIN_WEB}`, `{$API_UPSTREAM}`, `{$WEB_UPSTREAM}`
 # come from docker-compose env (see .env.production).
 
-# Reusable defaults — shared headers + log config — for both vhosts.
+# Reusable defaults for headers and access logs.
 (common) {
 	encode gzip zstd
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -21,12 +21,17 @@
 			request>uri query {
 				delete code
 				delete state
+				delete challenge
+				delete token
 				delete hub.verify_token
 			}
 		}
 		level INFO
 	}
 }
+
+# The generic deployment does not request certificates for Nextedly subdomains.
+import sites/{$CADDY_SPLIT_SITES:legacy-www.caddy}
 
 # -----------------------------------------------------------------------------
 # API hostname
@@ -50,18 +55,10 @@
 }
 
 # -----------------------------------------------------------------------------
-# Web hostname and www redirect
-#
-# Two-line block at the top sends www → apex (cleaner SEO, single canonical
-# host). Caddy issues one cert covering both names automatically.
+# Web hostname
 # -----------------------------------------------------------------------------
-{$DOMAIN_WEB}, www.{$DOMAIN_WEB} {
+{$DOMAIN_WEB} {
 	import common
-
-	# Send www → apex with a 308 (preserves method, unlike 301/302).
-	# Comment this block out if you'd rather keep both hosts served.
-	@www host www.{$DOMAIN_WEB}
-	redir @www https://{$DOMAIN_WEB}{uri} 308
 
 	reverse_proxy {$WEB_UPSTREAM} {
 		health_uri /

@@ -32,7 +32,7 @@ const PLANS: Array<{
     name: "STARTER",
     displayName: "Free Forever",
     description:
-      "Free forever workspace for testing NexaFlow with basic CRM, inbox, landing page, and trial AI credits.",
+      "Start with a free workspace for your contacts and team inbox. No card is required at signup.",
     priceInPaisa: 0,
     messageQuota: 1_000_000,
     contactLimit: 100,

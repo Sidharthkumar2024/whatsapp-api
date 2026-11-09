@@ -83,6 +83,23 @@ vi.mock("@nexaflow/db", () => ({
 // We invoke it directly. Tests below verify producer side; the worker
 // processor is the same `dispatchCampaign(id)` covered indirectly elsewhere.
 
+describe("campaign template readiness", () => {
+  const bodyText = "Hi {{1}}, our festive offer is {{2}}. Terms apply.";
+
+  it.each(["DRAFT", "SUBMITTED", "REJECTED", "FLAGGED"])("blocks %s templates", async (status) => {
+    const { campaignTemplateIssue } = await import("./campaign.service");
+    expect(campaignTemplateIssue({ status, bodyText }, ["Customer", "Festive collection"])).toMatch(/approved/i);
+  });
+
+  it("requires actual nonblank body values in variable order", async () => {
+    const { campaignTemplateIssue } = await import("./campaign.service");
+    const template = { status: "APPROVED", bodyText };
+    expect(campaignTemplateIssue(template, ["Customer", "Festive collection"])).toBeNull();
+    expect(campaignTemplateIssue(template)).toMatch(/message value/i);
+    expect(campaignTemplateIssue(template, ["Customer", " "])).toMatch(/message value/i);
+  });
+});
+
 describe("campaign.service queue producer", () => {
   beforeEach(() => {
     vi.clearAllMocks();

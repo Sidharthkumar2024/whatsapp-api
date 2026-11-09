@@ -183,10 +183,15 @@ export async function updateIntegration(
   id: string,
   input: UpdateIntegrationInput,
 ) {
-  await findOwnedOrThrow(tenantId, id);
+  const existing = await findOwnedOrThrow(tenantId, id);
+  if (existing.provider === "SHOPIFY" && existing.authMethod === "OAUTH" &&
+      (input.externalAccountLabel !== undefined || input.secretId !== undefined ||
+        (input.status === "CONNECTED" && existing.status !== "CONNECTED"))) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect Shopify to change its store or credentials.");
+  }
   if (input.secretId !== undefined) await assertSecretOwned(tenantId, input.secretId);
   const row = await prisma.integration.update({
-    where: { id },
+    where: { id, tenantId },
     data: {
       ...(input.label !== undefined ? { label: input.label.trim() } : {}),
       ...(input.config !== undefined ? { config: (input.config ?? undefined) as object | undefined } : {}),

@@ -30,6 +30,8 @@ const mocks = vi.hoisted(() => {
     runs,
     flows,
     fetch: vi.fn(),
+    inbound: vi.fn(),
+    eligible: vi.fn(),
   };
 });
 
@@ -86,9 +88,11 @@ vi.mock("@nexaflow/db", () => ({
       findMany: vi.fn(() => Promise.resolve([])),
     },
     contact: {
+      findFirst: mocks.eligible,
       findUnique: vi.fn(() => Promise.resolve(null)),
       update: vi.fn(),
     },
+    message: { findFirst: mocks.inbound },
     conversation: { update: vi.fn() },
     $queryRaw: vi.fn(() => Promise.resolve([1])),
   },
@@ -173,6 +177,8 @@ beforeEach(() => {
   mocks.runs.clear();
   mocks.flows.clear();
   mocks.fetch.mockReset();
+  mocks.inbound.mockReset().mockResolvedValue(null);
+  mocks.eligible.mockReset().mockResolvedValue({ id: "contact-1" });
   vi.stubGlobal("fetch", mocks.fetch);
 });
 
@@ -239,6 +245,51 @@ describe("executeFlowRun — CONDITION branching", () => {
     expect(run.status).toBe("COMPLETED");
     const trail = JSON.parse(run.trail) as Array<{ nodeId: string }>;
     expect(trail.map((t) => t.nodeId)).toEqual(["start", "branch", "end-no"]);
+  });
+});
+
+describe("executeFlowRun — reply deadlines", () => {
+  function dueWait() {
+    const flowId = seedFlow([
+      { id: "wait", type: "WAIT_FOR_REPLY", config: { timeoutNodeId: "follow-up" }, next: "received" },
+      { id: "follow-up", type: "END" },
+      { id: "received", type: "END" },
+    ]);
+    return seedRun(flowId, {
+      currentNodeId: "wait",
+      contactId: "contact-1",
+      conversationId: "conversation-1",
+      resumeAt: new Date("2026-01-01T00:05:00.000Z"),
+      trail: JSON.stringify([{ nodeId: "wait", type: "WAIT_FOR_REPLY", at: "2026-01-01T00:00:00.000Z", result: { waiting: true } }]),
+    });
+  }
+
+  it("takes the no-reply branch after the deadline", async () => {
+    const run = dueWait();
+    await executeFlowRun(run.id, true);
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.context).waitOutcome).toBe("no_reply");
+    expect(JSON.parse(run.trail).at(-1).nodeId).toBe("follow-up");
+  });
+
+  it("uses a reply already persisted before the deadline, even if resume is delayed", async () => {
+    const run = dueWait();
+    mocks.inbound.mockResolvedValue({ content: "I can attend" });
+    await executeFlowRun(run.id, true);
+    expect(JSON.parse(run.context)).toMatchObject({ waitOutcome: "reply", lastReplyText: "I can attend" });
+    expect(JSON.parse(run.trail).at(-1).nodeId).toBe("received");
+    expect(mocks.inbound).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ conversation: { tenantId: "t1", contactId: "contact-1" }, direction: "INBOUND" }),
+    }));
+  });
+
+  it("finishes without a branch after opt-out or a missing contact", async () => {
+    const run = dueWait();
+    mocks.eligible.mockResolvedValue(null);
+    await executeFlowRun(run.id, true);
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.context).waitOutcome).toBe("cancelled");
+    expect(mocks.inbound).not.toHaveBeenCalled();
   });
 });
 

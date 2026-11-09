@@ -1,6 +1,6 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions, TemplateStatus } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -21,6 +21,9 @@ import {
   validateCarousel,
   assertTemplateContentPolicy,
   buildMetaTemplatePayload,
+  mapMetaTemplateStatus,
+  variableNumbers,
+  AWAITING_META_TEMPLATE_CONFIRMATION as AWAITING_META_CONFIRMATION,
 } from "../services/whatsappTemplate.service";
 import { syncTemplatesFromMeta } from "../services/whatsappTemplateSync.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
@@ -51,6 +54,14 @@ const createSchema = z.object({
 
 // Legacy category aliases → Meta buckets, so older callers keep working.
 const CATEGORY_ALIASES: Record<string, string> = { OTP: "AUTHENTICATION", ACCOUNT_UPDATE: "UTILITY" };
+const noPendingSubmission: Prisma.WhatsAppTemplateWhereInput = {
+  OR: [{ approvalReason: null }, { approvalReason: { not: AWAITING_META_CONFIRMATION } }],
+};
+const writableDraft = {
+  status: TemplateStatus.DRAFT,
+  metaTemplateId: null,
+  ...noPendingSubmission,
+};
 
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
@@ -118,6 +129,27 @@ router.post(
   },
 );
 
+const updateDraftSchema = createSchema.pick({ bodyText: true, footerText: true, samples: true });
+
+router.patch("/:id", requirePermission(Permissions.TEMPLATE_SUBMIT), async (req: RequestWithAuth, res, next) => {
+  try {
+    const body = updateDraftSchema.parse(req.body);
+    const where = { id: req.params.id, tenantId: req.tenantId! };
+    const current = await prisma.whatsAppTemplate.findFirst({ where });
+    if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
+    assertTemplateContentPolicy({ ...current, ...body });
+    const saved = await prisma.whatsAppTemplate.updateMany({
+      where: { ...where, ...writableDraft, updatedAt: current.updatedAt },
+      data: { bodyText: body.bodyText, footerText: body.footerText || null, samples: body.samples ?? {}, approvalReason: null },
+    });
+    if (saved.count !== 1) throw new ApiError(ErrorCodes.CONFLICT, 409, "Only a local draft can be edited. Refresh to check its latest status.");
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WhatsAppTemplate", resourceId: current.id, ...extractRequestMeta(req) });
+    res.json({ success: true, data: await prisma.whatsAppTemplate.findFirstOrThrow({ where }) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Sync: pull the tenant's message templates from Meta and upsert them locally
 // (matches the reference "Sync Templates" button). Upserts by (name, language)
@@ -161,6 +193,9 @@ router.post(
       if (!template) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found in tenant scope.");
       }
+      if (template.status !== TemplateStatus.DRAFT || template.metaTemplateId) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "Only a local draft can be submitted. Create a new draft for a rejected Meta template.");
+      }
       const tenant = await prisma.tenant.findUnique({
         where: { id: req.tenantId! },
         select: { wabaId: true, wabaAccessToken: true },
@@ -178,34 +213,57 @@ router.post(
       }
 
       const payload = buildMetaTemplatePayload(template);
+      const bodyVariables = variableNumbers(template.bodyText);
+      const samples = template.samples as { body?: unknown } | null;
+      if (template.templateType !== "OTP" && bodyVariables.some((_, index) => {
+        const example: unknown = Array.isArray(samples?.body) ? samples.body[index] : undefined;
+        return typeof example !== "string" || !example.trim();
+      })) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Provide an example for each body variable before submitting to Meta.");
+      }
+      const scope = { id: template.id, tenantId: req.tenantId! };
+      const claim = await prisma.whatsAppTemplate.updateMany({
+        where: { ...scope, ...writableDraft, updatedAt: template.updatedAt },
+        data: { approvalReason: AWAITING_META_CONFIRMATION },
+      });
+      if (claim.count !== 1) throw new ApiError(ErrorCodes.CONFLICT, 409, "Template changed or is awaiting Meta confirmation. Refresh or sync before retrying.");
       const url = `${META_GRAPH_BASE}/${tenant.wabaId}/message_templates`;
       const response = await fetch(url, {
         method: "POST",
         headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-      });
-      const data = (await response.json().catch(() => ({}))) as {
+        signal: AbortSignal.timeout(15000),
+      }).catch(() => null);
+      const data = (await response?.json().catch(() => null)) as {
         id?: string;
-        error?: { message?: string };
-      };
-
-      if (!response.ok) {
-        const message = data.error?.message ?? `Meta Graph API returned HTTP ${response.status}.`;
-        await prisma.whatsAppTemplate.update({
-          where: { id: template.id },
+        status?: string;
+        error?: { message?: string; error_user_msg?: string };
+      } | null;
+      const claimed = { ...scope, status: TemplateStatus.DRAFT, approvalReason: AWAITING_META_CONFIRMATION };
+      if (!response || response.status === 408 || response.status >= 500) {
+        throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, AWAITING_META_CONFIRMATION);
+      }
+      if (!response.ok || data?.error) {
+        const message = data?.error?.error_user_msg ?? data?.error?.message ?? `Meta Graph API returned HTTP ${response.status}.`;
+        await prisma.whatsAppTemplate.updateMany({
+          where: claimed,
           data: { approvalReason: message },
         });
-        throw new ApiError(ErrorCodes.BAD_REQUEST, 502, message);
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, message);
       }
+      if (typeof data?.id !== "string" || !data.id.trim()) throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, AWAITING_META_CONFIRMATION);
 
-      const updated = await prisma.whatsAppTemplate.update({
-        where: { id: template.id },
+      const mappedStatus = mapMetaTemplateStatus(data.status);
+      await prisma.whatsAppTemplate.updateMany({
+        where: claimed,
         data: {
-          metaTemplateId: data.id ?? template.metaTemplateId,
-          status: TemplateStatus.SUBMITTED,
+          metaTemplateId: data.id,
+          status: mappedStatus === "DRAFT" ? TemplateStatus.SUBMITTED : mappedStatus,
           approvalReason: null,
         },
       });
+      const updated = await prisma.whatsAppTemplate.findFirstOrThrow({ where: scope });
+      if (updated.metaTemplateId !== data.id) throw new ApiError(ErrorCodes.CONFLICT, 409, "Template changed during submission. Sync from Meta to verify the result.");
 
       await logAudit({
         tenantId: req.tenantId!,
@@ -213,7 +271,7 @@ router.post(
         action: "UPDATE",
         resource: "WhatsAppTemplate",
         resourceId: template.id,
-        newValues: { submittedToMeta: true, metaTemplateId: data.id ?? null },
+        newValues: { submittedToMeta: true, metaTemplateId: data.id, status: updated.status },
         ...extractRequestMeta(req),
       });
 
@@ -249,7 +307,8 @@ router.delete(
         });
         const accessToken = tenant?.wabaAccessToken ? decryptTokenIfNeeded(tenant.wabaAccessToken) : null;
         if (tenant?.wabaId && accessToken) {
-          const url = `${META_GRAPH_BASE}/${tenant.wabaId}/message_templates?name=${encodeURIComponent(template.name)}`;
+          const query = new URLSearchParams({ hsm_id: template.metaTemplateId, name: template.name });
+          const url = `${META_GRAPH_BASE}/${tenant.wabaId}/message_templates?${query}`;
           const response = await fetch(url, { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } });
           if (!response.ok) {
             const data = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
@@ -262,7 +321,10 @@ router.delete(
         }
       }
 
-      await prisma.whatsAppTemplate.delete({ where: { id: template.id } });
+      const deleted = await prisma.whatsAppTemplate.deleteMany({
+        where: { id: template.id, tenantId: req.tenantId!, metaTemplateId: template.metaTemplateId, ...noPendingSubmission },
+      });
+      if (deleted.count !== 1) throw new ApiError(ErrorCodes.CONFLICT, 409, "Template changed or is awaiting Meta confirmation. Sync from Meta before deleting.");
       await logAudit({
         tenantId: req.tenantId!,
         userId: req.userId!,
