@@ -19,7 +19,7 @@ Use a dedicated host or a separate deployment where the existing proxy can route
 2. Use `deploy/vps/docker-compose.prod.yml` with the staging environment file and an explicit Compose project name. Run `config --quiet`, build the API and web images, and validate the mounted Caddyfile with the Compose service environment.
 3. Start PostgreSQL and Redis with `up -d --wait postgres redis`. On a **new disposable staging database**, run `run --rm --no-deps api node node_modules/prisma/build/index.js db push --skip-generate --schema packages/db/prisma/schema.prisma`. Stop if that command fails. Production data requires a backup and a rehearsed migration baseline as described in [the migration guide](../MIGRATIONS.md).
 4. Start API, worker, web and Caddy. Confirm public HTTPS for `/login`, `/live` and `/api/v1/ready`, then use a staging-only account to check portal access. Verify that a harmless job is consumed by the worker. For Meta, verify the challenge and signed webhook processing on `/webhooks/whatsapp` with a test number.
-5. Register `https://<api-hostname>/api/v1/auth/google/callback` as the Google Web application's redirect URI. Enter the client ID and secret in the Super Admin Google Login configuration and test with an account linked under Security.
+5. Register `https://<api-hostname>/api/v1/auth/google/callback` as the Google Web application's redirect URI. Enter the client ID and secret in the Super Admin Google Login configuration and test with an account linked under Security on the canonical web hostname. Configure and verify production mail delivery before testing an account with email two-factor authentication.
 
 ---
 

@@ -44,6 +44,11 @@ export function createContextLogger(context: Record<string, unknown>) {
   return logger.child(context);
 }
 
+export function requestLogUrl(url: string): string {
+  const path = url.split("?", 1)[0];
+  return /^(?:\/api\/v1\/auth\/google\/(?:start|callback)|\/webhooks\/whatsapp)\/?$/i.test(path) ? path : url;
+}
+
 /**
  * Middleware to add request ID and log HTTP requests
  */
@@ -63,7 +68,7 @@ export function requestLoggerMiddleware() {
         {
           requestId: req.requestId,
           method: req.method,
-          url: req.originalUrl,
+          url: requestLogUrl(req.originalUrl),
           statusCode: res.statusCode,
           duration: `${duration}ms`,
           ip: req.ip,

@@ -287,13 +287,13 @@ export async function disable(
 }
 
 /**
- * Verify a token for a user who has 2FA enabled. Used by login-time
- * enforcement (wired in a follow-up). Returns true when the user has no
- * 2FA (nothing to check) or the code is valid.
+ * Verify an enrolled factor or a recovery code. A required method means the
+ * caller already issued a challenge and must reject a changed enrollment.
  */
 export async function verifyUserToken(
   userId: string,
   token: string,
+  requiredMethod?: "TOTP" | "EMAIL",
 ): Promise<boolean> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -303,7 +303,8 @@ export async function verifyUserToken(
       twoFactorSecret: true,
     },
   });
-  if (!user || !user.twoFactorEnabled) return true;
+  if (!user?.twoFactorEnabled) return requiredMethod === undefined;
+  if (requiredMethod && requiredMethod !== user.twoFactorMethod) return false;
   const candidate = (token ?? "").trim();
   // A 6-digit value is a primary-factor code; anything else is treated as a
   // recovery code (which is consumed on a match).
@@ -311,7 +312,7 @@ export async function verifyUserToken(
     return consumeRecoveryCode(userId, candidate);
   }
   if (user.twoFactorMethod === "EMAIL") return verifyEmailOtp(userId, candidate);
-  if (!user.twoFactorSecret) return true;
+  if (!user.twoFactorSecret) return false;
   return verifyTotp(decryptToken(user.twoFactorSecret), candidate);
 }
 
@@ -423,36 +424,54 @@ async function verifyEmailOtp(userId: string, code: string): Promise<boolean> {
 export async function issueAndSendEmailOtp(
   userId: string,
   force = false,
-): Promise<void> {
+): Promise<boolean> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { email: true, emailOtpExpiresAt: true },
+    select: { email: true },
   });
   if (!user) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "User not found.");
-  if (!force && user.emailOtpExpiresAt) {
-    const issuedAt = user.emailOtpExpiresAt.getTime() - EMAIL_OTP_TTL_MIN * 60_000;
-    if (Date.now() - issuedAt < EMAIL_OTP_RESEND_COOLDOWN_SEC * 1000) return;
-  }
   const code = generateNumericOtp();
-  await prisma.user.update({
-    where: { id: userId },
+  const codeHash = hashOtp(code);
+  const expiresAt = new Date(Date.now() + EMAIL_OTP_TTL_MIN * 60_000);
+  const claimed = await prisma.user.updateMany({
+    where: {
+      id: userId,
+      ...(force ? {} : {
+        OR: [
+          { emailOtpExpiresAt: null },
+          { emailOtpExpiresAt: { lte: new Date(expiresAt.getTime() - EMAIL_OTP_RESEND_COOLDOWN_SEC * 1000) } },
+        ],
+      }),
+    },
     data: {
-      emailOtpCodeHash: hashOtp(code),
-      emailOtpExpiresAt: new Date(Date.now() + EMAIL_OTP_TTL_MIN * 60_000),
+      emailOtpCodeHash: codeHash,
+      emailOtpExpiresAt: expiresAt,
       emailOtpAttempts: 0,
     },
   });
-  const cfg = await getSafeSmtpConfig();
-  const rendered = renderOtpEmail(
-    { subject: cfg.otpSubject, body: cfg.otpTemplate },
-    { code, minutes: EMAIL_OTP_TTL_MIN, appName: cfg.fromName || "NexaFlow" },
-  );
-  await sendEmail({
-    to: user.email,
-    subject: rendered.subject,
-    text: rendered.text,
-    html: rendered.html,
-  });
+  if (claimed.count === 0) return false;
+  try {
+    const cfg = await getSafeSmtpConfig();
+    const rendered = renderOtpEmail(
+      { subject: cfg.otpSubject, body: cfg.otpTemplate },
+      { code, minutes: EMAIL_OTP_TTL_MIN, appName: cfg.fromName || "NexaFlow" },
+    );
+    await sendEmail({
+      to: user.email,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+      authentication: true,
+    });
+  } catch (error) {
+    // Release only this failed delivery's claim, preserving any newer code.
+    await prisma.user.updateMany({
+      where: { id: userId, emailOtpCodeHash: codeHash, emailOtpExpiresAt: expiresAt },
+      data: { emailOtpCodeHash: null, emailOtpExpiresAt: null, emailOtpAttempts: 0 },
+    }).catch(() => undefined);
+    throw error;
+  }
+  return true;
 }
 
 /** Begin email-OTP enrollment: switch the method to EMAIL + send a code. */
@@ -536,13 +555,13 @@ export async function sendEmailOtpForUser(userId: string): Promise<void> {
 }
 
 /** If the user's active factor is EMAIL, issue+send a login OTP. No-op for TOTP. */
-export async function maybeSendLoginOtp(userId: string): Promise<void> {
+export async function maybeSendLoginOtp(userId: string): Promise<boolean> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { twoFactorEnabled: true, twoFactorMethod: true },
   });
-  if (!user || !user.twoFactorEnabled || user.twoFactorMethod !== "EMAIL") return;
-  await issueAndSendEmailOtp(userId);
+  if (!user?.twoFactorEnabled || user.twoFactorMethod !== "EMAIL") return false;
+  return issueAndSendEmailOtp(userId);
 }
 
 // =====================================================================

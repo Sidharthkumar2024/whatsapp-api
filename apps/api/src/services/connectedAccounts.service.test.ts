@@ -16,7 +16,16 @@ describe("toSafeConnectedAccount", () => {
       email: "x@acme.com",
       name: "X",
       linkedAt: "2026-06-20T10:00:00.000Z",
+      requiresReconnect: true,
     });
+  });
+
+  it("presents a confirmed connection as Google without a reconnection warning", () => {
+    const safe = toSafeConnectedAccount({
+      id: "a3", provider: "google_oidc", email: null, name: null, createdAt: new Date(0),
+    });
+    expect(safe.provider).toBe("google");
+    expect(safe.requiresReconnect).toBeUndefined();
   });
 
   it("passes through null email/name", () => {

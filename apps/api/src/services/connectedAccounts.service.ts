@@ -1,5 +1,8 @@
 import { prisma } from "@nexaflow/db";
 
+// Legacy "google" rows were matched by email without confirming the local account.
+export const CONFIRMED_GOOGLE_PROVIDER = "google_oidc";
+
 // =====================================================================
 // Connected (OAuth) accounts — the providers a user has linked for SSO
 // (currently Google). Lets a user review + unlink them from the Security
@@ -12,6 +15,7 @@ export interface SafeConnectedAccount {
   email: string | null;
   name: string | null;
   linkedAt: string;
+  requiresReconnect?: boolean;
 }
 
 interface AccountRow {
@@ -26,10 +30,11 @@ interface AccountRow {
 export function toSafeConnectedAccount(row: AccountRow): SafeConnectedAccount {
   return {
     id: row.id,
-    provider: row.provider,
+    provider: row.provider === CONFIRMED_GOOGLE_PROVIDER ? "google" : row.provider,
     email: row.email,
     name: row.name,
     linkedAt: row.createdAt.toISOString(),
+    ...(row.provider === "google" && { requiresReconnect: true }),
   };
 }
 

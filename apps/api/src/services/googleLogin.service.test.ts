@@ -1,17 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
+import jwt from "jsonwebtoken";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 process.env.JWT_SECRET ??= "test_jwt_secret_32_chars_minimum_value";
 
 const {
   buildGoogleLoginUrl,
+  exchangeCodeForGoogleUser,
+  googleLoginProof,
   isEmailDomainAllowed,
   normalizeGoogleLoginInput,
   parseAllowedDomains,
-  signLoginState,
-  signPendingTwoFactor,
-  verifyLoginState,
-  verifyPendingTwoFactor,
 } = await import("./googleLogin.service");
+
+const nonce = "expected-nonce";
+const redirectUri = "https://api.example.com/api/v1/auth/google/callback";
+const creds = { clientId: "google-client", clientSecret: "google-secret" };
+const verifier = "pkce-verifier";
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const forgedKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("normalizeGoogleLoginInput", () => {
   it("trims and defaults enabled=false", () => {
@@ -20,77 +29,85 @@ describe("normalizeGoogleLoginInput", () => {
     expect(n.allowedDomains).toBe("a.com");
     expect(n.enabled).toBe(false);
   });
+
   it("coerces enabled", () => {
     expect(normalizeGoogleLoginInput({ enabled: true }).enabled).toBe(true);
   });
 });
 
-describe("login state (HMAC CSRF token)", () => {
-  const secret = "test-secret";
-  const now = 1_700_000_000_000;
-
-  it("round-trips a fresh token", () => {
-    const state = signLoginState(secret, "nonce1", now);
-    expect(verifyLoginState(secret, state, now)).toBe(true);
-    expect(verifyLoginState(secret, state, now + 5 * 60_000)).toBe(true);
-  });
-
-  it("rejects an expired token", () => {
-    const state = signLoginState(secret, "nonce1", now);
-    expect(verifyLoginState(secret, state, now + 11 * 60_000)).toBe(false);
-  });
-
-  it("rejects future-skewed, wrong-secret, tampered, and malformed tokens", () => {
-    const state = signLoginState(secret, "nonce1", now);
-    expect(verifyLoginState(secret, state, now - 2 * 60_000)).toBe(false);
-    expect(verifyLoginState("other-secret", state, now)).toBe(false);
-    expect(verifyLoginState(secret, state.slice(0, -1) + "Z", now)).toBe(false);
-    expect(verifyLoginState(secret, "not-a-token", now)).toBe(false);
-  });
-});
-
-describe("buildGoogleLoginUrl", () => {
-  it("builds a consent URL with the right params", () => {
-    const url = buildGoogleLoginUrl({
-      clientId: "cid",
-      redirectUri: "https://api.example.com/api/v1/auth/google/callback",
-      state: "st",
+describe("Google authorization code flow", () => {
+  it("requests state, nonce and S256 PKCE with login-only scopes", () => {
+    const url = new URL(buildGoogleLoginUrl({
+      clientId: creds.clientId, redirectUri, state: "state", nonce, verifier,
+    }));
+    expect(url.origin).toBe("https://accounts.google.com");
+    expect(url.pathname).toBe("/o/oauth2/v2/auth");
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      client_id: creds.clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      scope: "openid email profile",
+      state: "state",
+      nonce,
+      code_challenge: googleLoginProof(verifier),
+      code_challenge_method: "S256",
+      prompt: "select_account",
     });
-    expect(url.startsWith("https://accounts.google.com/o/oauth2/v2/auth?")).toBe(true);
-    const u = new URL(url);
-    expect(u.searchParams.get("client_id")).toBe("cid");
-    expect(u.searchParams.get("redirect_uri")).toBe(
-      "https://api.example.com/api/v1/auth/google/callback",
-    );
-    expect(u.searchParams.get("response_type")).toBe("code");
-    expect(u.searchParams.get("scope")).toBe("openid email profile");
-    expect(u.searchParams.get("state")).toBe("st");
-    expect(u.searchParams.get("prompt")).toBe("select_account");
-  });
-});
-
-describe("pending 2FA token", () => {
-  const secret = "test-secret";
-  const now = 1_700_000_000_000;
-
-  it("round-trips and returns the userId", () => {
-    const t = signPendingTwoFactor(secret, "user_123", now);
-    expect(verifyPendingTwoFactor(secret, t, now)).toEqual({ valid: true, userId: "user_123" });
-    expect(verifyPendingTwoFactor(secret, t, now + 4 * 60_000).valid).toBe(true);
   });
 
-  it("rejects expired, future-skewed, wrong-secret, and tampered tokens", () => {
-    const t = signPendingTwoFactor(secret, "user_123", now);
-    expect(verifyPendingTwoFactor(secret, t, now + 6 * 60_000).valid).toBe(false);
-    expect(verifyPendingTwoFactor(secret, t, now - 2 * 60_000).valid).toBe(false);
-    expect(verifyPendingTwoFactor("other", t, now).valid).toBe(false);
-    expect(verifyPendingTwoFactor(secret, t.slice(0, -1) + "Z", now).valid).toBe(false);
-    expect(verifyPendingTwoFactor(secret, "garbage", now).valid).toBe(false);
+  function mockGoogleIdToken(claims: object = {}, key = privateKey) {
+    const payload = {
+      sub: "google-subject",
+      email: "User@Example.com",
+      email_verified: true,
+      iss: "https://accounts.google.com",
+      aud: creds.clientId,
+      exp: Math.floor(Date.now() / 1000) + 300,
+      nonce,
+      ...claims,
+    };
+    const idToken = jwt.sign(Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined)),
+      key, { algorithm: "RS256", keyid: "test-key" });
+    const fetchGoogle = vi.fn(async (url: string) => {
+      if (url === "https://oauth2.googleapis.com/token") return Response.json({ id_token: idToken });
+      expect(url).toBe("https://www.googleapis.com/oauth2/v3/certs");
+      return Response.json({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "test-key" }] });
+    });
+    vi.stubGlobal("fetch", fetchGoogle);
+    return fetchGoogle;
+  }
+
+  it("exchanges using the PKCE verifier and returns a signed verified subject", async () => {
+    const fetchGoogle = mockGoogleIdToken();
+    await expect(exchangeCodeForGoogleUser("authorization-code", creds, redirectUri, verifier, nonce))
+      .resolves.toMatchObject({ sub: "google-subject", email: "user@example.com", emailVerified: true });
+    const [, request] = fetchGoogle.mock.calls[0] as unknown as [string, RequestInit];
+    const form = new URLSearchParams(String(request.body));
+    expect(form.get("code_verifier")).toBe(verifier);
+    expect(form.get("redirect_uri")).toBe(redirectUri);
   });
 
-  it("rejects a login-state token (purpose isolation)", () => {
-    const loginState = signLoginState(secret, "nonce", now);
-    expect(verifyPendingTwoFactor(secret, loginState, now).valid).toBe(false);
+  it.each([
+    { aud: "another-client" },
+    { azp: "another-client" },
+    { iss: "https://wrong.example.com" },
+    { nonce: "replayed-nonce" },
+    { exp: 1 },
+    { exp: undefined },
+  ])("rejects invalid claims %j", async (claims) => {
+    mockGoogleIdToken(claims);
+    await expect(exchangeCodeForGoogleUser("code", creds, redirectUri, verifier, nonce)).rejects.toThrow();
+  });
+
+  it("rejects a token signed by another key with the same kid", async () => {
+    mockGoogleIdToken({}, forgedKey);
+    await expect(exchangeCodeForGoogleUser("code", creds, redirectUri, verifier, nonce)).rejects.toThrow();
+  });
+
+  it("does not treat a string email_verified as verification", async () => {
+    mockGoogleIdToken({ email_verified: "true" });
+    await expect(exchangeCodeForGoogleUser("code", creds, redirectUri, verifier, nonce))
+      .resolves.toMatchObject({ emailVerified: false });
   });
 });
 
@@ -98,9 +115,11 @@ describe("allowed domains", () => {
   it("parses a CSV (trim, lowercase, strip @)", () => {
     expect(parseAllowedDomains(" Acme.com, @Beta.io ,, ")).toEqual(["acme.com", "beta.io"]);
   });
+
   it("allows everything when the allowlist is empty", () => {
     expect(isEmailDomainAllowed("x@anywhere.com", "")).toBe(true);
   });
+
   it("enforces the allowlist when set", () => {
     expect(isEmailDomainAllowed("x@acme.com", "acme.com")).toBe(true);
     expect(isEmailDomainAllowed("X@ACME.COM", "acme.com")).toBe(true);

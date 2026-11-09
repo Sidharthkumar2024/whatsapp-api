@@ -26,6 +26,9 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
 
 router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
+    if (req.impersonating) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Disconnect Google from your own account.");
+    }
     const removed = await unlinkConnectedAccount(req.userId!, req.params.id);
     if (!removed) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Connected account not found.");

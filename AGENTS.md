@@ -99,6 +99,12 @@ Track scale architecture in `docs/10M_SCALE_ARCHITECTURE.md`.
 - Customers register the phone with their Meta two-step PIN and manage the payment method in WhatsApp Manager. The settings page can recheck Meta's messaging eligibility and show payment errors when Meta reports one.
 - Sends using the verified primary number and its stored credentials go directly to Meta. They skip NexaFlow's message wallet and provider failover. Legacy and manually configured connections, platform-sent notifications, and AI usage keep their existing billing rules.
 
+### Google account sign-in
+
+- The platform configures the login OAuth client in `/google-login-config`. `API_URL` determines the exact Google callback URI, and `WEB_URL` determines the web origin where the Google button and browser handoff are supported. Use HTTPS in deployed environments and allow the configured web origin in API CORS when web and API origins differ.
+- Existing active accounts link Google in **Security → Connected accounts** after confirming their current password. Sign-in follows the linked Google subject and the account's existing tenant, role, and two-factor requirements. Earlier email-matched connections require reconnection.
+- Google sign-in is available on the canonical `WEB_URL` origin. Accounts using email two-factor authentication require a working production email transport.
+
 ### Automation and partner reporting
 
 - The flow simulator previews the saved graph with a sample message. It shows supported actions and pauses at live dependencies without creating a live run.

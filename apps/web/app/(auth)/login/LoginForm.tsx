@@ -7,8 +7,8 @@ import {
   login,
   resendVerification,
   ApiClientError,
-  API_BASE,
 } from "../../../src/lib/api";
+import { beginGoogleBrowserFlow, getGoogleLoginAvailability } from "../../../src/lib/googleLogin";
 import { roleHome } from "../../../src/hooks/useAuth";
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import {
@@ -52,14 +52,13 @@ function explainLoginError(err: unknown): LoginError {
 }
 
 const GOOGLE_LOGIN_ERRORS: Record<string, string> = {
-  google_disabled: "Google sign-in isn't enabled for this workspace.",
+  google_disabled: "Google sign-in is currently unavailable.",
   google_denied: "Google sign-in was cancelled.",
   google_state: "Google sign-in expired. Please try again.",
   google_unverified: "Your Google email address isn't verified.",
   google_domain: "Your Google account's domain isn't allowed here.",
-  google_no_account:
-    "No account matches that Google email. Ask an admin to invite you first.",
-  account_suspended: "This account is suspended. Contact support.",
+  google_verification_failed: "Google sign-in could not be verified. Please try again.",
+  google_no_account: "Sign in with your password, then connect Google in Security settings.",
 };
 
 export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
@@ -71,18 +70,33 @@ export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
   const [resendDone, setResendDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [resendBusy, setResendBusy] = useState(false);
-  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleStart, setGoogleStart] = useState<string | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
 
   useEffect(() => {
-    void fetch(`${API_BASE}/api/v1/auth/google/enabled`)
-      .then((r) => r.json())
-      .then((j) => setGoogleEnabled(Boolean(j?.data?.enabled)))
+    void getGoogleLoginAvailability()
+      .then(setGoogleStart)
       .catch(() => undefined);
     const code = new URLSearchParams(window.location.search).get("error");
     if (code && GOOGLE_LOGIN_ERRORS[code])
       setGoogleError(GOOGLE_LOGIN_ERRORS[code]);
   }, []);
+
+  async function continueWithGoogle() {
+    if (!googleStart || googleBusy) return;
+    setGoogleBusy(true);
+    setGoogleError(null);
+    try {
+      const challenge = await beginGoogleBrowserFlow("login", billingIntent);
+      const url = new URL(`${googleStart}/start`);
+      url.searchParams.set("challenge", challenge);
+      window.location.assign(url.toString());
+    } catch (err) {
+      setGoogleError(err instanceof Error ? err.message : "Google sign-in could not start.");
+      setGoogleBusy(false);
+    }
+  }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -207,23 +221,25 @@ export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
 
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || googleBusy}
           className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
         >
           {busy ? t("auth.login.submitting") : t("auth.login.submit")}
         </button>
       </form>
 
-      {googleEnabled && (
+      {googleStart && (
         <>
           <div className="my-6 flex items-center gap-3 text-xs uppercase tracking-wide text-slate-400">
             <span className="h-px flex-1 bg-slate-200" />
             or
             <span className="h-px flex-1 bg-slate-200" />
           </div>
-          <a
-            href={`${API_BASE}/api/v1/auth/google/start`}
-            className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          <button
+            type="button"
+            disabled={busy || googleBusy}
+            onClick={() => void continueWithGoogle()}
+            className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
             <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
               <path
@@ -243,8 +259,8 @@ export function LoginForm({ billingIntent }: { billingIntent: BillingIntent }) {
                 d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"
               />
             </svg>
-            Sign in with Google
-          </a>
+            {googleBusy ? "Opening Google…" : "Continue with Google"}
+          </button>
         </>
       )}
 

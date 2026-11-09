@@ -1,23 +1,23 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, type JsonWebKey } from "node:crypto";
+import jwt from "jsonwebtoken";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, UserRole, AuthTokens } from "@nexaflow/shared";
 import { encryptToken, decryptToken } from "../lib/tokenCrypto";
 import { authService } from "./auth.service";
-import { storeRefreshToken } from "../lib/redis";
+import { getRedis, storeRefreshToken } from "../lib/redis";
 
 // =====================================================================
 // "Sign in with Google" (SSO login) — SuperAdmin-managed and independent
 // of any other Google OAuth config. The platform's Google OAuth client
 // id/secret are stored here (secret envelope-encrypted); login uses fixed
-// scopes (openid email profile). State is HMAC-signed for CSRF; logins are
-// link-only (the email must already match an existing user).
+// scopes (openid email profile). Only explicitly linked subjects can log in.
 // =====================================================================
 
 const CONFIG_ID = "default";
-const STATE_TTL_MS = 10 * 60 * 1000;
+const STATE_TTL = 10 * 60;
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
-const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
+const GOOGLE_KEYS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 
 // ---------------------------------------------------------------------
 // Platform Google-login config CRUD with an optional allowed-domain policy.
@@ -131,108 +131,32 @@ export function getLoginRedirectUri(): string {
   return `${base}/api/v1/auth/google/callback`;
 }
 
-function stateSecret(): string {
-  return (
-    process.env.GOOGLE_LOGIN_STATE_SECRET ||
-    process.env.JWT_SECRET ||
-    process.env.ACCESS_TOKEN_SECRET ||
-    "nexaflow-dev-google-login-state"
-  );
+export const googleLoginProof = (value: string): string =>
+  createHash("sha256").update(value).digest("base64url");
+
+export const newGoogleLoginSecret = (): string => randomBytes(32).toString("base64url");
+
+type GoogleLoginPurpose = "oauth" | "link" | "link-complete" | "handoff" | "2fa";
+
+export async function saveGoogleLoginStep<T>(
+  purpose: GoogleLoginPurpose,
+  key: string,
+  data: T,
+  ttl = STATE_TTL,
+): Promise<void> {
+  const redis = await getRedis();
+  await redis.set(`auth:google:${purpose}:${googleLoginProof(key)}`, JSON.stringify(data), { EX: ttl });
 }
 
-/** Pure: HMAC-sign a CSRF state token (payload carries a nonce + issue time). */
-export function signLoginState(secret: string, nonce: string, issuedAt: number): string {
-  const payload = Buffer.from(JSON.stringify({ n: nonce, t: issuedAt })).toString("base64url");
-  const sig = createHmac("sha256", secret).update(payload).digest("base64url");
-  return `${payload}.${sig}`;
-}
-
-/** Pure: verify signature + freshness (rejects tampered, expired, or future-skewed). */
-export function verifyLoginState(
-  secret: string,
-  state: string,
-  now: number,
-  ttlMs: number = STATE_TTL_MS,
-): boolean {
-  const parts = (state ?? "").split(".");
-  if (parts.length !== 2) return false;
-  const [payload, sig] = parts;
-  const expected = createHmac("sha256", secret).update(payload).digest("base64url");
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
-  try {
-    const obj = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { t?: unknown };
-    if (typeof obj.t !== "number") return false;
-    const age = now - obj.t;
-    return age >= -60_000 && age <= ttlMs;
-  } catch {
-    return false;
-  }
-}
-
-export function makeLoginState(): string {
-  return signLoginState(stateSecret(), randomBytes(16).toString("hex"), Date.now());
-}
-
-export function checkLoginState(state: string): boolean {
-  return verifyLoginState(stateSecret(), state, Date.now());
-}
-
-const PENDING_2FA_TTL_MS = 5 * 60 * 1000;
-
-/**
- * Pure: sign a short-lived "2FA pending" token after SSO. It only authorizes
- * SUBMITTING a second factor for `userId` — it is NOT a session token. Even if
- * leaked, it grants nothing without a valid TOTP/email/recovery code.
- */
-export function signPendingTwoFactor(secret: string, userId: string, issuedAt: number): string {
-  const payload = Buffer.from(JSON.stringify({ u: userId, t: issuedAt, p: "2fa" })).toString(
-    "base64url",
-  );
-  const sig = createHmac("sha256", secret).update(payload).digest("base64url");
-  return `${payload}.${sig}`;
-}
-
-/** Pure: verify a pending-2FA token; returns the userId only when valid + fresh. */
-export function verifyPendingTwoFactor(
-  secret: string,
-  token: string,
-  now: number,
-  ttlMs: number = PENDING_2FA_TTL_MS,
-): { valid: boolean; userId?: string } {
-  const parts = (token ?? "").split(".");
-  if (parts.length !== 2) return { valid: false };
-  const [payload, sig] = parts;
-  const expected = createHmac("sha256", secret).update(payload).digest("base64url");
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return { valid: false };
-  try {
-    const obj = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
-      u?: unknown;
-      t?: unknown;
-      p?: unknown;
-    };
-    if (obj.p !== "2fa" || typeof obj.u !== "string" || typeof obj.t !== "number") {
-      return { valid: false };
-    }
-    const age = now - obj.t;
-    if (age < -60_000 || age > ttlMs) return { valid: false };
-    return { valid: true, userId: obj.u };
-  } catch {
-    return { valid: false };
-  }
-}
-
-export function makePendingTwoFactorToken(userId: string): string {
-  return signPendingTwoFactor(stateSecret(), userId, Date.now());
-}
-
-/** Returns the userId for a valid, unexpired pending-2FA token, else null. */
-export function readPendingTwoFactorToken(token: string): string | null {
-  const r = verifyPendingTwoFactor(stateSecret(), token, Date.now());
-  return r.valid ? r.userId ?? null : null;
+export async function readGoogleLoginStep<T>(
+  purpose: GoogleLoginPurpose,
+  key: string,
+  consume = true,
+): Promise<T | null> {
+  const redis = await getRedis();
+  const redisKey = `auth:google:${purpose}:${googleLoginProof(key)}`;
+  const data = consume ? await redis.getDel(redisKey) : await redis.get(redisKey);
+  return data ? JSON.parse(data) as T : null;
 }
 
 /** Pure: build the Google consent URL for SSO login. */
@@ -240,6 +164,8 @@ export function buildGoogleLoginUrl(opts: {
   clientId: string;
   redirectUri: string;
   state: string;
+  nonce: string;
+  verifier: string;
 }): string {
   const params = new URLSearchParams({
     client_id: opts.clientId,
@@ -247,9 +173,11 @@ export function buildGoogleLoginUrl(opts: {
     response_type: "code",
     scope: "openid email profile",
     access_type: "online",
-    include_granted_scopes: "true",
     prompt: "select_account",
     state: opts.state,
+    nonce: opts.nonce,
+    code_challenge: googleLoginProof(opts.verifier),
+    code_challenge_method: "S256",
   });
   return `${GOOGLE_AUTH_URL}?${params.toString()}`;
 }
@@ -279,14 +207,37 @@ export interface GoogleIdentity {
   picture: string | null;
 }
 
-/** Exchange an auth code for the Google profile (token exchange + userinfo). */
+let googleKeys: { keys: (JsonWebKey & { kid: string })[]; expiresAt: number } | undefined;
+
+async function getGoogleKey(kid: string): Promise<JsonWebKey> {
+  let key = googleKeys?.keys.find((entry) => entry.kid === kid);
+  if (!key || !googleKeys || googleKeys.expiresAt <= Date.now()) {
+    const response = await fetch(GOOGLE_KEYS_URL, {
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error("Unable to fetch Google signing keys.");
+    const { keys } = await response.json() as { keys: (JsonWebKey & { kid: string })[] };
+    const maxAge = Number(response.headers.get("cache-control")?.match(/max-age=(\d+)/)?.[1] ?? 0);
+    googleKeys = { keys, expiresAt: Date.now() + Math.min(maxAge, 3600) * 1000 };
+    key = keys.find((entry) => entry.kid === kid);
+  }
+  if (!key || key.kty !== "RSA") throw new Error("Unknown Google signing key.");
+  return key;
+}
+
+/** Exchange a code and validate the signed OpenID Connect identity. */
 export async function exchangeCodeForGoogleUser(
   code: string,
   creds: { clientId: string; clientSecret: string },
   redirectUri: string,
+  verifier: string,
+  nonce: string,
 ): Promise<GoogleIdentity> {
   const tokenRes = await fetch(GOOGLE_TOKEN_URL, {
     method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code,
@@ -294,38 +245,32 @@ export async function exchangeCodeForGoogleUser(
       client_secret: creds.clientSecret,
       redirect_uri: redirectUri,
       grant_type: "authorization_code",
+      code_verifier: verifier,
     }).toString(),
   });
-  const tokenJson = (await tokenRes.json().catch(() => ({}))) as {
-    access_token?: string;
-    error_description?: string;
-  };
-  if (!tokenRes.ok || !tokenJson.access_token) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      tokenJson.error_description || "Google token exchange failed.",
-    );
-  }
-  const infoRes = await fetch(GOOGLE_USERINFO_URL, {
-    headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+  const invalid = () => new ApiError(ErrorCodes.INVALID_CREDENTIALS, 401, "Google sign-in could not be verified.");
+  const { id_token: idToken } = (await tokenRes.json().catch(() => ({}))) as { id_token?: string };
+  if (!tokenRes.ok || typeof idToken !== "string") throw invalid();
+  const header = jwt.decode(idToken, { complete: true })?.header;
+  if (header?.alg !== "RS256" || !header.kid) throw invalid();
+
+  const key = createPublicKey({ key: await getGoogleKey(header.kid), format: "jwk" });
+  const info = jwt.verify(idToken, key, {
+    algorithms: ["RS256"],
+    issuer: ["https://accounts.google.com", "accounts.google.com"],
+    audience: creds.clientId,
   });
-  const info = (await infoRes.json().catch(() => ({}))) as {
-    sub?: string;
-    email?: string;
-    email_verified?: boolean;
-    name?: string;
-    picture?: string;
-  };
-  if (!infoRes.ok || !info.sub || !info.email) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Could not fetch the Google profile.");
+  if (typeof info === "string" || typeof info.sub !== "string" || !info.sub ||
+      typeof info.email !== "string" || !info.email || typeof info.exp !== "number" ||
+      info.nonce !== nonce || (info.azp !== undefined && info.azp !== creds.clientId)) {
+    throw invalid();
   }
   return {
     sub: info.sub,
     email: info.email.toLowerCase(),
-    emailVerified: Boolean(info.email_verified),
-    name: info.name ?? null,
-    picture: info.picture ?? null,
+    emailVerified: info.email_verified === true,
+    name: typeof info.name === "string" ? info.name : null,
+    picture: typeof info.picture === "string" ? info.picture : null,
   };
 }
 

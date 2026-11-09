@@ -9,6 +9,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { beginGoogleLink, getGoogleLoginAvailability } from "../../src/lib/googleLogin";
 
 interface TwoFactorStatus {
   enabled: boolean;
@@ -27,6 +28,7 @@ interface ConnectedAccount {
   email: string | null;
   name: string | null;
   linkedAt: string;
+  requiresReconnect?: boolean;
 }
 
 interface LoginActivity {
@@ -42,6 +44,15 @@ const ACTIVITY_LABELS: Record<string, string> = {
   LOGIN_FAILED: "Failed sign-in",
   LOGIN_THROTTLED: "Sign-in throttled",
   LOGOUT: "Signed out",
+};
+
+const GOOGLE_LINK_ERRORS: Record<string, string> = {
+  google_disabled: "Google sign-in is currently unavailable.",
+  google_denied: "Google connection was cancelled.",
+  google_state: "The Google connection expired. Please try again.",
+  google_unverified: "Your Google email address isn't verified.",
+  google_domain: "Your Google account's domain isn't allowed here.",
+  google_verification_failed: "Google could not verify the connection. Please try again.",
 };
 
 interface EnrollmentChallenge {
@@ -60,6 +71,11 @@ export default function SecurityPage() {
   const [emailEnrolling, setEmailEnrolling] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
+  const [googleAvailable, setGoogleAvailable] = useState(false);
+  const [linkGoogle, setLinkGoogle] = useState(false);
+  const [googlePassword, setGooglePassword] = useState("");
+  const [googleNotice, setGoogleNotice] = useState<string | null>(null);
+  const [googleError, setGoogleError] = useState<string | null>(null);
   const [activity, setActivity] = useState<LoginActivity[]>([]);
 
   async function refresh() {
@@ -108,12 +124,38 @@ export default function SecurityPage() {
     }
   }
 
+  async function connectGoogle(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setGoogleError(null);
+    setGoogleNotice(null);
+    try {
+      await beginGoogleLink(googlePassword);
+      setGooglePassword("");
+    } catch (e) {
+      setGoogleError(e instanceof Error ? e.message : "Unable to connect Google.");
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (!user) return;
     void refresh();
     void loadAccounts();
     void loadActivity();
+    void getGoogleLoginAvailability().then((url) => setGoogleAvailable(Boolean(url))).catch(() => undefined);
   }, [user]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get("google");
+    if (!result) return;
+    if (result === "connected") setGoogleNotice("Google is connected. You can use it the next time you sign in.");
+    else if (GOOGLE_LINK_ERRORS[result]) setGoogleError(GOOGLE_LINK_ERRORS[result]);
+    url.searchParams.delete("google");
+    window.history.replaceState(null, "", url);
+  }, []);
 
   async function beginEnroll() {
     setBusy(true);
@@ -497,6 +539,8 @@ export default function SecurityPage() {
         <p className="mt-1 text-sm text-slate-500">
           Single sign-on providers linked to your account.
         </p>
+        {googleNotice && <p role="status" className="mt-3 text-sm text-emerald-800">{googleNotice}</p>}
+        {googleError && <p role="alert" className="mt-3 text-sm text-red-700">{googleError}</p>}
         {accounts.length === 0 ? (
           <p className="mt-4 text-sm text-slate-400">No connected accounts.</p>
         ) : (
@@ -507,6 +551,7 @@ export default function SecurityPage() {
                   <div className="text-sm font-medium capitalize text-slate-900">{a.provider}</div>
                   <div className="text-xs text-slate-500">
                     {a.email ?? "—"} · linked {new Date(a.linkedAt).toLocaleDateString()}
+                    {a.requiresReconnect && " · Reconnect to enable sign-in"}
                   </div>
                 </div>
                 <button
@@ -520,6 +565,35 @@ export default function SecurityPage() {
               </li>
             ))}
           </ul>
+        )}
+        {googleAvailable && !accounts.some((a) => a.provider === "google" && !a.requiresReconnect) && (
+          linkGoogle ? (
+            <form onSubmit={connectGoogle} className="mt-4 space-y-3">
+              <p className="text-sm text-slate-600">Confirm your current password and choose the Google account that uses {user.email}.</p>
+              <label htmlFor="google-current-password" className="block text-sm font-medium text-slate-700">Current password</label>
+              <input
+                id="google-current-password"
+                type="password"
+                autoComplete="current-password"
+                value={googlePassword}
+                onChange={(e) => setGooglePassword(e.target.value)}
+                required
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              />
+              <div className="flex gap-3">
+                <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                  {busy ? "Opening Google…" : "Continue to Google"}
+                </button>
+                <button type="button" disabled={busy} onClick={() => { setLinkGoogle(false); setGooglePassword(""); }} className="text-sm text-slate-700">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => setLinkGoogle(true)} className="mt-4 rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              Connect Google
+            </button>
+          )
         )}
       </section>
 

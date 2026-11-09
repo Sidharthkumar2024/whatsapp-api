@@ -97,7 +97,8 @@ export default function GoogleLoginConfigPage() {
         </div>
         <p className="mt-1 max-w-xl text-sm text-slate-500">
           The Google OAuth client used for single sign-on. Create credentials in the Google
-          Cloud Console, then paste the client id and secret here.
+          Cloud Console, then paste the client ID and secret here. Users connect Google from
+          Security settings before they can use it to sign in.
         </p>
       </div>
 
@@ -147,7 +148,7 @@ export default function GoogleLoginConfigPage() {
             Allowed email domains <span className="font-normal text-slate-400">(optional, comma-separated)</span>
             <input value={allowedDomains} onChange={(e) => setAllowedDomains(e.target.value)} placeholder="acme.com, partner.io" className={inputCls} />
             <span className="mt-1 block text-xs text-slate-500">
-              Leave empty to allow any Google account that matches an existing user.
+              Leave empty to allow verified Google accounts from any email domain. The user must confirm the connection from their NexaFlow account.
             </span>
           </label>
         </div>
