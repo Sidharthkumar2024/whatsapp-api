@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   anthropicCreate: vi.fn(),
@@ -31,11 +31,15 @@ vi.mock("./billing.service", () => ({
 describe("ai.service wallet billing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.resetModules();
     process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+    vi.stubEnv("ANTHROPIC_MODEL", "");
     mocks.assertCanAffordAi.mockResolvedValue(undefined);
     mocks.debitAi.mockResolvedValue(undefined);
     mocks.aiUsageCreate.mockResolvedValue({ id: "usage_1" });
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   it("pre-checks the wallet, logs usage, and debits after a successful AI call", async () => {
     mocks.anthropicCreate.mockResolvedValue({
@@ -58,6 +62,7 @@ describe("ai.service wallet billing", () => {
     ]);
 
     expect(result.tagsAny).toEqual(["vip"]);
+    expect(mocks.anthropicCreate).toHaveBeenCalledWith(expect.objectContaining({ model: "claude-sonnet-4-6" }));
     expect(mocks.assertCanAffordAi).toHaveBeenCalledWith(
       "tenant_1",
       "smart_segmentation",
@@ -84,6 +89,7 @@ describe("ai.service wallet billing", () => {
   });
 
   it("does not log usage or debit when the provider call fails", async () => {
+    vi.stubEnv("ANTHROPIC_MODEL", "claude-sonnet-5");
     mocks.anthropicCreate.mockRejectedValue(new Error("provider down"));
 
     const { describeSegmentFilter } = await import("./ai.service");
@@ -92,6 +98,7 @@ describe("ai.service wallet billing", () => {
       describeSegmentFilter("tenant_1", "VIP customers", ["vip"]),
     ).rejects.toThrow("provider down");
 
+    expect(mocks.anthropicCreate).toHaveBeenCalledWith(expect.objectContaining({ model: "claude-sonnet-5" }));
     expect(mocks.assertCanAffordAi).toHaveBeenCalledWith(
       "tenant_1",
       "smart_segmentation",

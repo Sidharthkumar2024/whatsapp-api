@@ -109,6 +109,7 @@ services:
       SHOPIFY_CLIENT_SECRET: ${SHOPIFY_CLIENT_SECRET:-}
       # AI providers — leave blank to disable
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       # Observability — leave blank to disable
       SENTRY_DSN: ${SENTRY_DSN:-}
@@ -194,6 +195,7 @@ services:
       META_PHONE_NUMBER_ID: ${META_PHONE_NUMBER_ID:-placeholder}
       META_BUSINESS_ACCOUNT_ID: ${META_BUSINESS_ACCOUNT_ID:-placeholder}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       WALLET_BILLING_ENABLED: ${WALLET_BILLING_ENABLED:-false}

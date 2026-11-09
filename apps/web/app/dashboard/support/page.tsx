@@ -5,6 +5,7 @@ import { LifeBuoy, MessageCircle, Send } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { isWorkspaceNumberId, numberHealthReportParam } from "../../../src/lib/whatsappNumberSupport";
 import { SupportGuides } from "./SupportGuides";
 
 // Support workspace — a business raises help requests to its partner / the
@@ -104,7 +105,35 @@ export default function SupportPage() {
   }
 
   useEffect(() => {
-    if (user) void loadTickets(true);
+    if (!user) return;
+    const reportNumber = user.role === "BUSINESS_ADMIN"
+      ? new URLSearchParams(window.location.search).get(numberHealthReportParam)
+      : null;
+    if (reportNumber === null) {
+      void loadTickets(true);
+      return;
+    }
+
+    // Leave existing tickets in the list while resolving the new report draft.
+    void loadTickets();
+    const unavailable = "This WhatsApp number is unavailable for a support report.";
+    if (!isWorkspaceNumberId(reportNumber)) {
+      setErr(unavailable);
+      return;
+    }
+
+    const controller = new AbortController();
+    void api.get<Array<{ id: string }>>("/api/v1/whatsapp/numbers", { signal: controller.signal }).then((numbers) => {
+      if (controller.signal.aborted || detailRequest.current !== 0) return;
+      if (!numbers.some(({ id }) => id === reportNumber)) {
+        setErr(unavailable);
+        return;
+      }
+      startCompose(`Workspace number reference: ${reportNumber}\n\n`, "WhatsApp number health");
+    }).catch(() => {
+      if (!controller.signal.aborted && detailRequest.current === 0) setErr(unavailable);
+    });
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
@@ -169,7 +198,7 @@ export default function SupportPage() {
     }
   }
 
-  function startCompose(question?: string) {
+  function startCompose(question?: string, draftSubject?: string) {
     if (creating || sending) return;
     ++detailRequest.current;
     setComposing(true);
@@ -177,6 +206,7 @@ export default function SupportPage() {
     setDetail(null);
     setDetailLoading(false);
     setErr(null);
+    if (draftSubject) setSubject((current) => current.trim() ? current : draftSubject);
     if (question) setFirstMessage((current) => current.trim() ? current : question);
     if (composing) subjectInput.current?.focus();
   }
@@ -258,7 +288,7 @@ export default function SupportPage() {
 
         {/* Detail / compose */}
         <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          {err && <div className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
+          {err && <div role="alert" className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
 
           {composing ? (
             <form onSubmit={createTicket} className="p-5">

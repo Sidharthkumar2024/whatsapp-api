@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Activity, Inbox, LayoutGrid, List, Plus, RefreshCw, Search } from "lucide-react";
 import { api, ApiClientError } from "../lib/api";
 import { platformAppHref } from "../lib/platformOrigins";
+import { isWorkspaceNumberId, numberHealthReportParam } from "../lib/whatsappNumberSupport";
 
 interface WabaNumber {
   id: string;
@@ -414,6 +415,14 @@ export function WabaNumbersPanel() {
                 )}
                 <div className="mt-3 border-t border-slate-200 pt-3">
                   <HealthResult check={check} />
+                  {check && check.state !== "checking" && isWorkspaceNumberId(number.id) && (
+                    <a
+                      href={platformAppHref(`/dashboard/support?${numberHealthReportParam}=${number.id}`)}
+                      className={`${buttonClass} mt-3`}
+                    >
+                      Report this
+                    </a>
+                  )}
                 </div>
               </li>
             );

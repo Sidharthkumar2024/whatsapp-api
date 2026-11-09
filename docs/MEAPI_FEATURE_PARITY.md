@@ -52,6 +52,35 @@ The signed-in MeAPI owner workspace showed WhatsApp Numbers, Agents & roles, Sub
 
 [Number management](https://meapi.in/learn/connect/manage-numbers/) · [Recurring campaigns](https://meapi.in/learn/campaigns/scheduling-and-repeat/) · [Automation](https://meapi.in/learn/automation/) · [Appointments](https://meapi.in/learn/pipeline/appointments/) · [MeAPI panel tour](https://meapi.in/learn/getting-started/panel-tour/)
 
+### Number actions and acceptance
+
+The reference audit distinguishes visible controls, dialogs opened during review and operations verified against a provider. The production MeAPI number was used for navigation and inspection.
+
+| MeAPI action | Nexa Flow behavior | Acceptance still required |
+| --- | --- | --- |
+| Add number | Meta Embedded Signup for the primary number and manual setup for additional numbers. Both honor workspace limits. | Approved Meta app, additional-number Embedded Signup, Coexistence and a separate number acquisition workflow. |
+| Open this number and Open | Number management is in WhatsApp Settings. Open inbox goes directly to that number's conversation list. | Dedicated per-number detail page with the remaining number actions. |
+| Inbox | The number card opens a scoped view. All chats returns to the combined list. Agents remain assignment-scoped. | Real inbound, reply and delivery status on two numbers. |
+| Templates | Workspace template library, Meta submission and status sync. | Direct number-card shortcut and per-number account context. |
+| Profile and QR codes | Primary business profile controls and workspace click-to-chat QR codes. | Additional-number profile controls and a preselected number from the card. |
+| Settings | Primary Meta configuration and an additional-number management panel. | Number-specific settings for the remaining provider actions. |
+| Health check | On-demand Meta lookup per number. The result separates saved workspace state from available provider fields. | Test a connected, expired and restricted number with authorized Meta assets. |
+| Load details and Refresh from Meta | Health check loads diagnostics for the selected card. | Dedicated card details and bulk Meta refresh with per-number results. |
+| Business verification status | Health shows the status when Meta returns it. | Live access and a direct handoff to the relevant verification screen. |
+| Two-step verification (PIN) | Primary Cloud API registration accepts the six-digit PIN. | PIN management for other eligible numbers and live registration. |
+| Open in WhatsApp Manager | Direct billing section opens the primary Meta account in WhatsApp Manager. | Dedicated link on every eligible number card and confirmation of live customer-paid messaging. |
+| Rename | Number cards save an editable workspace label. | Live authenticated acceptance. |
+| Make default | Primary number is determined by the workspace connection. | Explicit default-sender selection with routing and billing checks. |
+| Reconnect | Primary credentials refresh only when Meta returns the saved account and phone. The flow preserves billing and offers a webhook retry. | Authorized Meta pilot and secondary-number reconnect. |
+| Blue ticks and typing | Inbox delivery status and workspace realtime are available. | Number-level controls for Meta read receipts and typing indicators. |
+| Upload the Flows encryption key | WhatsApp Forms editor and publishing are available. | Number-specific public-key registration and dynamic Flow endpoint verification. |
+| Conversions API dataset | Ads and attribution features exist separately. | Assign and verify a dataset from the number screen. |
+| Move to another provider | The provider handoff was reviewed in MeAPI. | Guided cutover and rollback with destination delivery and billing checks. |
+| Disconnect from MeAPI | Additional numbers can be disabled or removed from the workspace. | Provider disconnect, including webhook and credential cleanup and explicit handling of retained history. |
+| Report this | After a number health check, the link opens an editable support draft. The draft includes the validated workspace number reference and a fixed subject. | Test submission and the support reply in a controlled workspace. |
+
+[MeAPI number management](https://meapi.in/learn/connect/manage-numbers/) · [MeAPI reconnect guide](https://meapi.in/learn/connect/reconnect-number/) · [MeAPI move and disconnect guide](https://meapi.in/learn/connect/disconnect-or-move/) · [MeAPI number inbox guide](https://meapi.in/learn/inbox/inbox-basics/)
+
 **Billing contract.** The platform applies as a Meta Tech Provider. After approval, the customer selects their own business and WhatsApp assets in Meta's popup and adds their own payment method in WhatsApp Manager. Meta bills WhatsApp usage. NexaFlow or the reseller charges for the software plan separately through its payment provider. There is no shared credit line in this onboarding path. NexaFlow currently bypasses its message wallet only for the exact verified primary sender.
 
 [Meta Tech Provider onboarding](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-customers-as-a-tech-provider/) · [Meta partner roles and credit lines](https://whatsappbusiness.com/partners/become-a-partner/) · [MeAPI billing split](https://meapi.in/learn/account/subscription/)
@@ -140,11 +169,13 @@ Final local checks passed for the API compilation, Prisma schema, 278 suites wit
 
 The Bluehost deployment of `cd9dae1` was observed at 21:45 IST on 9 November 2026. The release passed API and web type checks, 2,422 tests and the 187-page web build. The production landing, login, signup, inbox and Developer quickstart returned HTTP 200 over verified TLS. API readiness passed for PostgreSQL and Redis. The number health endpoint rejected an anonymous request.
 
+The follow-up release `eac5a49` deployed primary-number Reconnect, a number-scoped Inbox and Ask Nexa Flow AI. All 2,452 API tests and the 187-page web build passed. Chrome fixtures covered Meta popup cancel and mismatch, stale primary credentials, returning to All chats, Agent assignment and unavailable numbers. Production served the updated assets and rejected anonymous requests to the new Reconnect and Ask AI routes. The health-report follow-up passed Chrome checks for the editable draft, cross-workspace reference rejection and explicit submission.
+
 | Area | Acceptance still required |
 | --- | --- |
 | Production customer onboarding | Configure an authorized SMTP sender and confirm verification email delivery and sign-in with a controlled mailbox. Test real Business Admin, Team Lead, Agent and Partner sessions in production. |
 | Meta Tech Provider | Complete Developer account verification, configure the production Meta app, Embedded Signup and webhook, and obtain App Review. With a controlled customer number, check registration, payment eligibility, inbound delivery, one approved send and Meta billing. |
-| Number operations | Exercise the new Health check with a real primary and additional number. Verify changes to connection, status and permissions after a reconnect or provider cutover before offering that workflow. |
+| Number operations | Exercise Health check with a real primary and additional number. Confirm primary Reconnect with approved Meta configuration. Verify connection, status and permissions during a provider cutover before offering it. |
 | Support | The released helper searches curated guides and opens the human support composer. Generated AI answers, account-aware assistance and production ticket delivery need their own acceptance. |
 | Mobile | TypeScript and 35 unit tests passed. Signed Android and iOS builds, installation on physical devices and provider push delivery remain open. |
 
