@@ -40,7 +40,7 @@ const quickstart = [
   {
     title: "Secure the integration",
     description:
-      "Create a scoped API key, verify webhook signatures, rotate secrets, and review delivery logs before production.",
+      "Create a workspace API key in Developer. In Webhooks, get a signing secret for outbound events and review delivery logs.",
     href: customerPortalHref("/developer"),
     label: "Developer workspace",
     icon: ShieldCheck,
@@ -48,9 +48,31 @@ const quickstart = [
 ];
 
 const apiExample = `curl --request GET \\
-  --url https://your-portal.example/api/v1/contacts \\
-  --header "Authorization: Bearer YOUR_SCOPED_API_KEY" \\
+  --url "$NEXAFLOW_API_BASE/api/public/v1/status" \\
+  --header "Authorization: Bearer $NEXAFLOW_API_KEY" \\
   --header "Accept: application/json"`;
+
+const webhookExample = `curl --request POST \\
+  --url "$NEXAFLOW_API_BASE/api/public/v1/flows/webhook" \\
+  --header "Authorization: Bearer $NEXAFLOW_API_KEY" \\
+  --header "Content-Type: application/json" \\
+  --data '{
+    "eventId": "booking-101",
+    "contactId": "ckv89xei00001siv2n7bfqwgg",
+    "triggerName": "new_booking",
+    "vars": { "bookingReference": "101" }
+  }'`;
+
+const webhookResults = [
+  ["202", "Event accepted and queued. The response contains data.runId and data.duplicate is false."],
+  ["200", "The event was already accepted. The response returns the original data.runId and data.duplicate is true."],
+  ["400", "The request fields are invalid or the stored context exceeds 16 KiB, including event metadata."],
+  ["401", "The API key is missing, invalid, or expired."],
+  ["403", "The workspace is inactive."],
+  ["404", "The contact or an active matching flow could not be found in this workspace."],
+  ["409", "The event ID already belongs to another contact for this target, or several active flows share the webhook name."],
+  ["429", "A rate limit was reached. Wait the seconds shown in Retry-After or RateLimit-Reset and reuse the same event ID."],
+] as const;
 
 export default function DocumentationPage() {
   return (
@@ -99,14 +121,14 @@ export default function DocumentationPage() {
             <span className="nx-mono inline-flex items-center gap-2 text-[9px] font-semibold text-[#9b94ff]">
               <KeyRound className="h-4 w-4" /> API quickstart
             </span>
-            <h2 className="nx-display mt-4 text-3xl text-white">Use scoped keys, never shared passwords.</h2>
+            <h2 className="nx-display mt-4 text-3xl text-white">Authenticate with your workspace key.</h2>
             <p className="mt-4 text-sm leading-7 text-[#aaaab6]">
-              API keys are tenant-scoped, reveal once, rotatable and auditable.
-              The authenticated Developer page also provides the current OpenAPI
-              3.0 contract and webhook delivery logs.
+              Create a key in <Link href={customerPortalHref("/developer")} className="font-semibold text-[#c7c2ff] underline">Developer</Link>.
+              Copy it when it is shown and store it as <code>NEXAFLOW_API_KEY</code> in your integration&apos;s secret store.
+              Use the base URL from Developer&apos;s Quick test as <code>NEXAFLOW_API_BASE</code>.
             </p>
             <ul className="mt-6 space-y-3 text-sm text-[#d6d6de]">
-              {["Contacts, campaigns, conversations and leads", "Signed webhook delivery with retries", "Rate limits and mutation audit trails"].map((item) => (
+              {["Contacts, conversations and leads", "OpenAPI JSON and per-key request logs in Developer", "Authorization bearer or X-NexaFlow-API-Key"].map((item) => (
                 <li key={item} className="flex items-center gap-3">
                   <CheckCircle2 className="h-4 w-4 text-[#55d6a3]" /> {item}
                 </li>
@@ -116,6 +138,52 @@ export default function DocumentationPage() {
           <pre className="nx-scroll overflow-x-auto rounded-[18px] border border-white/10 bg-[#191922] p-5 text-xs leading-7 text-[#d7d4ff] shadow-2xl">
             <code>{apiExample}</code>
           </pre>
+        </div>
+      </section>
+
+      <section id="incoming-webhook" className="scroll-mt-20 bg-white px-4 py-16 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-6xl">
+          <h2 className="nx-display text-3xl text-[#17171f]">Start a flow from an incoming webhook</h2>
+          <p className="mt-3 max-w-3xl text-sm leading-7 text-[#63636f]">
+            Use a JSON POST from Zapier, Make, n8n, or your backend to queue a flow for an existing contact in your workspace.
+          </p>
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <div className="min-w-0">
+              <ol className="list-decimal space-y-3 pl-5 text-sm leading-6 text-[#63636f]">
+                <li>In <Link href={customerPortalHref("/flows")} className="font-semibold text-[#5147c3] underline">Flows</Link>, choose <strong>Incoming webhook</strong>, save a unique webhook name such as <code>new_booking</code>, and activate the flow.</li>
+                <li>Use an existing contact&apos;s <code>id</code> from <code>GET /api/public/v1/contacts</code>. Use the exact webhook name or replace <code>triggerName</code> with an active <code>flowId</code>.</li>
+                <li>Use a stable <code>eventId</code> from the source system. On retries, keep the event ID, target, and contact ID the same. The original variables are kept while the run exists.</li>
+              </ol>
+              <p className="mt-4 text-sm leading-6 text-[#63636f]">
+                The event ID is scoped to the workspace and target. Keep the same targeting method on retries. A queued run is picked up by the flow worker.
+              </p>
+            </div>
+            <div className="min-w-0 space-y-3">
+              <pre className="nx-scroll overflow-x-auto rounded-[18px] bg-[#191922] p-5 text-xs leading-7 text-[#d7d4ff]">
+                <code>{webhookExample}</code>
+              </pre>
+              <div className="text-xs text-[#63636f]">
+                <p className="font-semibold">First accepted response</p>
+                <pre className="nx-scroll mt-2 overflow-x-auto rounded-lg bg-[#f7f7fa] p-3 leading-6 text-[#17171f]">
+                  <code>{`{
+  "success": true,
+  "data": {
+    "runId": "webhook_7cc6d5ce0033669db097e969546e26b8ee8b5d3f170b32e9c46a93b762ef91e3",
+    "duplicate": false
+  }
+}`}</code>
+                </pre>
+              </div>
+            </div>
+          </div>
+          <dl className="mt-6 divide-y divide-[#e4e4eb] rounded-[18px] border border-[#e4e4eb] text-sm">
+            {webhookResults.map(([status, description]) => (
+              <div key={status} className="grid grid-cols-[5.5rem_1fr] gap-3 px-4 py-3">
+                <dt className="font-mono font-semibold text-[#5147c3]">{status}</dt>
+                <dd className="text-[#63636f]">{description}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
 

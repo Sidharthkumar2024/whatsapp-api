@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   campaignUpdateMany: vi.fn(),
   messageFindMany: vi.fn(),
   contactFindMany: vi.fn(),
+  groupMemberFindMany: vi.fn(),
   complianceEscalationFindUnique: vi.fn(),
 }));
 
@@ -33,6 +34,9 @@ vi.mock("@nexaflow/db", () => ({
     },
     contact: {
       findMany: mocks.contactFindMany,
+    },
+    contactGroupMember: {
+      findMany: mocks.groupMemberFindMany,
     },
     providerRoute: {
       findFirst: vi.fn().mockResolvedValue(null),
@@ -97,6 +101,65 @@ describe("campaign template readiness", () => {
     expect(campaignTemplateIssue(template, ["Customer", "Festive collection"])).toBeNull();
     expect(campaignTemplateIssue(template)).toMatch(/message value/i);
     expect(campaignTemplateIssue(template, ["Customer", " "])).toMatch(/message value/i);
+  });
+});
+
+describe("campaign audience resolution", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it.each(["empty-group", "deleted-group", "foreign-group"])(
+    "keeps %s from broadening to every contact or every tagged contact",
+    async (groupId) => {
+      const { resolveAudience } = await import("./campaign.service");
+      mocks.groupMemberFindMany.mockResolvedValue([]);
+
+      await expect(resolveAudience("t1", { groupIds: [groupId], tags: ["vip"] })).resolves.toEqual([]);
+      expect(mocks.groupMemberFindMany).toHaveBeenCalledWith({
+        where: { tenantId: "t1", groupId: { in: [groupId] } },
+        select: { contactId: true },
+      });
+      expect(mocks.contactFindMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([{ groupIds: [] }, { contactIds: [] }, { numbers: [] }])(
+    "returns zero recipients for an explicit empty list %j",
+    async (audience) => {
+      const { resolveAudience } = await import("./campaign.service");
+      await expect(resolveAudience("t1", audience)).resolves.toEqual([]);
+      expect(mocks.contactFindMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("combines selected contacts and group members under the tenant and send filters", async () => {
+    const { resolveAudience } = await import("./campaign.service");
+    mocks.groupMemberFindMany.mockResolvedValue([{ contactId: "group-member" }, { contactId: "selected-contact" }]);
+    mocks.contactFindMany.mockResolvedValue([{ id: "selected-contact", phoneNumber: "+15550001111" }]);
+
+    await expect(resolveAudience("t1", {
+      contactIds: ["selected-contact"], groupIds: ["own-group"], tags: ["vip"],
+    })).resolves.toEqual([{ id: "selected-contact", phoneNumber: "+15550001111" }]);
+    expect(mocks.contactFindMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: "t1", optedOut: false, whatsappReachable: true, channel: "WHATSAPP",
+        id: { in: ["selected-contact", "group-member"] }, tags: { hasSome: ["vip"] },
+      },
+      select: { id: true, phoneNumber: true },
+    });
+  });
+
+  it("keeps intentional unscoped or tag-only targeting tenant-scoped", async () => {
+    const { resolveAudience } = await import("./campaign.service");
+    const where = { tenantId: "t1", optedOut: false, whatsappReachable: true, channel: "WHATSAPP" };
+    mocks.contactFindMany.mockResolvedValue([]);
+
+    await resolveAudience("t1", {});
+    await resolveAudience("t1", { tags: ["vip"] });
+    expect(mocks.contactFindMany.mock.calls.map(([query]) => query.where)).toEqual([
+      where, { ...where, tags: { hasSome: ["vip"] } },
+    ]);
   });
 });
 

@@ -63,6 +63,7 @@ import {
 } from "../services/whatsappDeliveryStatus.service";
 import {
   listNumbers,
+  checkNumberHealth,
   addNumber,
   updateNumber,
   removeNumber,
@@ -987,6 +988,19 @@ router.get("/numbers/capacity", requirePermission(Permissions.WABA_CONFIGURE), a
 });
 
 router.get(
+  "/numbers/:id/health",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res, next) => {
+    try {
+      const data = await checkNumberHealth(req.tenantId!, req.params.id);
+      res.set("Cache-Control", "no-store").json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
   "/numbers",
   requirePermission(Permissions.WABA_CONFIGURE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
@@ -1059,7 +1073,7 @@ router.delete(
         resourceId: req.params.id,
         ...extractRequestMeta(req),
       });
-      res.json({ success: true });
+      res.json({ success: true, data: null });
     } catch (err) {
       next(err);
     }

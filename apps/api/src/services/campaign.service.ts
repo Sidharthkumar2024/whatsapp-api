@@ -146,6 +146,9 @@ export async function resolveAudience(
     });
     for (const m of members) idSet.add(m.contactId);
   }
+  // A selected group can be emptied or removed before dispatch. An explicit
+  // recipient list resolving to zero must never broaden to a tenant-wide send.
+  if (!idSet.size && (audience.contactIds || audience.groupIds || audience.numbers)) return [];
 
   // Omnichannel guard: WhatsApp broadcasts target WhatsApp contacts only
   // (webchat/IG/FB contacts carry synthetic phones).

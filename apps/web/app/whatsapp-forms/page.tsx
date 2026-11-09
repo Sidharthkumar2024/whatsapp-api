@@ -79,6 +79,56 @@ const TYPE_GROUPS: { label: string; types: QType[] }[] = [
 const CHOICE: QType[] = ["MULTIPLE_CHOICE", "CHECKBOXES", "DROPDOWN"];
 const DISPLAY: QType[] = ["CAPTION"];
 
+interface FormStarter {
+  label: string;
+  summary: string;
+  name: string;
+  description?: string;
+  questions: Omit<Question, "id">[];
+}
+
+const FORM_STARTERS: FormStarter[] = [
+  {
+    label: "Blank form",
+    summary: "Add your own questions from scratch.",
+    name: "Untitled form",
+    questions: [],
+  },
+  {
+    label: "Appointment request",
+    summary: "Ask customers when they would like to visit.",
+    name: "Appointment request",
+    description: "Tell us what you would like to book. Our team will confirm availability.",
+    questions: [
+      { type: "SHORT_ANSWER", label: "Your name", required: true },
+      { type: "SHORT_ANSWER", label: "Service", required: true },
+      { type: "DATE", label: "Preferred date", required: true },
+      { type: "DROPDOWN", label: "Preferred time", required: false, options: ["Morning", "Afternoon", "Evening"] },
+    ],
+  },
+  {
+    label: "Customer feedback",
+    summary: "Collect a rating and an optional comment.",
+    name: "Customer feedback",
+    description: "Tell us how we did and what we could improve.",
+    questions: [
+      { type: "MULTIPLE_CHOICE", label: "Overall rating", required: true, options: ["Excellent", "Good", "Fair", "Poor"] },
+      { type: "PARAGRAPH", label: "Your feedback", required: false },
+    ],
+  },
+  {
+    label: "Lead enquiry",
+    summary: "Capture a potential customer’s contact details and enquiry.",
+    name: "Lead enquiry",
+    description: "Tell us what you need so our team can follow up.",
+    questions: [
+      { type: "SHORT_ANSWER", label: "Your name", required: true },
+      { type: "EMAIL", label: "Email address", required: false },
+      { type: "PARAGRAPH", label: "Your enquiry", required: true },
+    ],
+  },
+];
+
 function uid() {
   return Math.random().toString(36).slice(2, 10);
 }
@@ -100,6 +150,7 @@ export default function WhatsAppFormsPage() {
   });
   const [forms, setForms] = useState<Form[]>([]);
   const [editing, setEditing] = useState<Form | null>(null);
+  const [showStarters, setShowStarters] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
@@ -120,13 +171,24 @@ export default function WhatsAppFormsPage() {
     if (user) void refresh();
   }, [user]);
 
-  async function createForm() {
+  async function createForm(starter: FormStarter) {
+    if (busy) return;
+    setErr(null);
+    setOk(null);
+    setBusy(true);
     try {
-      const f = await api.post<Form>("/api/v1/whatsapp-forms", { name: "Untitled form", questions: [] });
+      const f = await api.post<Form>("/api/v1/whatsapp-forms", {
+        name: starter.name,
+        description: starter.description,
+        questions: starter.questions,
+      });
+      setShowStarters(false);
       setEditing(f);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to create form.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -140,6 +202,7 @@ export default function WhatsAppFormsPage() {
         description: form.description ?? undefined,
         questions: form.questions,
       });
+      setShowStarters(false);
       setEditing(copy);
       setOk("Draft copy created. Existing responses stay on the original form.");
       await refresh();
@@ -268,7 +331,7 @@ export default function WhatsAppFormsPage() {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
       {ok && (
         <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
@@ -287,8 +350,12 @@ export default function WhatsAppFormsPage() {
             </div>
             {view === "builder" && (
               <button
-                onClick={createForm}
-                className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+                type="button"
+                aria-expanded={showStarters}
+                aria-controls="whatsapp-form-starters"
+                onClick={() => setShowStarters(!showStarters)}
+                disabled={busy}
+                className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
               >
                 New form
               </button>
@@ -299,7 +366,11 @@ export default function WhatsAppFormsPage() {
             {(["builder", "responses"] as const).map((v) => (
               <button
                 key={v}
-                onClick={() => setView(v)}
+                onClick={() => {
+                  setView(v);
+                  if (v === "responses") setShowStarters(false);
+                }}
+                disabled={busy}
                 className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium capitalize ${
                   view === v
                     ? "border-emerald-600 text-emerald-700"
@@ -310,6 +381,35 @@ export default function WhatsAppFormsPage() {
               </button>
             ))}
           </div>
+
+          {view === "builder" && showStarters && (
+            <section
+              id="whatsapp-form-starters"
+              aria-labelledby="whatsapp-form-starters-title"
+              aria-busy={busy}
+              className="mb-6 rounded-lg border border-slate-200 bg-white p-4 sm:p-5"
+            >
+              <h2 id="whatsapp-form-starters-title" className="font-semibold text-slate-900">
+                Start a new draft
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">Choose a blank form or start with editable questions.</p>
+              <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {FORM_STARTERS.map((starter) => (
+                  <li key={starter.label}>
+                    <button
+                      type="button"
+                      onClick={() => void createForm(starter)}
+                      disabled={busy}
+                      className="h-full w-full rounded-lg border border-slate-200 px-4 py-3 text-start hover:border-emerald-500 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+                    >
+                      <span className="block text-sm font-semibold text-slate-900">{starter.label}</span>
+                      <span className="mt-1 block text-sm text-slate-600">{starter.summary}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {view === "builder" ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

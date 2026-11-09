@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   wabaFindUnique: vi.fn(),
@@ -38,6 +38,7 @@ vi.mock("./whatsapp/metaPhoneAccess", () => ({ verifyMetaWhatsAppPhone: mocks.ve
 
 import {
   addNumber,
+  checkNumberHealth,
   resolveSendIdentity,
   updateNumber,
 } from "./wabaNumber.service";
@@ -120,6 +121,95 @@ describe("resolveSendIdentity", () => {
     mocks.tenantFindUnique.mockResolvedValue({ wabaAccessToken: null });
     const result = await resolveSendIdentity("t1", "wn4");
     expect(result).toBeNull();
+  });
+});
+
+describe("checkNumberHealth", () => {
+  const phoneNumberId = "1234567890";
+  const graphFetch = vi.fn();
+  const number = { phoneNumberId, accessToken: "enc(extraToken)", isPrimary: false, status: "ACTIVE" };
+
+  beforeEach(() => {
+    graphFetch.mockReset();
+    vi.stubGlobal("fetch", graphFetch);
+    mocks.wabaFindFirst.mockResolvedValue(number);
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads the exact extra number with its own credential and returns only public health fields", async () => {
+    graphFetch.mockResolvedValue(Response.json({
+      id: phoneNumberId,
+      quality_rating: "GREEN",
+      whatsapp_business_manager_messaging_limit: 2000,
+      status: "CONNECTED",
+      name_status: "APPROVED",
+      code_verification_status: "VERIFIED",
+      health_status: { can_send_message: "BLOCKED", entities: [{ errors: [{ error_description: "Private details" }] }] },
+      access_token: "private-token",
+    }));
+
+    expect(await checkNumberHealth("t1", "wn2")).toEqual({
+      status: "available",
+      checkedAt: expect.any(String),
+      qualityRating: "GREEN",
+      messagingLimit: "2000",
+      phoneStatus: "CONNECTED",
+      nameStatus: "APPROVED",
+      verificationStatus: "VERIFIED",
+      messagingStatus: "BLOCKED",
+      reason: null,
+    });
+    expect(mocks.wabaFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "wn2", tenantId: "t1" } }));
+    const [url, options] = graphFetch.mock.calls[0];
+    expect(new URL(url).pathname.endsWith(`/${phoneNumberId}`)).toBe(true);
+    expect(new URL(url).searchParams.get("fields")?.split(",")).toContain("health_status");
+    expect(new URL(url).searchParams.has("access_token")).toBe(false);
+    expect(options).toMatchObject({ headers: { Authorization: "Bearer extraToken" }, redirect: "error" });
+    expect(mocks.tenantFindUnique).not.toHaveBeenCalled();
+    expect(mocks.wabaUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("uses the tenant token for a verified primary or an extra without an own token (%s)", async (isPrimary) => {
+    mocks.wabaFindFirst.mockResolvedValue({ ...number, isPrimary, accessToken: isPrimary ? "enc(staleMirror)" : null });
+    mocks.tenantFindUnique.mockResolvedValue({
+      wabaAccessToken: "enc(primaryToken)",
+      wabaPhoneNumber: isPrimary ? phoneNumberId : "other-primary",
+      metaBusinessId: stampVerifiedMetaBusinessId("1234"),
+    });
+    graphFetch.mockResolvedValue(Response.json({ id: phoneNumberId, quality_rating: "UNKNOWN" }));
+
+    expect(await checkNumberHealth("t1", "wn2")).toMatchObject({
+      status: "available", qualityRating: "UNKNOWN", messagingLimit: null, messagingStatus: null,
+    });
+    expect(graphFetch).toHaveBeenCalledWith(expect.stringContaining(`/${phoneNumberId}?`), expect.objectContaining({
+      headers: { Authorization: "Bearer primaryToken" },
+    }));
+  });
+
+  it("does not query Meta for another tenant’s number, a disabled number or a number without credentials", async () => {
+    mocks.wabaFindFirst.mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...number, status: "DISABLED" })
+      .mockResolvedValueOnce({ ...number, accessToken: null });
+    mocks.tenantFindUnique.mockResolvedValue(null);
+    await expect(checkNumberHealth("t1", "foreign-number")).rejects.toMatchObject({ statusCode: 404 });
+    await expect(checkNumberHealth("t1", "wn2")).resolves.toMatchObject({ status: "unavailable", reason: "disabled" });
+    await expect(checkNumberHealth("t1", "wn2")).resolves.toMatchObject({ status: "unavailable", reason: "missing_credentials" });
+    expect(graphFetch).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable for Meta errors, a wrong phone, absent metrics and failed fetches", async () => {
+    graphFetch.mockResolvedValueOnce(Response.json({ error: { message: "raw provider secret" } }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ id: "another-phone", quality_rating: "GREEN" }))
+      .mockResolvedValueOnce(Response.json({ id: phoneNumberId, throughput: { level: "STANDARD" } }))
+      .mockRejectedValueOnce(new Error("private timeout detail"));
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      expect(await checkNumberHealth("t1", "wn2")).toEqual({
+        status: "unavailable", checkedAt: expect.any(String), qualityRating: null, messagingLimit: null,
+        phoneStatus: null, nameStatus: null, verificationStatus: null, messagingStatus: null, reason: "meta_unavailable",
+      });
+    }
   });
 });
 

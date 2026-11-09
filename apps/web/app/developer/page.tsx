@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { Download, ExternalLink } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -85,6 +86,11 @@ const PUBLIC_ENDPOINTS = [
     method: "GET",
     path: "/api/public/v1/conversations/{id}/messages",
     description: "Read messages in a tenant-scoped WhatsApp conversation.",
+  },
+  {
+    method: "POST",
+    path: "/api/public/v1/flows/webhook",
+    description: "Queue a flow for an existing contact and reuse its run ID on retries.",
   },
 ] as const;
 
@@ -257,7 +263,7 @@ export default function DeveloperPage() {
             <div>
               <div className="font-semibold text-slate-950">Public API v1</div>
               <p className="mt-1 text-xs text-slate-500">
-                Tenant-scoped REST access for contacts, leads, conversations, and CRM syncs.
+                Tenant-scoped REST access for contacts, leads, conversations, and automation events.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -320,20 +326,23 @@ export default function DeveloperPage() {
           </div>
           <p className="mt-2 text-xs text-slate-500">
             Use <span className="font-mono">Authorization: Bearer</span> or{" "}
-            <span className="font-mono">X-NexaFlow-API-Key</span>. Every request is
-            logged and limited per key.
+            <span className="font-mono">X-NexaFlow-API-Key</span>. Requests authenticated with your key appear in its logs and count toward its rate limit.
           </p>
         </section>
       </div>
 
       <div className="mb-5 rounded-md border border-slate-200 bg-white p-4 text-sm shadow-sm">
-        <div className="font-semibold text-slate-950">Sandbox endpoint</div>
-        <div className="mt-2 rounded-md bg-slate-950 p-3 font-mono text-xs text-white">
-          GET {apiBaseForDisplay()}/api/public/v1/status
+        <div className="font-semibold text-slate-950">Incoming automation webhook</div>
+        <div className="mt-2 overflow-x-auto rounded-md bg-slate-950 p-3 font-mono text-xs text-white">
+          POST {apiBaseForDisplay()}/api/public/v1/flows/webhook
         </div>
         <p className="mt-2 text-xs text-slate-500">
-          Send the API key as <span className="font-mono">Authorization: Bearer</span> or <span className="font-mono">X-NexaFlow-API-Key</span>. The request will appear in the selected key logs.
+          Send a stable <code>eventId</code>, an existing <code>contactId</code>, and either <code>triggerName</code> or <code>flowId</code>.
+          A first acceptance returns <code>202</code>. A replay returns <code>200</code> with the original run ID.
         </p>
+        <Link href="/docs#incoming-webhook" className="mt-3 inline-block text-xs font-semibold text-emerald-700 underline">
+          Incoming webhook setup and response guide
+        </Link>
       </div>
 
       {err && (
@@ -560,7 +569,7 @@ function apiBaseForDisplay(): string {
 function sampleCurl(baseUrl: string): string {
   return [
     "curl -s \\",
-    `  -H "Authorization: Bearer nxf_live_..." \\`,
+    `  -H "Authorization: Bearer $NEXAFLOW_API_KEY" \\`,
     `  "${baseUrl}/api/public/v1/status"`,
   ].join("\n");
 }

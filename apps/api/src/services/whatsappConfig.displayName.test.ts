@@ -79,7 +79,7 @@ describe("WhatsApp display-name sync", () => {
     });
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining("phone-1?fields="),
-      { headers: { Authorization: "Bearer plain-token" } },
+      expect.objectContaining({ headers: { Authorization: "Bearer plain-token" } }),
     );
   });
 });

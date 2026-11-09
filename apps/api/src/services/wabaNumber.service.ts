@@ -3,7 +3,7 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { encryptToken, decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { parseVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 import { verifyMetaWhatsAppPhone } from "./whatsapp/metaPhoneAccess";
-import { rethrowWhatsAppConnectionError } from "./whatsappConfig.service";
+import { fetchMetaPhoneStatus, rethrowWhatsAppConnectionError } from "./whatsappConfig.service";
 import { assertWhatsAppNumberCapacity } from "./whatsappNumberEntitlement.service";
 
 // =====================================================================
@@ -34,6 +34,18 @@ export interface WabaNumberView {
   status: string;
   hasOwnToken: boolean;
   createdAt: Date;
+}
+
+export interface WabaNumberHealth {
+  status: "available" | "unavailable";
+  checkedAt: string;
+  qualityRating: string | null;
+  messagingLimit: string | null;
+  phoneStatus: string | null;
+  nameStatus: string | null;
+  verificationStatus: string | null;
+  messagingStatus: "AVAILABLE" | "LIMITED" | "BLOCKED" | null;
+  reason: "missing_credentials" | "meta_unavailable" | "disabled" | null;
 }
 
 function toView(n: {
@@ -328,28 +340,17 @@ export async function resolveInboundNumber(
   return null;
 }
 
-/**
- * Resolve the send identity (phone_number_id + decrypted access token) for
- * a conversation. When the conversation is bound to a non-primary number
- * with its own token, that number sends; otherwise we fall back to the
- * tenant's primary credentials. Returns null when nothing is configured
- * (callers then use the tenant-primary path).
- */
-export async function resolveSendIdentity(
-  tenantId: string,
-  wabaNumberId: string | null | undefined,
-): Promise<{ phoneNumberId: string; accessToken: string } | null> {
-  if (!wabaNumberId) return null;
-
-  const number = await prisma.wabaNumber.findFirst({
+function findNumberIdentity(tenantId: string, wabaNumberId: string) {
+  return prisma.wabaNumber.findFirst({
     where: { id: wabaNumberId, tenantId },
     select: { phoneNumberId: true, accessToken: true, isPrimary: true, status: true },
   });
-  if (!number) return null;
-  if (number.status === "DISABLED") {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The WhatsApp number for this conversation is disabled.");
-  }
+}
 
+async function resolveNumberAccessToken(
+  tenantId: string,
+  number: NonNullable<Awaited<ReturnType<typeof findNumberIdentity>>>,
+) {
   // Own token wins; otherwise reuse the tenant's primary token.
   let token: string | null = null;
   if (number.accessToken) {
@@ -370,7 +371,85 @@ export async function resolveSendIdentity(
         : null;
     }
   }
-  if (!token) return null;
+  return token;
+}
 
-  return { phoneNumberId: number.phoneNumberId, accessToken: token };
+/** Resolve the phone and credential for a conversation bound to a saved number. */
+export async function resolveSendIdentity(
+  tenantId: string,
+  wabaNumberId: string | null | undefined,
+): Promise<{ phoneNumberId: string; accessToken: string } | null> {
+  if (!wabaNumberId) return null;
+
+  const number = await findNumberIdentity(tenantId, wabaNumberId);
+  if (!number) return null;
+  if (number.status === "DISABLED") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The WhatsApp number for this conversation is disabled.");
+  }
+
+  const accessToken = await resolveNumberAccessToken(tenantId, number);
+  return accessToken ? { phoneNumberId: number.phoneNumberId, accessToken } : null;
+}
+
+function unavailableNumberHealth(reason: NonNullable<WabaNumberHealth["reason"]>): WabaNumberHealth {
+  return {
+    status: "unavailable",
+    checkedAt: new Date().toISOString(),
+    qualityRating: null,
+    messagingLimit: null,
+    phoneStatus: null,
+    nameStatus: null,
+    verificationStatus: null,
+    messagingStatus: null,
+    reason,
+  };
+}
+
+function metaStatusValue(value: unknown): string | null {
+  return typeof value === "string" && /^[A-Z0-9_]{1,64}$/.test(value) ? value : null;
+}
+
+/** Read the live status for exactly one saved phone, without updating its configuration. */
+export async function checkNumberHealth(tenantId: string, id: string): Promise<WabaNumberHealth> {
+  const number = await findNumberIdentity(tenantId, id);
+  if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Number not found.");
+  if (number.status === "DISABLED") return unavailableNumberHealth("disabled");
+
+  const accessToken = await resolveNumberAccessToken(tenantId, number);
+  if (!accessToken) return unavailableNumberHealth("missing_credentials");
+
+  const result = await fetchMetaPhoneStatus(number.phoneNumberId, accessToken, [
+    "id",
+    "quality_rating",
+    "whatsapp_business_manager_messaging_limit",
+    "status",
+    "name_status",
+    "code_verification_status",
+    "health_status",
+  ]).catch(() => null);
+  if (!result?.response.ok || result.data.error || result.data.id !== number.phoneNumberId) {
+    return unavailableNumberHealth("meta_unavailable");
+  }
+
+  const { data } = result;
+  const messaging = data.health_status?.can_send_message;
+  const messagingStatus = messaging === "AVAILABLE" || messaging === "LIMITED" || messaging === "BLOCKED"
+    ? messaging
+    : null;
+  const rawLimit = data.whatsapp_business_manager_messaging_limit;
+  const metrics = {
+    qualityRating: metaStatusValue(data.quality_rating),
+    messagingLimit: typeof rawLimit === "number" && Number.isSafeInteger(rawLimit) && rawLimit >= 0
+      ? String(rawLimit)
+      : metaStatusValue(rawLimit),
+    phoneStatus: metaStatusValue(data.status),
+    nameStatus: metaStatusValue(data.name_status),
+    verificationStatus: metaStatusValue(data.code_verification_status),
+    messagingStatus,
+  } as const;
+  if (Object.values(metrics).every((metric) => metric === null)) {
+    return unavailableNumberHealth("meta_unavailable");
+  }
+
+  return { status: "available", checkedAt: new Date().toISOString(), ...metrics, reason: null };
 }

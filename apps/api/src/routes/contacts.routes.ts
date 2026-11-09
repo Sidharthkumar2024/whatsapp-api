@@ -18,6 +18,10 @@ import {
 } from "../services/dripSequence.service";
 import { syncContactToCrms } from "../services/crmSync.service";
 import {
+  conversationAssignmentScope,
+  conversationReaderRoles,
+} from "../services/conversationAccess";
+import {
   mergeContacts,
   unmergeContact,
   getIdentityGroup,
@@ -282,11 +286,21 @@ router.get(
   requirePermission(Permissions.CONTACT_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      const canReadConversations = req.userRole && conversationReaderRoles.includes(req.userRole);
       const contact = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
         include: {
           leads: { orderBy: { createdAt: "desc" }, take: 10 },
-          conversations: { orderBy: { lastMessageAt: "desc" }, take: 5 },
+          conversations: {
+            where: {
+              tenantId: req.tenantId,
+              ...(canReadConversations
+                ? conversationAssignmentScope(req.userRole, req.userId)
+                : { id: { in: [] } }),
+            },
+            orderBy: { lastMessageAt: "desc" },
+            take: 5,
+          },
         },
       });
       if (!contact) {

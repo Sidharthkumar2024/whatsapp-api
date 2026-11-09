@@ -27,6 +27,7 @@ import {
 import { listTenantTags, specToWhere } from "../services/segment.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
+import { conversationAssignmentScope } from "../services/conversationAccess";
 import {
   ComplianceScope,
   listRecentChecks,
@@ -149,7 +150,11 @@ router.post(
 
       const [conversation, openLeads] = await prisma.$transaction([
         prisma.conversation.findFirst({
-          where: { tenantId: req.tenantId, contactId: contact.id },
+          where: {
+            tenantId: req.tenantId,
+            contactId: contact.id,
+            ...conversationAssignmentScope(req.userRole, req.userId),
+          },
           orderBy: { lastMessageAt: "desc" },
           include: {
             messages: {
@@ -236,7 +241,11 @@ router.post(
     try {
       const { conversationId } = repliesSchema.parse(req.body);
       const conversation = await prisma.conversation.findFirst({
-        where: { id: conversationId, tenantId: req.tenantId },
+        where: {
+          id: conversationId,
+          tenantId: req.tenantId,
+          ...conversationAssignmentScope(req.userRole, req.userId),
+        },
         include: {
           contact: { select: { name: true } },
           tenant: { select: { name: true } },
@@ -290,7 +299,11 @@ router.post(
     try {
       const { conversationId } = sentimentSchema.parse(req.body);
       const conversation = await prisma.conversation.findFirst({
-        where: { id: conversationId, tenantId: req.tenantId },
+        where: {
+          id: conversationId,
+          tenantId: req.tenantId,
+          ...conversationAssignmentScope(req.userRole, req.userId),
+        },
         include: {
           messages: {
             orderBy: { createdAt: "desc" },

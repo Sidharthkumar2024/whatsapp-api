@@ -1,10 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import { LifeBuoy, Plus, Send } from "lucide-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { LifeBuoy, MessageCircle, Send } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { SupportGuides } from "./SupportGuides";
 
 // Support workspace — a business raises help requests to its partner / the
 // platform and follows the thread here. Backed by /api/v1/support-tickets
@@ -75,6 +76,8 @@ export default function SupportPage() {
   const [detail, setDetail] = useState<TicketDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [composing, setComposing] = useState(false);
+  const detailRequest = useRef(0);
+  const subjectInput = useRef<HTMLInputElement | null>(null);
 
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
@@ -92,7 +95,7 @@ export default function SupportPage() {
       const rows = await api.get<TicketRow[]>("/api/v1/support-tickets");
       setTickets(rows);
       setListErr(null);
-      if (selectFirst && rows.length > 0 && !selectedId && !composing) openTicket(rows[0].id);
+      if (selectFirst && rows.length > 0 && detailRequest.current === 0) void openTicket(rows[0].id);
     } catch (e) {
       setListErr(e instanceof ApiClientError ? e.message : "Unable to load tickets.");
     } finally {
@@ -105,18 +108,24 @@ export default function SupportPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  useEffect(() => {
+    if (composing) subjectInput.current?.focus();
+  }, [composing]);
+
   async function openTicket(id: string) {
+    const request = ++detailRequest.current;
     setComposing(false);
     setSelectedId(id);
     setDetail(null);
     setDetailLoading(true);
     setErr(null);
     try {
-      setDetail(await api.get<TicketDetail>(`/api/v1/support-tickets/${id}`));
+      const ticket = await api.get<TicketDetail>(`/api/v1/support-tickets/${id}`);
+      if (request === detailRequest.current) setDetail(ticket);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to open ticket.");
+      if (request === detailRequest.current) setErr(e instanceof ApiClientError ? e.message : "Unable to open ticket.");
     } finally {
-      setDetailLoading(false);
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   }
 
@@ -160,33 +169,47 @@ export default function SupportPage() {
     }
   }
 
-  function startCompose() {
+  function startCompose(question?: string) {
+    if (creating || sending) return;
+    ++detailRequest.current;
     setComposing(true);
     setSelectedId(null);
     setDetail(null);
+    setDetailLoading(false);
     setErr(null);
+    if (question) setFirstMessage((current) => current.trim() ? current : question);
+    if (composing) subjectInput.current?.focus();
   }
 
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
 
+  const businessSupport = user.role === "BUSINESS_ADMIN";
+  const contactDisabled = creating || sending;
+
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <div className="mb-6 flex items-start justify-between gap-4">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-950">Support</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
-            Raise a help request and follow the conversation with your provider.
+            {businessSupport
+              ? "Find answers in the product guides or send a ticket to your support team."
+              : "Raise a help request and follow the conversation with your provider."}
           </p>
         </div>
         <button
-          onClick={startCompose}
-          className="inline-flex flex-none items-center gap-2 rounded-md bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+          type="button"
+          onClick={() => startCompose()}
+          disabled={contactDisabled}
+          className="inline-flex min-h-11 flex-none items-center gap-2 rounded-lg bg-[#34571b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#274313] disabled:opacity-50"
         >
-          <Plus className="h-4 w-4" /> New ticket
+          <MessageCircle aria-hidden="true" className="h-4 w-4" /> {businessSupport ? "Talk to a person" : "New ticket"}
         </button>
       </div>
+
+      {businessSupport && <SupportGuides onContact={startCompose} contactDisabled={contactDisabled} />}
 
       <div className="grid gap-5 lg:grid-cols-[340px,1fr]">
         {/* Ticket list */}
@@ -201,7 +224,7 @@ export default function SupportPage() {
             <div className="px-4 py-10 text-center">
               <LifeBuoy className="mx-auto h-8 w-8 text-slate-300" />
               <p className="mt-3 text-sm text-slate-500">No tickets yet.</p>
-              <button onClick={startCompose} className="mt-3 text-sm font-semibold text-emerald-700 hover:text-emerald-800">
+              <button type="button" onClick={() => startCompose()} disabled={contactDisabled} className="mt-3 text-sm font-semibold text-emerald-700 hover:text-emerald-800 disabled:opacity-50">
                 Open your first ticket →
               </button>
             </div>
@@ -240,9 +263,11 @@ export default function SupportPage() {
           {composing ? (
             <form onSubmit={createTicket} className="p-5">
               <h2 className="text-base font-semibold text-slate-950">New support ticket</h2>
+              {businessSupport && <p className="mt-1 text-sm text-slate-600">Your support team can reply in this ticket after you submit it.</p>}
               <label className="mt-4 block text-sm font-medium text-slate-700">
                 Subject
                 <input
+                  ref={subjectInput}
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
                   required

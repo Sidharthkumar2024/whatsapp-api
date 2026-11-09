@@ -46,6 +46,9 @@ const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("campaigns"));
 
 const bodyParamsSchema = z.array(z.string().trim().min(1).max(1024)).max(20).optional();
+const scheduledForSchema = z.string().datetime()
+  .refine((value) => Date.parse(value) > Date.now(), "Scheduled time must be in the future.")
+  .optional();
 const audienceSchema = z.object({
   contactIds: z.array(z.string().cuid()).optional(),
   tags: z.array(z.string()).optional(),
@@ -64,7 +67,7 @@ const createSchema = z.object({
   type: z.nativeEnum(CampaignType).default(CampaignType.BROADCAST),
   templateId: z.string().cuid(),
   audience: audienceSchema,
-  scheduledFor: z.string().datetime().optional(),
+  scheduledFor: scheduledForSchema,
 });
 
 const experimentCreateSchema = z.object({
@@ -76,7 +79,7 @@ const experimentCreateSchema = z.object({
   bodyParamsB: bodyParamsSchema,
   allocationA: z.number().int().min(10).max(90).default(50),
   audience: audienceSchema,
-  scheduledFor: z.string().datetime().optional(),
+  scheduledFor: scheduledForSchema,
 });
 
 router.get(
@@ -518,7 +521,7 @@ const retargetSchema = z.object({
   // different (approved) template though.
   templateId: z.string().cuid().optional(),
   bodyParams: bodyParamsSchema,
-  scheduledFor: z.string().datetime().optional(),
+  scheduledFor: scheduledForSchema,
 });
 
 // POST /api/v1/campaigns/:id/retarget

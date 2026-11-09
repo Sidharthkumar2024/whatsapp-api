@@ -57,8 +57,21 @@ interface MetaPhoneNumberStatus {
   name_status?: string;
   code_verification_status?: string;
   platform_type?: string;
+  status?: string;
   throughput?: { level?: string };
+  health_status?: { can_send_message?: string };
   error?: { message?: string; code?: number; type?: string };
+}
+
+export async function fetchMetaPhoneStatus(phoneNumberId: string, accessToken: string, fields: string[]) {
+  const url = `${META_GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}?fields=${encodeURIComponent(fields.join(","))}`;
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  const data = ((await response.json().catch(() => null)) ?? {}) as MetaPhoneNumberStatus;
+  return { response, data };
 }
 
 function tokenPreview(token: string | null): string | null {
@@ -267,13 +280,8 @@ export async function syncWhatsAppBusinessStatus(
     "code_verification_status",
     "platform_type",
     "throughput",
-  ].join(",");
-  const url = `${META_GRAPH_BASE}/${encodeURIComponent(tenant.wabaPhoneNumber)}?fields=${encodeURIComponent(fields)}`;
-
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  const data = ((await response.json().catch(() => null)) ?? {}) as MetaPhoneNumberStatus;
+  ];
+  const { response, data } = await fetchMetaPhoneStatus(tenant.wabaPhoneNumber, accessToken, fields);
   const connection = {
     id: tenantId,
     wabaPhoneNumber: tenant.wabaPhoneNumber,

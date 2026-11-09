@@ -75,6 +75,14 @@ function parseNumbers(blob: string, allowDuplicates: boolean): string[] {
   return out;
 }
 
+function parseLocalScheduleTime(value: string): Date | null {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  // The browser normalizes nonexistent wall-clock times during a DST jump.
+  const wallClock = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return wallClock.toISOString().slice(0, 16) === value ? date : null;
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -174,6 +182,8 @@ export default function CreateBroadcastPage() {
   const variablesB = templateVariables(selectedTemplateB);
   const valuesAComplete = variablesA.every((number, index) => number === index + 1 && valuesA[number - 1]?.trim());
   const valuesBComplete = variablesB.every((number, index) => number === index + 1 && valuesB[number - 1]?.trim());
+  const scheduleDate = parseLocalScheduleTime(scheduleAt);
+  const scheduleValid = scheduleDate !== null && scheduleDate.getTime() > Date.now();
 
   function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -194,7 +204,7 @@ export default function CreateBroadcastPage() {
       (numbers.length >= 2 &&
         Boolean(selectedTemplateB) && valuesBComplete &&
         templateBId !== templateId),
-    sendMode === "now" || Boolean(scheduleAt),
+    sendMode === "now" || scheduleValid,
   ];
   const canContinue = stepValid[step];
 
@@ -208,8 +218,13 @@ export default function CreateBroadcastPage() {
       return setErr("An A/B test needs at least two valid recipients.");
     if (abEnabled && (!selectedTemplateB || templateBId === templateId || !valuesBComplete))
       return setErr("Choose a different approved template and fill in each message value for Variant B.");
-    if (sendMode === "schedule" && !scheduleAt)
-      return setErr("Pick a schedule date/time.");
+    let scheduledFor: string | undefined;
+    if (sendMode === "schedule") {
+      if (!scheduleDate || scheduleDate.getTime() <= Date.now()) {
+        return setErr("Choose a valid date and time in the future.");
+      }
+      scheduledFor = scheduleDate.toISOString();
+    }
 
     setBusy(true);
     try {
@@ -233,9 +248,7 @@ export default function CreateBroadcastPage() {
           bodyParamsB: variablesB.map((number) => valuesB[number - 1].trim()),
           allocationA,
           audience,
-          ...(sendMode === "schedule"
-            ? { scheduledFor: new Date(scheduleAt).toISOString() }
-            : {}),
+          scheduledFor,
         });
         if (sendMode === "now" && experiment.variants[0]) {
           await api.post(
@@ -249,9 +262,7 @@ export default function CreateBroadcastPage() {
           type: "BROADCAST",
           templateId,
           audience: { ...audience, bodyParams: variablesA.map((number) => valuesA[number - 1].trim()) },
-          ...(sendMode === "schedule"
-            ? { scheduledFor: new Date(scheduleAt).toISOString() }
-            : {}),
+          scheduledFor,
         });
         if (sendMode === "now") {
           await api.post(`/api/v1/campaigns/${created.id}/send`, {});
@@ -565,12 +576,37 @@ export default function CreateBroadcastPage() {
                 </label>
               </div>
               {sendMode === "schedule" && (
-                <input
-                  type="datetime-local"
-                  value={scheduleAt}
-                  onChange={(e) => setScheduleAt(e.target.value)}
-                  className="mt-3 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
+                <div className="mt-3">
+                  <label className="block text-sm font-medium text-slate-700" htmlFor="broadcast-schedule">
+                    Date and time
+                  </label>
+                  <input
+                    id="broadcast-schedule"
+                    type="datetime-local"
+                    value={scheduleAt}
+                    aria-describedby="broadcast-schedule-hint"
+                    aria-invalid={Boolean(scheduleAt) && !scheduleValid}
+                    onChange={(event) => {
+                      setScheduleAt(event.target.value);
+                      setErr(null);
+                    }}
+                    className="mt-1 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                  <p id="broadcast-schedule-hint" className="mt-2 text-xs text-slate-600">
+                    Times use your browser time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+                  </p>
+                  {scheduleValid && scheduleDate && (
+                    <p className="mt-1 text-xs font-medium text-slate-700">
+                      Scheduled for {scheduleDate.toLocaleString(undefined, {
+                        month: "short", day: "numeric", year: "numeric",
+                        hour: "numeric", minute: "2-digit", timeZoneName: "shortOffset",
+                      })}.
+                    </p>
+                  )}
+                  {scheduleAt && !scheduleValid && (
+                    <p className="mt-1 text-xs text-rose-700">Choose a valid date and time in the future.</p>
+                  )}
+                </div>
               )}
               <div className="mt-5 rounded-md bg-slate-50 p-3 text-left text-xs text-slate-600">
                 <div>
@@ -600,11 +636,11 @@ export default function CreateBroadcastPage() {
               <button
                 type="button"
                 onClick={() => void submit()}
-                disabled={busy}
+                disabled={busy || !canContinue}
                 className="mt-5 rounded-md bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
               >
                 {busy
-                  ? "Sending…"
+                  ? sendMode === "now" ? "Sending…" : "Scheduling…"
                   : sendMode === "now"
                     ? "Send Broadcast"
                     : "Schedule Broadcast"}
