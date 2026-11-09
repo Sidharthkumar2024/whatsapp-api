@@ -33,6 +33,8 @@ API and never receive its secrets.
 
 ## Summary
 
+See the [MeAPI feature comparison and completion checklist](./MEAPI_FEATURE_PARITY.md) for the current portal, automation, mobile and Shopify work.
+
 The old PRD and the final blueprint are aligned on the core product: multi-tenant WhatsApp SaaS, customer admin portal, inbox, campaigns, contacts, templates, automation, AI, SuperAdmin, partner/white-label support, billing, compliance, and APIs.
 
 They are not identical in priority:

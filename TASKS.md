@@ -42,6 +42,12 @@ blueprint reference, scope (S/M/L), and acceptance criteria.
   production audit has no high or critical finding. Store release remains
   externally gated by signing, APNs/FCM credentials, physical-device delivery,
   privacy/store metadata and Apple/Google review.
+  **2026-11-09 scope update:** Android and iOS now include My tasks for agents
+  and team leads. Existing assignments can be viewed and progressed in the app;
+  task creation and assignment are managed on the web. The task flow passed
+  browser checks against test responses and local API checks with a real
+  PostgreSQL database. Native JavaScript exports passed. Device builds and
+  push acceptance remain open.
 
 - **T-156 — WhatsApp Ask for Reviews activation** — code-complete on 2026-08-12:
   centrally managed Meta sender, up to four approved templates, customer
@@ -152,6 +158,11 @@ the honest portal gaps from 13 to 10.
 ---
 
 ## Next up
+
+Follow the [MeAPI feature comparison and completion checklist](docs/MEAPI_FEATURE_PARITY.md)
+for the current order: portal acceptance and remaining workflow triggers,
+Android and iOS device acceptance, then the Shopify Admin app. Keep tests that
+use local fixtures separate from live Meta, Shopify and payment evidence.
 
 ### T-080 — Automation-first Compliance Firewall ✅ shipped (2026-05-30)
 

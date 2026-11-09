@@ -1,0 +1,64 @@
+# MeAPI feature comparison and NexaFlow completion checklist
+
+Reviewed 9 November 2026. **Present** means there is a source path to exercise. **Partial** means the source covers some of the reference behavior. Provider acceptance is a separate check. The configured blueprint PDF was unavailable at its local path, so the scope here uses the repository's [blueprint audit](./BLUEPRINT_PHASE_AUDIT.md) and MeAPI's published feature guides.
+
+## Core and portals
+
+| Reference capability | NexaFlow surface and status | Remaining acceptance or implementation |
+| --- | --- | --- |
+| Business login, team login, and account management | Present. Auth API, business dashboard, team and agent routes. | Exercise invited and disabled users, sign-out, two-factor login and role changes across web and mobile. |
+| Official Meta onboarding and direct billing | Present for a verified primary number. `/whatsapp-settings` handles signup, registration, payment status and the WhatsApp Manager link. | Complete Meta app review and a live signed-webhook and billing pilot. Add and verify coexistence and multiple Embedded Signup numbers separately. |
+| Separate inbox per number and combined inbox | Partial. `/inbox`, `/agent/inbox`, WABA number records and number filters exist. Signed inbound messages and direct text/template logging match the actual WhatsApp number. | Exercise live sender, status, media and routing. Extend number-specific logging checks to campaigns, drips, follow-ups and missed-call sends. |
+| Agent roles, team assignment, permissions and performance | Present. Team settings, inbox, tasks, leads and reports. Inbox reads, conversation actions, realtime and message previews respect assignment. Agents can update only tasks still assigned to them. | Exercise reassignment in two simultaneous browser sessions and verify native push with real devices. |
+| Saved replies, chat status, satisfaction and support | Present. Inbox macros and statuses, CSAT/NPS, help center and support surfaces. | Exercise customer survey delivery, escalation and ticket replies end to end. |
+| Contacts, tags, custom fields, import/export and segmentation | Present. `/contacts`, contact groups and contact segments. Incoming STOP saves opt-out before automation can reply. | Verify duplicate import, opt-out across remaining outbound workflows, export access and segment membership. |
+| Sales pipeline and deal automation | Present. `/leads`, agent leads, stages, follow-up scheduler and a lead stage change trigger. A local API update started one flow; saving the same stage did not repeat it. | Exercise the same operation from both portal surfaces and test simultaneous updates in a browser. |
+| Meta template management and starter library | Present. `/templates` and template create, sync and approval status. | Compare localized starter library coverage and run Meta approval, rejection and resync. |
+| Broadcasts, schedules, recurring broadcasts and A/B tests | Partial. Campaign schedule, audience, retry and A/B lifecycle exist. | Add or verify operator-configured recurring broadcasts. Exercise concurrency, holdout groups, delivery and reporting. |
+| Reports and exports | Present. `/reports/*`, analytics and scheduled report jobs. | Check date filters, tenant boundaries, attribution and provider delivery events against known fixture totals. |
+| Partner accounts, customer provisioning, plan and wallet views | Present. Dashboard, customers, team, products, billing and wallet. Partner dashboard date ranges and error recovery passed authenticated local browser and API checks. | Exercise provisioning, role changes, customer access, demo conversion and live settlement with a test provider account. |
+| White-label brand, domain and reseller payments | Partial. Branding, custom domains, roles and partner finance code exist. | Verify DNS and TLS, mail sender, customer billing and a partner-owned Meta app flow if included in the release. |
+| Subscription, recharge and invoices | Present. Customer and partner billing surfaces. | Verify signed payment events, reconciliation, cancellation and refunds using provider test accounts. |
+| Developer API and signed webhooks | Present. `/developer`, `/webhooks` and scoped public API. | Compare inbound trigger setup, event history and SDK coverage. Check retries and idempotency with a controlled receiver. |
+| Chat widget, click-to-chat and QR codes | Present in source. | Verify tenant configuration and public embed across supported browsers and mobile sizes. |
+
+References [MeAPI features](https://meapi.in/features/), [Panel tour and guides](https://meapi.in/learn/getting-started/), [Partner program](https://meapi.in/partners/), [Developer API](https://meapi.in/docs/).
+
+## Automations
+
+| Reference capability | NexaFlow surface and status | Remaining acceptance or implementation |
+| --- | --- | --- |
+| Visual flow editor and starter templates | Present. `/flows`, editor, template installer, runtime and analytics. | Verify draft-to-active behavior, flow version comparison and rollback. |
+| Test flows with a sample message | The simulator previews supported steps and pauses at live dependencies. It leaves execution history for live runs. | Add multi-turn simulated replies, mocked external responses and broader step previews as needed. |
+| Incoming message, keyword, ad referral, unmatched message, tag, deal created, deal stage changed, manual | Present as flow triggers. Inbound precedence is keyword, ad referral, general message, unmatched message, then AI. Signed local webhook tests confirmed precedence, tenant isolation and replay deduplication. Stage changes provide the previous and saved stage. | Verify remaining opt-out and delayed flow behavior with the worker running. Exercise a real click-to-WhatsApp referral. |
+| Form submitted | The visual flow can start from a captured WhatsApp form submission. The saved answers are available as flow variables. | Verify a signed Meta delivery on a real test number and a configured form. |
+| First message, hours, no reply, date, opt-in, orders, payment and incoming webhook | Partial. Several underlying event sources and workers exist. The visual flow trigger catalog does not expose every reference trigger. | Add each missing trigger through its real event source and document how it interacts with keyword, fallback and existing rules. |
+| Text, template, media, list, buttons, CTA, product, payment, form, delay, condition, switch, filter and handoff steps | Present in the node registry. Some require external services. | Compare and implement missing media, data, branching and control steps. Validate each with representative inputs and provider tests where applicable. |
+| Welcome and away messages, drips, reminders and business hours | Partial. Conversation automation rules, business-hours configuration, drip and appointment workers exist. | Compare the reference's built-in per-number controls, holiday handling and reminder failure visibility. |
+| AI reply, classification, summaries and knowledge | Present in source. AI nodes, agents and knowledge tools exist. | Verify configured provider, source-backed answers, escalation, consent and usage limits. |
+| WhatsApp Flows and native forms | Present. Create, publish, send and capture results. | Verify Meta approval, correct contact and number, and delivery and answer capture. |
+
+Reference [MeAPI automation guide](https://meapi.in/learn/automation/).
+
+## Mobile and commerce sequence
+
+| Workstream | Existing implementation | Remaining work |
+| --- | --- | --- |
+| Android and iOS native apps | `apps/mobile` contains a shared Expo app with login, inbox, conversation actions, offline text outbox, assigned tasks and device push wiring. | Add the remaining mobile workflows. Verify real devices, notification permissions, APNs and Firebase delivery, deep links, app backgrounding, signing and APK/AAB or iOS distribution. |
+| Mobile reference | MeAPI documents an Android APK and an iPhone Home Screen web install. | NexaFlow's requested native iOS release needs its own signed build and device acceptance. |
+| Commerce and chat payments | `/commerce`, order and catalog surfaces, payment links and commerce event code exist. Local PostgreSQL checks covered order tenant boundaries and concurrent status changes. | Verify product availability, opt-in, duplicate order events and paid-provider delivery. |
+| Existing Shopify and WooCommerce connectors | Store connection and webhook adapters exist. Shopify events can apply contact tags and start automations. | Verify store binding and event deduplication per order, add fulfillment/status mapping, delay and cancel abandoned-checkout reminders, and verify actual order sync. |
+| Shopify Admin app | Separate release milestone. | Build managed install and embedded authentication, secure store-to-tenant linking, minimum scopes, real GraphQL order reads, event subscriptions, uninstall and privacy requests. Test on an authorized development store before distribution. |
+| Zoho, Google Sheets, and automation tools | Existing connectors and webhook entry points. Zoho enforces approved regional origins, does not follow redirects and resolves the correct access token for CRM sync. | Verify OAuth refresh with a real Zoho test account, sync pagination, supported mappings, retries and record-level errors. |
+
+References [MeAPI mobile](https://meapi.in/app/), [MeAPI integrations](https://meapi.in/learn/integrations/), [Shopify app authentication](https://shopify.dev/docs/apps/build/authentication-authorization/cli-app-authentication), [Shopify webhooks](https://shopify.dev/docs/apps/build/webhooks).
+
+Release order is core and portal workflows, automation acceptance, Android and iOS device acceptance, then the Shopify Admin app. Live launch also needs GitHub publishing, CI, HTTPS staging, approved Meta configuration and a completed customer billing pilot.
+
+## Local verification for this checkpoint
+
+- API production compilation, 269 Vitest suites with 2,258 tests, and Next.js production build with 186 generated pages passed. The standalone web smoke returned HTTP 200 for the home page, both flow screens, the partner dashboard and the flow JavaScript assets.
+- With local PostgreSQL and Redis, signed webhook requests exercised inbound number isolation, invalid-signature rejection, automation precedence and concurrent replay. Direct-send persistence checks covered the actual sender, concurrent logging, number rotation and a foreign tenant contact.
+- Twelve concurrent signed STOP replay cases each kept one inbound message and one closed thread. Opt-out was saved once, and no inbox rule or visual flow ran for those messages.
+- Authenticated local API and browser checks covered the flow preview, partner date ranges and error recovery, lead stage deduplication and task access after reassignment. Commerce checks covered scoped orders and status updates.
+- Mobile TypeScript, targeted lint, 26 Jest tests and JavaScript exports for Android, iOS and web passed. Browser checks used test API responses for task error/retry, status changes and role gating. Native signing, physical devices, Apple/Google distribution and provider push were outside this run.

@@ -69,10 +69,11 @@ Track scale architecture in `docs/10M_SCALE_ARCHITECTURE.md`.
    - Task execution
    - AI reply suggestions
 
-5. **Android Mobile App** (React Native + Expo)
+5. **Android and iOS Mobile App** (React Native + Expo)
    - Full chat management
    - Push notifications
    - Offline support
+   - Assigned tasks for agents and team leads
    - Campaign quick-send
 
 ### Backend Services
@@ -97,6 +98,14 @@ Track scale architecture in `docs/10M_SCALE_ARCHITECTURE.md`.
 - Customers connect their primary number in `/whatsapp-settings` through the platform's Meta Tech Provider Embedded Signup configuration. The API verifies the selected business account and phone, encrypts the token, and subscribes the webhook.
 - Customers register the phone with their Meta two-step PIN and manage the payment method in WhatsApp Manager. The settings page can recheck Meta's messaging eligibility and show payment errors when Meta reports one.
 - Sends using the verified primary number and its stored credentials go directly to Meta. They skip NexaFlow's message wallet and provider failover. Legacy and manually configured connections, platform-sent notifications, and AI usage keep their existing billing rules.
+
+### Automation and partner reporting
+
+- The flow simulator previews the saved graph with a sample message. It shows supported actions and pauses at live dependencies without creating a live run.
+- A captured WhatsApp form submission can trigger a visual flow once. The flow receives the form ID, response ID and answers.
+- A lead stage change from the dashboard or public API can trigger a visual flow with both the previous and saved stages.
+- Inbound WhatsApp automations try keyword rules, ad referrals, general messages and unmatched messages in that order before the AI fallback.
+- Partner dashboard usage can be filtered to seven days, 30 days or all time. Client and wallet totals show their current values.
 
 ---
 
