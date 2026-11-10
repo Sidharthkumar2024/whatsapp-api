@@ -158,6 +158,10 @@ function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   return result.data;
 }
 
+function invalidPasswordResetLink(): ApiError {
+  return new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Reset link is invalid or expired.");
+}
+
 async function sendFreshVerificationEmail(
   user: { id: string; email: string; tenantId: string | null },
   requestedPlan?: PlanName | null,
@@ -739,42 +743,43 @@ router.post(
       });
 
       if (!record || record.usedAt || record.expiresAt < new Date()) {
-        throw new ApiError(
-          ErrorCodes.UNAUTHORIZED,
-          401,
-          "Reset link is invalid or expired.",
-        );
+        throw invalidPasswordResetLink();
       }
 
-      const resetUser = await prisma.user.findUnique({
-        where: { id: record.userId },
-        select: { status: true, emailVerified: true },
-      });
       const passwordHash = await authService.hashPassword(newPassword);
-      await prisma.$transaction([
-        prisma.user.update({
-          where: { id: record.userId },
+      await prisma.$transaction(async (tx) => {
+        const now = new Date();
+        const userScope = { id: record.userId, tenantId: record.tenantId };
+        const resetUser = await tx.user.findUnique({
+          where: userScope,
+          select: { status: true, emailVerified: true },
+        });
+        if (!resetUser) throw invalidPasswordResetLink();
+
+        const claimed = await tx.passwordResetToken.updateMany({
+          where: {
+            id: record.id,
+            userId: record.userId,
+            tenantId: record.tenantId,
+            usedAt: null,
+            expiresAt: { gt: now },
+          },
+          data: { usedAt: now },
+        });
+        if (claimed.count !== 1) throw invalidPasswordResetLink();
+
+        // For invited teammates, receiving the reset link also proves email ownership.
+        const pendingVerification = resetUser.status === UserStatus.PENDING_EMAIL_VERIFICATION;
+        const changed = await tx.user.updateMany({
+          where: { ...userScope, status: resetUser.status },
           data: {
             password: passwordHash,
-            // A password-reset token was delivered to the account email. For
-            // invited team members, successfully consuming it also proves
-            // email ownership and activates the pending account.
-            status:
-              resetUser?.status === UserStatus.PENDING_EMAIL_VERIFICATION
-                ? UserStatus.ACTIVE
-                : undefined,
-            emailVerified:
-              resetUser?.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
-              !resetUser.emailVerified
-                ? new Date()
-                : undefined,
+            status: pendingVerification ? UserStatus.ACTIVE : undefined,
+            emailVerified: pendingVerification && !resetUser.emailVerified ? now : undefined,
           },
-        }),
-        prisma.passwordResetToken.update({
-          where: { id: record.id },
-          data: { usedAt: new Date() },
-        }),
-      ]);
+        });
+        if (changed.count !== 1) throw invalidPasswordResetLink();
+      });
 
       // Drop cached auth context so the next request re-validates.
       await invalidateAuthContext(record.userId);

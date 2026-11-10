@@ -63,6 +63,7 @@ let tokenSeq = 0;
 const users = new Map<string, FakeUser>();
 const tenants = new Map<string, FakeTenant>();
 const verificationTokens = new Map<string, FakeEmailVerificationToken>();
+const resetTokens = new Map<string, FakeEmailVerificationToken>();
 interface FakeAuditRow {
   tenantId: string | null;
   userId: string;
@@ -78,6 +79,7 @@ function resetFakeStore() {
   users.clear();
   tenants.clear();
   verificationTokens.clear();
+  resetTokens.clear();
   auditLogRows.length = 0;
   userSeq = 0;
   tenantSeq = 0;
@@ -88,8 +90,9 @@ const userModel = {
   findFirst: vi.fn(async ({ where }: { where: { email: string } }) => {
     return [...users.values()].find((u) => u.email === where.email) ?? null;
   }),
-  findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
-    return users.get(where.id) ?? null;
+  findUnique: vi.fn(async ({ where }: { where: { id: string; tenantId?: string | null } }) => {
+    const row = users.get(where.id);
+    return row && (where.tenantId === undefined || row.tenantId === where.tenantId) ? row : null;
   }),
   create: vi.fn(async ({ data }: { data: Partial<FakeUser> }) => {
     const id = `user_${++userSeq}`;
@@ -198,9 +201,25 @@ const auditLogModel = {
 };
 
 const passwordResetTokenModel = {
-  create: vi.fn(async () => null),
-  findUnique: vi.fn(async () => null),
-  update: vi.fn(async () => null),
+  create: vi.fn(async ({ data }: { data: Omit<FakeEmailVerificationToken, "id" | "usedAt"> }) => {
+    const row = { ...data, id: `reset_${++tokenSeq}`, usedAt: null };
+    resetTokens.set(row.id, row);
+    return row;
+  }),
+  findUnique: vi.fn(async ({ where }: { where: { tokenHash: string } }) => {
+    const row = [...resetTokens.values()].find((token) => token.tokenHash === where.tokenHash);
+    return row ? { ...row } : null;
+  }),
+  updateMany: vi.fn(async ({ where, data }: {
+    where: { id: string; userId: string; tenantId: string | null; expiresAt: { gt: Date } };
+    data: { usedAt: Date };
+  }) => {
+    const row = resetTokens.get(where.id);
+    if (!row || row.userId !== where.userId || row.tenantId !== where.tenantId ||
+      row.usedAt || row.expiresAt <= where.expiresAt.gt) return { count: 0 };
+    Object.assign(row, data);
+    return { count: 1 };
+  }),
 };
 
 const fakePrisma = {
@@ -365,6 +384,37 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
     expect(lastVerifyUrl).toMatch(/^https:\/\/signup\.nexadly\.com\/verify-email\?token=/);
     expect((await post("/request-password-reset", { email: SIGNUP_BODY.email })).status).toBe(200);
     expect(lastResetUrl).toMatch(/^https:\/\/login\.nexadly\.com\/reset-password\?token=/);
+  });
+
+  it("accepts a password reset token only once under concurrent requests", async () => {
+    expect((await post("/signup", SIGNUP_BODY)).status).toBe(201);
+    expect((await post("/request-password-reset", { email: SIGNUP_BODY.email })).status).toBe(200);
+    const token = new URL(lastResetUrl!).searchParams.get("token");
+    const passwords = ["first-new-password", "second-new-password"];
+
+    const results = await Promise.all(passwords.map((newPassword) => post("/reset-password", { token, newPassword })));
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 401]);
+    const winner = results.findIndex(({ status }) => status === 200);
+    const login = await post("/login", { email: SIGNUP_BODY.email, password: passwords[winner] });
+    expect(login.status).toBe(200);
+    expect(login.json.data.user.emailVerified).toBe(true);
+    expect((await post("/login", { email: SIGNUP_BODY.email, password: passwords[1 - winner] })).status).toBe(401);
+    expect(auditLogRows.filter(({ action }) => action === "PASSWORD_RESET_COMPLETE")).toHaveLength(1);
+  });
+
+  it("rejects a password reset token whose user belongs to a different tenant", async () => {
+    expect((await post("/signup", SIGNUP_BODY)).status).toBe(201);
+    expect((await post("/signup", { ...SIGNUP_BODY, email: "other@example.com" })).status).toBe(201);
+    expect((await post("/request-password-reset", { email: SIGNUP_BODY.email })).status).toBe(200);
+    const token = new URL(lastResetUrl!).searchParams.get("token");
+    const [original, other] = [...users.values()];
+    const originalPassword = original.password;
+    const resetRecord = [...resetTokens.values()][0];
+    resetRecord.tenantId = other.tenantId;
+
+    expect((await post("/reset-password", { token, newPassword: "unexpected-password" })).status).toBe(401);
+    expect(original.password).toBe(originalPassword);
+    expect(resetRecord.usedAt).toBeNull();
   });
 
   it("walks the full happy path with real JWTs and real bcrypt hashes", async () => {

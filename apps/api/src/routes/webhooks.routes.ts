@@ -15,6 +15,18 @@ import { requireFeature } from "../services/features.service";
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("webhooks"));
 
+const webhookPublicFields = {
+  id: true,
+  tenantId: true,
+  url: true,
+  events: true,
+  isActive: true,
+  retryAttempts: true,
+  retryDelay: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
 const EVENT_VALUES = [
   "MESSAGE_SENT",
   "MESSAGE_RECEIVED",
@@ -45,6 +57,7 @@ router.get(
       const items = await prisma.webhook.findMany({
         where: { tenantId: req.tenantId },
         orderBy: { createdAt: "desc" },
+        select: webhookPublicFields,
       });
       res.json({ success: true, data: items });
     } catch (err) {
@@ -72,6 +85,7 @@ router.post(
           isActive: body.isActive,
           secret,
         },
+        select: { ...webhookPublicFields, secret: true },
       });
       await logAudit({
         tenantId: req.tenantId!,
@@ -98,6 +112,7 @@ router.patch(
       const body = updateSchema.parse(req.body);
       const existing = await prisma.webhook.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
+        select: { id: true },
       });
       if (!existing) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Webhook not found.");
@@ -105,6 +120,7 @@ router.patch(
       const updated = await prisma.webhook.update({
         where: { id: existing.id },
         data: body,
+        select: webhookPublicFields,
       });
       res.json({ success: true, data: updated });
     } catch (err) {
@@ -125,7 +141,7 @@ router.delete(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Webhook not found.");
       }
       await prisma.webhook.delete({ where: { id: existing.id } });
-      res.json({ success: true });
+      res.json({ success: true, data: null });
     } catch (err) {
       next(err);
     }

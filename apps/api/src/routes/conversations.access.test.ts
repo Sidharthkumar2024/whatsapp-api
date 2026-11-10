@@ -161,6 +161,27 @@ describe("number inbox routing", () => {
   });
 });
 
+describe("inbox assignment and status filters", () => {
+  it.each([["true", true], ["false", false]])("filters assigned chats with isActive=%s before taking the page", async (status, isActive) => {
+    const response = await fetch(`${base}?assignment=assigned&isActive=${status}&limit=50`, {
+      headers: { "x-test-role": UserRole.BUSINESS_ADMIN },
+    });
+    expect(response.status).toBe(200);
+    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: "tenant-a", agentId: { not: null }, isActive }),
+      take: 51,
+    }));
+  });
+
+  it.each(["assigned", "unassigned"])("keeps the Agent's own scope when requesting %s", async (assignment) => {
+    const response = await fetch(`${base}?assignment=${assignment}&isActive=false`);
+    expect(response.status).toBe(200);
+    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: "tenant-a", agentId: "agent-a", isActive: false }),
+    }));
+  });
+});
+
 describe("direct conversation authorization", () => {
   it.each(["other-agent", "unassigned", "other-tenant"])("hides %s from an agent", async (id) => {
     expect((await fetch(`${base}/${id}`)).status).toBe(404);

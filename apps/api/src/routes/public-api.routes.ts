@@ -29,7 +29,7 @@ const paginationSchema = z.object({
 const contactListSchema = paginationSchema.extend({
   search: z.string().trim().min(1).max(80).optional(),
   tag: z.string().trim().min(1).max(40).optional(),
-  optedOut: z.coerce.boolean().optional(),
+  optedOut: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
 });
 
 const lifecycleStages = [

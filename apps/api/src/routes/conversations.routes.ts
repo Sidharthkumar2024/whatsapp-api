@@ -74,8 +74,8 @@ const listSchema = z.object({
   // `nextCursor` on the previous page.
   cursor: z.string().min(1).max(128).optional(),
   assignedToMe: z.coerce.boolean().optional(),
-  assignment: z.enum(["mine", "unassigned", "all"]).optional(),
-  isActive: z.coerce.boolean().optional(),
+  assignment: z.enum(["mine", "unassigned", "assigned", "all"]).optional(),
+  isActive: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   label: z.string().trim().min(1).max(40).optional(),
   slaBreached: z.coerce.boolean().optional(),
   // Multi-number inbox (T-035): filter threads by the WABA number they
@@ -207,6 +207,7 @@ router.get(
       if (req.userRole !== UserRole.AGENT) {
         if (q.assignedToMe || q.assignment === "mine") where.agentId = req.userId;
         else if (q.assignment === "unassigned") where.agentId = null;
+        else if (q.assignment === "assigned") where.agentId = { not: null };
       }
       // q.assignment === "all" (or undefined) → no agent filter
       if (typeof q.isActive === "boolean") where.isActive = q.isActive;

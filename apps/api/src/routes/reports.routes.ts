@@ -5,8 +5,9 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { requireRole } from "../middleware/rbac";
 import { getConversationOverview } from "../services/reportsOverview.service";
 import { getSlaReport } from "../services/reportsSla.service";
 import { getConversationsReport } from "../services/reportsConversations.service";
@@ -17,7 +18,7 @@ import { getCsatReport } from "../services/csat.service";
 import { getBotReport } from "../services/reportsBot.service";
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD));
 
 const daysSchema = z.coerce.number().int().min(1).max(365).default(7);
 

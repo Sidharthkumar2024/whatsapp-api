@@ -35,16 +35,18 @@ const phoneSchema = z
   .trim()
   .regex(/^\+?[1-9]\d{6,14}$/, "Phone number must be E.164 (e.g. +919876543210)");
 
+const queryBoolean = z.enum(["true", "false"]).transform((value) => value === "true");
+
 const listSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   search: z.string().trim().min(1).max(80).optional(),
   tag: z.string().trim().optional(),
-  optedOut: z.coerce.boolean().optional(),
+  optedOut: queryBoolean.optional(),
   source: z.enum(LEAD_SOURCES).optional(),
   // Identity merge (T-043): merged alias contacts are hidden by default so
   // the list shows one row per person. Pass includeMerged=true to see all.
-  includeMerged: z.coerce.boolean().optional(),
+  includeMerged: queryBoolean.optional(),
 });
 
 const createSchema = z.object({
