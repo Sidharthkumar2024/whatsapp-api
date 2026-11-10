@@ -1,8 +1,6 @@
 "use client";
 
-// Reports → Inbox. Per-inbox conversation volume + responsiveness over a
-// window, backed by GET /api/v1/reports/inbox?days=N. Single WhatsApp inbox
-// today; becomes multi-row once conversations carry a channel FK.
+// Reports → Inbox. Conversation volume and responsiveness by inbox and date range.
 
 import { useEffect, useState } from "react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -11,6 +9,8 @@ import { useAuth } from "../../../src/hooks/useAuth";
 import { api, API_BASE, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
 
 interface Row {
+  inboxId?: string;
+  wabaNumberId?: string;
   inboxName: string;
   conversations: number;
   avgFirstResponseSeconds: number | null;
@@ -28,6 +28,12 @@ const RANGES = [
   { d: 90, label: "Last 90 days" },
 ];
 
+function reportQuery(days: number, wabaNumberId: string) {
+  const params = new URLSearchParams({ days: String(days) });
+  if (wabaNumberId) params.set("wabaNumberId", wabaNumberId);
+  return params.toString();
+}
+
 function fmtSeconds(s: number | null): string {
   if (s === null) return "—";
   if (s < 60) return `${s} Sec`;
@@ -39,11 +45,14 @@ function fmtSeconds(s: number | null): string {
 export default function ReportsInboxPage() {
   const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
   const [days, setDays] = useState(7);
+  const [wabaNumberId, setWabaNumberId] = useState("");
+  const [numbers, setNumbers] = useState<{ id: string; name: string }[]>([]);
   const [data, setData] = useState<Report | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const report = data?.days === days ? data : null;
+  const query = reportQuery(days, wabaNumberId);
 
   useEffect(() => {
     if (!user) return;
@@ -51,8 +60,14 @@ export default function ReportsInboxPage() {
     void (async () => {
       try {
         setErr(null);
-        const next = await api.get<Report>(`/api/v1/reports/inbox?days=${days}`, { signal: controller.signal });
-        if (!controller.signal.aborted) setData(next);
+        const next = await api.get<Report>(`/api/v1/reports/inbox?${query}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setData(next);
+        if (!wabaNumberId) {
+          setNumbers(next.rows.flatMap((row) => row.wabaNumberId
+            ? [{ id: row.wabaNumberId, name: row.inboxName }]
+            : []));
+        }
       } catch (e) {
         if (!controller.signal.aborted) {
           setErr(e instanceof ApiClientError ? e.message : "Unable to load inbox report.");
@@ -60,7 +75,7 @@ export default function ReportsInboxPage() {
       }
     })();
     return () => controller.abort();
-  }, [user, days]);
+  }, [user, query, wabaNumberId]);
 
   async function exportCsv() {
     if (!report || exporting) return;
@@ -69,7 +84,7 @@ export default function ReportsInboxPage() {
     setExportError(null);
     try {
       const token = await getBrowserAccessToken();
-      const response = await fetch(`${API_BASE}/api/v1/reports/inbox/export.csv?days=${report.days}`, {
+      const response = await fetch(`${API_BASE}/api/v1/reports/inbox/export.csv?${query}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
       if (!response.ok) throw new Error(`Unable to export the inbox report (${response.status}).`);
@@ -107,6 +122,22 @@ export default function ReportsInboxPage() {
       )}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
+        {numbers.length > 0 && (
+          <select
+            aria-label="Report inbox"
+            value={wabaNumberId}
+            disabled={exporting}
+            onChange={(e) => {
+              setData(null);
+              setExportError(null);
+              setWabaNumberId(e.target.value);
+            }}
+            className="max-w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          >
+            <option value="">All inboxes</option>
+            {numbers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        )}
         <select
           aria-label="Report date range"
           value={days}
@@ -142,7 +173,7 @@ export default function ReportsInboxPage() {
           <tbody className="divide-y divide-slate-100">
             {report && report.rows.length > 0 ? (
               report.rows.map((r) => (
-                <tr key={r.inboxName}>
+                <tr key={r.inboxId ?? r.inboxName}>
                   <td className="px-4 py-3 font-medium text-slate-900">{r.inboxName}</td>
                   <td className="px-4 py-3">{r.conversations}</td>
                   <td className="px-4 py-3">{fmtSeconds(r.avgFirstResponseSeconds)}</td>

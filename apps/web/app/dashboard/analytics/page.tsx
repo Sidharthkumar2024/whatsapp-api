@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
-import { API_BASE, api, ApiClientError, tokenStore } from "../../../src/lib/api";
+import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
 
 interface AnalyticsSummary {
   scope: "platform" | "tenant";
@@ -107,6 +107,8 @@ export default function AnalyticsPage() {
   const userEmail = user?.email;
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [schedule, setSchedule] = useState<ReportSchedule | null>(null);
+  const [scheduleLoaded, setScheduleLoaded] = useState(false);
+  const [scheduleLoadError, setScheduleLoadError] = useState<string | null>(null);
   const [scheduleForm, setScheduleForm] = useState<ReportScheduleForm>({
     recipientEmail: "",
     frequency: "WEEKLY",
@@ -116,6 +118,7 @@ export default function AnalyticsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<"csv" | "pdf" | null>(null);
   const [scheduleBusy, setScheduleBusy] = useState<"save" | "run" | null>(null);
+  const canEditSchedule = user?.role !== "SUPER_ADMIN" || !user.platformRole || user.platformRole === "OWNER";
 
   const loadSummary = useCallback(async () => {
     setErr(null);
@@ -128,6 +131,7 @@ export default function AnalyticsPage() {
   }, []);
 
   const loadSchedule = useCallback(async () => {
+    setScheduleLoadError(null);
     try {
       const data = await api.get<ReportSchedule | null>(
         "/api/v1/analytics/report-schedule",
@@ -139,14 +143,16 @@ export default function AnalyticsPage() {
         format: data?.format ?? "PDF",
         enabled: data?.enabled ?? false,
       });
+      setScheduleLoaded(true);
     } catch (e) {
-      setErr(
+      setScheduleLoadError(
         e instanceof ApiClientError ? e.message : "Failed to load report schedule",
       );
     }
   }, [userEmail]);
 
   async function saveSchedule() {
+    if (!canEditSchedule || !scheduleLoaded || scheduleBusy) return;
     setErr(null);
     setScheduleBusy("save");
     try {
@@ -163,6 +169,7 @@ export default function AnalyticsPage() {
   }
 
   async function runScheduleNow() {
+    if (!canEditSchedule || !scheduleLoaded || !schedule || scheduleBusy) return;
     setErr(null);
     setScheduleBusy("run");
     try {
@@ -181,7 +188,7 @@ export default function AnalyticsPage() {
     setErr(null);
     setDownloading(kind);
     try {
-      const token = tokenStore.getAccess();
+      const token = await getBrowserAccessToken();
       const res = await fetch(`${API_BASE}/api/v1/analytics/export.${kind}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
@@ -199,7 +206,7 @@ export default function AnalyticsPage() {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(href);
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
     } catch (e) {
       setErr(e instanceof Error ? e.message : `${kind.toUpperCase()} export failed`);
     } finally {
@@ -220,7 +227,7 @@ export default function AnalyticsPage() {
         ["Active tenants", compact(summary.totals.activeTenants), "of platform accounts"],
         ["MRR", currencyPaisa(summary.totals.mrrInPaisa), "active subscriptions"],
         ["Messages this month", compact(summary.totals.messagesMonth), "all tenants"],
-        ["AI cost this month", currencyPaisa((summary.totals.aiCostInCents ?? 0) * 100), "tracked usage"],
+        ["AI cost this month", new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((summary.totals.aiCostInCentsThisMonth ?? 0) / 100), "tracked usage"],
       ];
     }
     return [
@@ -403,7 +410,13 @@ export default function AnalyticsPage() {
           </span>
         </div>
 
-        <div className="mt-5 grid gap-4 lg:grid-cols-[1.5fr_0.8fr_0.8fr_auto]">
+        {scheduleLoadError && (
+          <div className="mt-4 flex items-center gap-3 text-sm text-red-700" role="alert">
+            <span>{scheduleLoadError}</span>
+            <button type="button" onClick={() => void loadSchedule()} className="font-semibold underline">Retry loading</button>
+          </div>
+        )}
+        <fieldset disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy)} className="mt-5 grid min-w-0 gap-4 lg:grid-cols-[1.5fr_0.8fr_0.8fr_auto]">
           <label className="block">
             <span className="text-xs font-medium text-slate-600">Recipient email</span>
             <div className="mt-1 flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2">
@@ -471,7 +484,7 @@ export default function AnalyticsPage() {
             />
             Auto-send
           </label>
-        </div>
+        </fieldset>
 
         <div className="mt-4 flex flex-col justify-between gap-3 border-t border-slate-100 pt-4 md:flex-row md:items-center">
           <div className="grid gap-1 text-xs text-slate-500 md:grid-cols-3 md:gap-6">
@@ -488,7 +501,7 @@ export default function AnalyticsPage() {
             <button
               type="button"
               onClick={() => void saveSchedule()}
-              disabled={Boolean(scheduleBusy)}
+              disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy)}
               className="inline-flex items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
@@ -497,7 +510,7 @@ export default function AnalyticsPage() {
             <button
               type="button"
               onClick={() => void runScheduleNow()}
-              disabled={Boolean(scheduleBusy) || !schedule}
+              disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy) || !schedule}
               className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               <PlayCircle className="h-4 w-4" />

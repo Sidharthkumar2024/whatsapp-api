@@ -7,18 +7,18 @@ const MAX_RESPONSE_BYTES = 1024 * 1024;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const utf8 = new TextDecoder();
 
-async function readResponseBody(response: IncomingMessage): Promise<string | null> {
+async function readResponseBody(response: IncomingMessage, maxResponseBytes: number): Promise<string | null> {
   try {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of response) {
       size += chunk.length;
-      if (size > MAX_RESPONSE_BYTES) return null;
+      if (size > maxResponseBytes) return null;
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks, size);
     if (!size) return "";
-    const limit = { maxOutputLength: MAX_RESPONSE_BYTES };
+    const limit = { maxOutputLength: maxResponseBytes };
     switch (response.headers["content-encoding"]?.toLowerCase()) {
       case "gzip": return utf8.decode(gunzipSync(body, limit));
       case "br": return utf8.decode(brotliDecompressSync(body, limit));
@@ -30,16 +30,19 @@ async function readResponseBody(response: IncomingMessage): Promise<string | nul
   }
 }
 
-export async function requestFlowUrl(url: string, options: {
+export async function requestPublicUrl(url: string, options: {
   method: string;
   headers: Record<string, string>;
   body?: string;
   signal: AbortSignal;
-}): Promise<{ status: number; contentType: string; body: string | null }> {
-  const { method, body, signal } = options;
+  maxResponseBytes?: number;
+  redirect?: "manual";
+}): Promise<{ status: number; contentType: string; body: string | null; location?: string }> {
+  const { method, body, signal, maxResponseBytes = MAX_RESPONSE_BYTES, redirect } = options;
   if (["CONNECT", "TRACE", "TRACK"].includes(method.toUpperCase())) throw new Error("Unsupported HTTP method.");
   if (body !== undefined && ["GET", "HEAD"].includes(method.toUpperCase())) throw new Error("This HTTP method cannot have a body.");
-  const destination = await resolvePublicWebhookDestination(url, { allowHttp: true });
+  signal.throwIfAborted();
+  const destination = await resolvePublicWebhookDestination(url, { allowHttp: true, signal });
   signal.throwIfAborted();
 
   const headers = new Headers(options.headers);
@@ -62,14 +65,18 @@ export async function requestFlowUrl(url: string, options: {
     }, (response) => {
       receivedResponse = true;
       const status = response.statusCode ?? 0;
-      if (REDIRECT_STATUSES.has(status) || (status >= 300 && status < 400 && response.headers.location)) {
+      const contentType = response.headers["content-type"] ?? "";
+      const location = response.headers.location;
+      const isRedirect = REDIRECT_STATUSES.has(status);
+      if (isRedirect || (!redirect && status >= 300 && status < 400 && location)) {
         response.destroy();
-        reject(new Error(`Redirects are not allowed for flow requests (HTTP ${status}).`));
+        if (redirect === "manual") resolve({ status, contentType, body: null, location });
+        else reject(new Error(`Redirects are not allowed for flow requests (HTTP ${status}).`));
         return;
       }
-      void readResponseBody(response).then((content) => resolve({
+      void readResponseBody(response, maxResponseBytes).then((content) => resolve({
         status,
-        contentType: response.headers["content-type"] ?? "",
+        contentType,
         body: content,
       }));
     });
@@ -84,6 +91,8 @@ export async function requestFlowUrl(url: string, options: {
     outgoing.end(body);
   });
 }
+
+export { requestPublicUrl as requestFlowUrl };
 
 export function parseFlowResponseJson(body: string | null): unknown {
   if (body === null) return null;

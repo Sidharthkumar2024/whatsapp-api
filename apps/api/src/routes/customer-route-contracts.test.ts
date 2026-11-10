@@ -235,14 +235,14 @@ describe("customer API contracts", () => {
     expect(mocks.reportOverview).toHaveBeenCalledWith("tenant-a");
   });
 
-  it("exports the same inbox metrics for the selected tenant and date range", async () => {
+  it("exports the same inbox metrics for the selected tenant, date range and number", async () => {
     const rows = [
       { inboxName: '=North, "Support"', conversations: 16, avgFirstResponseSeconds: 75, resolutionCount: 2 },
       { inboxName: "Archive", conversations: 0, avgFirstResponseSeconds: null, resolutionCount: 0 },
     ];
     mocks.reportInbox.mockImplementation(async (tenantId: string) => tenantId === "tenant-a" ? rows : []);
     const header = "Inbox,No. of conversations,Avg First Response (seconds),Resolution Count\r\n";
-    const query = "?days=30&tenantId=tenant-b";
+    const query = "?days=30&wabaNumberId=primary&tenantId=tenant-b";
     const teamLead = { headers: { "x-test-role": UserRole.TEAM_LEAD } };
     const start = Date.now();
     const report = await fetch(base + "/reports/inbox" + query, teamLead);
@@ -258,8 +258,9 @@ describe("customer API contracts", () => {
     expect(await csv.text()).toBe(header + '"\'=North, ""Support""",16,75,2\r\nArchive,0,,0\r\n');
     expect(mocks.reportInbox).toHaveBeenCalledTimes(2);
     const rangeMs = 30 * 86_400_000;
-    for (const [tenantId, since] of mocks.reportInbox.mock.calls) {
+    for (const [tenantId, since, wabaNumberId] of mocks.reportInbox.mock.calls) {
       expect(tenantId).toBe("tenant-a");
+      expect(wabaNumberId).toBe("primary");
       expect(since.getTime()).toBeGreaterThanOrEqual(start - rangeMs);
       expect(since.getTime()).toBeLessThanOrEqual(end - rangeMs);
     }
@@ -268,10 +269,12 @@ describe("customer API contracts", () => {
     expect(otherTenant.status).toBe(200);
     expect(otherTenant.headers.get("content-disposition")).toBe('attachment; filename="inbox-report-7-days.csv"');
     expect(await otherTenant.text()).toBe(header);
-    expect(mocks.reportInbox).toHaveBeenLastCalledWith("tenant-b", expect.any(Date));
+    expect(mocks.reportInbox).toHaveBeenLastCalledWith("tenant-b", expect.any(Date), undefined);
 
     const invalid = await fetch(base + "/reports/inbox/export.csv?days=366", teamLead);
     expect(invalid.status).toBe(400);
+    const ambiguousNumber = await fetch(base + "/reports/inbox?wabaNumberId=first&wabaNumberId=second", teamLead);
+    expect(ambiguousNumber.status).toBe(400);
     expect(mocks.reportInbox).toHaveBeenCalledTimes(3);
   });
 });

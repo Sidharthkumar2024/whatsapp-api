@@ -90,10 +90,12 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!user) return;
-    api
-      .get<DashboardSummary>("/api/v1/analytics/summary")
-      .then(setSummary)
-      .catch(() => setSummary(null));
+    if (user.role === "SUPER_ADMIN" || user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") {
+      api
+        .get<DashboardSummary>("/api/v1/analytics/summary")
+        .then(setSummary)
+        .catch(() => setSummary(null));
+    }
     if (user.role === "BUSINESS_ADMIN") {
       // Onboarding banner — fetch the same status the /onboarding page
       // uses, just trimmed for the dashboard's needs.

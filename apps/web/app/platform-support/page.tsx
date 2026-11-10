@@ -103,7 +103,6 @@ export default function PlatformSupportPage() {
   });
 
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
-  const [detail, setDetail] = useState<TicketDetail | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"ALL" | Status>("ALL");
   const [priorityFilter, setPriorityFilter] = useState<"ALL" | Priority>("ALL");
@@ -114,109 +113,52 @@ export default function PlatformSupportPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const [listErr, setListErr] = useState<string | null>(null);
-  const [detailErr, setDetailErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reply, setReply] = useState("");
-  const [internal, setInternal] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [listRevision, setListRevision] = useState(0);
+  const refreshList = useCallback(() => setListRevision((revision) => revision + 1), []);
 
-  const refreshList = useCallback(async () => {
-    setBusy(true);
-    setListErr(null);
-    try {
-      const qs = new URLSearchParams();
-      if (statusFilter !== "ALL") qs.set("status", statusFilter);
-      if (priorityFilter !== "ALL") qs.set("priority", priorityFilter);
-      if (appliedSearch.trim()) qs.set("search", appliedSearch.trim());
-      qs.set("page", String(page));
-      qs.set("limit", "50");
-      const data = await api.get<Paginated>(
-        `/api/v1/admin/support-tickets?${qs.toString()}`,
-      );
-      setTickets(data.items);
-      setTotalPages(data.pagination.totalPages);
-      setTotal(data.pagination.total);
-      if (data.items.length > 0 && !data.items.find((t) => t.id === selectedId)) {
-        setSelectedId(data.items[0].id);
-      } else if (data.items.length === 0) {
-        setSelectedId(null);
+  useEffect(() => {
+    if (!user) return;
+    const controller = new AbortController();
+
+    async function loadTickets() {
+      setBusy(true);
+      setListErr(null);
+      try {
+        const qs = new URLSearchParams();
+        if (statusFilter !== "ALL") qs.set("status", statusFilter);
+        if (priorityFilter !== "ALL") qs.set("priority", priorityFilter);
+        if (appliedSearch.trim()) qs.set("search", appliedSearch.trim());
+        qs.set("page", String(page));
+        qs.set("limit", "50");
+        const data = await api.get<Paginated>(
+          `/api/v1/admin/support-tickets?${qs.toString()}`,
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        setTickets(data.items);
+        setTotalPages(data.pagination.totalPages);
+        setTotal(data.pagination.total);
+        setSelectedId((current) =>
+          data.items.some((ticket) => ticket.id === current)
+            ? current
+            : data.items[0]?.id ?? null,
+        );
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        setListErr(
+          e instanceof ApiClientError
+            ? `Failed to load tickets: ${e.message}`
+            : "Failed to load tickets.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setBusy(false);
       }
-    } catch (e) {
-      setListErr(
-        e instanceof ApiClientError
-          ? `Failed to load tickets: ${e.message}`
-          : "Failed to load tickets.",
-      );
-    } finally {
-      setBusy(false);
     }
-    // selectedId intentionally excluded — it's reconciled inside, not a trigger.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, priorityFilter, appliedSearch, page]);
 
-  const loadDetail = useCallback(async (id: string) => {
-    setDetailErr(null);
-    try {
-      const data = await api.get<TicketDetail>(
-        `/api/v1/admin/support-tickets/${id}`,
-      );
-      setDetail(data);
-    } catch (e) {
-      setDetailErr(
-        e instanceof ApiClientError
-          ? `Failed to load ticket: ${e.message}`
-          : "Failed to load ticket.",
-      );
-    }
-  }, []);
-
-  useEffect(() => {
-    if (user) void refreshList();
-  }, [user, refreshList]);
-
-  useEffect(() => {
-    if (selectedId) void loadDetail(selectedId);
-    else setDetail(null);
-  }, [selectedId, loadDetail]);
-
-  async function handleSendReply(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedId || !reply.trim()) return;
-    setSending(true);
-    setDetailErr(null);
-    try {
-      await api.post(`/api/v1/admin/support-tickets/${selectedId}/replies`, {
-        content: reply,
-        internalNote: internal,
-      });
-      setReply("");
-      setInternal(false);
-      await Promise.all([loadDetail(selectedId), refreshList()]);
-    } catch (e) {
-      setDetailErr(
-        e instanceof ApiClientError
-          ? `Failed to send reply: ${e.message}`
-          : "Failed to send reply.",
-      );
-    } finally {
-      setSending(false);
-    }
-  }
-
-  async function patchTicket(body: { status?: Status; priority?: Priority }) {
-    if (!selectedId) return;
-    setDetailErr(null);
-    try {
-      await api.patch(`/api/v1/admin/support-tickets/${selectedId}`, body);
-      await Promise.all([loadDetail(selectedId), refreshList()]);
-    } catch (e) {
-      setDetailErr(
-        e instanceof ApiClientError
-          ? `Failed to update ticket: ${e.message}`
-          : "Failed to update ticket.",
-      );
-    }
-  }
+    void loadTickets();
+    return () => controller.abort();
+  }, [user, statusFilter, priorityFilter, appliedSearch, page, listRevision]);
 
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading…</div>;
@@ -236,7 +178,7 @@ export default function PlatformSupportPage() {
         </div>
         <button
           type="button"
-          onClick={() => void refreshList()}
+          onClick={refreshList}
           disabled={busy}
           className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
         >
@@ -381,146 +323,243 @@ export default function PlatformSupportPage() {
         </aside>
 
         <main className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          {!detail && (
+          {/* A ticket change starts a fresh composer and conversation load. */}
+          {selectedId ? (
+            <TicketConversation
+              key={selectedId}
+              ticketId={selectedId}
+              revision={listRevision}
+              onUpdated={refreshList}
+            />
+          ) : (
             <div className="p-10 text-center text-sm text-slate-500">
               Select a ticket to view the conversation.
-            </div>
-          )}
-          {detail && (
-            <div className="flex h-full flex-col">
-              <div className="border-b border-slate-200 px-4 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-base font-semibold text-slate-900">
-                      {detail.subject}
-                    </h2>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      {detail.tenant.name} · Opened {formatDateTime(detail.createdAt)}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    <select
-                      value={detail.status}
-                      onChange={(e) =>
-                        void patchTicket({ status: e.target.value as Status })
-                      }
-                      className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-                    >
-                      {(
-                        ["NEW", "OPEN", "PENDING_CUSTOMER", "RESOLVED", "CLOSED"] as const
-                      ).map((s) => (
-                        <option key={s} value={s}>
-                          {STATUS_LABEL[s]}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={detail.priority}
-                      onChange={(e) =>
-                        void patchTicket({ priority: e.target.value as Priority })
-                      }
-                      className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-                    >
-                      {(["LOW", "MEDIUM", "HIGH", "URGENT"] as const).map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {detailErr && (
-                <div className="mx-4 mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                  {detailErr}
-                </div>
-              )}
-
-              <div className="max-h-[28rem] flex-1 space-y-3 overflow-y-auto px-4 py-4">
-                {detail.messages.map((m) => {
-                  const isSupport = m.senderType === "PARTNER";
-                  const isSystem = m.senderType === "SYSTEM";
-                  return (
-                    <div
-                      key={m.id}
-                      className={`flex ${isSupport ? "justify-end" : "justify-start"}`}
-                    >
-                      <div
-                        className={`max-w-[80%] rounded-lg border px-3 py-2 text-sm ${
-                          m.internalNote
-                            ? "border-amber-300 bg-amber-50 text-amber-900"
-                            : isSupport
-                              ? "border-indigo-200 bg-indigo-50 text-indigo-900"
-                              : isSystem
-                                ? "border-slate-200 bg-slate-50 text-slate-700"
-                                : "border-slate-200 bg-white text-slate-800"
-                        }`}
-                      >
-                        <div className="mb-1 flex items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-wide">
-                          <span>
-                            {isSupport ? "SUPPORT" : m.senderType}
-                            {m.internalNote && (
-                              <span className="ml-1 rounded bg-amber-200 px-1 text-amber-900">
-                                internal
-                              </span>
-                            )}
-                          </span>
-                          <span className="font-normal text-slate-500">
-                            {formatDateTime(m.createdAt)}
-                          </span>
-                        </div>
-                        <p className="whitespace-pre-wrap leading-relaxed">
-                          {m.content}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <form
-                onSubmit={handleSendReply}
-                className="border-t border-slate-200 px-4 py-3"
-              >
-                <textarea
-                  rows={3}
-                  value={reply}
-                  onChange={(e) => setReply(e.target.value)}
-                  placeholder={
-                    internal
-                      ? "Internal note — visible only to operators"
-                      : "Reply to customer…"
-                  }
-                  className={`w-full rounded-md border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
-                    internal
-                      ? "border-amber-300 bg-amber-50 focus:border-amber-500 focus:ring-amber-500"
-                      : "border-slate-300 focus:border-indigo-500 focus:ring-indigo-500"
-                  }`}
-                />
-                <div className="mt-2 flex items-center justify-between">
-                  <label className="flex items-center gap-2 text-xs text-slate-600">
-                    <input
-                      type="checkbox"
-                      checked={internal}
-                      onChange={(e) => setInternal(e.target.checked)}
-                      className="rounded border-slate-300"
-                    />
-                    Internal note (operators only)
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={sending || !reply.trim()}
-                    className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-                  >
-                    {sending ? "Sending…" : internal ? "Add note" : "Send reply"}
-                  </button>
-                </div>
-              </form>
             </div>
           )}
         </main>
       </section>
     </DashboardShell>
+  );
+}
+
+function TicketConversation({
+  ticketId,
+  revision,
+  onUpdated,
+}: {
+  ticketId: string;
+  revision: number;
+  onUpdated: () => void;
+}) {
+  const path = `/api/v1/admin/support-tickets/${ticketId}`;
+  const [detail, setDetail] = useState<TicketDetail | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [actionErr, setActionErr] = useState<string | null>(null);
+  const [reply, setReply] = useState("");
+  const [internal, setInternal] = useState(false);
+  const [saving, setSaving] = useState<"reply" | "ticket" | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.get<TicketDetail>(path, { signal: controller.signal }).then((data) => {
+      if (controller.signal.aborted) return;
+      setDetail(data);
+      setLoadErr(null);
+    }).catch((e) => {
+      if (controller.signal.aborted) return;
+      setLoadErr(
+        e instanceof ApiClientError
+          ? `Failed to load ticket: ${e.message}`
+          : "Failed to load ticket.",
+      );
+    });
+    return () => controller.abort();
+  }, [path, revision]);
+
+  async function handleSendReply(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving || !reply.trim()) return;
+    setSaving("reply");
+    setActionErr(null);
+    try {
+      await api.post(`${path}/replies`, { content: reply, internalNote: internal });
+      setReply("");
+      setInternal(false);
+      onUpdated();
+    } catch (e) {
+      setActionErr(
+        e instanceof ApiClientError
+          ? `Failed to send reply: ${e.message}`
+          : "Failed to send reply.",
+      );
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function patchTicket(body: { status?: Status; priority?: Priority }) {
+    if (saving) return;
+    setSaving("ticket");
+    setActionErr(null);
+    try {
+      await api.patch(path, body);
+      onUpdated();
+    } catch (e) {
+      setActionErr(
+        e instanceof ApiClientError
+          ? `Failed to update ticket: ${e.message}`
+          : "Failed to update ticket.",
+      );
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  if (!detail) {
+    return (
+      <div className="p-10 text-center text-sm text-slate-500">
+        {loadErr ?? "Loading ticket…"}
+      </div>
+    );
+  }
+
+  const detailErr = actionErr ?? loadErr;
+  const sending = saving === "reply";
+  return (
+    <div className="flex h-full flex-col">
+      <div className="border-b border-slate-200 px-4 py-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="truncate text-base font-semibold text-slate-900">
+              {detail.subject}
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {detail.tenant.name} · Opened {formatDateTime(detail.createdAt)}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <select
+              value={detail.status}
+              disabled={saving !== null}
+              onChange={(e) =>
+                void patchTicket({ status: e.target.value as Status })
+              }
+              className="rounded-md border border-slate-300 px-2 py-1 text-xs"
+            >
+              {(
+                ["NEW", "OPEN", "PENDING_CUSTOMER", "RESOLVED", "CLOSED"] as const
+              ).map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABEL[s]}
+                </option>
+              ))}
+            </select>
+            <select
+              value={detail.priority}
+              disabled={saving !== null}
+              onChange={(e) =>
+                void patchTicket({ priority: e.target.value as Priority })
+              }
+              className="rounded-md border border-slate-300 px-2 py-1 text-xs"
+            >
+              {(["LOW", "MEDIUM", "HIGH", "URGENT"] as const).map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {detailErr && (
+        <div className="mx-4 mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          {detailErr}
+        </div>
+      )}
+
+      <div className="max-h-[28rem] flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        {detail.messages.map((m) => {
+          const isSupport = m.senderType === "PARTNER";
+          const isSystem = m.senderType === "SYSTEM";
+          return (
+            <div
+              key={m.id}
+              className={`flex ${isSupport ? "justify-end" : "justify-start"}`}
+            >
+              <div
+                className={`max-w-[80%] rounded-lg border px-3 py-2 text-sm ${
+                  m.internalNote
+                    ? "border-amber-300 bg-amber-50 text-amber-900"
+                    : isSupport
+                      ? "border-indigo-200 bg-indigo-50 text-indigo-900"
+                      : isSystem
+                        ? "border-slate-200 bg-slate-50 text-slate-700"
+                        : "border-slate-200 bg-white text-slate-800"
+                }`}
+              >
+                <div className="mb-1 flex items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-wide">
+                  <span>
+                    {isSupport ? "SUPPORT" : m.senderType}
+                    {m.internalNote && (
+                      <span className="ml-1 rounded bg-amber-200 px-1 text-amber-900">
+                        internal
+                      </span>
+                    )}
+                  </span>
+                  <span className="font-normal text-slate-500">
+                    {formatDateTime(m.createdAt)}
+                  </span>
+                </div>
+                <p className="whitespace-pre-wrap leading-relaxed">
+                  {m.content}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <form
+        onSubmit={handleSendReply}
+        className="border-t border-slate-200 px-4 py-3"
+      >
+        <textarea
+          rows={3}
+          value={reply}
+          disabled={sending}
+          onChange={(e) => setReply(e.target.value)}
+          placeholder={
+            internal
+              ? "Internal note — visible only to operators"
+              : "Reply to customer…"
+          }
+          className={`w-full rounded-md border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
+            internal
+              ? "border-amber-300 bg-amber-50 focus:border-amber-500 focus:ring-amber-500"
+              : "border-slate-300 focus:border-indigo-500 focus:ring-indigo-500"
+          }`}
+        />
+        <div className="mt-2 flex items-center justify-between">
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            <input
+              type="checkbox"
+              checked={internal}
+              disabled={sending}
+              onChange={(e) => setInternal(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            Internal note (operators only)
+          </label>
+          <button
+            type="submit"
+            disabled={saving !== null || !reply.trim()}
+            className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {sending ? "Sending…" : internal ? "Add note" : "Send reply"}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }

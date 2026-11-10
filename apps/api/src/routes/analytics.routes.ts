@@ -2,6 +2,7 @@ import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { requireRole } from "../middleware/rbac";
 import {
   analyticsSummaryToCsvRows,
   csvRowsToString,
@@ -18,7 +19,7 @@ import {
 } from "../services/analyticsReportSchedule.service";
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD));
 
 const reportScheduleSchema = z.object({
   enabled: z.boolean(),

@@ -55,10 +55,10 @@ Public production pages and API readiness passed HTTPS checks. Anonymous protect
 
 ## Production hold for the MeAPI review
 
-Complete the requested MeAPI control review, its corresponding fixes, and the final acceptance tests before promoting a release. Access to the server terminal is only a prerequisite for deployment. Use the acceptance table and the [control inventory](./MEAPI_FEATURE_PARITY.md) to track the outstanding behavior and provider checks.
+Complete the requested MeAPI control review, its corresponding fixes, and the final acceptance tests before promoting a release. Use the acceptance table and the [signed-in control inventory](./MEAPI_SIGNED_IN_PORTAL_AUDIT.md) to track the outstanding behavior and provider checks.
 
 - Inbox now supports Mark as unread on the open chat. Chrome checked that the action closes the thread, restores the unread badge, and clears it on reopening. A real local PostgreSQL and HTTP test confirmed Agent scope, tenant isolation and that the newest 200 of 204 messages load in display order.
-- Inbox Reports exports the report's date-filtered results to CSV. Chrome checked the download, failed export and retry. The local API confirmed the same report counts and denied Agent exports. The current report groups the WhatsApp Cloud Inbox into one row.
+- Inbox Reports uses the same date and WhatsApp number filters for the table and CSV. Chrome checked the selected-number download, failed export and retry. Local PostgreSQL confirmed number and tenant isolation, disabled-number history and full date-range CSAT totals. The reports API denies Agent exports.
 - Chatbot reply buttons have independent tap outputs and a typed-reply output. Chrome checked wiring, save and reload, and the interactive test. Live provider delivery and branch mode for secondary numbers still need acceptance.
 - Forms settings can map answers to existing contact custom fields. Chrome checked configuration and reload. Isolated PostgreSQL verified concurrent submissions, replay protection and rejection of foreign-tenant mappings. Meta import, dynamic endpoints and live delivery remain open.
 

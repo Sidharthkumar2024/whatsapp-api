@@ -10,6 +10,7 @@ import {
   TenantStatus,
 } from "@nexaflow/shared";
 import { getTenantSendStats } from "./sendThrottle.service";
+import { monthlyPriceInPaisa } from "./partnerDashboard.service";
 
 function startOfToday(): Date {
   const date = new Date();
@@ -85,7 +86,7 @@ export async function getPlatformSummary() {
     }),
     prisma.subscription.findMany({
       where: { status: SubscriptionStatus.ACTIVE },
-      select: { plan: { select: { priceInPaisa: true } } },
+      select: { plan: { select: { priceInPaisa: true, billingCycle: true } } },
     }),
     prisma.campaign.groupBy({
       by: ["status"],
@@ -109,7 +110,7 @@ export async function getPlatformSummary() {
       aiOutputTokensThisMonth: aiUsage._sum.outputTokens ?? 0,
       aiCostInCentsThisMonth: aiUsage._sum.costInCents ?? 0,
       mrrInPaisa: subscriptions.reduce(
-        (sum, subscription) => sum + subscription.plan.priceInPaisa,
+        (sum, { plan }) => sum + monthlyPriceInPaisa(plan.priceInPaisa, plan.billingCycle),
         0,
       ),
     },

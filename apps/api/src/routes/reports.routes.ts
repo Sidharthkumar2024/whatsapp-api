@@ -21,6 +21,10 @@ const router = Router();
 router.use(requireAuth, requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD));
 
 const daysSchema = z.coerce.number().int().min(1).max(365).default(7);
+const inboxReportQuery = z.object({
+  days: daysSchema,
+  wabaNumberId: z.string().trim().min(1).max(40).optional(),
+});
 
 router.get("/overview", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
@@ -122,9 +126,9 @@ async function loadInboxReport(req: RequestWithAuth) {
       "Tenant context required for reports.",
     );
   }
-  const days = daysSchema.parse(req.query.days ?? 7);
+  const { days, wabaNumberId } = inboxReportQuery.parse(req.query);
   const since = new Date(Date.now() - days * 86_400_000);
-  return { rows: await getInboxReport(req.tenantId, since), days };
+  return { rows: await getInboxReport(req.tenantId, since, wabaNumberId), days };
 }
 
 router.get("/inbox", async (req: RequestWithAuth, res: Response, next: NextFunction) => {

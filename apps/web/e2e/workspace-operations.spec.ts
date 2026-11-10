@@ -41,6 +41,7 @@ test("Customer Settings reflects the current role and blocks owner-only integrat
     if (pathname.startsWith("/api/v1/integrations") || pathname.startsWith("/api/v1/admin/google-login-config")) {
       blockedReads.push(pathname);
     }
+    return undefined;
   });
   await page.goto("/dashboard/settings");
   const settingsNav = page.getByRole("navigation", { name: "Settings pages" });
@@ -64,6 +65,84 @@ test("The business owner keeps the account, integration, and support access cont
   await expect(nav.getByRole("link", { name: "Plan & billing", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Integrations", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Customer support access", exact: true })).toBeVisible();
+});
+
+test("Platform Support keeps drafts and late responses with the selected ticket", async ({ page, baseURL }) => {
+  const ticketsPath = "/api/v1/admin/support-tickets";
+  const tickets = ["First", "Second", "Third"].map((name) => ({
+    id: name.toLowerCase(),
+    subject: `${name} ticket`,
+    status: "OPEN",
+    priority: "MEDIUM",
+    tenant: { id: `${name}-tenant`, name: `${name} customer` },
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    lastRepliedAt: null,
+    resolvedAt: null,
+    _count: { messages: 0 },
+    messages: [],
+  }));
+  let releaseDetail!: () => void;
+  let releaseReply!: () => void;
+  let finishDetail!: () => void;
+  const delayedDetail = new Promise<void>((resolve) => { releaseDetail = resolve; });
+  const delayedReply = new Promise<void>((resolve) => { releaseReply = resolve; });
+  const detailFinished = new Promise<void>((resolve) => { finishDetail = resolve; });
+  const replies: { path: string; body: unknown }[] = [];
+
+  await workspaceFixture(page, baseURL, "SUPER_ADMIN", (request, { pathname }, reply) => {
+    if (pathname === ticketsPath) {
+      return reply({ items: tickets, pagination: { page: 1, limit: 50, total: 3, totalPages: 1 } });
+    }
+    if (request.method() === "POST" && pathname.endsWith("/replies")) {
+      replies.push({ path: pathname, body: request.postDataJSON() });
+      return delayedReply.then(() => reply({ id: "saved-reply" }));
+    }
+    const ticket = tickets.find(({ id }) => pathname === `${ticketsPath}/${id}`);
+    if (ticket?.id === "second") return delayedDetail.then(() => reply(ticket)).finally(finishDetail);
+    if (ticket) return reply(ticket);
+  }, "OWNER");
+
+  await page.goto("/platform-support");
+  const heading = (name: string) => page.getByRole("heading", { name: `${name} ticket`, level: 2 });
+  const select = (name: string) => page.getByRole("button", { name: new RegExp(`${name} ticket`) }).click();
+  const internalNote = page.getByRole("checkbox", { name: "Internal note (operators only)" });
+  const publicReply = page.getByPlaceholder("Reply to customer…");
+
+  await expect(heading("First")).toBeVisible();
+  await internalNote.check();
+  await page.getByPlaceholder("Internal note — visible only to operators").fill("Confidential first-ticket draft");
+  const secondRequested = page.waitForRequest((request) => new URL(request.url()).pathname === `${ticketsPath}/second`);
+  await select("Second");
+  await secondRequested;
+  await expect(heading("First")).toHaveCount(0);
+  await expect(internalNote).toHaveCount(0);
+  await select("Third");
+  await expect(heading("Third")).toBeVisible();
+  await expect(internalNote).not.toBeChecked();
+  await expect(publicReply).toHaveValue("");
+
+  releaseDetail();
+  await detailFinished;
+  await expect(heading("Third")).toBeVisible();
+  await expect(heading("Second")).toHaveCount(0);
+
+  await publicReply.fill("Reply for the third customer");
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await expect.poll(() => replies.length).toBe(1);
+  await select("First");
+  await expect(heading("First")).toBeVisible();
+  await publicReply.fill("New first-ticket draft");
+
+  const listRefreshed = page.waitForResponse((response) => new URL(response.url()).pathname === ticketsPath);
+  releaseReply();
+  await listRefreshed;
+  await expect(heading("First")).toBeVisible();
+  await expect(publicReply).toHaveValue("New first-ticket draft");
+  expect(replies).toEqual([{
+    path: `${ticketsPath}/third/replies`,
+    body: { content: "Reply for the third customer", internalNote: false },
+  }]);
 });
 
 test("Platform WhatsApp Setup blocks blank writes after a read failure and reports a successful save accurately", async ({ page, baseURL }) => {
@@ -243,20 +322,25 @@ test("Team Lead can change the report window and sees the returned team totals",
   expect([...new Set(daysRequested)]).toEqual([7, 30]);
 });
 
-test("Inbox Reports CSV downloads the selected date range and retries an export failure", async ({ page, baseURL }) => {
-  const exports: Array<{ days: string | null; authorization: string | undefined }> = [];
+test("Inbox Reports CSV downloads the selected date range and number and retries an export failure", async ({ page, baseURL }) => {
+  const exports: Array<{ days: string | null; wabaNumberId: string | null; authorization: string | undefined }> = [];
   let showSelectedReport: () => void = () => {};
   const selectedReportReady = new Promise<void>((resolve) => { showSelectedReport = resolve; });
   await workspaceFixture(page, baseURL, "TEAM_LEAD", (_request, { pathname, searchParams }, reply) => {
     if (pathname !== "/api/v1/reports/inbox") return;
     const days = Number(searchParams.get("days"));
+    const number = searchParams.get("wabaNumberId");
+    const rows = [
+      { inboxId: "WHATSAPP:support", wabaNumberId: "support", inboxName: "Inbox Fixture", conversations: 4, avgFirstResponseSeconds: 75, resolutionCount: 2 },
+      { inboxId: "WHATSAPP:sales", wabaNumberId: "sales", inboxName: "Sales Fixture", conversations: days === 7 ? 5 : 16, avgFirstResponseSeconds: 75, resolutionCount: 2 },
+    ];
     const report = {
       days,
-      rows: [{ inboxName: "Inbox Fixture", conversations: days === 7 ? 4 : 16, avgFirstResponseSeconds: 75, resolutionCount: 2 }],
+      rows: number ? rows.filter((row) => row.wabaNumberId === number) : rows,
     };
     return days === 30 ? selectedReportReady.then(() => reply(report)) : reply(report);
   });
-  const csv = "Inbox,No. of conversations,Avg First Response (seconds),Resolution Count\r\nInbox Fixture,16,75,2\r\n";
+  const csv = "Inbox,No. of conversations,Avg First Response (seconds),Resolution Count\r\nSales Fixture,16,75,2\r\n";
   await page.route("**/api/v1/reports/inbox/export.csv?*", (route) => {
     const request = route.request();
     const headers = {
@@ -264,7 +348,8 @@ test("Inbox Reports CSV downloads the selected date range and retries an export 
       "Access-Control-Allow-Headers": "Authorization",
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    exports.push({ days: new URL(request.url()).searchParams.get("days"), authorization: request.headers().authorization });
+    const params = new URL(request.url()).searchParams;
+    exports.push({ days: params.get("days"), wabaNumberId: params.get("wabaNumberId"), authorization: request.headers().authorization });
     return route.fulfill({
       status: exports.length === 1 ? 503 : 200,
       contentType: "text/csv",
@@ -273,9 +358,15 @@ test("Inbox Reports CSV downloads the selected date range and retries an export 
     });
   });
   await page.goto("/reports/inbox");
-  const row = page.getByRole("row").filter({ hasText: "Inbox Fixture" });
+  const supportRow = page.getByRole("row").filter({ hasText: "Inbox Fixture" });
+  const row = page.getByRole("row").filter({ hasText: "Sales Fixture" });
+  const inboxPicker = page.getByRole("combobox", { name: "Report inbox" });
   const exportButton = page.getByRole("button", { name: "Export CSV" });
-  await expect(row.getByRole("cell", { name: "4", exact: true })).toBeVisible();
+  await expect(supportRow.getByRole("cell", { name: "4", exact: true })).toBeVisible();
+  await expect(row.getByRole("cell", { name: "5", exact: true })).toBeVisible();
+  await inboxPicker.selectOption("sales");
+  await expect(supportRow).toHaveCount(0);
+  await expect(row.getByRole("cell", { name: "5", exact: true })).toBeVisible();
   await page.getByRole("combobox", { name: "Report date range" }).selectOption("30");
   try {
     await expect(exportButton).toBeDisabled();
@@ -297,9 +388,11 @@ test("Inbox Reports CSV downloads the selected date range and retries an export 
   expect(await readFile(await download.path(), "utf8")).toBe(csv);
   await expect(exportAlert).toHaveCount(0);
   expect(exports).toEqual([
-    { days: "30", authorization: "Bearer fixture-workspace-access" },
-    { days: "30", authorization: "Bearer fixture-workspace-access" },
+    { days: "30", wabaNumberId: "sales", authorization: "Bearer fixture-workspace-access" },
+    { days: "30", wabaNumberId: "sales", authorization: "Bearer fixture-workspace-access" },
   ]);
+  await inboxPicker.selectOption("");
+  await expect(supportRow).toBeVisible();
 });
 
 test("Agent redirects away from report, team, webhook, order and support settings", async ({ page, baseURL }) => {

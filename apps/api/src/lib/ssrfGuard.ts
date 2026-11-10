@@ -1,6 +1,7 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
+import { addAbortListener } from "node:events";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 
 const BLOCKED_HOSTNAMES = new Set([
@@ -58,21 +59,26 @@ function parseOutboundUrl(rawUrl: string): URL {
   }
 }
 
-async function lookupAddresses(hostname: string): Promise<LookupAddress[]> {
+async function lookupAddresses(hostname: string, signal?: AbortSignal): Promise<LookupAddress[]> {
   let timer: NodeJS.Timeout | undefined;
+  let abortListener: ReturnType<typeof addAbortListener> | undefined;
   try {
+    signal?.throwIfAborted();
     const records = await Promise.race([
       lookup(hostname, { all: true }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("DNS lookup timed out")), 3000);
+        if (signal) abortListener = addAbortListener(signal, () => reject(signal.reason));
       }),
     ]);
     if (records.length === 0) throw new Error("No DNS addresses");
     return records;
   } catch {
+    signal?.throwIfAborted();
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL host could not be verified.");
   } finally {
     clearTimeout(timer);
+    abortListener?.[Symbol.dispose]();
   }
 }
 
@@ -135,7 +141,10 @@ function isPublicAddress({ address, family }: LookupAddress): boolean {
 }
 
 /** Resolve a public destination once and pin that answer for its socket. */
-export async function resolvePublicWebhookDestination(rawUrl: string, { allowHttp = false } = {}): Promise<{ url: URL; lookup: LookupFunction }> {
+export async function resolvePublicWebhookDestination(
+  rawUrl: string,
+  { allowHttp = false, signal }: { allowHttp?: boolean; signal?: AbortSignal } = {},
+): Promise<{ url: URL; lookup: LookupFunction }> {
   const url = parseOutboundUrl(rawUrl);
   if ((url.protocol !== "https:" && !(allowHttp && url.protocol === "http:")) || url.username || url.password) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Webhook URL must use ${allowHttp ? "HTTP or HTTPS" : "HTTPS"} without embedded credentials.`);
@@ -147,7 +156,7 @@ export async function resolvePublicWebhookDestination(rawUrl: string, { allowHtt
   }
 
   const family = isIP(hostname);
-  const records = family ? [{ address: hostname, family }] : await lookupAddresses(hostname);
+  const records = family ? [{ address: hostname, family }] : await lookupAddresses(hostname, signal);
   if (!records.every(isPublicAddress)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL must resolve only to public IP addresses.");
   }

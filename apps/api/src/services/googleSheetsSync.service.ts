@@ -16,9 +16,11 @@
 
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
-import { assertSafeOutboundUrl } from "../lib/ssrfGuard";
+import { requestPublicUrl } from "./flow/flowHttp";
 
 const MAX_CSV_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_CSV_REDIRECTS = 5;
+const CSV_DOWNLOAD_TIMEOUT_MS = 15_000;
 const MAX_ROWS = 5000;
 
 /** RFC-4180-ish CSV parser: quoted fields, escaped quotes, CRLF. */
@@ -79,6 +81,32 @@ function normalizePhone(raw: string): string | null {
   return `+${digits}`;
 }
 
+async function downloadCsv(url: string): Promise<string> {
+  const signal = AbortSignal.timeout(CSV_DOWNLOAD_TIMEOUT_MS);
+  const options = { method: "GET", headers: {}, signal, maxResponseBytes: MAX_CSV_BYTES, redirect: "manual" as const };
+  try {
+    for (let redirects = 0; ; redirects += 1) {
+      const response = await requestPublicUrl(url, options);
+      signal.throwIfAborted();
+      if (response.location) {
+        if (redirects === MAX_CSV_REDIRECTS) throw new Error("Sheet link redirected too many times.");
+        url = new URL(response.location, url).href;
+        continue;
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(`Sheet fetch returned HTTP ${response.status}`);
+      }
+      if (response.body === null) {
+        throw new Error("Sheet CSV could not be read or exceeds the 5 MB import limit.");
+      }
+      return response.body;
+    }
+  } catch (error) {
+    if (signal.aborted) throw new Error("Sheet download timed out.");
+    throw error;
+  }
+}
+
 export interface SheetsSyncResult {
   rows: number;
   created: number;
@@ -108,15 +136,7 @@ export async function syncGoogleSheetContacts(
 
   let text: string;
   try {
-    await assertSafeOutboundUrl(csvUrl);
-    const res = await fetch(csvUrl, { redirect: "follow" });
-    if (!res.ok) {
-      throw new Error(`Sheet fetch returned HTTP ${res.status}`);
-    }
-    text = await res.text();
-    if (text.length > MAX_CSV_BYTES) {
-      throw new Error("Sheet CSV exceeds the 5 MB import limit.");
-    }
+    text = await downloadCsv(csvUrl);
   } catch (err) {
     const message = err instanceof Error ? err.message : "fetch failed";
     await prisma.integration.update({
