@@ -18,7 +18,10 @@ const mocks = vi.hoisted(() => ({
   webhookUpdate: vi.fn(),
   reportOverview: vi.fn(),
   reportInbox: vi.fn(),
+  resolveWebhookHost: vi.fn(),
 }));
+
+vi.mock("node:dns/promises", () => ({ lookup: mocks.resolveWebhookHost }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
@@ -107,6 +110,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.resolveWebhookHost.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
   storedWebhook = null;
   mocks.contactCount.mockImplementation(async ({ where }) => matchingContacts(where).length);
   mocks.contactList.mockImplementation(async ({ where }) => matchingContacts(where));
@@ -188,6 +192,30 @@ describe("customer API contracts", () => {
     expect(deleted.status).toBe(200);
     expect(await deleted.json()).toEqual({ success: true, data: null });
     expect(storedWebhook).toBeNull();
+  });
+
+  it("rejects unsafe webhook destinations on create and update", async () => {
+    const headers = { "content-type": "application/json" };
+    const create = (url: string) => fetch(base + "/webhooks", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ url, events: ["MESSAGE_RECEIVED"] }),
+    });
+    expect((await create("https://[::ffff:7f00:1]/webhook")).status).toBe(400);
+    expect(mocks.webhookCreate).not.toHaveBeenCalled();
+
+    const created = await create("https://example.test/webhook");
+    expect(created.status).toBe(201);
+    const { data: webhook } = await created.json();
+    mocks.resolveWebhookHost.mockResolvedValueOnce([{ address: "169.254.169.254", family: 4 }]);
+    const patch = await fetch(`${base}/webhooks/${webhook.id}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ url: "https://rebound.example.test/webhook" }),
+    });
+    expect(patch.status).toBe(400);
+    expect(mocks.webhookUpdate).not.toHaveBeenCalled();
+    expect(storedWebhook?.url).toBe(webhook.url);
   });
 
   it("restricts workspace reports to Business Admin and Team Lead", async () => {

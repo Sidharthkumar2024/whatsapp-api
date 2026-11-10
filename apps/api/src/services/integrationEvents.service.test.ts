@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   contactUpsert: vi.fn(),
   contactUpdate: vi.fn(),
   contactUpdateMany: vi.fn(),
+  pausedConversation: vi.fn(),
   integrationUpdate: vi.fn(),
   integrationUpdateMany: vi.fn(),
   integrationFindFirst: vi.fn(),
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", () => {
   const tx = {
     contact: { upsert: mocks.contactUpsert, update: mocks.contactUpdate, updateMany: mocks.contactUpdateMany },
+    conversation: { findFirst: mocks.pausedConversation },
     integration: {
       update: mocks.integrationUpdate,
       updateMany: mocks.integrationUpdateMany,
@@ -55,6 +57,7 @@ beforeEach(() => {
   mocks.contactUpsert.mockResolvedValue({ id: "c-1", tags: [] });
   mocks.contactUpdate.mockResolvedValue({});
   mocks.contactUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.pausedConversation.mockResolvedValue(null);
   mocks.integrationUpdate.mockResolvedValue({});
   mocks.integrationUpdateMany.mockResolvedValue({ count: 1 });
   mocks.linkCreateMany.mockResolvedValue({ count: 1 });
@@ -231,6 +234,11 @@ describe("handleWooEvent", () => {
       },
     });
     expect(result).toMatchObject({ outcome: "processed", tag: "woo-order" });
+    expect(mocks.flowRunCreateMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({
+        contactId: "c-1", status: "WAITING", context: expect.stringContaining('"triggerTag":"woo-order"'),
+      })],
+    });
   });
 
   it("refines updated orders by status", async () => {
@@ -240,6 +248,29 @@ describe("handleWooEvent", () => {
       payload: { status: "completed", billing: { phone: "+919888877777" } },
     });
     expect(result.tag).toBe("woo-order-completed");
+  });
+
+  it("does not schedule another run when the same contact already has the tag", async () => {
+    mocks.contactUpdateMany.mockResolvedValueOnce({ count: 0 });
+    const result = await handleWooEvent({
+      ...base,
+      topic: "order.updated",
+      payload: { id: 7, status: "completed", billing: { phone: "+919888877777" } },
+    });
+    expect(result.outcome).toBe("processed");
+    expect(mocks.flowRunCreateMany).not.toHaveBeenCalled();
+  });
+
+  it("records the WooCommerce tag without scheduling a paused chatbot", async () => {
+    mocks.pausedConversation.mockResolvedValueOnce({ id: "paused-thread" });
+    const result = await handleWooEvent({
+      ...base,
+      topic: "order.created",
+      payload: { id: 7, billing: { phone: "+919888877777" } },
+    });
+    expect(result.outcome).toBe("processed");
+    expect(mocks.contactUpdateMany).toHaveBeenCalledOnce();
+    expect(mocks.flowRunCreateMany).not.toHaveBeenCalled();
   });
 
   it("ignores non-order topics", async () => {

@@ -9,6 +9,7 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
 
@@ -76,6 +77,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
+      await resolvePublicWebhookDestination(body.url);
       const secret = crypto.randomBytes(24).toString("hex");
       const created = await prisma.webhook.create({
         data: {
@@ -117,6 +119,7 @@ router.patch(
       if (!existing) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Webhook not found.");
       }
+      if (body.url !== undefined) await resolvePublicWebhookDestination(body.url);
       const updated = await prisma.webhook.update({
         where: { id: existing.id },
         data: body,

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { request } from "node:https";
 import { Worker, UnrecoverableError } from "bullmq";
 import { prisma } from "@nexaflow/db";
 import {
@@ -9,6 +10,7 @@ import {
   trackWorker,
   type WebhookJobData,
 } from "../lib/queue";
+import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
 
 /**
  * Outbound webhook system (V2 §3.3.6 "webhook builder").
@@ -54,29 +56,65 @@ async function deliver(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-NexaFlow-Signature": sign(secret, body),
-        "User-Agent": "NexaFlow-Webhook/1.0",
-      },
-      body,
-      signal: controller.signal,
+    const destination = await resolvePublicWebhookDestination(url);
+    return await new Promise<DeliveryAttempt>((resolve, reject) => {
+      let receivedResponse = false;
+      function finish(statusCode: number | null, responseBody: string) {
+        const ok = statusCode !== null && statusCode >= 200 && statusCode < 300;
+        resolve({
+          ok,
+          statusCode,
+          responseBody,
+          error: ok ? null : statusCode === null ? "Webhook response missing status." : `HTTP ${statusCode}`,
+        });
+      }
+
+      // The request keeps the original Host and TLS server name while the
+      // socket uses only this attempt's verified addresses. HTTPS does not
+      // follow redirects, and the one-shot agent cannot reuse an old socket.
+      const outgoing = request(destination.url, {
+        agent: false,
+        rejectUnauthorized: true,
+        lookup: destination.lookup,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body, "utf8"),
+          "X-NexaFlow-Signature": sign(secret, body),
+          "User-Agent": "NexaFlow-Webhook/1.0",
+        },
+        signal: controller.signal,
+      }, (response) => {
+        receivedResponse = true;
+        const statusCode = response.statusCode ?? null;
+        let responseBody = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          responseBody += chunk.slice(0, 2000 - responseBody.length);
+        });
+        response.once("end", () => finish(statusCode, responseBody));
+        response.once("error", () => finish(statusCode, ""));
+        response.once("close", () => finish(statusCode, ""));
+      });
+      outgoing.once("upgrade", (response, socket) => {
+        receivedResponse = true;
+        socket.destroy();
+        finish(response.statusCode ?? 101, "");
+      });
+      outgoing.once("error", (error) => {
+        if (!receivedResponse) reject(error);
+      });
+      outgoing.once("close", () => {
+        if (!receivedResponse) reject(new Error("Webhook connection closed before receiving a response."));
+      });
+      outgoing.end(body);
     });
-    const text = await res.text().catch(() => "");
-    return {
-      ok: res.ok,
-      statusCode: res.status,
-      responseBody: text.slice(0, 2000),
-      error: res.ok ? null : `HTTP ${res.status}`,
-    };
   } catch (err) {
     return {
       ok: false,
       statusCode: null,
       responseBody: null,
-      error: err instanceof Error ? err.message : "fetch failed",
+      error: err instanceof Error ? err.message : "Webhook request failed.",
     };
   } finally {
     clearTimeout(timer);

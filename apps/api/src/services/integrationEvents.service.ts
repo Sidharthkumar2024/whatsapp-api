@@ -21,6 +21,7 @@
 
 import crypto from "node:crypto";
 import { Prisma, prisma } from "@nexaflow/db";
+import { isConversationChatbotPaused } from "./chatbotPause.service";
 import { dispatchFlowTriggers, MAX_RUNS_PER_EVENT } from "./flow/flowTrigger.service";
 import { decryptToken } from "../lib/tokenCrypto";
 import { shopifyDomain, verifiedShopifyDomain } from "../lib/shopifyDomain";
@@ -200,18 +201,18 @@ function shopifyOrderId(payload: ShopifyPayload): string | null {
   return typeof id === "string" && /^[1-9]\d{0,19}$/.test(id) ? id : null;
 }
 
-async function scheduleShopifyOrderFlows(
+async function scheduleStoreFlows(
   tx: Prisma.TransactionClient,
   input: StoreEventInput,
   contactId: string,
-  trigger: "shopify_order_created" | "shopify_order_paid",
   tagged: boolean,
+  trigger?: "shopify_order_created" | "shopify_order_paid",
 ) {
   const select = { id: true };
   const scope = { tenantId: input.tenantId, isActive: true };
-  const orderFlows = await tx.chatbotFlow.findMany({
+  const orderFlows = trigger ? await tx.chatbotFlow.findMany({
     where: { ...scope, trigger }, select, take: MAX_RUNS_PER_EVENT,
-  });
+  }) : [];
   const tagFlows = tagged ? await tx.chatbotFlow.findMany({
     where: {
       ...scope,
@@ -278,7 +279,7 @@ async function applyShopifyOrder(
       where: { id: contact.id, tenantId: input.tenantId, NOT: { tags: { has: input.tag } } },
       data: { tags: { push: input.tag } },
     });
-    await scheduleShopifyOrderFlows(tx, input, contact.id, trigger, tagged > 0);
+    await scheduleStoreFlows(tx, input, contact.id, tagged > 0, trigger);
     return { outcome: "processed", tag: input.tag, contactId: contact.id } as const;
   });
 }
@@ -353,11 +354,15 @@ export async function handleWooEvent(args: {
   /** X-WC-Webhook-Topic, e.g. "order.created" / "order.updated". */
   topic: string;
   payload: WooPayload;
+  secretId?: string | null;
 }): Promise<IntegrationEventOutcome> {
   if (!args.topic.startsWith("order.")) {
     return { outcome: "skipped_unhandled_topic" };
   }
-  const status = (args.payload.status ?? "").toLowerCase();
+  if (!args.payload || typeof args.payload !== "object" || Array.isArray(args.payload)) {
+    return { outcome: "skipped_invalid_payload" };
+  }
+  const status = typeof args.payload.status === "string" ? args.payload.status.toLowerCase() : "";
   // order.created → woo-order; a status on updates refines the tag so a
   // "completed" flow can differ from the initial confirmation.
   const tag =
@@ -370,7 +375,7 @@ export async function handleWooEvent(args: {
     .join(" ")
     .trim();
 
-  return applyStoreEvent({
+  const input: StoreEventInput = {
     tenantId: args.tenantId,
     integrationId: args.integrationId,
     phone: args.payload.billing?.phone,
@@ -386,6 +391,34 @@ export async function handleWooEvent(args: {
       total: args.payload.total ?? null,
       currency: args.payload.currency ?? null,
     },
+  };
+  const phoneNumber = normalizeStorePhone(input.phone);
+  if (!phoneNumber) return { outcome: "skipped_no_phone" };
+
+  return prisma.$transaction(async (tx) => {
+    const { count: active } = await tx.integration.updateMany({
+      where: {
+        id: input.integrationId,
+        tenantId: input.tenantId,
+        provider: "WOOCOMMERCE",
+        status: "CONNECTED",
+        tenant: { status: "ACTIVE" },
+        ...(args.secretId !== undefined ? { secretId: args.secretId } : {}),
+      },
+      data: { lastSyncedAt: new Date(), error: null },
+    });
+    if (!active) return { outcome: "skipped_integration_inactive" } as const;
+
+    const contact = await upsertStoreContact(tx, input, phoneNumber);
+    const { count: tagged } = await tx.contact.updateMany({
+      where: { id: contact.id, tenantId: input.tenantId, NOT: { tags: { has: input.tag } } },
+      data: { tags: { push: input.tag } },
+    });
+    // Preserve one run per newly applied tag and persist it with that tag.
+    if (tagged && !await isConversationChatbotPaused({ tenantId: input.tenantId, contactId: contact.id }, tx)) {
+      await scheduleStoreFlows(tx, input, contact.id, true);
+    }
+    return { outcome: "processed", tag: input.tag, contactId: contact.id } as const;
   });
 }
 
@@ -567,6 +600,6 @@ export async function resolveIntegrationForEvent(
     provider: integration.provider,
     webhookSecret,
     ...(boundShop ? { shopDomain: boundShop } : {}),
-    ...(provider === "SHOPIFY" ? { secretId: integration.secretId } : {}),
+    ...(provider === "SHOPIFY" || provider === "WOOCOMMERCE" ? { secretId: integration.secretId } : {}),
   };
 }

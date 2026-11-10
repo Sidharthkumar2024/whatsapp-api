@@ -167,13 +167,13 @@ test("Inbox Reports CSV downloads the selected date range and retries an export 
   ]);
 });
 
-test("Agent redirects away from report, team, webhook and order settings", async ({ page, baseURL }) => {
+test("Agent redirects away from report, team, webhook, order and support settings", async ({ page, baseURL }) => {
   const protectedRequests: string[] = [];
   await workspaceFixture(page, baseURL, "AGENT", (_request, { pathname }, reply) => {
     if (pathname === "/api/v1/contacts") return reply([contact]);
-    if (/^\/api\/v1\/(reports|teams|webhooks|commerce\/orders)\b/.test(pathname)) protectedRequests.push(pathname);
+    if (/^\/api\/v1\/(reports|teams|webhooks|commerce\/orders|support-tickets)\b/.test(pathname)) protectedRequests.push(pathname);
   });
-  for (const path of ["/reports/overview", "/settings/teams", "/webhooks", "/commerce/orders"]) {
+  for (const path of ["/reports/overview", "/settings/teams", "/webhooks", "/commerce/orders", "/dashboard/support"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/agent\/home$/);
   }
@@ -215,11 +215,11 @@ test("Team Lead can invite an Agent and cannot promote or change another Team Le
   expect(invitations).toEqual([{ name: "New Agent", email: "agent@example.test", role: "AGENT", assignedTeamId: team.id }]);
 });
 
-test("Team Lead sees Reports and Team while owner-only Webhooks and Commerce are unavailable", async ({ page, baseURL }) => {
+test("Team Lead sees Reports and Team while owner-only Webhooks, Commerce and Support are unavailable", async ({ page, baseURL }) => {
   const ownerRequests: string[] = [];
   await workspaceFixture(page, baseURL, "TEAM_LEAD", (_request, { pathname }, reply) => {
     if (pathname === "/api/v1/reports/overview") return reply({ open: 0, unassigned: 0, unattended: 0, pending: 0 });
-    if (/^\/api\/v1\/(webhooks|commerce)\b/.test(pathname)) ownerRequests.push(pathname);
+    if (/^\/api\/v1\/(webhooks|commerce|support-tickets)\b/.test(pathname)) ownerRequests.push(pathname);
   });
   await page.goto("/reports/overview");
   const nav = page.getByRole("navigation", { name: "Workspace navigation" });
@@ -227,7 +227,8 @@ test("Team Lead sees Reports and Team while owner-only Webhooks and Commerce are
   await expect(nav.getByRole("link", { name: "Team", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Webhooks", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Commerce", exact: true })).toHaveCount(0);
-  for (const path of ["/webhooks", "/commerce", "/commerce/orders"]) {
+  await expect(nav.getByRole("link", { name: "Support", exact: true })).toHaveCount(0);
+  for (const path of ["/webhooks", "/commerce", "/commerce/orders", "/dashboard/support"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/dashboard$/);
   }

@@ -10,9 +10,17 @@ const mocks = vi.hoisted(() => ({
   auditLogCreate: vi.fn(),
   campaignComplianceCheck: vi.fn(),
   canSendNow: vi.fn(),
+  recordSend: vi.fn(),
+  sendTemplate: vi.fn(),
+  canAfford: vi.fn(),
+  debit: vi.fn(),
   messageFindMany: vi.fn(),
+  messageCreate: vi.fn(),
   contactCreateMany: vi.fn(),
   contactFindMany: vi.fn(),
+  contactFindFirst: vi.fn(),
+  conversationFindFirst: vi.fn(),
+  conversationUpdate: vi.fn(),
   groupMemberFindMany: vi.fn(),
   complianceEscalationFindUnique: vi.fn(),
   getTenantFeatures: vi.fn(),
@@ -35,6 +43,17 @@ vi.mock("./compliance.service", async (importOriginal) => ({
 vi.mock("./sendThrottle.service", async (importOriginal) => ({
   ...await importOriginal<typeof import("./sendThrottle.service")>(),
   canSendNow: mocks.canSendNow,
+  recordSend: mocks.recordSend,
+}));
+
+vi.mock("./whatsapp.service", () => ({ sendWhatsAppTemplate: mocks.sendTemplate }));
+vi.mock("./billing.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./billing.service")>(),
+  assertCanAffordMessage: mocks.canAfford,
+  debitMessage: mocks.debit,
+}));
+vi.mock("./whatsapp/metaBilling", () => ({
+  resolveWhatsAppMessageBilling: async () => ({ metaBillingDirect: true }),
 }));
 
 vi.mock("./features.service", () => ({ getTenantFeatures: mocks.getTenantFeatures }));
@@ -50,11 +69,14 @@ vi.mock("@nexaflow/db", () => ({
     },
     message: {
       findMany: mocks.messageFindMany,
+      create: mocks.messageCreate,
     },
     contact: {
       createMany: mocks.contactCreateMany,
       findMany: mocks.contactFindMany,
+      findFirst: mocks.contactFindFirst,
     },
+    conversation: { findFirst: mocks.conversationFindFirst, update: mocks.conversationUpdate },
     contactGroupMember: {
       findMany: mocks.groupMemberFindMany,
     },
@@ -520,6 +542,89 @@ describe("findProviderAcceptedRecipientIds", () => {
         metaMessageId: { not: null },
       },
       select: { conversation: { select: { contactId: true } } },
+    });
+  });
+});
+
+describe("campaign recipient eligibility at send", () => {
+  const changed = { id: "opted-out-during-preflight", phoneNumber: "+15550001111" };
+  const eligible = { id: "still-eligible", phoneNumber: "+15550002222" };
+  const campaign = {
+    id: "campaign-1",
+    tenantId: "tenant-1",
+    type: "BROADCAST",
+    status: "DRAFT",
+    updatedAt: new Date(),
+    templateId: "template-1",
+    template: { id: "template-1", status: "APPROVED", name: "greeting", bodyText: "Hello" },
+    tenant: { wabaPhoneNumber: "phone-1", wabaAccessToken: "fixture-token" },
+    targetContacts: JSON.stringify({ contactIds: [changed.id, eligible.id] }),
+    retryCount: 0,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.campaignFindUnique.mockResolvedValue(campaign);
+    mocks.complianceEscalationFindUnique.mockResolvedValue(null);
+    mocks.campaignComplianceCheck.mockResolvedValue({ decision: { allowed: true } });
+    mocks.contactFindMany.mockResolvedValue([changed, eligible]);
+    mocks.messageFindMany.mockResolvedValue([]);
+    mocks.campaignUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.canSendNow.mockResolvedValue({ allowed: true });
+    mocks.sendTemplate.mockResolvedValue("wamid.fixture");
+    mocks.conversationFindFirst.mockResolvedValue({ id: "thread" });
+    mocks.conversationUpdate.mockResolvedValue({ id: "thread" });
+    let recheckReady = false;
+    mocks.canAfford.mockImplementation(async () => {
+      // The contact can opt out while the worker is waiting for billing.
+      recheckReady = true;
+    });
+    mocks.contactFindFirst.mockImplementation(async ({ where }) => {
+      expect(recheckReady).toBe(true);
+      recheckReady = false;
+      return where.id === changed.id ? null : { id: eligible.id };
+    });
+  });
+
+  function verifySendBoundary() {
+    expect(mocks.contactFindFirst.mock.calls.map(([query]) => query)).toEqual(
+      [changed, eligible].map((contact) => ({
+        where: { ...contact, tenantId: campaign.tenantId, optedOut: false, whatsappReachable: true, channel: "WHATSAPP" },
+        select: { id: true },
+      })),
+    );
+    expect(mocks.sendTemplate).toHaveBeenCalledTimes(1);
+    expect(mocks.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ to: eligible.phoneNumber.slice(1) }));
+    expect(mocks.recordSend).toHaveBeenCalledTimes(1);
+    expect(mocks.debit).toHaveBeenCalledTimes(1);
+    expect(mocks.messageCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.messageCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SENT" }) }));
+  }
+
+  it("skips a recipient who opted out after audience selection without creating a failed attempt", async () => {
+    const { dispatchCampaign } = await import("./campaign.service");
+    await dispatchCampaign(campaign.id);
+
+    verifySendBoundary();
+    expect(mocks.campaignUpdate).toHaveBeenLastCalledWith({
+      where: { id: campaign.id },
+      data: expect.objectContaining({ status: "COMPLETED", sentCount: 1, failedCount: 0, nextRetryAt: null }),
+    });
+  });
+
+  it("does the same fresh check for the automatic retry", async () => {
+    const { retryCampaign } = await import("./campaign.service");
+    mocks.campaignFindUnique.mockResolvedValue({ ...campaign, nextRetryAt: new Date() });
+    mocks.messageFindMany.mockResolvedValue([changed, eligible].map(({ id }) => ({
+      status: "FAILED", metaMessageId: null, conversation: { contactId: id },
+    })));
+
+    await retryCampaign(campaign.id);
+
+    verifySendBoundary();
+    expect(mocks.campaignUpdate).toHaveBeenLastCalledWith({
+      where: { id: campaign.id },
+      data: { sentCount: { increment: 1 }, failedCount: { decrement: 1 } },
     });
   });
 });

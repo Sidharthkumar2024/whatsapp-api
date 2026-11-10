@@ -254,7 +254,21 @@ export async function customerReplyToTicket(args: {
   }
 
   return prisma.$transaction(async (tx) => {
-    const message = await tx.supportTicketMessage.create({
+    // Check the status in the write so a staff close that won the row lock
+    // cannot be undone by a customer replying from a stale ticket page.
+    const updated = await tx.supportTicket.updateMany({
+      where: {
+        id: args.ticketId,
+        tenantId: args.tenantId,
+        status: { not: SupportTicketStatus.CLOSED },
+      },
+      data: { status: SupportTicketStatus.OPEN },
+    });
+    if (updated.count === 0) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "This ticket has been closed. Open a new ticket if you still need help.");
+    }
+
+    return tx.supportTicketMessage.create({
       data: {
         ticketId: args.ticketId,
         senderType: SupportTicketSenderType.CUSTOMER,
@@ -264,13 +278,6 @@ export async function customerReplyToTicket(args: {
         internalNote: false,
       },
     });
-    // Customer reply re-opens a pending-customer ticket and bumps the
-    // partner-side queue ordering.
-    await tx.supportTicket.update({
-      where: { id: args.ticketId },
-      data: { status: SupportTicketStatus.OPEN },
-    });
-    return message;
   });
 }
 

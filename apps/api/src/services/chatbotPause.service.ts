@@ -1,4 +1,4 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, type UserRole } from "@nexaflow/shared";
 import { conversationAssignmentScope } from "./conversationAccess";
 
@@ -8,9 +8,9 @@ export async function isConversationChatbotPaused({ tenantId, conversationId, co
   tenantId: string;
   conversationId?: string | null;
   contactId?: string | null;
-}): Promise<boolean> {
+}, db: Pick<Prisma.TransactionClient, "conversation"> = prisma): Promise<boolean> {
   if (!conversationId && !contactId) return false;
-  const paused = await prisma.conversation.findFirst({
+  const paused = await db.conversation.findFirst({
     where: {
       tenantId,
       channel: "WHATSAPP",

@@ -15,7 +15,7 @@ import { withWhatsAppConversationTransaction } from "./whatsappConversation.serv
 // answers keyed by `q_<questionId>` plus the `flow_token` we minted at send
 // time. We correlate on that token, resolve choice indices back to labels, and
 // store the answers on the WhatsAppFormResponse row. Pure helpers are unit-
-// tested; handleFormSubmission is the fire-and-forget webhook entrypoint.
+// tested; the webhook confirms persistence before acknowledging Meta.
 // =====================================================================
 
 interface AnswerValue {
@@ -156,37 +156,45 @@ async function claimMappedSubmission(
   });
 }
 
-/**
- * Handle an inbound form submission. Fire-and-forget from the webhook (the 200
- * is already sent). Correlates on flow_token, verifies tenant ownership, stores
- * answers idempotently, emits realtime + outbound webhook, and resumes a
- * waiting chatbot run if the send came from a SEND_FORM node.
- */
-export async function handleFormSubmission(args: {
+/** Persist a signed webhook submission, leaving delivery and automation follow-up to the caller. */
+export async function persistFormSubmission(args: {
   tenantId: string;
-  contactId?: string;
-  conversationId?: string;
+  sender: string;
+  receivingPhoneNumberId: string;
   responseJson: string;
-}): Promise<void> {
+}): Promise<(() => Promise<void>) | undefined> {
+  if (!/^[1-9]\d{6,14}$/.test(args.sender)) return;
   const { flowToken, fields } = parseNfmReply(args.responseJson);
   if (!flowToken) {
     console.warn("[whatsapp:form-reply] nfm_reply without a flow_token; ignoring.");
     return;
   }
 
-  const row = await prisma.whatsAppFormResponse.findUnique({ where: { flowToken } });
+  const row = await prisma.whatsAppFormResponse.findUnique({ where: { flowToken, tenantId: args.tenantId } });
   if (!row) {
     console.warn("[whatsapp:form-reply] no response row for submitted token; ignoring.");
     return;
   }
-  // Tenant isolation: the token alone is never trusted — it must belong to the
-  // tenant the webhook resolved.
-  if (row.tenantId !== args.tenantId) {
-    console.warn("[whatsapp:form-reply] token/tenant mismatch; ignoring.");
-    return;
-  }
-  if (row.contactId && args.contactId && row.contactId !== args.contactId) {
-    console.warn("[whatsapp:form-reply] token/contact mismatch; ignoring.");
+  if (row.status === "SUBMITTED" || !row.contactId || !row.conversationId) return;
+
+  // The original send pins the contact and business number. An incoming
+  // reply can open a new Inbox thread, so use the send's stored conversation.
+  const recipient = await prisma.conversation.findFirst({
+    where: {
+      id: row.conversationId,
+      tenantId: args.tenantId,
+      contactId: row.contactId,
+      channel: "WHATSAPP",
+      contact: { tenantId: args.tenantId, phoneNumber: `+${args.sender}` },
+      OR: [
+        { wabaNumber: { tenantId: args.tenantId, phoneNumberId: args.receivingPhoneNumberId } },
+        { wabaNumberId: null, tenant: { wabaPhoneNumber: args.receivingPhoneNumberId } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (!recipient) {
+    console.warn("[whatsapp:form-reply] token/recipient or receiving number mismatch; ignoring.");
     return;
   }
 
@@ -196,7 +204,6 @@ export async function handleFormSubmission(args: {
   });
   const questions = readFormQuestions(form?.questions);
   const answers = resolveAnswers(questions, fields);
-  const formAnswers = answersByLabel(answers);
 
   // Idempotent claim: only the first SENT→SUBMITTED transition writes answers.
   const claimArgs = {
@@ -209,14 +216,23 @@ export async function handleFormSubmission(args: {
     },
   };
   const mapped = questions.filter((question) => question.contactAttributeId);
-  const claim = form?.status === "PUBLISHED" && form.metaFlowId && mapped.length &&
-      row.contactId && row.contactId === args.contactId
+  const claim = form?.status === "PUBLISHED" && form.metaFlowId && mapped.length
     ? await claimMappedSubmission(claimArgs, row.tenantId, row.contactId, mapped, fields)
     : await prisma.whatsAppFormResponse.updateMany(claimArgs);
   if (claim.count === 0) {
     // Already handled (webhook replay / double delivery). No-op.
     return;
   }
+
+  return () => notifyFormSubmission(row, flowToken, answers);
+}
+
+async function notifyFormSubmission(
+  row: { id: string; tenantId: string; formId: string; contactId: string | null; conversationId: string | null; flowRunId: string | null },
+  flowToken: string,
+  answers: Record<string, AnswerValue>,
+): Promise<void> {
+  const formAnswers = answersByLabel(answers);
 
   try {
     emitToTenant(row.tenantId, "form:submitted", {

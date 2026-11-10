@@ -113,15 +113,14 @@ router.post(
       const result = await handleWooEvent({
         tenantId: integration.tenantId,
         integrationId: integration.id,
+        secretId: integration.secretId,
         topic,
         payload: req.body ?? {},
       });
       res.status(200).json({ success: true, data: result });
     } catch (err) {
-      console.error("[integration-events] woocommerce handler failed:", err);
-      res
-        .status(200)
-        .json({ success: true, data: { outcome: "handler_error" } });
+      console.error("[integration-events] WooCommerce handler failed", err instanceof Error ? err.name : "UnknownError");
+      res.status(503).json({ success: false, error: "Unable to process WooCommerce delivery." });
     }
   },
 );

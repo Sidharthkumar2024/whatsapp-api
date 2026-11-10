@@ -42,7 +42,7 @@ import {
   extractInboundMedia,
   downloadWhatsAppMedia,
 } from "../services/whatsappMediaDownload.service";
-import { handleFormSubmission } from "../services/whatsappFormResponse.service";
+import { persistFormSubmission } from "../services/whatsappFormResponse.service";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { fireAutomation } from "../services/automationRunner.service";
 import { sendToConversationViewers } from "../services/pushNotification.service";
@@ -334,14 +334,44 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
       }
     }
   } catch (error) {
-    // Ask Meta to retry if delivery status or its fee record could not be saved.
     console.error("[whatsapp:webhook] delivery status processing failed", error);
     res.status(503).send("Temporarily unavailable");
     return;
   }
 
-  // Delivery receipts are persisted. Continue inbound processing after ACK.
-  res.status(200).send("EVENT_RECEIVED");
+  const formNotifications: Array<() => Promise<void>> = [];
+  try {
+    for (const entry of body?.entry ?? []) {
+      for (const change of entry.changes ?? []) {
+        if (change.field !== "messages") continue;
+        const phoneNumberId = change.value?.metadata?.phone_number_id;
+        if (!phoneNumberId) continue;
+        const formReplies = change.value.messages?.flatMap((message) => {
+          const responseJson = message.interactive?.type === "nfm_reply" && message.interactive.nfm_reply?.response_json;
+          return typeof responseJson === "string" && responseJson ? [{ sender: message.from, responseJson }] : [];
+        });
+        if (!formReplies?.length) continue;
+        const inbound = await resolveInboundNumber(phoneNumberId);
+        if (!inbound) continue;
+        for (const reply of formReplies) {
+          // A persisted Inbox message does not prove that its form answers
+          // were committed. Check every signed form callback, even on replay.
+          const notify = await persistFormSubmission({
+            ...reply, tenantId: inbound.tenantId, receivingPhoneNumberId: phoneNumberId,
+          });
+          if (notify) formNotifications.push(notify);
+        }
+      }
+    }
+    // Delivery receipts and form submissions are persisted. Continue ordinary
+    // inbound processing after acknowledgement.
+    res.status(200).send("EVENT_RECEIVED");
+  } catch (error) {
+    console.error("[whatsapp:webhook] form persistence failed", error);
+    // Ordinary messages keep their existing persistence and dedupe path even
+    // when a form write needs another delivery of the signed callback.
+    res.status(503).send("Temporarily unavailable");
+  }
 
   try {
     if (!body?.entry) return;
@@ -548,23 +578,6 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             );
           }
 
-          // WhatsApp Form (Flow) submission: parse + store the answers,
-          // correlated on flow_token. Fire-and-forget — the 200 is already
-          // sent and the message-id dedupe above guarantees this runs once.
-          if (
-            msg.interactive?.type === "nfm_reply" &&
-            msg.interactive.nfm_reply?.response_json
-          ) {
-            void handleFormSubmission({
-              tenantId: tenant.id,
-              contactId: contact.id,
-              conversationId: conversation.id,
-              responseJson: msg.interactive.nfm_reply.response_json,
-            }).catch((err) =>
-              console.warn("[whatsapp:form-reply]", (err as Error).message),
-            );
-          }
-
           const realtimePayload = {
             conversationId: conversation.id,
             contactId: contact.id,
@@ -724,6 +737,12 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
     }
   } catch (err) {
     console.error("[whatsapp:webhook] processing error", err);
+  } finally {
+    // Let the Inbox record the inbound timestamp before a chatbot replies.
+    // A later form failure does not suppress follow-up for a committed form.
+    for (const notify of formNotifications) {
+      void notify().catch((error) => console.warn("[whatsapp:form-reply] follow-up failed", error));
+    }
   }
 });
 

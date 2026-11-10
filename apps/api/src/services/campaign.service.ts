@@ -58,6 +58,20 @@ export interface CampaignAudience {
   optedOut?: false;
 }
 
+// Apply the same opt-out and WhatsApp eligibility rules at selection and send.
+const campaignRecipientEligibility = {
+  optedOut: false,
+  whatsappReachable: true,
+  channel: ConversationChannel.WHATSAPP,
+} satisfies Prisma.ContactWhereInput;
+
+function findEligibleCampaignRecipient(tenantId: string, contact: { id: string; phoneNumber: string }) {
+  return prisma.contact.findFirst({
+    where: { tenantId, id: contact.id, phoneNumber: contact.phoneNumber, ...campaignRecipientEligibility },
+    select: { id: true },
+  });
+}
+
 export function campaignTemplateIssue(template: { status: string; bodyText: string }, bodyParams?: string[]): string | null {
   if (template.status !== TemplateStatus.APPROVED) return "Choose a template approved by Meta before sending.";
   const variables = variableNumbers(template.bodyText);
@@ -92,16 +106,8 @@ export async function resolveAudience(
 ): Promise<Array<{ id: string; phoneNumber: string }>> {
   // Prefer rich filter spec when present.
   if (audience.filterSpec) {
-    const where = specToWhere(tenantId, audience.filterSpec);
-    // Always exclude opted-out for sends, regardless of spec.
-    (where as Record<string, unknown>).optedOut = false;
-    (where as Record<string, unknown>).whatsappReachable = true;
-    // Omnichannel guard: only real WhatsApp contacts get WhatsApp broadcasts —
-    // webchat/IG/FB contacts carry a synthetic phone and must never be sent
-    // to Meta.
-    (where as Record<string, unknown>).channel = ConversationChannel.WHATSAPP;
     return prisma.contact.findMany({
-      where,
+      where: { ...specToWhere(tenantId, audience.filterSpec), ...campaignRecipientEligibility },
       select: { id: true, phoneNumber: true },
     });
   }
@@ -138,9 +144,7 @@ export async function resolveAudience(
         where: {
           tenantId,
           phoneNumber: { in: chunk },
-          optedOut: false,
-          whatsappReachable: true,
-          channel: ConversationChannel.WHATSAPP,
+          ...campaignRecipientEligibility,
         },
         select: { id: true, phoneNumber: true },
       });
@@ -167,9 +171,7 @@ export async function resolveAudience(
   // (webchat/IG/FB contacts carry synthetic phones).
   const where: Record<string, unknown> = {
     tenantId,
-    optedOut: false,
-    whatsappReachable: true,
-    channel: ConversationChannel.WHATSAPP,
+    ...campaignRecipientEligibility,
   };
   if (idSet.size) where.id = { in: [...idSet] };
   if (audience.tags?.length) where.tags = { hasSome: audience.tags };
@@ -276,9 +278,7 @@ export async function findFailedRecipients(
     where: {
       tenantId,
       id: { in: retryIds },
-      optedOut: false,
-      whatsappReachable: true,
-      channel: ConversationChannel.WHATSAPP,
+      ...campaignRecipientEligibility,
     },
     select: { id: true, phoneNumber: true },
   });
@@ -564,7 +564,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
 
   let sent = 0;
   let failed = 0;
-  let throttled = 0;
+  let paused = false;
   for (const contact of contacts) {
     let acceptedMessageId: string | undefined;
     try {
@@ -580,7 +580,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
       if (!gate.allowed) {
         // Provider smoothing or an explicitly enabled safety cap is exhausted:
         // stop the campaign so the rest doesn't fail.
-        throttled = contacts.length - (sent + failed);
+        paused = true;
         console.warn(`[campaign:${campaign.id}] halted: ${gate.reason}`);
         break;
       }
@@ -592,13 +592,16 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
         await assertCanAffordMessage(campaign.tenantId, billing);
       } catch (err) {
         if (err instanceof ApiError && err.statusCode === 402) {
-          throttled = contacts.length - (sent + failed);
+          paused = true;
           console.warn(`[campaign:${campaign.id}] halted: ${err.message}`);
           break;
         }
         throw err;
       }
 
+      // Throttling and billing can wait while the contact opts out. Check the
+      // exact tenant contact and selected number again at the send boundary.
+      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact))) continue;
       const metaMessageId = await sendWhatsAppTemplate({
         ...billing,
         tenantId:
@@ -644,7 +647,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
   }
 
   const finalStatus =
-    throttled > 0
+    paused
       ? CampaignStatus.PAUSED
       : sent === 0 && failed > 0
         ? CampaignStatus.FAILED
@@ -769,6 +772,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       throw err;
     }
     try {
+      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact))) continue;
       const metaMessageId = await sendWhatsAppTemplate({
         ...billing,
         tenantId:

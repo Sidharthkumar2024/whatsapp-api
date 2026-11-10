@@ -86,6 +86,8 @@ const createSchema = z.object({
   { message: "A repeating broadcast needs a future first send time.", path: ["recurrence"] },
 );
 const requireCampaignSend = requirePermission(Permissions.CAMPAIGN_SEND);
+const requireCampaignSchedule = (req: RequestWithAuth, res: Response, next: NextFunction) =>
+  req.body?.scheduledFor === undefined ? next() : requireCampaignSend(req, res, next);
 const recurrenceEnabled = () => process.env.CAMPAIGN_RECURRENCE_ENABLED === "true";
 
 const experimentCreateSchema = z.object({
@@ -159,8 +161,7 @@ router.get("/:id/report.csv", requireCampaignReport, async (req: RequestWithAuth
 router.post(
   "/",
   requirePermission(Permissions.CAMPAIGN_CREATE),
-  (req: RequestWithAuth, res, next) =>
-    req.body?.recurrence === undefined ? next() : requireCampaignSend(req, res, next),
+  requireCampaignSchedule,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
@@ -267,6 +268,7 @@ router.post(
 router.post(
   "/experiments",
   requirePermission(Permissions.CAMPAIGN_CREATE),
+  requireCampaignSchedule,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = experimentCreateSchema.parse(req.body);
@@ -617,6 +619,7 @@ const retargetSchema = z.object({
 router.post(
   "/:id/retarget",
   requirePermission(Permissions.CAMPAIGN_CREATE),
+  requireCampaignSchedule,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = retargetSchema.parse(req.body);

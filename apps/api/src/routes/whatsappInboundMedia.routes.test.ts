@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   findIdentity: vi.fn(),
   findConversation: vi.fn(),
   createMessage: vi.fn(),
+  hasProcessed: vi.fn(),
+  persistForm: vi.fn(),
   download: vi.fn(),
   emit: vi.fn(),
   emitWebhook: vi.fn(),
@@ -42,8 +44,12 @@ vi.mock("../services/whatsappInboundConversation.service", () => ({
 }));
 vi.mock("../services/whatsappWebhook.service", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/whatsappWebhook.service")>(),
-  hasProcessedMetaMessage: async () => false,
+  hasProcessedMetaMessage: mocks.hasProcessed,
   createInboundMessageOnce: mocks.createMessage,
+}));
+vi.mock("../services/whatsappFormResponse.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/whatsappFormResponse.service")>(),
+  persistFormSubmission: mocks.persistForm,
 }));
 vi.mock("../services/whatsappMediaDownload.service", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/whatsappMediaDownload.service")>(),
@@ -85,23 +91,103 @@ beforeEach(() => {
   mocks.findIdentity.mockResolvedValue({ phoneNumberId: "secondary-phone", accessToken: "secondary-credential" });
   mocks.findConversation.mockResolvedValue({ conversation, existingConvo: conversation, now: createdAt });
   mocks.createMessage.mockImplementation(async ({ metaMessageId }) => ({ id: metaMessageId, createdAt, isFirstMessage: false }));
+  mocks.hasProcessed.mockResolvedValue(false);
   mocks.download.mockResolvedValue({ mediaUrl, mimeType: "image/jpeg", sizeBytes: 42 });
   mocks.resume.mockResolvedValue(false);
 });
 
-async function postMessages(phoneNumberId: string, messages: Record<string, unknown>[]) {
+async function deliverMessages(phoneNumberId: string, messages: Record<string, unknown>[], validSignature = true) {
   const body = JSON.stringify({ entry: [{ id: "waba-a", changes: [{
     field: "messages",
     value: { metadata: { phone_number_id: phoneNumberId }, messages },
   }] }] });
-  const signature = createHmac("sha256", secret).update(body).digest("hex");
-  const response = await fetch(url, { method: "POST", headers: {
+  const signature = createHmac("sha256", validSignature ? secret : "wrong-secret").update(body).digest("hex");
+  return fetch(url, { method: "POST", headers: {
     "content-type": "application/json",
     "x-hub-signature-256": `sha256=${signature}`,
   }, body });
+}
+
+async function postMessages(phoneNumberId: string, messages: Record<string, unknown>[]) {
+  const response = await deliverMessages(phoneNumberId, messages);
   expect(response.status).toBe(200);
   expect(await response.text()).toBe("EVENT_RECEIVED");
 }
+
+describe("signed WhatsApp Form callbacks", () => {
+  const responseJson = JSON.stringify({ flow_token: "original-send-token", q_answer: "Confirmed" });
+  const form = {
+    from: "12025550101", id: "form-message", timestamp, type: "interactive",
+    interactive: { type: "nfm_reply", nfm_reply: { response_json: responseJson } },
+  };
+
+  it("returns 503 on persistence failure and retries the form independently of an existing Inbox message", async () => {
+    const notify = vi.fn().mockResolvedValue(undefined);
+    mocks.persistForm.mockRejectedValueOnce(new Error("response write failed")).mockResolvedValueOnce(notify);
+
+    const failed = await deliverMessages("secondary-phone", [form]);
+    expect(failed.status).toBe(503);
+    expect(await failed.text()).toBe("Temporarily unavailable");
+    await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledTimes(1));
+    mocks.hasProcessed.mockResolvedValue(true);
+
+    await postMessages("secondary-phone", [form]);
+    await postMessages("secondary-phone", [form]);
+    expect(mocks.persistForm).toHaveBeenCalledTimes(3);
+    expect(mocks.persistForm).toHaveBeenCalledWith({
+      tenantId: tenant.id, sender: form.from, receivingPhoneNumberId: "secondary-phone", responseJson,
+    });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(mocks.createMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.emitWebhook).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps committed follow-up when a later item makes the callback retryable", async () => {
+    const notify = vi.fn().mockResolvedValue(undefined);
+    mocks.hasProcessed.mockResolvedValue(true);
+    mocks.persistForm.mockResolvedValueOnce(notify).mockRejectedValueOnce(new Error("second write failed"));
+    const failed = await deliverMessages("secondary-phone", [form, { ...form, id: "later-form" }]);
+    expect(failed.status).toBe(503);
+    expect(await failed.text()).toBe("Temporarily unavailable");
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    expect(mocks.createMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps the ordinary Inbox message and its effects once for a successful callback and replay", async () => {
+    const notify = vi.fn().mockResolvedValue(undefined);
+    let finishPersist!: () => void;
+    const pending = new Promise<void>((resolve) => { finishPersist = resolve; });
+    mocks.persistForm.mockImplementationOnce(async () => {
+      await pending;
+      return notify;
+    });
+    let acknowledged = false;
+    const posted = postMessages("secondary-phone", [form]).then(() => { acknowledged = true; });
+    try {
+      await vi.waitFor(() => expect(mocks.persistForm).toHaveBeenCalledTimes(1));
+      expect(acknowledged).toBe(false);
+      expect(mocks.createMessage).not.toHaveBeenCalled();
+    } finally {
+      finishPersist();
+    }
+    await posted;
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    expect(mocks.emitWebhook).toHaveBeenCalledWith(tenant.id, "MESSAGE_RECEIVED", expect.objectContaining({ messageId: form.id }));
+    mocks.hasProcessed.mockResolvedValue(true);
+    await postMessages("secondary-phone", [form]);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(mocks.createMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.emitWebhook).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects an invalid signature before resolving the business number or form", async () => {
+    const rejected = await deliverMessages("secondary-phone", [form], false);
+    expect(rejected.status).toBe(403);
+    expect(await rejected.text()).toBe("Forbidden");
+    expect(mocks.findNumber).not.toHaveBeenCalled();
+    expect(mocks.persistForm).not.toHaveBeenCalled();
+  });
+});
 
 async function postInbound(phoneNumberId = "secondary-phone") {
   await postMessages(phoneNumberId, [

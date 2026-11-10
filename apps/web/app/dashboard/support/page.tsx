@@ -68,7 +68,10 @@ function when(s: string | null): string {
 }
 
 export default function SupportPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({
+    required: true,
+    roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN", "SUPER_ADMIN"],
+  });
   const [tickets, setTickets] = useState<TicketRow[]>([]);
   const [listErr, setListErr] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(true);

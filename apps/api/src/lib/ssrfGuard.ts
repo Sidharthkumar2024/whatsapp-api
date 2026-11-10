@@ -1,5 +1,7 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
+import { BlockList, isIP, type LookupFunction } from "node:net";
 
 const BLOCKED_HOSTNAMES = new Set([
   "localhost",
@@ -48,17 +50,38 @@ function assertIpNotPrivate(address: string): void {
   }
 }
 
+function parseOutboundUrl(rawUrl: string): URL {
+  try {
+    return new URL(rawUrl);
+  } catch {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL is invalid.");
+  }
+}
+
+async function lookupAddresses(hostname: string): Promise<LookupAddress[]> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const records = await Promise.race([
+      lookup(hostname, { all: true }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("DNS lookup timed out")), 3000);
+      }),
+    ]);
+    if (records.length === 0) throw new Error("No DNS addresses");
+    return records;
+  } catch {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL host could not be verified.");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Blocks SSRF targets in flow WEBHOOK nodes (T-011): private IPs, localhost,
  * cloud metadata hosts, non-http(s) schemes.
  */
 export async function assertSafeOutboundUrl(rawUrl: string): Promise<URL> {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL is invalid.");
-  }
+  const parsed = parseOutboundUrl(rawUrl);
   if (!["http:", "https:"].includes(parsed.protocol)) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
@@ -78,20 +101,70 @@ export async function assertSafeOutboundUrl(rawUrl: string): Promise<URL> {
     assertIpNotPrivate(host);
     return parsed;
   }
-  const records = await Promise.race([
-    lookup(host, { all: true }),
-    new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error("DNS lookup timed out")), 3000),
-    ),
-  ]).catch(() => {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      "Webhook URL host could not be verified.",
-    );
-  });
+  const records = await lookupAddresses(host);
   for (const rec of records) {
     assertIpNotPrivate(rec.address);
   }
   return parsed;
+}
+
+// Special-use and non-public ranges cannot be webhook destinations. IPv6
+// transition addresses can encode an internal IPv4 destination.
+const blockedIpv4 = new BlockList();
+for (const [address, bits] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
+  ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24],
+  ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24],
+  ["203.0.113.0", 24], ["224.0.0.0", 3],
+] as const) {
+  blockedIpv4.addSubnet(address, bits, "ipv4");
+}
+const globalIpv6 = new BlockList();
+globalIpv6.addSubnet("2000::", 3, "ipv6");
+const blockedIpv6 = new BlockList();
+for (const [address, bits] of [
+  ["2001::", 23], ["2001:db8::", 32], ["2002::", 16], ["3fff::", 20],
+] as const) {
+  blockedIpv6.addSubnet(address, bits, "ipv6");
+}
+
+function isPublicAddress({ address, family }: LookupAddress): boolean {
+  if (isIP(address) !== family) return false;
+  if (family === 4) return !blockedIpv4.check(address, "ipv4");
+  return family === 6 && globalIpv6.check(address, "ipv6") && !blockedIpv6.check(address, "ipv6");
+}
+
+/** Resolve a subscription's destination once and pin that answer for its socket. */
+export async function resolvePublicWebhookDestination(rawUrl: string): Promise<{ url: URL; lookup: LookupFunction }> {
+  const url = parseOutboundUrl(rawUrl);
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL must use HTTPS without embedded credentials.");
+  }
+  const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  const normalizedHostname = hostname.toLowerCase().replace(/\.$/, "");
+  if (BLOCKED_HOSTNAMES.has(normalizedHostname) || normalizedHostname.endsWith(".localhost")) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL host is not allowed.");
+  }
+
+  const family = isIP(hostname);
+  const records = family ? [{ address: hostname, family }] : await lookupAddresses(hostname);
+  if (!records.every(isPublicAddress)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL must resolve only to public IP addresses.");
+  }
+
+  return {
+    url,
+    lookup: (host, options, done) => {
+      const family = options.family === "IPv4" ? 4 : options.family === "IPv6" ? 6 : options.family;
+      const addresses = family ? records.filter((record) => record.family === family) : records;
+      const first = addresses[0];
+      if (host !== hostname || !first) {
+        done(new Error("No verified address for webhook destination."), "");
+      } else if (options.all) {
+        done(null, addresses);
+      } else {
+        done(null, first.address, first.family);
+      }
+    },
+  };
 }

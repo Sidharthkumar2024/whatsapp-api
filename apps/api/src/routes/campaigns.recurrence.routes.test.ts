@@ -1,20 +1,45 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Server } from "node:http";
 import { ApiError, UserRole } from "@nexaflow/shared";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import router from "./campaigns.routes";
 
 const mocks = vi.hoisted(() => ({
   templateFind: vi.fn(), createRecurring: vi.fn(), enforceCompliance: vi.fn(),
-  campaignFind: vi.fn(), messageFind: vi.fn(),
+  campaignFind: vi.fn(), messageFind: vi.fn(), templateList: vi.fn(), createCampaign: vi.fn(),
+  assertQuota: vi.fn(), createExperiment: vi.fn(), resolveRetarget: vi.fn(), resolveAudience: vi.fn(),
 }));
+vi.mock("@nexaflow/shared", async (importOriginal) => {
+  const shared = await importOriginal<typeof import("@nexaflow/shared")>();
+  return {
+    ...shared,
+    RolePermissions: { ...shared.RolePermissions, DRAFT_AUTHOR: [shared.Permissions.CAMPAIGN_CREATE] },
+  };
+});
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
   prisma: {
-    whatsAppTemplate: { findFirst: mocks.templateFind },
-    campaign: { findFirst: mocks.campaignFind },
+    whatsAppTemplate: { findFirst: mocks.templateFind, findMany: mocks.templateList },
+    campaign: { findFirst: mocks.campaignFind, create: mocks.createCampaign },
     message: { findMany: mocks.messageFind },
   },
+}));
+vi.mock("../services/quota.service", () => ({ assertCampaignQuota: mocks.assertQuota }));
+vi.mock("../services/audit.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/audit.service")>(),
+  logAudit: async () => undefined,
+}));
+vi.mock("../services/campaignExperiment.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/campaignExperiment.service")>(),
+  createCampaignExperiment: mocks.createExperiment,
+}));
+vi.mock("../services/campaignRetarget.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/campaignRetarget.service")>(),
+  resolveRetargetAudience: mocks.resolveRetarget,
+}));
+vi.mock("../services/campaign.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/campaign.service")>(),
+  resolveAudience: mocks.resolveAudience,
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
@@ -111,6 +136,62 @@ describe("recurring campaign opt-in", () => {
       config,
       expect.objectContaining({ userId: "owner-a" }),
     );
+  });
+});
+
+describe("campaign schedule permission", () => {
+  const nextTemplate = "c" + "d".repeat(24);
+  const audience = { groupIds: [groupId] };
+  const draftAuthor = { ...ownerHeaders, "x-test-role": "DRAFT_AUTHOR" };
+  const scheduler = { ...ownerHeaders, "x-test-role": UserRole.TEAM_LEAD };
+  const requests = [
+    { path: "/", payload: { name: "Broadcast", templateId, audience } },
+    { path: "/experiments", payload: { name: "Experiment", templateAId: templateId, templateBId: nextTemplate, audience } },
+    { path: "/source-campaign/retarget", payload: { states: ["not_read"] } },
+  ];
+
+  beforeEach(() => {
+    const template = { id: templateId, status: "APPROVED", bodyText: "Hello" };
+    mocks.templateFind.mockResolvedValue(template);
+    mocks.templateList.mockResolvedValue([template, { ...template, id: nextTemplate }]);
+    mocks.enforceCompliance.mockResolvedValue({ verdict: "PASS", mode: "AUTOPILOT" });
+    mocks.campaignFind.mockResolvedValue({ id: "source-campaign", name: "Original", type: "BROADCAST", templateId, targetContacts: "{}" });
+    mocks.resolveRetarget.mockResolvedValue({ contactIds: ["retarget-contact"] });
+    mocks.resolveAudience.mockResolvedValue([{ id: "variant-a-contact" }, { id: "variant-b-contact" }]);
+    mocks.createCampaign.mockImplementation(async ({ data }) => ({ id: "created", ...data }));
+    mocks.createExperiment.mockImplementation(async ({ scheduledFor }) => ({
+      groupId: "experiment",
+      variants: [{ id: "variant-a", variantId: "A", totalContacts: 1, status: scheduledFor ? "SCHEDULED" : "DRAFT" }],
+    }));
+  });
+
+  it.each(requests)("allows drafts and protects schedules on $path", async ({ path, payload }) => {
+    const future = new Date(Date.now() + 60_000);
+    function request(headers: Record<string, string>, scheduledFor?: string) {
+      return fetch(url + path, { method: "POST", headers, body: JSON.stringify({ ...payload, scheduledFor }) });
+    }
+
+    const forbidden = await request(draftAuthor, future.toISOString());
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json()).toMatchObject({ error: expect.stringContaining("campaign:send") });
+    expect(mocks.assertQuota).not.toHaveBeenCalled();
+    expect(mocks.createCampaign).not.toHaveBeenCalled();
+    expect(mocks.createExperiment).not.toHaveBeenCalled();
+
+    const draft = await request(draftAuthor);
+    expect(draft.status).toBe(201);
+    const draftData = (await draft.json()).data;
+    expect(path === "/experiments" ? draftData.variants[0].status : draftData.status).toBe("DRAFT");
+
+    const scheduled = await request(scheduler, future.toISOString());
+    expect(scheduled.status).toBe(201);
+    const scheduledData = (await scheduled.json()).data;
+    expect(path === "/experiments" ? scheduledData.variants[0].status : scheduledData.status).toBe("SCHEDULED");
+    if (path === "/experiments") {
+      expect(mocks.createExperiment).toHaveBeenLastCalledWith(expect.objectContaining({ scheduledFor: future }));
+    } else {
+      expect(mocks.createCampaign).toHaveBeenLastCalledWith({ data: expect.objectContaining({ scheduledFor: future }) });
+    }
   });
 });
 

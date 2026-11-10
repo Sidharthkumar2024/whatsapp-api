@@ -3,7 +3,7 @@ import { Prisma } from "@nexaflow/db";
 import type { FormQuestion } from "./whatsappForm.service";
 
 // Slice 2: inbound WhatsApp Form (nfm_reply) handling. Pure helpers are tested
-// directly; handleFormSubmission / resumeFormWaitingRun run against mocked
+// directly; persistence and follow-up run against mocked
 // prisma + collaborators.
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   contactFindMany: vi.fn(),
   contactFindFirst: vi.fn(),
   contactUpdateMany: vi.fn(),
+  recipient: vi.fn(),
   attributeFindMany: vi.fn(),
   transaction: vi.fn(),
   flowRunFindFirst: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
       count: mocks.responseCount,
     },
     whatsAppForm: { findFirst: mocks.formFindFirst },
+    conversation: { findFirst: mocks.recipient },
     contact: { findMany: mocks.contactFindMany },
     flowRun: {
       findFirst: mocks.flowRunFindFirst,
@@ -56,7 +58,7 @@ import {
   parseNfmReply,
   resolveAnswers,
   answersByLabel,
-  handleFormSubmission,
+  persistFormSubmission,
 } from "./whatsappFormResponse.service";
 
 const QUESTIONS: FormQuestion[] = [
@@ -69,6 +71,7 @@ const QUESTIONS: FormQuestion[] = [
 beforeEach(() => {
   Object.values(mocks).forEach((m) => (m as ReturnType<typeof vi.fn>).mockReset());
   mocks.emitWebhookEvent.mockResolvedValue(undefined);
+  mocks.recipient.mockResolvedValue({ id: "conv1" });
 });
 
 describe("parseNfmReply", () => {
@@ -121,24 +124,44 @@ describe("answersByLabel", () => {
   });
 });
 
-describe("handleFormSubmission", () => {
+describe("persistFormSubmission", () => {
   const RESPONSE_JSON = JSON.stringify({ flow_token: "tok1", q_q1: "Sid", q_q2: "1" });
+  const webhook = { tenantId: "t1", sender: "919812345678", receivingPhoneNumberId: "meta-number-a", responseJson: RESPONSE_JSON };
+  const sent = { id: "r1", tenantId: "t1", formId: "f1", contactId: "c1", conversationId: "conv1", status: "SENT" };
+
+  async function handleFormSubmission(input = webhook) {
+    const notify = await persistFormSubmission(input);
+    await notify?.();
+  }
 
   it("ignores a submission whose token has no row", async () => {
     mocks.responseFindUnique.mockResolvedValue(null);
-    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+    await handleFormSubmission();
     expect(mocks.responseUpdateMany).not.toHaveBeenCalled();
   });
 
   it("ignores a token that belongs to another tenant", async () => {
-    mocks.responseFindUnique.mockResolvedValue({ id: "r1", tenantId: "t2", formId: "f1" });
-    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+    mocks.responseFindUnique.mockResolvedValue(null);
+    await handleFormSubmission();
+    expect(mocks.responseFindUnique).toHaveBeenCalledWith({ where: { flowToken: "tok1", tenantId: "t1" } });
     expect(mocks.responseUpdateMany).not.toHaveBeenCalled();
   });
 
-  it("ignores a token presented by another contact in the same tenant", async () => {
-    mocks.responseFindUnique.mockResolvedValue({ id: "r1", tenantId: "t1", formId: "f1", contactId: "c1" });
-    await handleFormSubmission({ tenantId: "t1", contactId: "c2", responseJson: RESPONSE_JSON });
+  it("binds the token to the original contact, receiving phone, and tenant", async () => {
+    mocks.responseFindUnique.mockResolvedValue(sent);
+    mocks.recipient.mockResolvedValue(null);
+    await handleFormSubmission({ ...webhook, sender: "919876543210", receivingPhoneNumberId: "wrong-number" });
+    expect(mocks.recipient).toHaveBeenCalledWith({
+      where: {
+        id: "conv1", tenantId: "t1", contactId: "c1", channel: "WHATSAPP",
+        contact: { tenantId: "t1", phoneNumber: "+919876543210" },
+        OR: [
+          { wabaNumber: { tenantId: "t1", phoneNumberId: "wrong-number" } },
+          { wabaNumberId: null, tenant: { wabaPhoneNumber: "wrong-number" } },
+        ],
+      },
+      select: { id: true },
+    });
     expect(mocks.responseUpdateMany).not.toHaveBeenCalled();
     expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
   });
@@ -155,7 +178,9 @@ describe("handleFormSubmission", () => {
     mocks.formFindFirst.mockResolvedValue({ questions: QUESTIONS });
     mocks.responseUpdateMany.mockResolvedValue({ count: 1 });
 
-    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+    const notify = await persistFormSubmission(webhook);
+    expect(mocks.emitWebhookEvent).not.toHaveBeenCalled();
+    await notify?.();
 
     const call = mocks.responseUpdateMany.mock.calls[0][0];
     expect(call.where).toEqual({ id: "r1", tenantId: "t1", status: "SENT" });
@@ -174,7 +199,7 @@ describe("handleFormSubmission", () => {
 
   function mappedSubmissionFixture() {
     const submitted = JSON.stringify({ flow_token: "tok1", q_q1: "  Sid  ", q_q2: "1", q_q5: "0x99", q_q6: "0", q_q7: "ignored" });
-    const input = { tenantId: "t1", contactId: "c1", conversationId: "conv1", responseJson: submitted };
+    const input = { ...webhook, responseJson: submitted };
     mocks.responseFindUnique.mockResolvedValue({ id: "r1", tenantId: "t1", formId: "f1", contactId: "c1", conversationId: "conv1" });
     mocks.formFindFirst.mockResolvedValue({
       status: "PUBLISHED", metaFlowId: "meta-f1", questions: { screens: [
@@ -223,10 +248,11 @@ describe("handleFormSubmission", () => {
     expect(mocks.emitWebhookEvent).toHaveBeenCalledTimes(1);
   });
 
-  it("captures the legacy response without changing contact fields when the recipient is unconfirmed", async () => {
+  it("leaves unbound legacy tokens untouched when the original recipient cannot be verified", async () => {
     const input = mappedSubmissionFixture();
-    await handleFormSubmission({ ...input, contactId: undefined });
-    expect(mocks.responseUpdateMany).toHaveBeenCalledTimes(1);
+    mocks.responseFindUnique.mockResolvedValue({ ...sent, conversationId: null });
+    await handleFormSubmission(input);
+    expect(mocks.responseUpdateMany).not.toHaveBeenCalled();
     expect(mocks.transaction).not.toHaveBeenCalled();
     expect(mocks.contactUpdateMany).not.toHaveBeenCalled();
   });
@@ -245,12 +271,14 @@ describe("handleFormSubmission", () => {
       id: "r1",
       tenantId: "t1",
       formId: "f1",
+      contactId: "c1",
+      conversationId: "conv1",
       flowRunId: null,
     });
     mocks.formFindFirst.mockResolvedValue({ questions: QUESTIONS });
     mocks.responseUpdateMany.mockResolvedValue({ count: 0 });
 
-    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+    await handleFormSubmission();
 
     expect(mocks.emitToTenant).not.toHaveBeenCalled();
     expect(mocks.emitWebhookEvent).not.toHaveBeenCalled();
@@ -258,13 +286,13 @@ describe("handleFormSubmission", () => {
   });
 
   it("resolves answers from all saved screens", async () => {
-    mocks.responseFindUnique.mockResolvedValue({ id: "r1", tenantId: "t1", formId: "f1", contactId: "c1" });
+    mocks.responseFindUnique.mockResolvedValue(sent);
     mocks.formFindFirst.mockResolvedValue({ questions: { screens: [
       { id: "CONTACT", title: "Contact", questions: [QUESTIONS[0]] },
       { id: "PLAN", title: "Plan", questions: [QUESTIONS[1]] },
     ] } });
     mocks.responseUpdateMany.mockResolvedValue({ count: 1 });
-    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+    await handleFormSubmission();
     expect(mocks.responseUpdateMany.mock.calls[0][0].data.answers).toMatchObject({
       q1: { label: "Name", value: "Sid" },
       q2: { label: "Plan", value: "Pro" },
@@ -293,7 +321,7 @@ describe("handleFormSubmission", () => {
     });
     mocks.flowRunUpdateMany.mockResolvedValue({ count: 1 });
 
-    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+    await handleFormSubmission();
 
     const claim = mocks.flowRunUpdateMany.mock.calls[0][0];
     expect(claim.where).toEqual({ id: "run1", tenantId: "t1", status: "WAITING", currentNodeId: "n1", context: "{}" });
@@ -308,14 +336,14 @@ describe("handleFormSubmission", () => {
   });
 
   it("finishes a terminal form using the run's pinned chatbot version", async () => {
-    mocks.responseFindUnique.mockResolvedValue({ id: "r1", tenantId: "t1", formId: "f1", flowRunId: "run1" });
+    mocks.responseFindUnique.mockResolvedValue({ ...sent, flowRunId: "run1" });
     mocks.formFindFirst.mockResolvedValue({ questions: QUESTIONS });
     mocks.responseUpdateMany.mockResolvedValue({ count: 1 });
     mocks.flowRunFindFirst.mockResolvedValue({ id: "run1", currentNodeId: "n1", flowId: "flow1", flowVersion: 2, context: "{}" });
     mocks.chatbotFlowVersionFindUnique.mockResolvedValue({ nodes: JSON.stringify([{ id: "n1", type: "SEND_FORM" }]) });
     mocks.flowRunUpdateMany.mockResolvedValue({ count: 1 });
 
-    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+    await handleFormSubmission();
 
     expect(mocks.chatbotFlowVersionFindUnique).toHaveBeenCalledWith({ where: { tenantId_flowId_version: { tenantId: "t1", flowId: "flow1", version: 2 } } });
     expect(mocks.chatbotFlowFindFirst).not.toHaveBeenCalled();
@@ -328,6 +356,8 @@ describe("handleFormSubmission", () => {
       id: "r1",
       tenantId: "t1",
       formId: "f1",
+      contactId: "c1",
+      conversationId: "conv1",
       flowRunId: "run1",
     });
     mocks.formFindFirst.mockResolvedValue({ questions: QUESTIONS });
@@ -342,7 +372,7 @@ describe("handleFormSubmission", () => {
       nodes: JSON.stringify([{ id: "n1", type: "WAIT_FOR_REPLY", next: "n2" }]),
     });
 
-    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+    await handleFormSubmission();
 
     expect(mocks.flowRunUpdateMany).not.toHaveBeenCalled();
     expect(mocks.executeFlowRun).not.toHaveBeenCalled();
