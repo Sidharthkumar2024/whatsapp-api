@@ -11,6 +11,8 @@ import conversations from "./conversations.routes";
 const mocks = vi.hoisted(() => ({
   findConversation: vi.fn(),
   listConversations: vi.fn(),
+  listAgentConversations: vi.fn(),
+  updateConversation: vi.fn(),
   findNumber: vi.fn(),
   findUsers: vi.fn(),
   findAssignee: vi.fn(),
@@ -34,7 +36,12 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
       conversation: { update: mocks.updateChatbotPause },
       flowRun: { updateMany: mocks.abortChatbotRuns },
     }),
-    conversation: { findFirst: mocks.findConversation, update: vi.fn() },
+    conversation: {
+      findFirst: mocks.findConversation,
+      findMany: mocks.listAgentConversations,
+      count: vi.fn().mockResolvedValue(0),
+      update: mocks.updateConversation,
+    },
     message: { findFirst: mocks.findLatestInbound, updateMany: mocks.markRead },
     whatsAppForm: { findMany: mocks.listForms },
     wabaNumber: { findFirst: mocks.findNumber },
@@ -63,7 +70,7 @@ vi.mock("../services/audit.service", () => ({ logAudit: vi.fn(), extractRequestM
 vi.mock("../services/ai.service", () => ({}));
 vi.mock("../services/agentRouter.service", () => ({}));
 vi.mock("../lib/realtime", () => ({ emitToConversation: vi.fn(), emitToTenant: vi.fn() }));
-vi.mock("../services/webhook.service", () => ({}));
+vi.mock("../services/webhook.service", () => ({ emitWebhookEvent: vi.fn() }));
 
 const rows = [
   { id: "owned", tenantId: "tenant-a", agentId: "agent-a" },
@@ -104,6 +111,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.listConversations.mockResolvedValue([]);
+  mocks.listAgentConversations.mockResolvedValue([]);
   mocks.findNumber.mockResolvedValue(null);
   mocks.findLatestInbound.mockResolvedValue(null);
   mocks.markRead.mockResolvedValue({ count: 0 });
@@ -126,7 +134,7 @@ describe("number inbox routing", () => {
       where: { id: "primary", tenantId: "tenant-a" },
       select: { isPrimary: true },
     });
-    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.listAgentConversations).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         tenantId: "tenant-a",
         agentId: "agent-a",
@@ -145,7 +153,7 @@ describe("number inbox routing", () => {
     mocks.findNumber.mockResolvedValue({ isPrimary: false });
     const response = await fetch(`${base}?wabaNumberId=secondary&includePrimaryFallback=true`);
     expect(response.status).toBe(200);
-    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.listAgentConversations).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ tenantId: "tenant-a", channel: "WHATSAPP", wabaNumberId: "secondary" }),
     }));
   });
@@ -153,14 +161,14 @@ describe("number inbox routing", () => {
   it("rejects a missing or foreign number instead of showing all chats", async () => {
     const response = await fetch(`${base}?wabaNumberId=foreign&includePrimaryFallback=true`);
     expect(response.status).toBe(404);
-    expect(mocks.listConversations).not.toHaveBeenCalled();
+    expect(mocks.listAgentConversations).not.toHaveBeenCalled();
   });
 
   it("preserves the existing exact filter without the inbox fallback option", async () => {
     const response = await fetch(`${base}?wabaNumberId=primary`);
     expect(response.status).toBe(200);
     expect(mocks.findNumber).not.toHaveBeenCalled();
-    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.listAgentConversations).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ wabaNumberId: "primary", tenantId: "tenant-a" }),
     }));
   });
@@ -181,7 +189,8 @@ describe("inbox assignment and status filters", () => {
   it.each(["assigned", "unassigned"])("keeps the Agent's own scope when requesting %s", async (assignment) => {
     const response = await fetch(`${base}?assignment=${assignment}&isActive=false`);
     expect(response.status).toBe(200);
-    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.listConversations).not.toHaveBeenCalled();
+    expect(mocks.listAgentConversations).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ tenantId: "tenant-a", agentId: "agent-a", isActive: false }),
     }));
   });
@@ -255,6 +264,26 @@ describe("direct conversation authorization", () => {
     expect(mocks.findAssignee).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: agentId, tenantId: "tenant-a" }),
     }));
+    expect(emitToTenant).not.toHaveBeenCalled();
+  });
+
+  it.each([`c${"b".repeat(24)}`, null])("refreshes the tenant inbox after changing the assignee to %s", async (agentId) => {
+    mocks.findAssignee.mockResolvedValue({ id: agentId });
+    mocks.updateConversation.mockResolvedValueOnce({ id: "owned", tenantId: "tenant-a", agentId });
+
+    const response = await fetch(`${base}/owned/assign`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-test-role": UserRole.BUSINESS_ADMIN },
+      body: JSON.stringify({ agentId }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(mocks.updateConversation).toHaveBeenCalledWith({
+      where: { id: "owned", tenantId: "tenant-a" },
+      data: { agentId },
+    });
+    expect(emitToTenant).toHaveBeenCalledTimes(1);
+    expect(emitToTenant).toHaveBeenCalledWith("tenant-a", "conversation:assigned", {});
   });
 });
 

@@ -5,6 +5,7 @@ import { LifeBuoy, MessageCircle, Send } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { CUSTOMER_ADD_ON_REQUEST_PARAM, CUSTOMER_ADD_ONS_ENDPOINT, type CustomerAddOn } from "../../../src/lib/customerAddOns";
 import { isWorkspaceNumberId, numberHealthReportParam } from "../../../src/lib/whatsappNumberSupport";
 import { SupportGuides } from "./SupportGuides";
 
@@ -109,9 +110,32 @@ export default function SupportPage() {
 
   useEffect(() => {
     if (!user) return;
-    const reportNumber = user.role === "BUSINESS_ADMIN"
-      ? new URLSearchParams(window.location.search).get(numberHealthReportParam)
-      : null;
+    const params = new URLSearchParams(window.location.search);
+    const businessAdmin = user.role === "BUSINESS_ADMIN";
+    const reportNumber = businessAdmin ? params.get(numberHealthReportParam) : null;
+    const addOnKey = businessAdmin ? params.get(CUSTOMER_ADD_ON_REQUEST_PARAM) : null;
+    if (addOnKey !== null && reportNumber === null) {
+      void loadTickets();
+      const controller = new AbortController();
+      const unavailable = "This add-on is unavailable. Check Billing for current options.";
+      void api.get<CustomerAddOn[]>(CUSTOMER_ADD_ONS_ENDPOINT, { auth: false, signal: controller.signal })
+        .then((addOns) => {
+          if (controller.signal.aborted || detailRequest.current !== 0) return;
+          const addOn = addOns.find(({ key }) => key === addOnKey);
+          if (!addOn) {
+            setErr(unavailable);
+            return;
+          }
+          startCompose(
+            `Please review my request for ${addOn.name}. Please confirm availability and the total including any applicable GST.`,
+            `Add-on request: ${addOn.name}`,
+          );
+        })
+        .catch(() => {
+          if (!controller.signal.aborted && detailRequest.current === 0) setErr(unavailable);
+        });
+      return () => controller.abort();
+    }
     if (reportNumber === null) {
       void loadTickets(true);
       return;

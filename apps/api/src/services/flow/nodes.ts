@@ -21,7 +21,7 @@ import { emitWebhookEvent } from "../webhook.service";
 import { canSendNow, recordSend } from "../sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "../billing.service";
 import { resolveWhatsAppMessageBilling } from "../whatsapp/metaBilling";
-import { decryptTokenIfNeeded } from "../../lib/tokenCrypto";
+import { resolveChatbotSender, type ChatbotSenderFailure } from "../chatbotSender.service";
 import { pickNextAgent } from "../routing.service";
 import { suggestReplies } from "../ai.service";
 import {
@@ -32,7 +32,7 @@ import {
   FlowRuntimeError,
 } from "./types";
 import { aiFlowNodeHandlers } from "./aiNodes";
-import { assertSafeOutboundUrl } from "../../lib/ssrfGuard";
+import { parseFlowResponseJson, requestFlowUrl } from "./flowHttp";
 import { sendFormMessage } from "../whatsappFormSend.service";
 import { waitsForButtonReply } from "./buttonReply";
 
@@ -109,136 +109,13 @@ const messageHandler: NodeHandler = {
       throw new FlowRuntimeError("MESSAGE node missing 'text' config", node.id);
     }
     const text = interpolate(template, ctx.vars);
-
-    if (!ctx.contactId) {
-      throw new FlowRuntimeError("MESSAGE requires a contactId", node.id);
-    }
-
-    const contact = await prisma.contact.findUnique({
-      where: { id: ctx.contactId },
+    return sendContentNode(node, ctx, {
+      nodeType: "MESSAGE",
+      logContent: text,
+      vars: { lastSentMessage: text },
+      trail: { chars: text.length },
+      send: (sender) => sendWhatsAppText({ ...sender, body: text }),
     });
-    if (!contact || contact.optedOut) {
-      // Soft-skip: don't crash the run, just mark it.
-      return {
-        nextNodeId: node.next ?? null,
-        trail: { skipped: "contact opted out or missing" },
-      };
-    }
-
-    const tenant = await prisma.tenant.findUnique({
-      where: { id: ctx.tenantId },
-      select: { wabaPhoneNumber: true, wabaAccessToken: true },
-    });
-    if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
-      // No WABA: log to conversation as OUTBOUND with status FAILED but don't crash.
-      return {
-        nextNodeId: node.next ?? null,
-        trail: { skipped: "WABA not configured" },
-      };
-    }
-
-    const gate = await canSendNow(ctx.tenantId, {
-      phoneNumberId: tenant.wabaPhoneNumber,
-    });
-    if (!gate.allowed) {
-      return {
-        nextNodeId: node.next ?? null,
-        trail: { skipped: `throttled: ${gate.reason}` },
-      };
-    }
-
-    // Wallet pre-check — soft skip when unfunded so the flow can keep walking.
-    const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-    if (!accessToken) {
-      return {
-        nextNodeId: node.next ?? null,
-        trail: { skipped: "WABA access token failed to decrypt" },
-      };
-    }
-    const billing = await resolveWhatsAppMessageBilling(ctx.tenantId, {
-      phoneNumberId: tenant.wabaPhoneNumber,
-      accessToken,
-    });
-
-    try {
-      await assertCanAffordMessage(ctx.tenantId, billing);
-    } catch (err) {
-      if (err instanceof ApiError && err.statusCode === 402) {
-        return {
-          nextNodeId: node.next ?? null,
-          trail: { skipped: `unfunded: ${err.message}` },
-        };
-      }
-      throw err;
-    }
-
-    try {
-      const metaMessageId = await sendWhatsAppText({
-        ...billing,
-        tenantId: ctx.tenantId,
-        phoneNumberId: tenant.wabaPhoneNumber,
-        accessToken,
-        to: contact.phoneNumber.replace(/^\+/, ""),
-        body: text,
-      });
-      await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
-      await debitMessage(ctx.tenantId, metaMessageId, {
-        ...billing,
-        reason: `Flow MESSAGE node ${node.id}`,
-      });
-
-      const convo =
-        ctx.conversationId ??
-        (
-          await prisma.conversation.upsert({
-            where: {
-              id:
-                (
-                  await prisma.conversation.findFirst({
-                    where: {
-                      tenantId: ctx.tenantId,
-                      contactId: contact.id,
-                      isActive: true,
-                    },
-                    select: { id: true },
-                  })
-                )?.id ?? "____none____",
-            },
-            update: { lastMessageAt: new Date() },
-            create: {
-              tenantId: ctx.tenantId,
-              contactId: contact.id,
-              isActive: true,
-              lastMessageAt: new Date(),
-            },
-          })
-        ).id;
-
-      await prisma.message.create({
-        data: {
-          conversationId: convo,
-          direction: MessageDirection.OUTBOUND,
-          status: MessageStatus.SENT,
-          content: text,
-          metaMessageId,
-          aiGenerated: false,
-        },
-      });
-
-      return {
-        nextNodeId: node.next ?? null,
-        vars: { lastSentMessage: text },
-        trail: { sent: true, chars: text.length },
-      };
-    } catch (err) {
-      if (err instanceof ApiError) {
-        return {
-          nextNodeId: node.next ?? null,
-          trail: { error: err.message, code: err.code },
-        };
-      }
-      throw err;
-    }
   },
 };
 
@@ -262,7 +139,7 @@ const sendTemplateHandler: NodeHandler = {
       throw new FlowRuntimeError("SEND_TEMPLATE requires contactId", node.id);
     }
 
-    const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId } });
+    const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId, tenantId: ctx.tenantId } });
     if (!contact || contact.optedOut) {
       return {
         nextNodeId: node.next ?? null,
@@ -270,27 +147,16 @@ const sendTemplateHandler: NodeHandler = {
       };
     }
 
-    const tenant = await prisma.tenant.findUnique({
-      where: { id: ctx.tenantId },
-      select: { wabaPhoneNumber: true, wabaAccessToken: true },
-    });
-    if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
-      return { nextNodeId: node.next ?? null, trail: { skipped: "WABA not configured" } };
+    // Template names are scoped to the primary WhatsApp business account.
+    const sender = await resolveChatbotSender({ ...ctx, contactId: ctx.contactId }, { primaryOnly: true });
+    if ("reason" in sender) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: chatbotSenderSkip[sender.reason] } };
     }
-
-    const gate = await canSendNow(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+    const gate = await canSendNow(ctx.tenantId, { phoneNumberId: sender.phoneNumberId });
     if (!gate.allowed) {
       return { nextNodeId: node.next ?? null, trail: { skipped: `throttled: ${gate.reason}` } };
     }
-
-    const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-    if (!accessToken) {
-      return { nextNodeId: node.next ?? null, trail: { skipped: "token decrypt failed" } };
-    }
-    const billing = await resolveWhatsAppMessageBilling(ctx.tenantId, {
-      phoneNumberId: tenant.wabaPhoneNumber,
-      accessToken,
-    });
+    const billing = await resolveWhatsAppMessageBilling(ctx.tenantId, sender);
 
     try {
       await assertCanAffordMessage(ctx.tenantId, billing);
@@ -304,15 +170,14 @@ const sendTemplateHandler: NodeHandler = {
     try {
       const metaMessageId = await sendWhatsAppTemplate({
         ...billing,
+        ...sender,
         tenantId: ctx.tenantId,
-        phoneNumberId: tenant.wabaPhoneNumber,
-        accessToken,
         to: contact.phoneNumber.replace(/^\+/, ""),
         templateName,
         languageCode,
         bodyParams,
       });
-      await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+      await recordSend(ctx.tenantId, { phoneNumberId: sender.phoneNumberId });
       await debitMessage(ctx.tenantId, metaMessageId, {
         ...billing,
         reason: `Flow SEND_TEMPLATE node ${node.id}`,
@@ -615,7 +480,6 @@ const webhookHandler: NodeHandler = {
 
     try {
       const url = interpolate(cfg.url, ctx.vars);
-      await assertSafeOutboundUrl(url);
       const interpolatedBody =
         typeof cfg.body === "string"
           ? interpolate(cfg.body, ctx.vars)
@@ -623,7 +487,7 @@ const webhookHandler: NodeHandler = {
             ? cfg.body
             : { vars: ctx.vars, contactId: ctx.contactId };
 
-      const res = await fetch(url, {
+      const res = await requestFlowUrl(url, {
         method,
         headers: {
           "Content-Type": "application/json",
@@ -637,13 +501,7 @@ const webhookHandler: NodeHandler = {
               : JSON.stringify(interpolatedBody),
         signal: controller.signal,
       });
-      let parsed: unknown = null;
-      const ct = res.headers.get("content-type") ?? "";
-      if (ct.includes("application/json")) {
-        parsed = await res.json().catch(() => null);
-      } else {
-        parsed = await res.text().catch(() => null);
-      }
+      const parsed = res.contentType.includes("application/json") ? parseFlowResponseJson(res.body) : res.body;
       const varKey = cfg.responseVar ?? "webhookResponse";
       return {
         nextNodeId: node.next ?? null,
@@ -667,6 +525,14 @@ const webhookHandler: NodeHandler = {
 // opt-out / WABA / throttle / wallet / send / debit / conversation-log. The
 // caller supplies the type-specific provider `send`; everything else is common.
 // ----------------------------------------------------------------------------
+
+const chatbotSenderSkip: Record<ChatbotSenderFailure, string> = {
+  conversation_unavailable: "WhatsApp conversation unavailable",
+  number_unavailable: "WhatsApp number unavailable",
+  no_waba: "WABA not configured",
+  primary_required: "This step requires the primary WhatsApp number",
+  token_decrypt_failed: "WABA access token failed to decrypt",
+};
 
 async function sendContentNode(
   node: FlowNode,
@@ -693,48 +559,29 @@ async function sendContentNode(
   if (!ctx.contactId) {
     throw new FlowRuntimeError(`${opts.nodeType} requires a contactId`, node.id);
   }
-  const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId } });
+  const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId, tenantId: ctx.tenantId } });
   if (!contact || contact.optedOut) {
     return { nextNodeId: node.next ?? null, trail: { skipped: "contact opted out or missing" } };
   }
 
-  const tenant = await prisma.tenant.findUnique({
-    where: { id: ctx.tenantId },
-    select: { wabaPhoneNumber: true, wabaAccessToken: true },
-  });
-  if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
-    return { nextNodeId: node.next ?? null, trail: { skipped: "WABA not configured" } };
-  }
-
-  if (opts.requireMatchingConversation && (!ctx.conversationId || !await prisma.conversation.findFirst({
-    where: {
-      id: ctx.conversationId,
-      tenantId: ctx.tenantId,
-      contactId: ctx.contactId,
-      channel: "WHATSAPP",
-      OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId: ctx.tenantId, phoneNumberId: tenant.wabaPhoneNumber } }],
-    },
-    select: { id: true },
-  }))) {
+  if (opts.requireMatchingConversation && !ctx.conversationId) {
     return { nextNodeId: null, trail: { skipped: "Reply buttons require a conversation on the primary WhatsApp number" } };
   }
+  const sender = await resolveChatbotSender({ ...ctx, contactId: ctx.contactId }, {
+    primaryOnly: opts.requireMatchingConversation,
+  });
+  if ("reason" in sender) {
+    return {
+      nextNodeId: opts.requireMatchingConversation ? null : node.next ?? null,
+      trail: { skipped: chatbotSenderSkip[sender.reason] },
+    };
+  }
 
-  const gate = await canSendNow(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+  const gate = await canSendNow(ctx.tenantId, { phoneNumberId: sender.phoneNumberId });
   if (!gate.allowed) {
     return { nextNodeId: node.next ?? null, trail: { skipped: `throttled: ${gate.reason}` } };
   }
-
-  const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-  if (!accessToken) {
-    return {
-      nextNodeId: node.next ?? null,
-      trail: { skipped: "WABA access token failed to decrypt" },
-    };
-  }
-  const billing = await resolveWhatsAppMessageBilling(ctx.tenantId, {
-    phoneNumberId: tenant.wabaPhoneNumber,
-    accessToken,
-  });
+  const billing = await resolveWhatsAppMessageBilling(ctx.tenantId, sender);
 
   try {
     await assertCanAffordMessage(ctx.tenantId, billing);
@@ -748,12 +595,11 @@ async function sendContentNode(
   try {
     const metaMessageId = await opts.send({
       ...billing,
+      ...sender,
       tenantId: ctx.tenantId,
-      phoneNumberId: tenant.wabaPhoneNumber,
-      accessToken,
       to: contact.phoneNumber.replace(/^\+/, ""),
     });
-    await recordSend(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+    await recordSend(ctx.tenantId, { phoneNumberId: sender.phoneNumberId });
     await debitMessage(ctx.tenantId, metaMessageId, {
       ...billing,
       reason: `Flow ${opts.nodeType} node ${node.id}`,
@@ -771,6 +617,8 @@ async function sendContentNode(
                     tenantId: ctx.tenantId,
                     contactId: contact.id,
                     isActive: true,
+                    channel: "WHATSAPP",
+                    OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId: ctx.tenantId, phoneNumberId: sender.phoneNumberId } }],
                   },
                   select: { id: true },
                 })
@@ -1126,7 +974,6 @@ const apiControlledMessageHandler: NodeHandler = {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      await assertSafeOutboundUrl(url);
       const rawBody = getConfig<unknown>(node, "body", undefined);
       const body =
         method === "GET" || method === "DELETE"
@@ -1136,16 +983,14 @@ const apiControlledMessageHandler: NodeHandler = {
             : rawBody
               ? JSON.stringify(rawBody)
               : JSON.stringify({ vars: ctx.vars, contactId: ctx.contactId });
-      const res = await fetch(url, {
+      const res = await requestFlowUrl(url, {
         method,
         headers: { "Content-Type": "application/json", ...headers },
         body,
         signal: controller.signal,
       });
-      const ct = res.headers.get("content-type") ?? "";
-      if (ct.includes("application/json")) {
-        const json = (await res.json().catch(() => null)) as unknown;
-        const picked = getPath(json, responsePath);
+      if (res.contentType.includes("application/json")) {
+        const picked = getPath(parseFlowResponseJson(res.body), responsePath);
         messageText =
           typeof picked === "string"
             ? picked
@@ -1153,7 +998,7 @@ const apiControlledMessageHandler: NodeHandler = {
               ? ""
               : JSON.stringify(picked);
       } else {
-        messageText = (await res.text().catch(() => "")) ?? "";
+        messageText = res.body ?? "";
       }
     } catch (err) {
       return {

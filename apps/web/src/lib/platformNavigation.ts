@@ -27,3 +27,7 @@ export function showPlatformLink(
   if (!role || role === "OWNER" || role === "AUDITOR") return true;
   return operatorLinks[role].has(href);
 }
+
+export function canEditPlatformOperations(role: AuthUserPublic["platformRole"]): boolean {
+  return !role || role === "OWNER" || role === "OPERATIONS";
+}

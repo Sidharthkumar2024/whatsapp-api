@@ -9,14 +9,20 @@ const free = { ...basePlan, id: "plan-free", name: "STARTER", displayName: "Free
 const growth = { ...basePlan, id: "plan-growth", name: "GROWTH", displayName: "Growth", priceInPaisa: 990_000, billingCycle: "annual", connectedNumberLimit: 3 };
 const pro = { ...basePlan, id: "plan-pro", name: "PRO", displayName: "Pro", priceInPaisa: 1_990_000, billingCycle: "yearly", connectedNumberLimit: 5 };
 const plans = [free, growth, pro];
+const addOns = [
+  { key: "business-verification", name: "Business verification assistance", description: "Meta decides the outcome.", priceInPaisa: 200_000 },
+  { key: "extra-whatsapp-number", name: "Extra WhatsApp number", description: "One more WhatsApp number.", priceInPaisa: 100_000 },
+  { key: "extra-agent-seat", name: "Extra Agent seat", description: "One more Agent seat on your account.", priceInPaisa: 100_000 },
+];
 
 const templateFees = { enabled: false, feeInPaisa: 8, deliveredCount: 16, assessedInPaisa: 128, settledInPaisa: 64 };
 const whatsappWallet = { id: "wallet-whatsapp", type: "WHATSAPP_USAGE", status: "ACTIVE", billingMode: "PREPAID", balanceCredits: 32, creditLimit: 0, lowBalanceThreshold: 10, autoRechargeEnabled: false };
 const oldAiWallet = { ...whatsappWallet, id: "wallet-ai", type: "AI_CREDIT", balanceCredits: 42 };
 
-async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promise<void>; submit?: Promise<void>; fees?: typeof templateFees } = {}) {
+async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promise<void>; submit?: Promise<void>; fees?: typeof templateFees; role?: "BUSINESS_ADMIN" | "AGENT" } = {}) {
   const origin = new URL(baseURL).origin;
   const requests: Array<{ planId: string }> = [];
+  const supportRequests: Array<{ subject: string; initialMessage: string }> = [];
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-billing-access"));
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -37,8 +43,10 @@ async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promi
       case "/api/v1/pricing/plans":
         await options.catalog;
         return success(plans);
+      case "/api/v1/pricing/add-ons":
+        return success(addOns);
       case "/api/v1/auth/me":
-        return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role: "BUSINESS_ADMIN" } });
+        return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role: options.role ?? "BUSINESS_ADMIN" } });
       case "/api/v1/billing":
         return success({
           tenant: { id: "fixture", name: "Workspace fixture", contactLimit: 100, agentLimit: 1, aiCreditsPerMonth: 50, campaignLimit: 1 },
@@ -61,11 +69,19 @@ async function mockPlans(page: Page, baseURL: string, options: { catalog?: Promi
         return success({ items: [] });
       case "/api/v1/customer/wallets/invoices":
         return success([]);
+      case "/api/v1/support-tickets":
+        if (request.method() === "POST") {
+          supportRequests.push(request.postDataJSON());
+          return success({ id: "add-on-ticket" });
+        }
+        return success([]);
+      case "/api/v1/support-tickets/add-on-ticket":
+        return success({ id: "add-on-ticket", subject: supportRequests[0]?.subject, status: "NEW", priority: "MEDIUM", messages: [] });
       default:
         return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture." } } });
     }
   });
-  return requests;
+  return { requests, supportRequests };
 }
 
 test("public pricing uses live annual tiers and compares the configured WhatsApp capacity", async ({ page, baseURL }) => {
@@ -91,7 +107,7 @@ test("public pricing uses live annual tiers and compares the configured WhatsApp
 test("Billing keeps the requested tier selected and locks the other tier during review submission", async ({ page, baseURL }) => {
   let submit!: () => void;
   const pending = new Promise<void>((resolve) => { submit = resolve; });
-  const requests = await mockPlans(page, baseURL!, { submit: pending });
+  const { requests } = await mockPlans(page, baseURL!, { submit: pending });
   await page.goto("/dashboard/billing?billing=1&plan=GROWTH");
 
   const capacity = page.getByText("Connected WhatsApp numbers", { exact: true });
@@ -117,9 +133,51 @@ test("Billing keeps the requested tier selected and locks the other tier during 
   expect(requests).toEqual([{ planId: pro.id }]);
 });
 
+test("public and owner billing share one-time add-ons and open a support draft before submission", async ({ page, baseURL }) => {
+  const { requests, supportRequests } = await mockPlans(page, baseURL!);
+  await page.goto("/pricing");
+  const publicCatalog = page.getByRole("region", { name: "Paid add-ons" });
+  await expect(publicCatalog.getByRole("article")).toHaveCount(3);
+  await expect(publicCatalog.getByText("One-time prices before GST.", { exact: false })).toBeVisible();
+  await expect(publicCatalog.getByRole("article").filter({ hasText: "Business verification assistance" })).toContainText("₹2,000");
+  for (const name of ["Extra WhatsApp number", "Extra Agent seat"]) {
+    await expect(publicCatalog.getByRole("article").filter({ hasText: name })).toContainText("₹1,000");
+  }
+
+  await publicCatalog.getByRole("link", { name: "Sign in to request an add-on" }).click();
+  await expect(page).toHaveURL(/\/login\?billing=1$/);
+  const billingCatalog = page.getByRole("region", { name: "Paid add-ons" });
+  for (const addOn of addOns) {
+    await page.goto("/dashboard/billing");
+    const requestAddOn = billingCatalog.getByRole("link", { name: `Request ${addOn.name}` });
+    await expect(requestAddOn).toHaveAttribute("href", `/dashboard/support?addOn=${addOn.key}`);
+    await requestAddOn.click();
+    await expect(page.getByLabel("Subject")).toHaveValue(`Add-on request: ${addOn.name}`);
+    await expect(page.getByLabel("Message")).toHaveValue(/Please confirm availability and the total including any applicable GST/);
+  }
+  expect(supportRequests).toEqual([]);
+  await page.getByRole("button", { name: "Submit ticket" }).click();
+  await expect.poll(() => supportRequests).toEqual([expect.objectContaining({ subject: "Add-on request: Extra Agent seat" })]);
+  expect(requests).toEqual([]);
+  await page.goto("/dashboard/support?addOn=unlisted-offer");
+  await expect(page.getByText("This add-on is unavailable. Check Billing for current options.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New support ticket" })).toHaveCount(0);
+});
+
+test("an Agent cannot open the add-on request or owner Billing", async ({ page, baseURL }) => {
+  const { supportRequests } = await mockPlans(page, baseURL!, { role: "AGENT" });
+  await page.goto("/dashboard/billing");
+  await expect(page).toHaveURL(/\/agent\/home$/);
+  await expect(page.getByRole("region", { name: "Paid add-ons" })).toHaveCount(0);
+  await page.goto("/dashboard/support?addOn=extra-agent-seat");
+  await expect(page).toHaveURL(/\/agent\/home$/);
+  await expect(page.getByRole("heading", { name: "New support ticket" })).toHaveCount(0);
+  expect(supportRequests).toEqual([]);
+});
+
 test("Billing shows exact INR template delivery fees and retains totals when paused", async ({ page, baseURL }) => {
   const fees = { ...templateFees, deliveredCount: 0, assessedInPaisa: 0, settledInPaisa: 0 };
-  const requests = await mockPlans(page, baseURL!, { fees });
+  const { requests } = await mockPlans(page, baseURL!, { fees });
   await page.goto("/dashboard/billing");
   await expect(page.getByRole("heading", { name: "Growth", exact: true })).toBeVisible();
   const summary = page.getByRole("region", { name: "Template delivery fees" });

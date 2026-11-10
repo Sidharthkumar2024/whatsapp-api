@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, CreditCard, Send, Sparkles } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
+import { CustomerAddOns } from "../../../src/components/marketing/CustomerAddOns";
 import {
   billingLabel,
   formatConnectedNumberLimit,
@@ -346,6 +347,7 @@ export default function DashboardBillingPage() {
           );
         })}
       </section>
+      {user.role === "BUSINESS_ADMIN" && <CustomerAddOns inBilling />}
       {billing?.templateDeliveryFees && (billing.templateDeliveryFees.enabled || billing.templateDeliveryFees.deliveredCount > 0) && (
         <TemplateDeliveryFeeSummary fees={billing.templateDeliveryFees} />
       )}

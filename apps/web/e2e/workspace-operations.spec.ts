@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 
-type Role = "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT";
-type Fixture = (request: Request, url: URL, reply: (data: unknown) => Promise<void>) => Promise<void> | undefined;
+type Role = "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT" | "SUPER_ADMIN";
+type Fixture = (request: Request, url: URL, reply: (data: unknown, status?: number) => Promise<void>) => Promise<void> | undefined;
 
 const timestamp = "2026-01-15T12:00:00.000Z";
 
-async function workspaceFixture(page: Page, baseURL: string | undefined, role: Role, fixture: Fixture) {
+async function workspaceFixture(page: Page, baseURL: string | undefined, role: Role, fixture: Fixture, platformRole?: "OWNER" | "AUDITOR") {
   if (!baseURL) throw new Error("The workspace test requires a base URL.");
   const origin = new URL(baseURL).origin;
   await page.addInitScript(() => localStorage.setItem("nx_access", "fixture-workspace-access"));
@@ -19,18 +19,153 @@ async function workspaceFixture(page: Page, baseURL: string | undefined, role: R
     const headers = {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Headers": "Authorization, Content-Type",
-      "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    const reply = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    const reply = (data: unknown, status = 200) => route.fulfill({
+      headers, status,
+      json: status >= 400 ? { success: false, error: { message: data } } : { success: true, data },
+    });
     if (url.pathname === "/api/v1/auth/me") {
-      return reply({ user: { id: "fixture-user", tenantId: "fixture-tenant", name: "Fixture user", email: "user@example.test", role } });
+      return reply({ user: { id: "fixture-user", tenantId: "fixture-tenant", name: "Fixture user", email: "user@example.test", role, platformRole } });
     }
     const result = fixture(request, url, reply);
     if (result) return result;
     return route.fulfill({ status: 404, headers, json: { success: false, error: { message: "Outside this fixture." } } });
   });
 }
+
+test("Customer Settings reflects the current role and blocks owner-only integration and platform routes", async ({ page, baseURL }) => {
+  const blockedReads: string[] = [];
+  await workspaceFixture(page, baseURL, "TEAM_LEAD", (_request, { pathname }) => {
+    if (pathname.startsWith("/api/v1/integrations") || pathname.startsWith("/api/v1/admin/google-login-config")) {
+      blockedReads.push(pathname);
+    }
+  });
+  await page.goto("/dashboard/settings");
+  const settingsNav = page.getByRole("navigation", { name: "Settings pages" });
+  await expect(settingsNav.getByRole("link", { name: "AI agents", exact: true })).toBeVisible();
+  await expect(settingsNav.getByRole("link", { name: "Security", exact: true })).toBeVisible();
+  for (const href of ["/dashboard/billing", "/dashboard/wallet", "/whatsapp-settings", "/dashboard/integrations", "/settings/support-access"]) {
+    await expect(page.locator(`a[href="${href}"]`)).toHaveCount(0);
+  }
+  for (const path of ["/dashboard/integrations", "/google-login-config"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/dashboard$/);
+  }
+  expect(blockedReads).toEqual([]);
+});
+
+test("The business owner keeps the account, integration, and support access controls", async ({ page, baseURL }) => {
+  await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", () => undefined);
+  await page.goto("/dashboard/settings");
+  const nav = page.getByRole("navigation", { name: "Settings pages" });
+  await expect(nav.getByRole("link", { name: "WhatsApp settings", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Plan & billing", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Integrations", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Customer support access", exact: true })).toBeVisible();
+});
+
+test("Platform WhatsApp Setup blocks blank writes after a read failure and reports a successful save accurately", async ({ page, baseURL }) => {
+  const writes: unknown[] = [];
+  let canLoad = false;
+  const url = "https://platform.example.test";
+  const settings = {
+    webUrl: url, apiUrl: "https://api.example.test", metaAppId: "existing-app", metaConfigId: "existing-signup",
+    hasMetaWebhookVerifyToken: true, hasMetaAppSecret: true,
+    reviewRequest: { enabled: true, wabaId: "existing-waba", phoneNumberId: "existing-number", hasAccessToken: true, templateIds: [] },
+    whatsappNotifications: { enabled: false, loginAlertTemplateId: null, inboundReplyTemplateId: null, reportReadyTemplateId: null },
+    effective: { webUrl: url, apiUrl: "https://api.example.test" },
+  };
+  const overview = {
+    readiness: { status: "READY", missing: [], appIdConfigured: true, appSecretConfigured: true, embeddedSignupConfigured: true, webhookVerifyTokenConfigured: true, webhookHttpsReady: true },
+    endpoints: { graphApiBase: "https://meta.example.test", webhookCallbackUrl: "https://api.example.test/webhook", customerSetupUrl: `${url}/whatsapp-settings` },
+    permissions: [], workspaces: { total: 0, connected: 0, pending: 0, needsAttention: 0, tokenExpiring: 0, qualityAtRisk: 0 },
+    routing: { configured: 0, active: 0, openIncidents: 0 },
+  };
+  await workspaceFixture(page, baseURL, "SUPER_ADMIN", (request, { pathname }, reply) => {
+    if (pathname === "/api/v1/admin/platform-settings" && request.method() === "PUT") {
+      writes.push(request.postDataJSON());
+      return reply({ ...settings, webUrl: "https://updated.example.test" });
+    }
+    if (pathname === "/api/v1/admin/platform-settings") return canLoad ? reply(settings) : reply("Settings read failed.", 503);
+    if (pathname === "/api/v1/admin/platform-settings/whatsapp-overview") return writes.length ? reply("Overview unavailable.", 503) : reply(overview);
+    if (pathname === "/api/v1/templates") return reply([]);
+  }, "OWNER");
+
+  await page.goto("/platform-settings");
+  const save = page.getByRole("button", { name: "Save settings", exact: true });
+  await expect(page.getByText("Settings read failed.", { exact: true })).toBeVisible();
+  await expect(save).toBeDisabled();
+  expect(writes).toEqual([]);
+
+  canLoad = true;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByLabel("Web URL (frontend)")).toHaveValue(url);
+  await expect(save).toBeEnabled();
+  await page.getByLabel("Web URL (frontend)").fill("https://updated.example.test");
+  await save.click();
+  await expect(page.getByText("WhatsApp API settings saved. Refresh to reload the connection overview.", { exact: true })).toBeVisible();
+  expect(writes).toEqual([expect.objectContaining({ webUrl: "https://updated.example.test", metaAppId: "existing-app", reviewRequestEnabled: true })]);
+});
+
+test("A platform auditor can read Google and email configuration without edit controls", async ({ page, baseURL }) => {
+  await workspaceFixture(page, baseURL, "SUPER_ADMIN", (_request, { pathname }, reply) => {
+    if (pathname === "/api/v1/admin/google-login-config") return reply({
+      clientId: "fixture.apps.googleusercontent.com", allowedDomains: "example.test", enabled: true,
+      hasSecret: true, secretLast4: "1234", redirectUri: "https://api.example.test/api/v1/auth/google/callback",
+    });
+    if (pathname === "/api/v1/admin/smtp-config") return reply({
+      host: "smtp.example.test", port: 587, secure: false, username: "noreply@example.test",
+      fromEmail: "noreply@example.test", fromName: "Nexa Flow", otpSubject: "Verification code",
+      otpTemplate: "{{code}}", enabled: true, hasPassword: true, passwordLast4: "1234",
+    });
+  }, "AUDITOR");
+  await page.goto("/google-login-config");
+  await expect(page.getByLabel("Client ID")).toHaveValue("fixture.apps.googleusercontent.com");
+  await expect(page.getByRole("button", { name: "Save configuration" })).toBeDisabled();
+  await expect(page.getByLabel("Client secret")).toHaveValue("");
+  await page.goto("/smtp-config");
+  await expect(page.getByLabel("SMTP host")).toHaveValue("smtp.example.test");
+  await expect(page.getByRole("button", { name: "Save configuration" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send test" })).toBeDisabled();
+});
+
+test("AI routing cannot save defaults until the saved settings have loaded", async ({ page, baseURL }) => {
+  const writes: unknown[] = [];
+  let available = false;
+  const storedSettings = {
+    enabled: false, defaultProvider: "Anthropic", textModel: "stored-model", embeddingsModel: "stored-embeddings",
+    defaultLanguage: "Hindi", defaultTone: "Direct", creativity: "Balanced", maxInputLength: 240, maxOutputLength: 480,
+  };
+  await workspaceFixture(page, baseURL, "SUPER_ADMIN", (request, { pathname }, reply) => {
+    if (pathname === "/api/v1/admin/ai-routing/settings") {
+      if (request.method() === "PUT") {
+        writes.push(request.postDataJSON());
+        return reply(request.postDataJSON());
+      }
+      return available ? reply(storedSettings) : reply("AI settings read failed.", 503);
+    }
+    if (pathname === "/api/v1/admin/ai-routing" || pathname === "/api/v1/ai-providers") return reply([]);
+  }, "OWNER");
+
+  await page.goto("/ai-routing");
+  const save = page.getByRole("button", { name: "Save global settings" });
+  await expect(page.getByRole("alert").filter({ hasText: "AI settings read failed." })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save routing" })).toBeDisabled();
+  expect(writes).toEqual([]);
+
+  available = true;
+  await page.getByRole("button", { name: "Retry loading" }).click();
+  const model = page.getByLabel("Text baseline model");
+  await expect(model).toHaveValue("stored-model");
+  await expect(save).toBeEnabled();
+  await model.fill("updated-model");
+  await save.click();
+  await expect(page.getByText("Global AI settings saved.", { exact: true })).toBeVisible();
+  expect(writes).toEqual([{ ...storedSettings, textModel: "updated-model" }]);
+});
 
 const contact = {
   id: "fixture-contact",
@@ -173,7 +308,7 @@ test("Agent redirects away from report, team, webhook, order and support setting
     if (pathname === "/api/v1/contacts") return reply([contact]);
     if (/^\/api\/v1\/(reports|teams|webhooks|commerce\/orders|support-tickets)\b/.test(pathname)) protectedRequests.push(pathname);
   });
-  for (const path of ["/reports/overview", "/settings/teams", "/webhooks", "/commerce/orders", "/dashboard/support"]) {
+  for (const path of ["/reports/overview", "/settings/teams", "/webhooks", "/commerce/orders", "/dashboard/support", "/dashboard/settings", "/google-login-config"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/agent\/home$/);
   }

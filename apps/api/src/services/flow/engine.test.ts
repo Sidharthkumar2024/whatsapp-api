@@ -29,12 +29,15 @@ const mocks = vi.hoisted(() => {
   return {
     runs,
     flows,
-    fetch: vi.fn(),
+    requestFlowUrl: vi.fn(),
     inbound: vi.fn(),
     eligible: vi.fn(),
     scheduledChat: vi.fn(),
     pausedChat: vi.fn(),
+    sendText: vi.fn(),
+    sendTemplate: vi.fn(),
     sendButtons: vi.fn(),
+    findNumber: vi.fn(),
     logMessage: vi.fn(),
     getContact: vi.fn(),
     getTenant: vi.fn(),
@@ -104,6 +107,7 @@ vi.mock("@nexaflow/db", () => ({
     conversation: { update: vi.fn(), findFirst: (args: { where: { chatbotPaused?: boolean } }) => (
       args.where.chatbotPaused ? mocks.pausedChat(args) : mocks.scheduledChat(args)
     ) },
+    wabaNumber: { findFirst: mocks.findNumber },
     $queryRaw: vi.fn(() => Promise.resolve([1])),
   },
 }));
@@ -124,8 +128,8 @@ vi.mock("../../lib/queue", () => ({
 // nodes under test (START, END, CONDITION, DELAY, WEBHOOK) never call
 // these, but the module graph needs them mocked to load.
 vi.mock("../whatsapp.service", () => ({
-  sendWhatsAppText: vi.fn(),
-  sendWhatsAppTemplate: vi.fn(),
+  sendWhatsAppText: mocks.sendText,
+  sendWhatsAppTemplate: mocks.sendTemplate,
   sendWhatsAppMedia: vi.fn(),
   sendWhatsAppButtons: mocks.sendButtons,
   sendWhatsAppList: vi.fn(),
@@ -150,8 +154,9 @@ vi.mock("../ai.service", () => ({ suggestReplies: vi.fn() }));
 vi.mock("../../lib/tokenCrypto", () => ({
   decryptTokenIfNeeded: vi.fn((t: string) => t),
 }));
-vi.mock("../../lib/ssrfGuard", () => ({
-  assertSafeOutboundUrl: vi.fn(() => Promise.resolve()),
+vi.mock("./flowHttp", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./flowHttp")>(),
+  requestFlowUrl: mocks.requestFlowUrl,
 }));
 vi.mock("./aiNodes", () => ({ aiFlowNodeHandlers: {} }));
 
@@ -189,17 +194,19 @@ function seedRun(
 beforeEach(() => {
   mocks.runs.clear();
   mocks.flows.clear();
-  mocks.fetch.mockReset();
+  mocks.requestFlowUrl.mockReset();
   mocks.inbound.mockReset().mockResolvedValue(null);
   mocks.eligible.mockReset().mockResolvedValue({ id: "contact-1" });
   mocks.scheduledChat.mockReset().mockResolvedValue({ contactId: "contact-1" });
   mocks.pausedChat.mockReset().mockResolvedValue(null);
+  mocks.findNumber.mockReset().mockResolvedValue(null);
+  mocks.sendText.mockReset().mockResolvedValue("wamid.text");
+  mocks.sendTemplate.mockReset().mockResolvedValue("wamid.template");
   mocks.sendButtons.mockReset().mockResolvedValue("wamid.mock");
   mocks.logMessage.mockReset().mockResolvedValue({ id: "outbound-message" });
   mocks.getContact.mockReset().mockResolvedValue(null);
   mocks.getTenant.mockReset().mockResolvedValue(null);
   mocks.canSend.mockReset().mockResolvedValue({ ok: true });
-  vi.stubGlobal("fetch", mocks.fetch);
 });
 
 describe("simulateFlow", () => {
@@ -221,7 +228,7 @@ describe("simulateFlow", () => {
     expect(result.steps.map(({ nodeId }) => nodeId)).toEqual(["start", "condition", "message", "webhook"]);
     expect(result.steps[2]?.detail).toBe("You wrote YES");
     expect(simulateFlow(flow, { triggerText: "no" }).status).toBe("COMPLETED");
-    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.requestFlowUrl).not.toHaveBeenCalled();
     expect(mocks.runs.size).toBe(0);
   });
 });
@@ -282,7 +289,7 @@ describe("executeFlowRun — inbox chatbot pause", () => {
     expect(run.status).toBe("ABORTED");
     expect(run.error).toMatch(/chatbot paused/i);
     expect(run.resumeAt).toBeNull();
-    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.requestFlowUrl).not.toHaveBeenCalled();
   });
 
   it("checks the actual primary conversation for a new contact-only visual flow", async () => {
@@ -302,14 +309,14 @@ describe("executeFlowRun — inbox chatbot pause", () => {
       { ...outboundNode, id: "next", config: { url: "https://example.test/second-effect" } },
     ]);
     const run = seedRun(flowId, { conversationId: "conv-1", contactId: "contact-1" });
-    mocks.fetch.mockImplementation(async () => {
+    mocks.requestFlowUrl.mockImplementation(async () => {
       // The Inbox transaction aborts the run, even if the conversation was
       // already resumed by the time this external request finishes.
       run.status = "ABORTED";
-      return Response.json({ ok: true });
+      return { status: 200, contentType: "application/json", body: '{"ok":true}' };
     });
     await executeFlowRun(run.id);
-    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.requestFlowUrl).toHaveBeenCalledTimes(1);
     expect(run.status).toBe("ABORTED");
   });
 });
@@ -452,9 +459,7 @@ describe("executeFlowRun — reply button sends", () => {
       sends[0].buttons.map(({ id }: { id: string }, index: number) => [id, buttons[index]]),
     ));
     expect(mocks.scheduledChat).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ tenantId: "t1", contactId: "contact-1", OR: [
-        { wabaNumberId: null }, { wabaNumber: { tenantId: "t1", phoneNumberId: "primary-phone" } },
-      ] }),
+      where: { id: "conversation-1", tenantId: "t1", contactId: "contact-1", channel: "WHATSAPP" },
     }));
   });
 
@@ -473,6 +478,51 @@ describe("executeFlowRun — reply button sends", () => {
     expect(run.status).toBe("COMPLETED");
     expect(mocks.sendButtons).toHaveBeenCalledWith(expect.objectContaining({ buttons }));
     expect(JSON.parse(run.trail).at(-1).nodeId).toBe("end");
+  });
+});
+
+describe("executeFlowRun — conversation sender scope", () => {
+  beforeEach(() => {
+    mocks.getContact.mockResolvedValue({ id: "contact-1", phoneNumber: "+911234567890", optedOut: false });
+    mocks.getTenant.mockResolvedValue({ wabaPhoneNumber: "primary-phone", wabaAccessToken: "primary-token" });
+    mocks.scheduledChat.mockResolvedValue({ wabaNumberId: "secondary", wabaNumber: { tenantId: "t1", phoneNumberId: "secondary-phone", status: "ACTIVE" } });
+    mocks.findNumber.mockResolvedValue({ phoneNumberId: "secondary-phone", accessToken: "secondary-token", status: "ACTIVE" });
+    mocks.canSend.mockResolvedValue({ allowed: true });
+  });
+
+  it("sends text from the bound number and records the message in that conversation", async () => {
+    const flowId = seedFlow([{ id: "reply", type: "MESSAGE", config: { text: "Reply" } }]);
+    const run = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1" });
+
+    await executeFlowRun(run.id);
+
+    expect(mocks.sendText).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "secondary-phone", accessToken: "secondary-token" }));
+    expect(mocks.logMessage).toHaveBeenCalledWith({ data: expect.objectContaining({ conversationId: "conversation-1", metaMessageId: "wamid.text" }) });
+    expect(JSON.parse(run.trail).at(-1).result).toMatchObject({ sent: true });
+  });
+
+  it("does not send when a bound number is absent from the run's account", async () => {
+    mocks.scheduledChat.mockResolvedValue({ wabaNumberId: "other-account-number" });
+    mocks.findNumber.mockResolvedValue(null);
+    const flowId = seedFlow([{ id: "reply", type: "MESSAGE", config: { text: "Reply" } }]);
+    const run = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1" });
+
+    await executeFlowRun(run.id);
+
+    expect(mocks.findNumber).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "other-account-number", tenantId: "t1" } }));
+    expect(mocks.sendText).not.toHaveBeenCalled();
+    expect(mocks.logMessage).not.toHaveBeenCalled();
+    expect(JSON.parse(run.trail).at(-1).result).toEqual({ skipped: "WhatsApp number unavailable" });
+  });
+
+  it("keeps a primary-account template from sending on a secondary-number thread", async () => {
+    const flowId = seedFlow([{ id: "reply", type: "SEND_TEMPLATE", config: { templateName: "welcome" } }]);
+    const run = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1" });
+
+    await executeFlowRun(run.id);
+
+    expect(mocks.sendTemplate).not.toHaveBeenCalled();
+    expect(JSON.parse(run.trail).at(-1).result).toEqual({ skipped: "This step requires the primary WhatsApp number" });
   });
 });
 
@@ -537,10 +587,10 @@ describe("executeFlowRun — WEBHOOK node", () => {
   ];
 
   it("captures the JSON response into vars and completes", async () => {
-    mocks.fetch.mockResolvedValue({
+    mocks.requestFlowUrl.mockResolvedValue({
       status: 200,
-      headers: { get: () => "application/json" },
-      json: () => Promise.resolve({ ok: true, price: 42 }),
+      contentType: "application/json",
+      body: '{"ok":true,"price":42}',
     });
     const flowId = seedFlow(nodes);
     const run = seedRun(flowId);
@@ -551,14 +601,14 @@ describe("executeFlowRun — WEBHOOK node", () => {
     const vars = JSON.parse(run.context) as Record<string, unknown>;
     expect(vars.hookReply).toEqual({ ok: true, price: 42 });
     expect(vars.webhookStatus).toBe(200);
-    expect(mocks.fetch).toHaveBeenCalledWith(
+    expect(mocks.requestFlowUrl).toHaveBeenCalledWith(
       "https://example.com/hook",
       expect.objectContaining({ method: "POST" }),
     );
   });
 
   it("records the error and continues when the webhook call fails", async () => {
-    mocks.fetch.mockRejectedValue(new Error("connect ECONNREFUSED"));
+    mocks.requestFlowUrl.mockRejectedValue(new Error("connect ECONNREFUSED"));
     const flowId = seedFlow(nodes);
     const run = seedRun(flowId);
 
@@ -568,6 +618,37 @@ describe("executeFlowRun — WEBHOOK node", () => {
     expect(run.status).toBe("COMPLETED");
     const vars = JSON.parse(run.context) as Record<string, unknown>;
     expect(String(vars.webhookError)).toContain("ECONNREFUSED");
+  });
+});
+
+describe("executeFlowRun — API-controlled message", () => {
+  const nodes = [
+    { id: "message", type: "API_CONTROLLED_MESSAGE", config: { url: "https://example.com/api", responsePath: "data.text" }, next: "end" },
+    { id: "end", type: "END" },
+  ];
+
+  it("extracts the configured JSON value after a safe response", async () => {
+    const run = seedRun(seedFlow(nodes), { contactId: "contact-1", conversationId: "conversation-1" });
+    mocks.requestFlowUrl.mockResolvedValue({ status: 200, contentType: "application/json", body: '{"data":{"text":"API reply"}}' });
+    mocks.getContact.mockResolvedValue({ id: "contact-1", phoneNumber: "+911234567890", optedOut: false });
+    mocks.getTenant.mockResolvedValue({ wabaPhoneNumber: "primary-phone", wabaAccessToken: "primary-token" });
+    mocks.canSend.mockResolvedValue({ allowed: true });
+
+    await executeFlowRun(run.id);
+
+    expect(mocks.sendText).toHaveBeenCalledWith(expect.objectContaining({ body: "API reply" }));
+    expect(JSON.parse(run.context)).toMatchObject({ apiMessage: "API reply" });
+  });
+
+  it("continues after a blocked redirect without sending a WhatsApp message", async () => {
+    const run = seedRun(seedFlow(nodes));
+    mocks.requestFlowUrl.mockRejectedValue(new Error("Redirects are not allowed for flow requests (HTTP 307)."));
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.trail)[0].result.error).toMatch(/redirects are not allowed/i);
+    expect(mocks.sendText).not.toHaveBeenCalled();
   });
 });
 

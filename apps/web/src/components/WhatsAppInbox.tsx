@@ -7,6 +7,7 @@ import { resolveSendKind, previewText } from "../lib/inboxFormat";
 import { useInbox } from "../hooks/useInbox";
 import { platformAppHref } from "../lib/platformOrigins";
 import { FollowUpComposer } from "./FollowUpComposer";
+import { InboxAssignment } from "./InboxAssignment";
 import { InboxCustomerActivity } from "./InboxCustomerActivity";
 import { InboxTemplatePicker } from "./InboxTemplatePicker";
 import {
@@ -1712,7 +1713,10 @@ export function WhatsAppInbox({
           </div>
 
           {selectedId && (user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && (
-            <InboxCustomerActivity key={selectedId} conversationId={selectedId} />
+            <div key={selectedId}>
+              <InboxAssignment conversationId={selectedId} assignee={selectedConvo.agent} onSaved={refresh} />
+              <InboxCustomerActivity conversationId={selectedId} />
+            </div>
           )}
 
           {/* AI tools */}

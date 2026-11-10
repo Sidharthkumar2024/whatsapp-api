@@ -29,6 +29,21 @@ The 10 November 2026 review opened all 23 destinations in the signed-in MeAPI ow
 
 The inspected desktop and narrow layouts had no shared page footer. The sidebar footer contained the account identity, Android app and Sign out. The audit covers the signed-in portal. [MeAPI portal guide](https://meapi.in/learn/getting-started/panel-tour/) · [Nexa Flow header](../apps/web/src/components/AppShell.tsx#L1574) · [Nexa Flow Agent shell](../apps/web/src/components/AgentShell.tsx#L127)
 
+The follow-up opened the sidebar and navigated from it to Subscription. The header command palette showed Inbox, Agents & roles and Subscription. Theme showed System, Light and Dark. Ask MeAPI opened its assistant with Send disabled while empty. The account menu opened Notifications on this device, which showed notifications off. The business switcher offered Add another number.
+
+## Subscription and add-ons
+
+The signed-in owner screen showed the current plan, included capacity, and annual plan options of ₹3,999 for one number, ₹5,999 for five and ₹7,499 for ten, before GST. Its Paid add-ons section matched the public catalog. Each Contact us to add link pointed to support with a message naming that add-on. No request or payment was submitted. [Public pricing](https://meapi.in/) · [Subscription guide](https://meapi.in/learn/account/subscription/)
+
+| MeAPI customer add-on | One-time price before GST | Scope |
+| --- | ---: | --- |
+| Business verification assistance | ₹2,000 | Help preparing and submitting a request to Meta |
+| Extra WhatsApp number | ₹1,000 | One additional number |
+| Extra Agent per account | ₹1,000 | One additional Agent seat |
+| BlueTick verification | ₹30,000 | Separate MeAPI service |
+
+MeAPI displays 18% GST on these prices. The first three are the requested Nexa Flow add-ons. Their request path belongs in account-owner Billing and Support. Partner add-on rates follow a separate schedule. [Partner add-ons](https://meapi.in/learn/partners/partner-add-ons/)
+
 ## Controls on the 23 destinations
 
 | Destination | MeAPI controls and result | Nexa Flow finding |
@@ -139,7 +154,12 @@ Targeted Nexa Flow checks passed for 135 integration, Forms and developer cases 
 | Support | The customer reply transaction rejects closed tickets before appending a message. The customer page follows the API role boundary. [Reply service](../apps/api/src/services/supportTicket.service.ts#L240) · [Customer page](../apps/web/app/dashboard/support/page.tsx#L70) |
 | WooCommerce acknowledgement | A successful response confirms the contact update and persisted tag-trigger runs. A processing failure returns 503. Replays do not enqueue another run for an existing tag. Per-order automation remains separate from the existing contact tag trigger. [Webhook route](../apps/api/src/routes/integration-events.routes.ts#L89) · [WooCommerce webhook guide](https://woocommerce.com/document/webhooks/) |
 | Meta template list | Sync follows the returned cursor on the configured WABA and collects all pages before applying updates. A failed page or repeated cursor leaves existing templates untouched. Additional rejection detail still needs verified Meta field support. [Sync service](../apps/api/src/services/whatsappTemplateSync.service.ts) · [Meta pagination reference](https://www.postman.com/meta/whatsapp-business-platform/collection/wlk6lh4/whatsapp-cloud-api) |
+| Chat assignment | Owners and Team Leads can select an active team member or unassign from Contact details. The assignment API sends a tenant-only refresh signal without chat or Agent identifiers. Two connected Agent browser sessions against local PostgreSQL and Redis verified automatic handoff and rejection of foreign-account assignments. [Inbox control](../apps/web/src/components/InboxAssignment.tsx) · [Conversation API](../apps/api/src/routes/conversations.routes.ts) |
+| Chatbot sender | Conversation-bound automatic replies resolve the chat’s WhatsApp number and skip unavailable or foreign senders. Templates and waiting reply buttons still use the primary account. Local fixtures verify routing and billing calls. Delivery through Meta needs a connected test number. [Sender resolution](../apps/api/src/services/chatbotSender.service.ts) |
+| Chatbot outbound requests | Visual webhook and API-controlled message steps verify public addresses and connect using only those addresses. They reject redirects and read up to 1 MiB. Loopback fixtures verify request behavior. [Flow transport](../apps/api/src/services/flow/flowHttp.ts) |
+| Settings | Customer Settings and integration entry points follow role permissions. WhatsApp, SMTP, Google and AI Routing configuration require a successful load before accepting writes. Chrome verified failed loads and retries with fixture APIs. |
+| Paid add-ons | Public Pricing and account-owner Billing read the same configured one-time catalog. Billing opens a Support draft for the selected add-on. Submitting the draft requests a review. Support confirms availability and the amount before payment. [Pricing API](../apps/api/src/routes/pricing.routes.ts) |
 
-Local verification passed 2,683 API and shared tests, both type checks, the production web build and 100 Chrome checks. The credential-dependent browser login check was skipped in this run. Disposable PostgreSQL and signed HTTP fixtures also verified Form replay, campaign opt-out, closed Support tickets and WooCommerce rollback and replay.
+The latest local verification passed 2,704 API and shared tests, API and web type checking, the production web build and 109 Chrome checks. The credential-dependent browser login check was skipped. Earlier disposable PostgreSQL and signed HTTP fixtures verified Form replay, campaign opt-out, closed Support tickets and WooCommerce rollback and replay.
 
 The portal report still requires a controlled connected workspace to verify MeAPI actions that send, save, create credentials, change roles or modify Meta state. Live provider acceptance and staging remain release gates.

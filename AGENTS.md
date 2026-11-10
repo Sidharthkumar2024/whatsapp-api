@@ -114,6 +114,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - The public site links to workspace pricing, support, developer docs, mobile browser access and the partner program. The partner price cards start a quote enquiry. Business and Agent sign-in share the same authentication service and use the verified role for routing.
 - The public mobile demo uses published Sidhita product photos to demonstrate an Inbox attachment. Sample replies are held in browser memory.
 - The customer catalog uses Free Forever with one number, Growth with five and Pro with ten. Use the guarded publisher and verify the public catalog for each environment. See [VPS deployment](docs/DEPLOY_VPS.md#publish-the-customer-plans) and [the MeAPI comparison](docs/MEAPI_FEATURE_PARITY.md#public-site-and-account-workflows).
+- Public Pricing and Business Admin Billing use the same environment-configured catalog of one-time customer add-ons. Billing opens a Support draft for Meta Business verification assistance, one extra WhatsApp number, or one extra Agent seat. Support confirms availability and GST before payment. Meta decides verification outcomes.
 - With the optional platform fee enabled, a signed Meta delivery or read receipt records an 8-paise assessment once for each eligible approved template. Eligible sends are manual, customer API and standard campaigns using the verified primary number. The fee is separate from the Meta bill. Automatic INR wallet settlement is pending, and the production flag defaults to off.
 
 ### Inbox Conversation Controls
@@ -140,6 +141,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 
 - The visual editor saves a draft separately from the published chatbot. Publishing adds a version with its author and note. Operators can compare versions, load one into the draft or restore it as a new published version. A running chat keeps its starting graph. Older direct-save API clients keep live-edit behavior with version tracking.
 - A reply-buttons step can wait for a tap and route each button or a typed reply to a different step. Interactive tests exercise these branches without sending messages. Live branch mode requires a conversation on the connected primary WhatsApp number.
+- Chatbot content and AI auto-replies use the WhatsApp number tied to the conversation. An unavailable saved number prevents an automatic send. Contact-only flows use the primary number, and flow templates stay on the primary WhatsApp account.
 - A published, active flow with the scheduled date trigger can run once for a selected primary-number WhatsApp conversation. The editor shows scheduled runs and can cancel them before the worker claims them.
 - The API stores the scheduled instant in UTC and deduplicates retries for the same flow, conversation, and instant. The flow worker rechecks the flow and conversation before starting.
 - Super Admin can set a connected WhatsApp number limit on an existing plan in Billing. A blank limit preserves uncapped legacy behavior. The tenant's primary number and each active secondary count once. The limit applies when adding or enabling a number, and existing connections can still send or replace their primary.
@@ -168,6 +170,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - The template starter library filters by industry, format, category, and language. Header, body, and carousel sample values retain their own positions and render in the phone preview.
 
 - The flow simulator previews the saved graph with a sample message. It shows supported actions and pauses at live dependencies without creating a live run.
+- Visual flow webhook and API-controlled message requests connect only to the verified public destination. Redirects are rejected and response bodies are limited to 1 MiB.
 - A captured WhatsApp form submission can trigger a visual flow once. The flow receives the form ID, response ID and answers.
 - A lead stage change from the dashboard or public API can trigger a visual flow with both the previous and saved stages.
 - Inbound WhatsApp automations try keyword rules, ad referrals, first messages to the receiving number, messages outside business hours, general messages and unmatched messages before the AI fallback. Business Hours uses the workspace timezone and supports overnight shifts.

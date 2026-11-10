@@ -14,6 +14,7 @@ import {
 } from "../../src/components/SettingsConsoleFrame";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { canEditPlatformOperations } from "../../src/lib/platformNavigation";
 
 interface Route {
   workload: string;
@@ -94,8 +95,11 @@ export default function AiRoutingPage() {
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busySettings, setBusySettings] = useState(false);
   const [busyRoutes, setBusyRoutes] = useState(false);
+  const canConfigure = canEditPlatformOperations(user?.platformRole);
+  const canEdit = canConfigure && loaded && !busySettings && !busyRoutes;
 
   const providerCards = useMemo(() => {
     const defaults = [
@@ -120,6 +124,7 @@ export default function AiRoutingPage() {
 
   async function load() {
     setErr(null);
+    setLoaded(false);
     try {
       const [nextSettings, nextRoutes] = await Promise.all([
         api.get<AiGlobalSettings>("/api/v1/admin/ai-routing/settings"),
@@ -134,6 +139,7 @@ export default function AiRoutingPage() {
       } catch {
         setProviders([]);
       }
+      setLoaded(true);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load AI settings.");
     }
@@ -152,6 +158,7 @@ export default function AiRoutingPage() {
   }
 
   async function saveSettings() {
+    if (!canEdit) return;
     setBusySettings(true);
     setErr(null);
     setNotice(null);
@@ -170,6 +177,7 @@ export default function AiRoutingPage() {
   }
 
   async function saveRoutes() {
+    if (!canEdit) return;
     setBusyRoutes(true);
     setErr(null);
     setNotice(null);
@@ -204,10 +212,16 @@ export default function AiRoutingPage() {
     >
       <SettingsConsoleFrame activeKey="ai" navItems={ADMIN_SETTINGS_NAV}>
         {err && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {err}
+            {!loaded && (
+              <button type="button" onClick={() => void load()} className="ml-3 font-semibold underline">
+                Retry loading
+              </button>
+            )}
           </div>
         )}
+        {!canConfigure && <p className="text-sm text-slate-600">Your platform role can view AI routing settings.</p>}
         {notice && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
             {notice}
@@ -227,18 +241,16 @@ export default function AiRoutingPage() {
               </p>
             </div>
             <SettingsStatusPill
-              enabled={settings.enabled}
-              label={settings.enabled ? "Enabled" : "Paused"}
+              enabled={loaded && settings.enabled}
+              label={loaded ? (settings.enabled ? "Enabled" : "Paused") : "Settings unavailable"}
             />
           </div>
 
-          <div className="space-y-5 p-5">
+          <fieldset disabled={!canEdit} className="min-w-0 space-y-5 p-5">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-950">
-                  {settings.enabled
-                    ? "AI infrastructure is active"
-                    : "AI infrastructure is paused"}
+                  {loaded ? (settings.enabled ? "AI infrastructure is active" : "AI infrastructure is paused") : "Saved AI settings are unavailable"}
                 </h3>
                 <p className="mt-1 text-sm text-slate-500">
                   Global status controls platform defaults. Workload-level
@@ -366,13 +378,12 @@ export default function AiRoutingPage() {
               <button
                 type="button"
                 onClick={() => void saveSettings()}
-                disabled={busySettings}
                 className="mt-5 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 {busySettings ? "Saving..." : "Save global settings"}
               </button>
             </div>
-          </div>
+          </fieldset>
         </section>
 
         <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
@@ -440,14 +451,14 @@ export default function AiRoutingPage() {
             <button
               type="button"
               onClick={() => void saveRoutes()}
-              disabled={busyRoutes}
+              disabled={!canEdit}
               className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               {busyRoutes ? "Saving..." : "Save routing"}
             </button>
           </div>
 
-          <div className="space-y-5 p-5">
+          <fieldset disabled={!canEdit} className="min-w-0 space-y-5 p-5">
             {GROUPS.map((group) => {
               const rows = routes.filter((route) => route.group === group.key);
               if (rows.length === 0) return null;
@@ -507,7 +518,7 @@ export default function AiRoutingPage() {
                 </div>
               );
             })}
-          </div>
+          </fieldset>
         </section>
       </SettingsConsoleFrame>
     </DashboardShell>

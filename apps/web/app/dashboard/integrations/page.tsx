@@ -159,7 +159,7 @@ function StatusPill({ status }: { status: Integration["status"] }) {
 }
 
 export default function IntegrationsPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "SUPER_ADMIN"] });
   const [connectors, setConnectors] = useState<Connector[] | null>(null);
   const [integrations, setIntegrations] = useState<Integration[] | null>(null);
   const [error, setError] = useState<string | null>(null);

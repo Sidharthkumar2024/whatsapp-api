@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import type { AuthUserPublic } from "@nexaflow/shared";
 import {
   ChevronRight,
   FileText,
@@ -24,46 +25,48 @@ export interface SettingsNavItem {
 }
 
 export const ADMIN_SETTINGS_NAV: SettingsNavItem[] = [
-  { key: "general", label: "General settings", href: "/dashboard/settings" },
-  { key: "mail", label: "Mail Server", href: "/partner/whitelabel" },
-  { key: "credits", label: "Credits", href: "/credit-rules" },
-  { key: "payments", label: "Payment Gateways", href: "/payments" },
-  { key: "ai", label: "AI Settings", href: "/ai-routing" },
-  { key: "auth", label: "Authentication Rules", href: "/security" },
-  { key: "files", label: "File Manager", href: "/cms" },
-  { key: "marketplace", label: "Marketplace", href: "/products" },
-  { key: "static", label: "Static pages", href: "/cms" },
-  { key: "affiliate", label: "Affiliate", href: "/partner-overview" },
-  { key: "captcha", label: "Captcha", href: "/dashboard/settings" },
-  { key: "crons", label: "Crons", href: "/platform-monitor" },
-  { key: "cache", label: "Cache", href: "/platform-health" },
-  { key: "system", label: "System information", href: "/platform-health" },
+  { key: "whatsapp", label: "WhatsApp setup", href: "/platform-settings" },
+  { key: "mail", label: "Email delivery", href: "/smtp-config" },
+  { key: "google", label: "Google sign-in", href: "/google-login-config" },
+  { key: "credits", label: "Credit rules", href: "/credit-rules" },
+  { key: "payments", label: "Payment gateways", href: "/payments" },
+  { key: "ai", label: "AI routing", href: "/ai-routing" },
+  { key: "cms", label: "Website content", href: "/cms" },
+  { key: "products", label: "Product access", href: "/products" },
+  { key: "monitor", label: "Platform monitor", href: "/platform-monitor" },
+  { key: "health", label: "Platform health", href: "/platform-health" },
 ];
 
-export const CUSTOMER_SETTINGS_NAV: SettingsNavItem[] = [
-  { key: "general", label: "General settings", href: "/dashboard/settings" },
-  { key: "billing", label: "Plan & billing", href: "/dashboard/billing" },
-  { key: "wallet", label: "Wallet & payments", href: "/dashboard/wallet" },
-  { key: "whatsapp", label: "WhatsApp settings", href: "/whatsapp-settings" },
+const CUSTOMER_SETTINGS_NAV: (SettingsNavItem & { roles?: `${AuthUserPublic["role"]}`[] })[] = [
+  { key: "general", label: "General settings", href: "/dashboard/settings", roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] },
+  { key: "billing", label: "Plan & billing", href: "/dashboard/billing", roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"] },
+  { key: "wallet", label: "Wallet & payments", href: "/dashboard/wallet", roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"] },
+  { key: "whatsapp", label: "WhatsApp settings", href: "/whatsapp-settings", roles: ["BUSINESS_ADMIN"] },
   {
     key: "notifications",
     label: "WhatsApp notifications",
     href: "/settings/whatsapp-notifications",
   },
-  { key: "ai", label: "AI agents", href: "/ai-agents" },
+  { key: "ai", label: "AI agents", href: "/ai-agents", roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] },
   {
     key: "integrations",
     label: "Integrations",
     href: "/dashboard/integrations",
+    roles: ["BUSINESS_ADMIN"],
   },
   { key: "security", label: "Security", href: "/security" },
   {
     key: "support-access",
     label: "Customer support access",
     href: "/settings/support-access",
+    roles: ["BUSINESS_ADMIN"],
   },
-  { key: "support", label: "Support", href: "/dashboard/support" },
+  { key: "support", label: "Support", href: "/dashboard/support", roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"] },
 ];
+
+export function customerSettingsNav(role: AuthUserPublic["role"]): SettingsNavItem[] {
+  return CUSTOMER_SETTINGS_NAV.filter((item) => !item.roles || item.roles.includes(role));
+}
 
 export function SettingsStatusPill({
   enabled,
@@ -93,7 +96,7 @@ export function SettingsConsoleFrame({
   title = "Settings",
   eyebrow = "Admin settings",
   description = "Configure shared admin modules, platform defaults, and account controls in one place.",
-  pagesCount = 15,
+  pagesCount = navItems.length,
   workspaceLabel = "Shared admin control surface",
 }: {
   activeKey: string;
@@ -160,7 +163,7 @@ export function SettingsConsoleFrame({
           <div className="px-2 pb-3 text-xs font-black uppercase tracking-[0.32em] text-slate-500">
             System
           </div>
-          <nav className="space-y-1">
+          <nav aria-label="Settings pages" className="space-y-1">
             {navItems.map((item) => {
               const active =
                 item.key === activeKey ||

@@ -9,6 +9,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { canEditPlatformOperations } from "../../src/lib/platformNavigation";
 
 interface SafeSmtpConfig {
   host: string;
@@ -40,9 +41,12 @@ export default function SmtpConfigPage() {
   const [passwordLast4, setPasswordLast4] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testTo, setTestTo] = useState("");
   const [testBusy, setTestBusy] = useState(false);
+  const canConfigure = canEditPlatformOperations(user?.platformRole);
+  const canEdit = canConfigure && loaded && !busy && !testBusy;
 
   function apply(c: SafeSmtpConfig) {
     setHost(c.host);
@@ -64,6 +68,7 @@ export default function SmtpConfigPage() {
       try {
         setErr(null);
         apply(await api.get<SafeSmtpConfig>("/api/v1/admin/smtp-config"));
+        setLoaded(true);
       } catch (e) {
         setErr(
           e instanceof ApiClientError
@@ -76,6 +81,7 @@ export default function SmtpConfigPage() {
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!canEdit) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -104,7 +110,7 @@ export default function SmtpConfigPage() {
   }
 
   async function sendTest() {
-    if (!testTo.trim()) return;
+    if (!canEdit || !testTo.trim()) return;
     setTestBusy(true);
     setErr(null);
     setNotice(null);
@@ -144,7 +150,9 @@ export default function SmtpConfigPage() {
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
+      {!canConfigure && <p className="mb-4 text-sm text-slate-600">Your platform role can view this configuration.</p>}
       <form onSubmit={save} className="rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+        <fieldset disabled={!canEdit} className="min-w-0">
         <div className="rounded-md border border-slate-200 p-4">
           <p className="text-sm font-semibold text-slate-800">Status</p>
           <div className="mt-2 flex items-center gap-6">
@@ -220,10 +228,11 @@ export default function SmtpConfigPage() {
         </div>
 
         <div className="mt-6 flex items-center justify-end">
-          <button type="submit" disabled={busy} className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+          <button type="submit" className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
             {busy ? "Saving..." : "Save configuration"}
           </button>
         </div>
+        </fieldset>
       </form>
 
       <div className="mt-6 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
@@ -236,13 +245,14 @@ export default function SmtpConfigPage() {
             type="email"
             value={testTo}
             onChange={(e) => setTestTo(e.target.value)}
+            disabled={!canEdit}
             placeholder="you@example.com"
             className="w-72 rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
           <button
             type="button"
             onClick={() => void sendTest()}
-            disabled={testBusy || !testTo.trim()}
+            disabled={!canEdit || !testTo.trim()}
             className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
           >
             {testBusy ? "Sending..." : "Send test"}

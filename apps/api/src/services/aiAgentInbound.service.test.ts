@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   tenantFindUnique: vi.fn(),
   contactFindUnique: vi.fn(),
   pausedChat: vi.fn(),
+  conversationSender: vi.fn(),
+  findNumber: vi.fn(),
   messageFindMany: vi.fn(),
   messageCreate: vi.fn(),
   runAgent: vi.fn(),
@@ -25,7 +27,10 @@ vi.mock("@nexaflow/db", () => ({
   prisma: {
     tenant: { findUnique: mocks.tenantFindUnique },
     contact: { findUnique: mocks.contactFindUnique },
-    conversation: { findFirst: mocks.pausedChat },
+    conversation: { findFirst: (args: { where: { chatbotPaused?: boolean } }) => (
+      args.where.chatbotPaused ? mocks.pausedChat(args) : mocks.conversationSender(args)
+    ) },
+    wabaNumber: { findFirst: mocks.findNumber },
     message: {
       findMany: mocks.messageFindMany,
       create: mocks.messageCreate,
@@ -81,6 +86,8 @@ beforeEach(() => {
   mocks.getDefaultAgent.mockResolvedValue(agentOk);
   mocks.contactFindUnique.mockResolvedValue(contactOk);
   mocks.pausedChat.mockResolvedValue(null);
+  mocks.conversationSender.mockResolvedValue({ wabaNumberId: null });
+  mocks.findNumber.mockResolvedValue(null);
   mocks.messageFindMany.mockResolvedValue([
     { direction: "INBOUND", content: "what hours" },
   ]);
@@ -223,6 +230,31 @@ describe("maybeRunDefaultAgentReply — gates", () => {
 });
 
 describe("maybeRunDefaultAgentReply — happy path", () => {
+  it("uses the conversation's secondary number for delivery, throttling and its Inbox message", async () => {
+    mocks.conversationSender.mockResolvedValue({ wabaNumberId: "secondary" });
+    mocks.findNumber.mockResolvedValue({ phoneNumberId: "phone_2", accessToken: "secondary-token", status: "ACTIVE" });
+
+    await expect(maybeRunDefaultAgentReply(baseInput)).resolves.toMatchObject({ fired: true });
+
+    expect(mocks.conversationSender).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      id: "conv_1", tenantId: "tenant_1", contactId: "contact_1", channel: "WHATSAPP",
+    } }));
+    expect(mocks.findNumber).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "secondary", tenantId: "tenant_1" } }));
+    expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "phone_2", accessToken: "decrypted-token" }));
+    expect(mocks.canSendNow).toHaveBeenCalledWith("tenant_1", { phoneNumberId: "phone_2" });
+    expect(mocks.recordSend).toHaveBeenCalledWith("tenant_1", { phoneNumberId: "phone_2" });
+    expect(mocks.messageCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ conversationId: "conv_1" }) }));
+  });
+
+  it("skips a disabled secondary number without falling back to the primary sender", async () => {
+    mocks.conversationSender.mockResolvedValue({ wabaNumberId: "disabled-secondary" });
+    mocks.findNumber.mockResolvedValue({ status: "DISABLED" });
+
+    await expect(maybeRunDefaultAgentReply(baseInput)).resolves.toEqual({ fired: false, reason: "skipped_no_waba" });
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+  });
+
   it("sends the reply and writes an OUTBOUND aiGenerated Message", async () => {
     const out = await maybeRunDefaultAgentReply(baseInput);
     expect(out.fired).toBe(true);

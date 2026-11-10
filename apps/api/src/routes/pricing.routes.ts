@@ -5,6 +5,37 @@ import { publicPlan } from "../services/planCatalog.service";
 
 const router = Router();
 
+const customerAddOns = [
+  {
+    key: "business-verification",
+    name: "Business verification assistance",
+    description: "Get help preparing and submitting your Meta Business verification. Meta decides the outcome.",
+    priceEnv: "CUSTOMER_ADD_ON_BUSINESS_VERIFICATION_PAISA",
+  },
+  {
+    key: "extra-whatsapp-number",
+    name: "Extra WhatsApp number",
+    description: "Request capacity for one more WhatsApp number on your account.",
+    priceEnv: "CUSTOMER_ADD_ON_WHATSAPP_NUMBER_PAISA",
+  },
+  {
+    key: "extra-agent-seat",
+    name: "Extra Agent seat",
+    description: "Request one more Agent seat on your account.",
+    priceEnv: "CUSTOMER_ADD_ON_AGENT_SEAT_PAISA",
+  },
+];
+
+router.get("/add-ons", (_req, res) => {
+  const data = customerAddOns.flatMap(({ priceEnv, ...addOn }) => {
+    const priceInPaisa = Number(process.env[priceEnv]);
+    return Number.isSafeInteger(priceInPaisa) && priceInPaisa > 0 && priceInPaisa % 100 === 0
+      ? [{ ...addOn, priceInPaisa }]
+      : [];
+  });
+  res.json({ success: true, data });
+});
+
 // GET /api/v1/pricing/plans
 // Public plan catalog for the marketing site. SuperAdmin edits the same Plan
 // rows from /billing, so changes reflect on the homepage/pricing pages.

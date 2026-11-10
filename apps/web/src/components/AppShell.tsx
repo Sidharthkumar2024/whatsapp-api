@@ -523,7 +523,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/dashboard/integrations",
         label: "Integrations",
         icon: Plug,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         product: "developer_hub",
         activeRoutes: ["/developer", "/webhooks", "/whatsapp-settings"],
       },
@@ -552,7 +552,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/dashboard/settings",
         label: "Settings",
         icon: Settings,
-        roles: ALL_DASHBOARD_ROLES,
+        roles: BUSINESS_ROLES,
       },
       {
         href: "/dashboard/support",

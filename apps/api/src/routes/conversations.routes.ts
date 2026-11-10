@@ -268,8 +268,10 @@ router.get(
         ];
       }
 
+      // Replica lag must not let an Agent keep seeing a reassigned chat.
+      const db = req.userRole === UserRole.AGENT ? prisma : prismaRead;
       const take = q.limit + 1; // fetch one extra to know if there's a next page
-      const items = await prismaRead.conversation.findMany({
+      const items = await db.conversation.findMany({
         where,
         ...(useCursor ? {} : { skip: (q.page - 1) * q.limit }),
         take,
@@ -284,7 +286,7 @@ router.get(
       const hasMore = items.length > q.limit;
       const page = hasMore ? items.slice(0, q.limit) : items;
       const unreadGroups = page.length
-        ? await prismaRead.message.groupBy({
+        ? await db.message.groupBy({
             by: ["conversationId"],
             where: {
               conversationId: { in: page.map((conversation) => conversation.id) },
@@ -323,7 +325,7 @@ router.get(
 
       // Legacy offset response — kept for backwards compat. Count is
       // intentionally O(filtered rows); the cursor form skips it.
-      const total = await prismaRead.conversation.count({ where });
+      const total = await db.conversation.count({ where });
       res.json({
         success: true,
         data: pageWithUnreadCounts,
@@ -816,6 +818,8 @@ router.post(
         where,
         data: { agentId: body.agentId },
       });
+      // Both the old and new Agent need to refetch through their access filters.
+      emitToTenant(req.tenantId!, "conversation:assigned", {});
       if (body.agentId && body.agentId !== convo.agentId) {
         void emitWebhookEvent(req.tenantId!, "CONVERSATION_ASSIGNED", {
           conversationId: updated.id,

@@ -24,7 +24,7 @@ import {
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
-import { showPlatformLink } from "../../src/lib/platformNavigation";
+import { canEditPlatformOperations, showPlatformLink } from "../../src/lib/platformNavigation";
 
 const platformTools = [
   { href: "/provider-routes", label: "Provider incidents" },
@@ -145,14 +145,18 @@ export default function PlatformSettingsPage() {
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loadingSettings, setLoadingSettings] = useState(true);
   const [busy, setBusy] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
   const [appTestBusy, setAppTestBusy] = useState(false);
   const [connection, setConnection] = useState<ReviewConnectionResult | null>(null);
   const [appConnection, setAppConnection] =
     useState<MetaAppConnectionResult | null>(null);
+  const canConfigure = canEditPlatformOperations(user?.platformRole);
+  const canEdit = canConfigure && data !== null && !loadingSettings && !busy && !testBusy && !appTestBusy;
 
   const load = useCallback(async () => {
+    setLoadingSettings(true);
     try {
       const [d, rows, whatsappOverview] = await Promise.all([
         api.get<SettingsView>("/api/v1/admin/platform-settings"),
@@ -183,7 +187,10 @@ export default function PlatformSettingsPage() {
       });
       setTemplates(rows.filter((item) => item.status === "APPROVED"));
     } catch (e) {
+      setData(null);
       setErr(e instanceof ApiClientError ? e.message : "Failed to load settings.");
+    } finally {
+      setLoadingSettings(false);
     }
   }, []);
 
@@ -193,6 +200,7 @@ export default function PlatformSettingsPage() {
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (!canEdit) return;
     setErr(null);
     setNotice(null);
     setBusy(true);
@@ -226,13 +234,15 @@ export default function PlatformSettingsPage() {
         metaWebhookVerifyToken: "",
         reviewWabaAccessToken: "",
       }));
-      setOverview(
-        await api.get<WhatsAppApiOverview>(
-          "/api/v1/admin/platform-settings/whatsapp-overview",
-        ),
-      );
       setAppConnection(null);
-      setNotice("WhatsApp API settings saved.");
+      setConnection(null);
+      try {
+        setOverview(await api.get<WhatsAppApiOverview>("/api/v1/admin/platform-settings/whatsapp-overview"));
+        setNotice("WhatsApp API settings saved.");
+      } catch {
+        setOverview(null);
+        setNotice("WhatsApp API settings saved. Refresh to reload the connection overview.");
+      }
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Save failed.");
     } finally {
@@ -241,6 +251,7 @@ export default function PlatformSettingsPage() {
   }
 
   async function testConnection() {
+    if (!canEdit) return;
     setErr(null);
     setConnection(null);
     setTestBusy(true);
@@ -257,6 +268,7 @@ export default function PlatformSettingsPage() {
   }
 
   async function testMetaApp() {
+    if (!canEdit) return;
     setErr(null);
     setAppConnection(null);
     setAppTestBusy(true);
@@ -318,7 +330,8 @@ export default function PlatformSettingsPage() {
               <button
                 type="button"
                 onClick={() => void load()}
-                className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-sm font-semibold hover:bg-white/10"
+                disabled={loadingSettings || busy || testBusy || appTestBusy}
+                className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-sm font-semibold hover:bg-white/10 disabled:opacity-50"
               >
                 <RefreshCw className="h-4 w-4" /> Refresh
               </button>
@@ -403,7 +416,9 @@ export default function PlatformSettingsPage() {
         <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>
       )}
 
-      <form onSubmit={save} className="max-w-5xl space-y-6">
+      {!canConfigure && <p className="text-sm text-slate-600">Your platform role can view these settings.</p>}
+      <form onSubmit={save} className="max-w-5xl" aria-busy={loadingSettings}>
+        <fieldset disabled={!canEdit} className="min-w-0 space-y-6">
         <section className="rounded-lg border border-slate-200 bg-white p-5">
           <h2 className="text-sm font-semibold text-slate-900">Domain</h2>
           <p className="mt-1 text-xs text-slate-500">
@@ -631,11 +646,11 @@ export default function PlatformSettingsPage() {
 
         <button
           type="submit"
-          disabled={busy}
           className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
         >
           {busy ? "Saving…" : "Save settings"}
         </button>
+        </fieldset>
       </form>
       </div>
     </DashboardShell>

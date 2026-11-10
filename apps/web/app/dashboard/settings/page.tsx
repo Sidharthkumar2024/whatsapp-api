@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import {
-  CUSTOMER_SETTINGS_NAV,
+  customerSettingsNav,
   SettingsConsoleFrame,
   SettingsStatusPill,
 } from "../../../src/components/SettingsConsoleFrame";
@@ -22,11 +22,15 @@ import { useAuth } from "../../../src/hooks/useAuth";
 export default function DashboardSettingsPage() {
   const { user, features, products, loading, signOut } = useAuth({
     required: true,
+    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
 
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
+
+  const navItems = customerSettingsNav(user.role);
+  const isOwner = user.role === "BUSINESS_ADMIN";
 
   return (
     <DashboardShell
@@ -37,16 +41,13 @@ export default function DashboardSettingsPage() {
     >
       <SettingsConsoleFrame
         activeKey="general"
-        navItems={CUSTOMER_SETTINGS_NAV}
+        navItems={navItems}
         eyebrow="Account settings"
         title="Settings"
-        description="Manage business defaults, billing links, AI access, WhatsApp configuration, integrations, and security in one place."
-        pagesCount={CUSTOMER_SETTINGS_NAV.length}
-        workspaceLabel={
-          user.role === "SUPER_ADMIN"
-            ? "Platform portal"
-            : "Customer portal"
-        }
+        description={isOwner
+          ? "Manage billing, WhatsApp, integrations, AI agents and account security."
+          : "Manage AI agents, personal notifications and account security."}
+        workspaceLabel="Customer portal"
       >
         <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
@@ -76,6 +77,7 @@ export default function DashboardSettingsPage() {
         </section>
 
         <section className="grid gap-4 lg:grid-cols-2">
+          {isOwner && <>
           <SettingsLinkCard
             icon={CreditCard}
             title="Plan & billing"
@@ -104,6 +106,7 @@ export default function DashboardSettingsPage() {
             href="/dashboard/integrations"
             status="Open"
           />
+          </>}
           <SettingsLinkCard
             icon={Bot}
             title="AI agents"
@@ -125,7 +128,7 @@ export default function DashboardSettingsPage() {
             href="/security"
             status="Open"
           />
-          {user.role === "BUSINESS_ADMIN" ? (
+          {isOwner && (
             <SettingsLinkCard
               icon={KeyRound}
               title="Customer-approved support access"
@@ -133,7 +136,7 @@ export default function DashboardSettingsPage() {
               href="/settings/support-access"
               status="Customer controlled"
             />
-          ) : null}
+          )}
         </section>
 
         <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">

@@ -6,9 +6,9 @@ import { sendWhatsAppText } from "./whatsapp";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
-import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { dispatchAgentTool } from "./aiAgentTool.service";
 import { isConversationChatbotPaused } from "./chatbotPause.service";
+import { resolveChatbotSender } from "./chatbotSender.service";
 
 // T-052 slice 4: inbound auto-reply fallback.
 //
@@ -83,17 +83,17 @@ export async function maybeRunDefaultAgentReply(
   // here; refetch to get the optedOut state since the webhook caller
   // may have toggled it on this same request.)
   const contact = await prisma.contact.findUnique({
-    where: { id: input.contactId },
+    where: { id: input.contactId, tenantId: input.tenantId },
     select: { phoneNumber: true, optedOut: true },
   });
   if (!contact || contact.optedOut) {
     return { fired: false, reason: "skipped_contact_opted_out" };
   }
 
-  // Gate 4: WABA must be configured (no point running the LLM if we
-  // can't send the answer back).
-  if (!tenant.wabaPhoneNumber || !tenant.wabaAccessToken) {
-    return { fired: false, reason: "skipped_no_waba" };
+  // Resolve the reply on the same number before running the model.
+  const sender = await resolveChatbotSender(input, { primary: tenant });
+  if ("reason" in sender) {
+    return { fired: false, reason: sender.reason === "token_decrypt_failed" ? "skipped_token_decrypt_failed" : "skipped_no_waba" };
   }
 
   // Build the conversation snapshot for the runner. Same pattern as
@@ -175,23 +175,12 @@ export async function maybeRunDefaultAgentReply(
   // the same checks MESSAGE node uses so auto-reply respects the
   // tenant's send budget exactly as a flow-driven reply would.
   const gate = await canSendNow(input.tenantId, {
-    phoneNumberId: tenant.wabaPhoneNumber,
+    phoneNumberId: sender.phoneNumberId,
   });
   if (!gate.allowed) {
     return { fired: false, reason: "skipped_throttled", agentId: agent.id };
   }
-  const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-  if (!accessToken) {
-    return {
-      fired: false,
-      reason: "skipped_token_decrypt_failed",
-      agentId: agent.id,
-    };
-  }
-  const billing = await resolveWhatsAppMessageBilling(input.tenantId, {
-    phoneNumberId: tenant.wabaPhoneNumber,
-    accessToken,
-  });
+  const billing = await resolveWhatsAppMessageBilling(input.tenantId, sender);
 
   try {
     await assertCanAffordMessage(input.tenantId, billing);
@@ -208,9 +197,8 @@ export async function maybeRunDefaultAgentReply(
   try {
     metaMessageId = await sendWhatsAppText({
       ...billing,
+      ...sender,
       tenantId: input.tenantId,
-      phoneNumberId: tenant.wabaPhoneNumber,
-      accessToken,
       to: contact.phoneNumber.replace(/^\+/, ""),
       body: reply,
     });
@@ -219,7 +207,7 @@ export async function maybeRunDefaultAgentReply(
     return { fired: false, reason: "send_failed", agentId: agent.id };
   }
 
-  await recordSend(input.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
+  await recordSend(input.tenantId, { phoneNumberId: sender.phoneNumberId });
   await debitMessage(input.tenantId, metaMessageId, {
     ...billing,
     reason: `AI agent auto-reply (${agent.name})`,

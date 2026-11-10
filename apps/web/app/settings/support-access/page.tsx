@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import {
-  CUSTOMER_SETTINGS_NAV,
+  customerSettingsNav,
   SettingsConsoleFrame,
   SettingsStatusPill,
 } from "../../../src/components/SettingsConsoleFrame";
@@ -136,11 +136,10 @@ export default function SupportAccessSettingsPage() {
     >
       <SettingsConsoleFrame
         activeKey="support-access"
-        navItems={CUSTOMER_SETTINGS_NAV}
+        navItems={customerSettingsNav(user.role)}
         eyebrow="Security & support"
         title="Customer-approved support access"
         description="Create a short-lived, single-use PIN when you want an authorised NexaFlow or agency operator to inspect your WhatsApp account."
-        pagesCount={CUSTOMER_SETTINGS_NAV.length}
         workspaceLabel="Customer-controlled access"
       >
         <section className="nx-surface overflow-hidden">

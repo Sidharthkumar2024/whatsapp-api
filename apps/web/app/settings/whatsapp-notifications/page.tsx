@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { BellRing, FileText, LogIn, MessageSquare, type LucideIcon } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import {
-  CUSTOMER_SETTINGS_NAV,
+  customerSettingsNav,
   SettingsConsoleFrame,
 } from "../../../src/components/SettingsConsoleFrame";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -67,7 +67,7 @@ export default function WhatsAppNotificationsPage() {
   const anyEnabled = form.loginAlerts || form.inboundReplies || form.reportReady;
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
-      <SettingsConsoleFrame activeKey="notifications" navItems={CUSTOMER_SETTINGS_NAV} eyebrow="Account settings" title="WhatsApp notifications" description="Choose which operational alerts NexaFlow sends to your WhatsApp number. Each Meta-accepted notification uses wallet credits." pagesCount={CUSTOMER_SETTINGS_NAV.length}>
+      <SettingsConsoleFrame activeKey="notifications" navItems={customerSettingsNav(user.role)} eyebrow="Account settings" title="WhatsApp notifications" description="Choose which operational alerts NexaFlow sends to your WhatsApp number. Each Meta-accepted notification uses wallet credits." workspaceLabel="Personal notifications">
         {!data?.platformAvailable && <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">The platform sender is not active yet. You can save preferences, but messages will not send or debit until SuperAdmin enables the approved utility templates.</div>}
         {err && <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{err}</div>}
         {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">{notice}</div>}

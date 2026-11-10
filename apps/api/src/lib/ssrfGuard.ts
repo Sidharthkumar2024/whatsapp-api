@@ -134,11 +134,11 @@ function isPublicAddress({ address, family }: LookupAddress): boolean {
   return family === 6 && globalIpv6.check(address, "ipv6") && !blockedIpv6.check(address, "ipv6");
 }
 
-/** Resolve a subscription's destination once and pin that answer for its socket. */
-export async function resolvePublicWebhookDestination(rawUrl: string): Promise<{ url: URL; lookup: LookupFunction }> {
+/** Resolve a public destination once and pin that answer for its socket. */
+export async function resolvePublicWebhookDestination(rawUrl: string, { allowHttp = false } = {}): Promise<{ url: URL; lookup: LookupFunction }> {
   const url = parseOutboundUrl(rawUrl);
-  if (url.protocol !== "https:" || url.username || url.password) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL must use HTTPS without embedded credentials.");
+  if ((url.protocol !== "https:" && !(allowHttp && url.protocol === "http:")) || url.username || url.password) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Webhook URL must use ${allowHttp ? "HTTP or HTTPS" : "HTTPS"} without embedded credentials.`);
   }
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const normalizedHostname = hostname.toLowerCase().replace(/\.$/, "");

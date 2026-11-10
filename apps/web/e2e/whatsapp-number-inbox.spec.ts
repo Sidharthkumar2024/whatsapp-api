@@ -27,9 +27,11 @@ const variableTemplate = {
 };
 
 type FixtureMessage = { id: string; content: string; status?: string; direction: "INBOUND" | "OUTBOUND"; createdAt: string };
+type FixtureAssignee = { id: string; name: string };
+const activeAgent = { id: "agent-active", name: "Active agent", status: "ACTIVE" };
 
 function conversation(id: string, name: string, unreadCount?: number, lastInboundAt?: string | null) {
-  return { id, unreadCount, lastInboundAt, contact: { id: `contact-${id}`, name, phoneNumber: "+12025550101" }, messages: [] as FixtureMessage[], agent: null, channel: "WHATSAPP" };
+  return { id, unreadCount, lastInboundAt, contact: { id: `contact-${id}`, name, phoneNumber: "+12025550101" }, messages: [] as FixtureMessage[], agent: null as FixtureAssignee | null, channel: "WHATSAPP" };
 }
 
 async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT" = "BUSINESS_ADMIN", lastInboundAt?: string | null, realtime = false) {
@@ -44,6 +46,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const sends: unknown[] = [];
   const templateSends: unknown[] = [];
   const formSends: unknown[] = [];
+  const assignments: unknown[] = [];
   let completeTemplateSend: () => void = () => {};
   const templateSend = new Promise<void>((resolve) => { completeTemplateSend = resolve; });
   const numberConvo = conversation("number", "Support line contact", 2, lastInboundAt);
@@ -135,6 +138,14 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return success(openedConvo);
       case `/api/v1/conversations/${openedConvo.id}/notes`:
         return success([]);
+      case "/api/v1/teams/members":
+        return success({ members: [activeAgent, { id: "agent-pending", name: "Pending agent", status: "PENDING_EMAIL_VERIFICATION" }] });
+      case `/api/v1/conversations/${openedConvo.id}/assign`: {
+        const assignment = request.postDataJSON();
+        assignments.push(assignment);
+        openedConvo.agent = assignment.agentId === activeAgent.id ? activeAgent : null;
+        return success({ id: openedConvo.id, agentId: assignment.agentId });
+      }
       case `/api/v1/conversations/${openedConvo.id}/published-forms`:
         return success([{ id: "form-feedback", name: "Service feedback" }]);
       case `/api/v1/conversations/${openedConvo.id}/send-form`:
@@ -171,7 +182,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, openedConvo, templateSends, formSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
+  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, openedConvo, templateSends, formSends, assignments, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
 
 test("Mark as unread closes the chat and opening it again clears the unread badge", async ({ page, baseURL }) => {
@@ -269,6 +280,28 @@ test("Owner can switch Inbox numbers and open contact details on mobile", async 
   expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
 });
 
+test("An owner can assign and unassign a chat from Contact details", async ({ page, baseURL }) => {
+  const { assignments } = await mockInbox(page, baseURL!);
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await page.getByRole("button", { name: "Contact details" }).click();
+  const panel = page.getByRole("complementary", { name: "Contact details" });
+  await panel.getByText("Chat assignment", { exact: true }).click();
+  const picker = panel.getByRole("combobox", { name: "Assigned team member" });
+  const save = panel.getByRole("button", { name: "Save assignment" });
+  await expect(picker.getByRole("option", { name: "Active agent" })).toHaveCount(1);
+  await expect(picker.getByRole("option", { name: "Pending agent" })).toHaveCount(0);
+  await expect(save).toBeDisabled();
+  await picker.selectOption(activeAgent.id);
+  expect(assignments).toEqual([]);
+  await save.click();
+  await expect(panel.getByText("Assigned to Active agent")).toBeVisible();
+  await picker.selectOption("");
+  await save.click();
+  await expect(panel.getByText("Assigned to Active agent")).toHaveCount(0);
+  expect(assignments).toEqual([{ agentId: activeAgent.id }, { agentId: null }]);
+});
+
 test("Open inbox scopes the list to the number row, and All chats clears the scope", async ({ page, baseURL }) => {
   const { queries } = await mockInbox(page, baseURL!);
   await page.goto("/whatsapp-settings");
@@ -314,6 +347,8 @@ test("Agent inbox requests only assigned conversations even with a number query"
     if (path === "/agent/inbox") {
       await page.getByRole("button", { name: /Assigned contact.*1 unread message/ }).click();
       await expect.poll(() => markedRead).toEqual(["assigned"]);
+      await page.getByRole("button", { name: "Contact details" }).click();
+      await expect(page.getByRole("complementary", { name: "Contact details" }).getByText("Chat assignment", { exact: true })).toHaveCount(0);
     }
   }
   expect(queries.every((query) => query.get("assignedToMe") === "true" && !query.has("wabaNumberId") && !query.has("includePrimaryFallback"))).toBe(true);

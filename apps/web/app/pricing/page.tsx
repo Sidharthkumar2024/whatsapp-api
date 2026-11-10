@@ -6,6 +6,7 @@ import {
 } from "../../src/components/marketing/MarketingShell";
 import { PricingComparison } from "../../src/components/marketing/PricingComparison";
 import { PricingPlans } from "../../src/components/marketing/PricingPlans";
+import { CustomerAddOns } from "../../src/components/marketing/CustomerAddOns";
 import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 
@@ -70,6 +71,7 @@ export default function PricingPage() {
       <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
           <PricingPlans segment="primary" />
+          <CustomerAddOns />
         </div>
       </section>
 
