@@ -4,6 +4,7 @@
 // and a live WhatsApp-chat preview. Publishing maps to a Meta WhatsApp Flow.
 
 import { useEffect, useState } from "react";
+import { GripVertical } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -146,7 +147,7 @@ function formStatusLabel(form: Form) {
 export default function WhatsAppFormsPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [forms, setForms] = useState<Form[]>([]);
   const [editing, setEditing] = useState<Form | null>(null);
@@ -155,6 +156,8 @@ export default function WhatsAppFormsPage() {
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
   const [flowJson, setFlowJson] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ questionId: string; overId: string | null } | null>(null);
+  const [moveNotice, setMoveNotice] = useState("");
   const [view, setView] = useState<"builder" | "responses">("builder");
   const [sendFor, setSendFor] = useState<Form | null>(null);
   const editorLocked = Boolean(editing && !canEditForm(editing));
@@ -251,15 +254,22 @@ export default function WhatsAppFormsPage() {
       f ? { ...f, questions: f.questions.map((q, idx) => (idx === i ? { ...q, ...p } : q)) } : f,
     );
   }
-  function moveQuestion(i: number, dir: -1 | 1) {
+  function moveQuestion(questionId: string, targetId: string | undefined) {
+    if (!editing || editorLocked || busy || !targetId || questionId === targetId) return;
+    const question = editing.questions.find((entry) => entry.id === questionId);
+    const targetIndex = editing.questions.findIndex((entry) => entry.id === targetId);
+    if (!question || targetIndex < 0) return;
     setEditing((f) => {
-      if (!f) return f;
-      const j = i + dir;
-      if (j < 0 || j >= f.questions.length) return f;
+      if (f?.id !== editing.id) return f;
       const qs = [...f.questions];
-      [qs[i], qs[j]] = [qs[j], qs[i]];
+      const from = qs.findIndex((entry) => entry.id === questionId);
+      const to = qs.findIndex((entry) => entry.id === targetId);
+      if (from < 0 || to < 0 || from === to) return f;
+      const [moved] = qs.splice(from, 1);
+      qs.splice(to, 0, moved);
       return { ...f, questions: qs };
     });
+    setMoveNotice(`${question.label.trim() || "Field"} moved to position ${targetIndex + 1}.`);
   }
   function removeQuestion(i: number) {
     setEditing((f) => (f ? { ...f, questions: f.questions.filter((_, idx) => idx !== i) } : f));
@@ -317,12 +327,23 @@ export default function WhatsAppFormsPage() {
   }
 
   async function viewFlowJson() {
-    if (!editing) return;
+    if (!editing || busy) return;
+    setErr(null);
+    setBusy(true);
     try {
-      const json = await api.get<unknown>(`/api/v1/whatsapp-forms/${editing.id}/flow-json`);
+      const path = `/api/v1/whatsapp-forms/${editing.id}/flow-json`;
+      const json = canEditForm(editing)
+        ? await api.post<unknown>(path, {
+            name: editing.name,
+            description: editing.description || null,
+            questions: editing.questions,
+          })
+        : await api.get<unknown>(path);
       setFlowJson(JSON.stringify(json, null, 2));
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to generate Flow JSON.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -466,13 +487,22 @@ export default function WhatsAppFormsPage() {
       ) : (
         <div>
           <div className="mb-4 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-            <button onClick={() => setEditing(null)} className="text-sm text-slate-500 hover:underline">
+            <button
+              onClick={() => {
+                setEditing(null);
+                setDrag(null);
+                setMoveNotice("");
+              }}
+              disabled={busy}
+              className="text-sm text-slate-500 hover:underline disabled:opacity-60"
+            >
               ← All forms
             </button>
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <button
                 onClick={viewFlowJson}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                disabled={busy}
+                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
               >
                 Flow JSON
               </button>
@@ -520,6 +550,7 @@ export default function WhatsAppFormsPage() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr),340px]">
             {/* builder column */}
             <fieldset disabled={editorLocked || busy} className="min-w-0">
+              <p role="status" className="sr-only">{moveNotice}</p>
               <div className="mb-4 rounded-lg border border-slate-200 border-t-4 border-t-emerald-600 bg-white p-5">
                 <input
                   value={editing.name}
@@ -536,17 +567,61 @@ export default function WhatsAppFormsPage() {
               </div>
 
               {editing.questions.map((q, i) => (
-                <div key={q.id} className="mb-3 rounded-lg border border-slate-200 bg-white p-4">
+                <div
+                  key={q.id}
+                  role="group"
+                  aria-label={`Field ${i + 1}`}
+                  onDragOver={(event) => {
+                    if (!drag || editorLocked || busy || drag.questionId === q.id) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    if (drag.overId !== q.id) setDrag({ ...drag, overId: q.id });
+                  }}
+                  onDragLeave={(event) => {
+                    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                    setDrag((current) => current?.overId === q.id ? { ...current, overId: null } : current);
+                  }}
+                  onDrop={(event) => {
+                    if (!drag || editorLocked || busy) return;
+                    event.preventDefault();
+                    if (event.dataTransfer.getData("text/plain") === drag.questionId) {
+                      moveQuestion(drag.questionId, q.id);
+                    }
+                    setDrag(null);
+                  }}
+                  className={`mb-3 rounded-lg border bg-white p-4 ${
+                    drag?.overId === q.id ? "border-emerald-500 ring-2 ring-emerald-100" : "border-slate-200"
+                  }`}
+                >
                   <div className="flex flex-col gap-3 sm:flex-row">
+                    {!editorLocked && (
+                      <span
+                        draggable={!busy}
+                        data-testid="form-field-drag-handle"
+                        title="Drag to reorder"
+                        aria-hidden="true"
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData("text/plain", q.id);
+                          event.dataTransfer.effectAllowed = "move";
+                          setDrag({ questionId: q.id, overId: null });
+                        }}
+                        onDragEnd={() => setDrag(null)}
+                        className="hidden w-7 shrink-0 cursor-grab items-center justify-center self-stretch rounded-md text-slate-500 hover:bg-slate-100 active:cursor-grabbing sm:flex"
+                      >
+                        <GripVertical className="h-4 w-4" />
+                      </span>
+                    )}
                     <input
                       value={q.label}
                       onChange={(e) => patchQuestion(i, { label: e.target.value })}
+                      aria-label={`Field ${i + 1} label`}
                       placeholder={DISPLAY.includes(q.type) ? "Caption text" : `Question ${i + 1}`}
-                      className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
                     />
                     <select
                       value={q.type}
                       onChange={(e) => changeType(i, e.target.value as QType)}
+                      aria-label={`Field ${i + 1} type`}
                       className="w-full shrink-0 rounded-md border border-slate-300 px-2 py-2 text-sm sm:w-40"
                     >
                       {TYPE_GROUPS.map((g) => (
@@ -613,13 +688,19 @@ export default function WhatsAppFormsPage() {
                       </label>
                     )}
                     <div className="flex items-center gap-3">
-                      <button onClick={() => moveQuestion(i, -1)} disabled={i === 0} className="hover:underline disabled:opacity-30">
+                      <button
+                        onClick={() => moveQuestion(q.id, editing.questions[i - 1]?.id)}
+                        disabled={i === 0}
+                        aria-label={`Move ${q.label.trim() || `field ${i + 1}`} up`}
+                        className="min-h-8 min-w-8 rounded-md border border-slate-200 font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-30"
+                      >
                         ↑
                       </button>
                       <button
-                        onClick={() => moveQuestion(i, 1)}
+                        onClick={() => moveQuestion(q.id, editing.questions[i + 1]?.id)}
                         disabled={i === editing.questions.length - 1}
-                        className="hover:underline disabled:opacity-30"
+                        aria-label={`Move ${q.label.trim() || `field ${i + 1}`} down`}
+                        className="min-h-8 min-w-8 rounded-md border border-slate-200 font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-30"
                       >
                         ↓
                       </button>
@@ -656,7 +737,7 @@ export default function WhatsAppFormsPage() {
             </fieldset>
 
             {/* live WhatsApp preview */}
-            <div>
+            <section aria-label="WhatsApp form preview">
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">● Live preview</p>
               <div className="overflow-hidden rounded-xl border border-slate-300 shadow-sm lg:sticky lg:top-4">
                 <div className="flex items-center gap-2 bg-emerald-600 px-3 py-2 text-white">
@@ -689,7 +770,7 @@ export default function WhatsAppFormsPage() {
                   </div>
                 </div>
               </div>
-            </div>
+            </section>
           </div>
         </div>
       )}
@@ -708,17 +789,20 @@ export default function WhatsAppFormsPage() {
           onClick={() => setFlowJson(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="whatsapp-form-json-title"
             className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-lg bg-white p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-medium text-slate-900">Meta WhatsApp Flow JSON</h3>
+              <h3 id="whatsapp-form-json-title" className="font-medium text-slate-900">Meta WhatsApp Flow JSON</h3>
               <button onClick={() => setFlowJson(null)} className="text-sm text-slate-500 hover:underline">
                 Close
               </button>
             </div>
             <p className="mb-2 text-xs text-slate-500">
-              This is the payload published to the WhatsApp Flows API when you connect your WABA token.
+              {editorLocked ? "Generated from the saved form." : "Generated from your current draft. Previewing does not save or publish it."}
             </p>
             <pre className="overflow-auto rounded bg-slate-900 p-3 text-xs leading-relaxed text-slate-100">
               {flowJson}

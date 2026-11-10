@@ -114,7 +114,7 @@ function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>): void
     );
   }
   for (const node of def.nodes) {
-    if (!nodeRegistry[node.type]) {
+    if (!Object.prototype.hasOwnProperty.call(nodeRegistry, node.type)) {
       throw new ApiError(
         ErrorCodes.BAD_REQUEST,
         400,
@@ -387,10 +387,11 @@ router.delete(
   },
 );
 
-// POST /flows/:id/test-run — preview the saved flow with sample inputs
+// POST /flows/:id/test-run — preview the current draft or saved flow
 const testRunSchema = z.object({
   triggerText: z.string().max(2000).optional(),
   vars: z.record(z.unknown()).optional(),
+  definition: flowDefinitionSchema.optional(),
 });
 
 router.post(
@@ -404,7 +405,13 @@ router.post(
         select: { nodes: true, edges: true },
       });
       if (!flow) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
-      res.json({ success: true, data: simulateFlow(flow, body) });
+      const { definition, triggerText, vars } = body;
+      if (definition) validateFlowDefinition(definition);
+      const previewFlow = definition ? {
+        nodes: JSON.stringify(definition.nodes),
+        edges: definition.edges ? JSON.stringify(definition.edges) : null,
+      } : flow;
+      res.json({ success: true, data: simulateFlow(previewFlow, { triggerText, vars }) });
     } catch (err) {
       next(err);
     }

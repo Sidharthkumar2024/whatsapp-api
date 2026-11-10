@@ -134,8 +134,49 @@ test("Team Lead can read saved templates and starter previews without forbidden 
   await page.getByRole("button", { name: "Browse ready templates" }).click();
   await expect(page.getByRole("heading", { name: "Message preview" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Use this template" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Flows", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "WhatsApp forms", exact: true })).toHaveCount(0);
+  for (const path of ["/flows", "/whatsapp-forms"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15_000 });
+  }
   await page.goto("/templates/create");
   await expect(page).toHaveURL(/\/dashboard$/);
+  expect(mutations).toEqual([]);
+});
+
+test("template library combines industry and format filters before opening a draft", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/templates");
+  await page.getByRole("button", { name: "Browse ready templates" }).click();
+  const library = page.getByRole("region", { name: "Template starter library" });
+  await library.getByLabel("Industry").selectOption({ label: "Clinic" });
+  await library.getByLabel("Format").selectOption({ label: "Text only" });
+  await expect(library.getByText("No starters match your filters.")).toBeVisible();
+  await library.getByLabel("Format").selectOption({ label: "With reply buttons" });
+  await expect(library.getByRole("status")).toHaveText("1 starter");
+  await expect(library.getByText("Need help", { exact: true })).toBeVisible();
+  await library.getByRole("link", { name: "Use this template" }).click();
+  await expect(page).toHaveURL(/\/templates\/create\?starter=clinic-visit$/);
+  await expect(page.getByText(/your visit is confirmed/i).last()).toBeVisible();
+  expect(mutations).toEqual([]);
+});
+
+test("template preview keeps header and body examples independent", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/templates/create?starter=clinic-visit");
+  await page.getByLabel("Header type").selectOption("TEXT");
+  await page.getByLabel("Header text").fill("Clinic {{1}}");
+  const body = page.getByLabel("Template body");
+  await body.fill("Hello ");
+  await page.getByRole("button", { name: /Add Variable/ }).click();
+  await expect(body).toHaveValue("Hello {{1}}");
+  await body.fill("Hi {{ 1 }}, your visit is confirmed.");
+  await page.getByLabel("Header {{1}}").fill("North <Branch>");
+  await page.getByLabel("Body {{1}}").fill("Asha");
+  const preview = page.getByRole("region", { name: "Phone preview" });
+  await expect(preview).toContainText("Clinic North <Branch>");
+  await expect(preview).toContainText("Hi Asha, your visit is confirmed.");
   expect(mutations).toEqual([]);
 });
 

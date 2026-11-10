@@ -105,7 +105,7 @@ const STARTER_FLOW = {
 export default function FlowsPage() {
   const { user, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [err, setErr] = useState<string | null>(null);

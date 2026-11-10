@@ -2,17 +2,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { STARTER_LANGUAGES, TEMPLATE_STARTERS } from "./templateStarters";
+import { STARTER_INDUSTRIES, STARTER_LANGUAGES, TEMPLATE_STARTERS } from "./templateStarters";
 
 export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boolean }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [language, setLanguage] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [format, setFormat] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const query = search.trim().toLowerCase();
   const results = TEMPLATE_STARTERS.filter((starter) =>
     (!category || starter.category === category) &&
     (!language || starter.language === language) &&
+    (!industry || starter.industry === industry) &&
+    (!format || (starter.quickReplies?.length ? "replies" : "text") === format) &&
     (!query || `${starter.title} ${starter.name.replaceAll("_", " ")} ${starter.body}`.toLowerCase().includes(query)),
   );
   const selected = results.find(({ id }) => id === selectedId) ?? results[0];
@@ -23,13 +27,21 @@ export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boo
       <p className="mt-1 text-sm text-slate-600">
         {canUseTemplate
           ? "Preview an example, then customize it in the builder before saving a draft or submitting it to Meta."
-          : "Browse and preview examples by category and language."}
+          : "Browse and preview examples by industry, category, format, and language."}
       </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-        <label className="min-w-0 text-xs font-semibold text-slate-700">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_repeat(4,auto)]">
+        <label className="min-w-0 text-xs font-semibold text-slate-700 sm:col-span-2 xl:col-span-1">
           Search starters
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Try order, appointment, or Diwali"
             className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm" />
+        </label>
+        <label className="text-xs font-semibold text-slate-700">
+          Industry
+          <select value={industry} onChange={(event) => setIndustry(event.target.value)}
+            className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
+            <option value="">All industries</option>
+            {Object.entries(STARTER_INDUSTRIES).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+          </select>
         </label>
         <label className="text-xs font-semibold text-slate-700">
           Category
@@ -38,6 +50,15 @@ export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boo
             <option value="">All categories</option>
             <option value="UTILITY">Utility</option>
             <option value="MARKETING">Marketing</option>
+          </select>
+        </label>
+        <label className="text-xs font-semibold text-slate-700">
+          Format
+          <select value={format} onChange={(event) => setFormat(event.target.value)}
+            className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
+            <option value="">Any format</option>
+            <option value="text">Text only</option>
+            <option value="replies">With reply buttons</option>
           </select>
         </label>
         <label className="text-xs font-semibold text-slate-700">
@@ -65,7 +86,7 @@ export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boo
                 >
                   <span className="block text-sm font-semibold text-slate-950">{starter.title}</span>
                   <span className="mt-1 block text-xs text-slate-600">
-                    {starter.category === "UTILITY" ? "Utility" : "Marketing"} · {STARTER_LANGUAGES[starter.language]}
+                    {starter.category === "UTILITY" ? "Utility" : "Marketing"} · {STARTER_LANGUAGES[starter.language]} · {STARTER_INDUSTRIES[starter.industry]}
                   </span>
                 </button>
               </li>
@@ -91,7 +112,13 @@ export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boo
           </div>
         </div>
       ) : (
-        <button type="button" onClick={() => { setSearch(""); setCategory(""); setLanguage(""); }}
+        <button type="button" onClick={() => {
+          setSearch("");
+          setCategory("");
+          setLanguage("");
+          setIndustry("");
+          setFormat("");
+        }}
           className="mt-3 min-h-9 text-sm font-semibold text-[#34571b] underline underline-offset-4">
           Clear filters
         </button>

@@ -85,6 +85,7 @@ function emptyDraft() {
     bodyText: "",
     footerText: "",
     bodyExamples: [] as string[],
+    headerExample: "",
   };
 }
 
@@ -139,6 +140,11 @@ export default function TemplatesPage() {
   const hasUnsavedText = selected !== null && (
     draft.bodyText !== selected.bodyText || draft.footerText !== (selected.footerText ?? "")
   );
+  const hasUnsavedExamples = selected !== null && (
+    draft.headerExample !== (selected.samples?.header ?? "") ||
+    draft.bodyExamples.some((example, index) => example !== selected.samples?.body?.[index])
+  );
+  const headerVariable = draft.headerText.match(/\{\{\s*(\d+)\s*\}\}/)?.[1];
   const bodyVariables = [...new Set([...draft.bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((match) => Number(match[1])))].sort((a, b) => a - b);
 
   const visibleTemplates = useMemo(() => {
@@ -205,6 +211,7 @@ export default function TemplatesPage() {
       bodyText: template.bodyText,
       footerText: template.footerText ?? "",
       bodyExamples: template.samples?.body ?? [],
+      headerExample: template.samples?.header ?? "",
     });
   }
 
@@ -230,7 +237,7 @@ export default function TemplatesPage() {
         footerText: draft.footerText.trim() || undefined,
         samples: {
           body: bodyVariables.map((number) => draft.bodyExamples[number - 1]?.trim() || ""),
-          header: selected?.samples?.header,
+          header: headerVariable ? draft.headerExample.trim() || undefined : undefined,
         },
       };
       const created = selected
@@ -665,8 +672,19 @@ export default function TemplatesPage() {
               </span>
             </label>
 
-            {canManageTemplates && bodyVariables.length > 0 && (!selected || canEditDraft) && (
+            {canManageTemplates && (headerVariable || bodyVariables.length > 0) && (!selected || canEditDraft) && (
               <div className="grid gap-2 sm:grid-cols-2">
+                {headerVariable && (
+                  <label className="text-xs font-medium text-slate-700">
+                    {`Meta header review example {{${headerVariable}}}`}
+                    <input
+                      value={draft.headerExample}
+                      onChange={(e) => setDraft((current) => ({ ...current, headerExample: e.target.value }))}
+                      maxLength={200}
+                      className="mt-1 block w-full rounded border border-slate-200 px-2 py-1.5 text-sm"
+                    />
+                  </label>
+                )}
                 {bodyVariables.map((number) => (
                   <label key={number} className="text-xs font-medium text-slate-700">
                     {`Meta review example {{${number}}}`}
@@ -740,7 +758,7 @@ export default function TemplatesPage() {
                   <button
                     type="button"
                     onClick={() => void submitToMeta(selected.id)}
-                    disabled={busy || hasUnsavedText || draft.bodyExamples.some((example, index) => example !== selected.samples?.body?.[index])}
+                    disabled={busy || hasUnsavedText || hasUnsavedExamples}
                     className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                   >
                     Submit to Meta for approval

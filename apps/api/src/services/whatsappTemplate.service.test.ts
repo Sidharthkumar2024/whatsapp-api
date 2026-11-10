@@ -137,13 +137,15 @@ describe("validateCarousel", () => {
     expect(out[1].headerType).toBe("NONE");
   });
 
-  it("preserves card sample values (dropping blanks)", () => {
+  it("preserves card sample positions while dropping trailing blanks", () => {
     const out = validateCarousel([
       { bodyText: "Hi {{1}}", samples: ["Asha", "  "] },
+      { bodyText: "Hi {{1}}, see {{2}}.", samples: ["  ", "Order #42"] },
       { bodyText: "No vars" },
     ]);
     expect(out[0].samples).toEqual(["Asha"]);
-    expect(out[1].samples).toBeUndefined();
+    expect(out[1].samples).toEqual(["", "Order #42"]);
+    expect(out[2].samples).toBeUndefined();
   });
 
   it("rejects > 10 cards, empty body, over-long body and bad media URL", () => {

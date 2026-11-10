@@ -179,8 +179,10 @@ export function validateCarousel(raw: unknown): CarouselCard[] {
     };
     if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl) out.headerMediaUrl = headerMediaUrl;
     const cardSamples = Array.isArray(card?.samples)
-      ? (card.samples as unknown[]).map((v) => String(v)).filter((s) => s.trim())
+      ? (card.samples as unknown[]).map((value) => String(value).trim())
       : [];
+    // Keep blank positions before a later example so it stays with its own variable.
+    while (cardSamples.length && !cardSamples[cardSamples.length - 1]) cardSamples.pop();
     if (cardSamples.length) out.samples = cardSamples;
     return out;
   });

@@ -137,7 +137,7 @@ function presetBody(category: Category, type: string): string {
 /** Distinct {{n}} placeholders found in a string, ascending. */
 function placeholders(text: string): string[] {
   const found = new Set<string>();
-  for (const m of text.matchAll(/\{\{(\d+)\}\}/g)) found.add(m[1]);
+  for (const m of text.matchAll(/\{\{\s*(\d+)\s*\}\}/g)) found.add(String(Number(m[1])));
   return [...found].sort((a, b) => Number(a) - Number(b));
 }
 
@@ -153,11 +153,12 @@ function renderWhatsApp(text: string, samples: Record<string, string>): string {
   html = html.replace(/\*(\S(?:[\s\S]*?\S)?)\*/g, "<strong>$1</strong>");
   html = html.replace(/_(\S(?:[\s\S]*?\S)?)_/g, "<em>$1</em>");
   html = html.replace(/~(\S(?:[\s\S]*?\S)?)~/g, "<del>$1</del>");
-  html = html.replace(/\{\{(\d+)\}\}/g, (_m, n: string) =>
-    samples[n]?.trim()
-      ? escapeHtml(samples[n])
-      : `<span class="rounded bg-amber-100 px-1 text-[11px] font-medium text-amber-800">{{${n}}}</span>`,
-  );
+  html = html.replace(/\{\{\s*(\d+)\s*\}\}/g, (_match, n: string) => {
+    const sample = samples[String(Number(n))]?.trim();
+    return sample
+      ? escapeHtml(sample)
+      : `<span class="rounded bg-amber-100 px-1 text-[11px] font-medium text-amber-800">{{${n}}}</span>`;
+  });
   return html.replace(/\n/g, "<br/>");
 }
 
@@ -176,6 +177,7 @@ export default function CreateTemplatePage() {
   const [language, setLanguage] = useState("en_US");
   const [headerType, setHeaderType] = useState<HeaderType>("NONE");
   const [headerText, setHeaderText] = useState("");
+  const [headerSample, setHeaderSample] = useState("");
   const [headerMediaUrl, setHeaderMediaUrl] = useState("");
   const [bodyText, setBodyText] = useState(presetBody("MARKETING", "CUSTOM"));
   const [footerText, setFooterText] = useState("");
@@ -279,9 +281,11 @@ export default function CreateTemplatePage() {
   }
 
   function addVariable() {
-    const used = placeholders(bodyText + " " + headerText).map(Number);
-    const next = used.length ? Math.max(...used) + 1 : 1;
-    setBodyText((b) => `${b}{{${next}}}`);
+    setBodyText((body) => {
+      const numbers = placeholders(body);
+      const next = numbers.length ? Number(numbers[numbers.length - 1]) + 1 : 1;
+      return `${body}{{${next}}}`;
+    });
   }
 
   // --- Buttons --------------------------------------------------------------
@@ -375,10 +379,8 @@ export default function CreateTemplatePage() {
     });
   }
 
-  const allPlaceholders = useMemo(
-    () => placeholders(`${headerText} ${bodyText}`),
-    [headerText, bodyText],
-  );
+  const bodyVariables = placeholders(bodyText);
+  const headerVariable = isStandard && headerType === "TEXT" ? placeholders(headerText)[0] : undefined;
 
   // Buttons as they appear on the message: Catalogue/Order Details synthesize a
   // single system button; standard templates use the builder's buttons.
@@ -436,7 +438,7 @@ export default function CreateTemplatePage() {
       );
       if (badMedia) return setErr("Carousel card media must be a valid http(s) URL (or leave it blank).");
       carouselPayload = cards.map((c) => {
-        const cardSamples = placeholders(c.bodyText).map((n) => c.samples[n] ?? "");
+        const cardSamples = placeholders(c.bodyText).map((n) => c.samples[n]?.trim() ?? "");
         return {
           headerType: c.headerType,
           headerMediaUrl:
@@ -445,7 +447,7 @@ export default function CreateTemplatePage() {
               : undefined,
           bodyText: c.bodyText.trim(),
           buttons: c.buttons.map(buttonToPayload),
-          samples: cardSamples.some((s) => s.trim()) ? cardSamples : undefined,
+          samples: cardSamples.some(Boolean) ? cardSamples : undefined,
         };
       });
     }
@@ -455,15 +457,14 @@ export default function CreateTemplatePage() {
     // Example values Meta requires for variables: ordered by the body's (and
     // header's) {{n}} placeholders, pulled from the sample-values inputs.
     const effBody = isAuth ? authBody : bodyText;
-    const bodySamples = placeholders(effBody).map((n) => samples[n] ?? "");
-    const headerVarNums = isStandard && headerType === "TEXT" ? placeholders(headerText) : [];
-    const headerSample = headerVarNums.length ? samples[headerVarNums[0]]?.trim() || undefined : undefined;
-    const bodyHasSample = bodySamples.some((s) => s.trim());
+    const bodySamples = isAuth ? [] : bodyVariables.map((n) => samples[n]?.trim() ?? "");
+    const savedHeaderSample = headerVariable ? headerSample.trim() : "";
+    const bodyHasSample = bodySamples.some(Boolean);
     const samplesPayload =
-      bodyHasSample || headerSample
+      bodyHasSample || savedHeaderSample
         ? {
             ...(bodyHasSample ? { body: bodySamples } : {}),
-            ...(headerSample ? { header: headerSample } : {}),
+            ...(savedHeaderSample ? { header: savedHeaderSample } : {}),
           }
         : undefined;
 
@@ -481,7 +482,7 @@ export default function CreateTemplatePage() {
           effHeaderType !== "NONE" && effHeaderType !== "TEXT" && headerMediaUrl.trim()
             ? headerMediaUrl.trim()
             : undefined,
-        bodyText: isAuth ? authBody : bodyText.trim(),
+        bodyText: effBody.trim(),
         footerText: isAuth
           ? authFooter || undefined
           : isCarousel
@@ -617,6 +618,7 @@ export default function CreateTemplatePage() {
               </div>
               <div className="mt-2 grid gap-2 sm:grid-cols-[140px,1fr]">
                 <select
+                  aria-label="Header type"
                   value={headerType}
                   onChange={(e) => setHeaderType(e.target.value as HeaderType)}
                   className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
@@ -629,6 +631,7 @@ export default function CreateTemplatePage() {
                 </select>
                 {headerType === "TEXT" && (
                   <input
+                    aria-label="Header text"
                     maxLength={60}
                     value={headerText}
                     onChange={(e) => setHeaderText(e.target.value)}
@@ -668,6 +671,7 @@ export default function CreateTemplatePage() {
                 </div>
               </div>
               <textarea
+                aria-label="Template body"
                 ref={bodyRef}
                 rows={6}
                 maxLength={1024}
@@ -850,6 +854,7 @@ export default function CreateTemplatePage() {
                       </div>
                     </div>
                     <textarea
+                      aria-label="Carousel card body"
                       ref={cardBodyRef}
                       rows={3}
                       maxLength={160}
@@ -871,7 +876,7 @@ export default function CreateTemplatePage() {
                     <div className="mt-1 grid gap-1.5 sm:grid-cols-2">
                       {placeholders(card.bodyText).map((n) => (
                         <label key={n} className="flex items-center gap-1.5 text-[11px] text-slate-600">
-                          <span className="font-mono">{`{{${n}}}`}</span>
+                          <span className="font-mono">{`Card {{${n}}}`}</span>
                           <input
                             value={card.samples[n] ?? ""}
                             onChange={(e) =>
@@ -1137,16 +1142,28 @@ export default function CreateTemplatePage() {
             )}
 
             {/* Sample values for placeholders → drives the preview */}
-            {!isAuth && allPlaceholders.length > 0 && (
+            {!isAuth && (headerVariable || bodyVariables.length > 0) && (
               <div className="rounded-md border border-slate-100 bg-slate-50/60 p-3">
                 <span className="text-xs font-semibold text-slate-700">Sample values</span>
                 <p className="text-[10px] text-slate-400">
                   Saved as review examples. Enter the actual message values when creating a broadcast.
                 </p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  {allPlaceholders.map((n) => (
+                  {headerVariable && (
+                    <label className="flex items-center gap-2 text-[11px] text-slate-600">
+                      <span className="font-mono">{`Header {{${headerVariable}}}`}</span>
+                      <input
+                        value={headerSample}
+                        onChange={(e) => setHeaderSample(e.target.value)}
+                        maxLength={200}
+                        placeholder="sample"
+                        className="flex-1 rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                      />
+                    </label>
+                  )}
+                  {bodyVariables.map((n) => (
                     <label key={n} className="flex items-center gap-2 text-[11px] text-slate-600">
-                      <span className="font-mono">{`{{${n}}}`}</span>
+                      <span className="font-mono">{`Body {{${n}}}`}</span>
                       <input
                         value={samples[n] ?? ""}
                         onChange={(e) => setSamples((s) => ({ ...s, [n]: e.target.value }))}
@@ -1182,8 +1199,10 @@ export default function CreateTemplatePage() {
           <aside className="lg:sticky lg:top-4 lg:self-start">
             <PhonePreview
               headerType={isStandard ? headerType : "NONE"}
-              headerText={headerText}
-              bodyHtml={renderWhatsApp(isAuth ? authBody : bodyText, samples)}
+              headerText={headerVariable && headerSample.trim()
+                ? headerText.replace(/\{\{\s*\d+\s*\}\}/g, () => headerSample.trim())
+                : headerText}
+              bodyHtml={isAuth ? renderWhatsApp(authBody, {}) : renderWhatsApp(bodyText, samples)}
               footerText={isAuth ? authFooter : isCarousel ? "" : footerText}
               buttons={isCarousel ? [] : previewButtons}
               cards={isCarousel ? cards : undefined}
@@ -1392,7 +1411,7 @@ function PhonePreview({
     DOCUMENT: "📄  Document",
   };
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-100 p-4 shadow-sm">
+    <section aria-label="Phone preview" className="rounded-xl border border-slate-200 bg-slate-100 p-4 shadow-sm">
       <div className="mb-2 text-center text-[10px] font-medium uppercase tracking-wide text-slate-400">
         Preview
       </div>
@@ -1446,7 +1465,7 @@ function PhonePreview({
                 <div
                   className="break-words text-[11px] leading-snug text-slate-800"
                   dangerouslySetInnerHTML={{
-                    __html: renderWhatsApp(c.bodyText, {}) || "<span class='text-slate-300'>Card body…</span>",
+                    __html: renderWhatsApp(c.bodyText, c.samples) || "<span class='text-slate-300'>Card body…</span>",
                   }}
                 />
                 {c.buttons.length > 0 && (
@@ -1465,6 +1484,6 @@ function PhonePreview({
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }

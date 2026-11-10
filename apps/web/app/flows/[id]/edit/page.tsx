@@ -9,6 +9,7 @@ import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel"
 import { api, ApiClientError } from "../../../../src/lib/api";
 import {
   FlowEditor,
+  type FlowPreview,
   type NexaEdge,
   type NexaNode,
 } from "../../../../src/components/FlowEditor";
@@ -60,7 +61,7 @@ export default function FlowEditPage() {
   const router = useRouter();
   const { user, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [flow, setFlow] = useState<FlowDetail | null>(null);
   const [nodeTypes, setNodeTypes] = useState<NodeTypeMeta[]>([]);
@@ -317,10 +318,15 @@ export default function FlowEditPage() {
         enabled={flow.trigger === "scheduled_date" && isPublished && flow.isActive} />
 
       <FlowEditor
+        key={flow.id}
         initialNodes={initialNodes}
         initialEdges={initialEdges}
         nodeTypes={nodeTypes}
         onSave={handleSave}
+        onTest={(triggerText, definition) => api.post<FlowPreview>(
+          `/api/v1/flows/${flow.id}/test-run`,
+          { triggerText, definition },
+        )}
       />
     </DashboardShell>
   );

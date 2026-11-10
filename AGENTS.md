@@ -152,6 +152,10 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 
 ### Automation and partner reporting
 
+- The Business Admin chatbot editor supports palette search, drag placement and wiring, and connected add for linear steps. Test chatbot simulates the current canvas on the existing scoped test endpoint without saving it or creating a live run.
+- WhatsApp form drafts support drag and button-based field ordering. The phone and generated JSON previews use unsaved form fields. Published Meta forms remain locked and can be duplicated for editing.
+- The template starter library filters by industry, format, category, and language. Header, body, and carousel sample values retain their own positions and render in the phone preview.
+
 - The flow simulator previews the saved graph with a sample message. It shows supported actions and pauses at live dependencies without creating a live run.
 - A captured WhatsApp form submission can trigger a visual flow once. The flow receives the form ID, response ID and answers.
 - A lead stage change from the dashboard or public API can trigger a visual flow with both the previous and saved stages.

@@ -190,7 +190,7 @@ export default function FlowAnalyticsPage() {
   const id = params?.id;
   const { user, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [data, setData] = useState<AnalyticsResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);

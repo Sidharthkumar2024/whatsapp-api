@@ -14,6 +14,7 @@ import {
   deleteForm,
   getForm,
   listForms,
+  normalizeQuestions,
   setFormStatus,
   updateForm,
 } from "../services/whatsappForm.service";
@@ -85,6 +86,21 @@ router.get("/:id/flow-json", async (req: RequestWithAuth, res: Response, next: N
   try {
     const form = await getForm(req.tenantId!, req.params.id);
     res.json({ success: true, data: buildFlowJson(form) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Render an editor snapshot without saving or contacting Meta.
+router.post("/:id/flow-json", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const form = await getForm(req.tenantId!, req.params.id);
+    const draft = updateSchema.parse(req.body);
+    res.json({ success: true, data: buildFlowJson({
+      name: draft.name ?? form.name,
+      description: draft.description === undefined ? form.description : draft.description,
+      questions: draft.questions === undefined ? form.questions : normalizeQuestions(draft.questions),
+    }) });
   } catch (err) {
     next(err);
   }

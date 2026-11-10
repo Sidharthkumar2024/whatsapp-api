@@ -22,10 +22,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { api } from "../lib/api";
-import {
-  removeNodeRoutingReferences,
-  syncNodeRoutingFromEdges,
-} from "../lib/flowRouting";
+import { syncNodeRoutingFromEdges } from "../lib/flowRouting";
 
 /**
  * Visual editor for NexaFlow Flows.
@@ -55,6 +52,17 @@ export interface NexaEdge {
   label?: string;
 }
 
+interface FlowDefinition {
+  nodes: NexaNode[];
+  edges: NexaEdge[];
+}
+
+export interface FlowPreview {
+  status: "COMPLETED" | "PAUSED" | "FAILED";
+  steps: Array<{ nodeId: string; label: string; detail?: string }>;
+  error?: string;
+}
+
 interface NodeTypeMeta {
   type: string;
   label: string;
@@ -65,6 +73,7 @@ interface FlowEditorProps {
   initialEdges: NexaEdge[];
   nodeTypes: NodeTypeMeta[];
   onSave: (nodes: NexaNode[], edges: NexaEdge[]) => Promise<void>;
+  onTest: (triggerText: string, definition: FlowDefinition) => Promise<FlowPreview>;
 }
 
 interface AiAgentOption {
@@ -140,7 +149,7 @@ function NexaNodeCard({
       <Handle
         type="target"
         position={Position.Top}
-        className="!h-2 !w-2 !bg-slate-400"
+        className="!h-3 !w-3 !bg-slate-400"
       />
       <div className="border-b border-slate-100 px-3 py-1.5">
         <div className="flex items-center justify-between gap-2">
@@ -167,7 +176,8 @@ function NexaNodeCard({
       <Handle
         type="source"
         position={Position.Bottom}
-        className="!h-2 !w-2 !bg-slate-400"
+        isConnectable={data.type !== "END" && data.type !== "LINK_BOT"}
+        className="!h-3 !w-3 !bg-slate-400"
       />
     </div>
   );
@@ -182,6 +192,31 @@ const nodeTypes: NodeTypes = { nexa: NexaNodeCard };
 interface EditorPosition {
   x: number;
   y: number;
+}
+
+function canSetNext(node: NexaNode) {
+  return node.type !== "END" && node.type !== "LINK_BOT" &&
+    !(node.branches && Object.keys(node.branches).length > 0) &&
+    !(node.type === "CONDITION" && node.config.default !== undefined);
+}
+
+function placeNode(origin: EditorPosition, nodes: RFNode[]): EditorPosition {
+  const position = { ...origin };
+  while (nodes.some((node) => Math.abs(position.x - node.position.x) < 200 && Math.abs(position.y - node.position.y) < 120)) {
+    position.y += 120;
+  }
+  return position;
+}
+
+function connectNext(edges: RFEdge[], source: string, target: string) {
+  const previous = edges.filter((edge) => edge.source !== source);
+  return target ? addEdge({
+    source,
+    target,
+    sourceHandle: null,
+    targetHandle: null,
+    markerEnd: { type: MarkerType.ArrowClosed },
+  }, previous) : previous;
 }
 
 function getNodePosition(node: NexaNode, fallback: EditorPosition): EditorPosition {
@@ -286,7 +321,7 @@ function fromRFNodes(rfNodes: RFNode[], original: NexaNode[]): NexaNode[] {
     const existing = byId.get(rn.id);
     const baseConfig = (existing?.config ?? {}) as Record<string, unknown>;
     const cleanConfig = { ...baseConfig };
-    cleanConfig._editor = { position: rn.position };
+    cleanConfig._editor = { ...(baseConfig._editor as object | undefined), position: rn.position };
     return {
       id: rn.id,
       type: existing?.type ?? (rn.data as { type?: string }).type ?? "MESSAGE",
@@ -315,19 +350,29 @@ export function FlowEditor({
   initialEdges,
   nodeTypes: availableNodeTypes,
   onSave,
+  onTest,
 }: FlowEditorProps) {
   const [nexaNodes, setNexaNodes] = useState<NexaNode[]>(initialNodes);
-  const [nexaEdges, setNexaEdges] = useState<NexaEdge[]>(initialEdges);
   const [rfNodes, setRfNodes] = useState<RFNode[]>(() => toRFNodes(initialNodes));
   const [rfEdges, setRfEdges] = useState<RFEdge[]>(() =>
     toRFEdges(initialEdges, initialNodes),
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [addingAfterId, setAddingAfterId] = useState<string | null>(null);
   const [configDraft, setConfigDraft] = useState("{}");
   const [configValid, setConfigValid] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [sampleMessage, setSampleMessage] = useState("");
+  const [previewing, setPreviewing] = useState(false);
+  const [preview, setPreview] = useState<FlowPreview | null>(null);
   const [dirty, setDirty] = useState(false);
+  const revision = useRef(0);
+  const savingRef = useRef(false);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const paletteSearchRef = useRef<HTMLInputElement>(null);
+  const previewDialogRef = useRef<HTMLDialogElement>(null);
   const [agentOptions, setAgentOptions] = useState<AiAgentOption[]>([]);
   const [agentLoadError, setAgentLoadError] = useState<string | null>(null);
   const [flowOptions, setFlowOptions] = useState<Array<{ id: string; name: string }>>([]);
@@ -338,6 +383,13 @@ export function FlowEditor({
     () => nexaNodes.find((n) => n.id === selectedId) ?? null,
     [nexaNodes, selectedId],
   );
+  const selectedNextId = selectedNode ? rfEdges.find((edge) => edge.source === selectedNode.id)?.target ?? "" : "";
+  const query = paletteQuery.trim().toLowerCase();
+  const visibleNodeTypes = availableNodeTypes.filter((node) => `${node.label} ${node.type}`.toLowerCase().includes(query));
+  const markDirty = useCallback(() => {
+    revision.current += 1;
+    setDirty(true);
+  }, []);
   const selectedAgentConfig = (selectedNode?.config ?? {}) as Record<
     string,
     unknown
@@ -395,62 +447,36 @@ export function FlowEditor({
   }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
-    setRfNodes((nds) => {
-      const next = applyNodeChanges(changes, nds);
-      const hasRemovedNode = changes.some((change) => change.type === "remove");
-      const nextNodeIds = new Set(next.map((node) => node.id));
-      const syncedEdges = hasRemovedNode
-        ? nexaEdges.filter(
-            (edge) => nextNodeIds.has(edge.from) && nextNodeIds.has(edge.to),
-          )
-        : nexaEdges;
-
-      if (hasRemovedNode) setNexaEdges(syncedEdges);
-
-      // Sync positions and routes back into NexaNodes. Routes come from the
-      // visible canvas edges so saved flow execution matches what operators see.
-      setNexaNodes((prev) =>
-        syncNodeRoutingFromEdges(fromRFNodes(next, prev), syncedEdges),
-      );
-      const positional = changes.some((c) => c.type === "position" && c.dragging === false);
-      if (positional) setDirty(true);
-      return next;
-    });
-  }, [nexaEdges]);
+    setRfNodes((nodes) => applyNodeChanges(changes, nodes));
+    const removed = new Set(changes.flatMap((change) => change.type === "remove" ? [change.id] : []));
+    if (removed.size > 0) {
+      setNexaNodes((nodes) => nodes.filter((node) => !removed.has(node.id)));
+      setRfEdges((edges) => edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)));
+      setSelectedId((id) => id && removed.has(id) ? null : id);
+      setAddingAfterId((id) => id && removed.has(id) ? null : id);
+    }
+    if (removed.size > 0 || changes.some((change) => change.type === "position")) markDirty();
+  }, [markDirty]);
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => {
-    setRfEdges((eds) => {
-      const next = applyEdgeChanges(changes, eds);
-      const nextNexaEdges = fromRFEdges(next);
-      setNexaEdges(nextNexaEdges);
-      setNexaNodes((prev) => syncNodeRoutingFromEdges(prev, nextNexaEdges));
-      if (changes.some((c) => c.type === "remove")) setDirty(true);
-      return next;
-    });
-  }, []);
+    setRfEdges((edges) => applyEdgeChanges(changes, edges));
+    if (changes.some((change) => change.type === "remove")) markDirty();
+  }, [markDirty]);
 
-  const onConnect = useCallback((conn: Connection) => {
-    setRfEdges((eds) => {
-      const sourceNode = nexaNodes.find((node) => node.id === conn.source);
-      const sourceHasBranches =
-        !!sourceNode?.branches && Object.keys(sourceNode.branches).length > 0;
-      const baseEdges = sourceHasBranches
-        ? eds
-        : eds.filter((edge) => edge.source !== conn.source);
-      const next = addEdge(
-        { ...conn, markerEnd: { type: MarkerType.ArrowClosed } },
-        baseEdges,
-      );
-      const nextNexaEdges = fromRFEdges(next);
-      setNexaEdges(nextNexaEdges);
-      setNexaNodes((prev) => syncNodeRoutingFromEdges(prev, nextNexaEdges));
-      return next;
-    });
-    setDirty(true);
+  const isValidConnection = useCallback((connection: Connection | RFEdge) => {
+    const source = nexaNodes.find((node) => node.id === connection.source);
+    return Boolean(source && canSetNext(source) && connection.source !== connection.target);
   }, [nexaNodes]);
 
+  const onConnect = useCallback(({ source, target }: Connection) => {
+    setRfEdges((edges) => connectNext(edges, source, target));
+    setAddingAfterId(null);
+    markDirty();
+  }, [markDirty]);
+
   const addNodeOfType = useCallback(
-    (type: string, dropPosition?: { x: number; y: number }) => {
+    (type: string, dropPosition?: EditorPosition) => {
+      if (!availableNodeTypes.some((node) => node.type === type)) return;
       nodeCounter.current += 1;
       const newId = `n_${nodeCounter.current}_${Date.now().toString(36)}`;
       const defaultConfig: Record<string, unknown> =
@@ -554,7 +580,20 @@ export function FlowEditor({
                                           : type === "SEND_FORM"
                                             ? { formId: "", body: "", ctaLabel: "Fill form", waitForSubmission: false }
                                             : {};
-      const position = dropPosition ?? { x: 200, y: 200 + nodeCounter.current * 30 };
+      const source = nexaNodes.find((node) => node.id === addingAfterId);
+      const attachAfter = source && canSetNext(source) && !rfEdges.some((edge) => edge.source === source.id)
+        ? rfNodes.find((node) => node.id === source.id)
+        : undefined;
+      const bounds = canvasRef.current?.getBoundingClientRect();
+      const center = bounds && rfInstance?.screenToFlowPosition({
+        x: bounds.left + bounds.width / 2,
+        y: bounds.top + bounds.height / 2,
+      });
+      const position = dropPosition ?? placeNode(attachAfter
+        ? { x: attachAfter.position.x, y: attachAfter.position.y + (attachAfter.measured?.height ?? 80) + 48 }
+        : center ? { x: center.x - 90, y: center.y - 32 } : { x: 80, y: 80 },
+        rfNodes,
+      );
       const newNode: NexaNode = {
         id: newId,
         type,
@@ -563,11 +602,12 @@ export function FlowEditor({
       };
       setNexaNodes((p) => [...p, newNode]);
       setRfNodes((p) => [
-        ...p,
+        ...p.map((node) => node.selected ? { ...node, selected: false } : node),
         {
           id: newId,
           type: "nexa",
           position,
+          selected: true,
           data: {
             label: newId,
             type,
@@ -576,13 +616,25 @@ export function FlowEditor({
           },
         },
       ]);
+      if (attachAfter) {
+        setRfEdges((edges) => connectNext(edges, attachAfter.id, newId));
+      }
+      setAddingAfterId(null);
       setSelectedId(newId);
-      setDirty(true);
+      markDirty();
+      if (!dropPosition) {
+        void rfInstance?.setCenter(
+          position.x + 90,
+          attachAfter ? (position.y + attachAfter.position.y) / 2 + 40 : position.y + 32,
+          { zoom: rfInstance.getZoom(), duration: 150 },
+        );
+      }
     },
-    [nexaNodes],
+    [addingAfterId, availableNodeTypes, markDirty, nexaNodes, rfEdges, rfInstance, rfNodes],
   );
 
   const onNodeClick = useCallback((_: unknown, node: RFNode) => {
+    setAddingAfterId(null);
     setSelectedId(node.id);
   }, []);
 
@@ -617,7 +669,7 @@ export function FlowEditor({
           : rn,
       ),
     );
-    setDirty(true);
+    markDirty();
   }
 
   function patchSelectedConfig(patch: Record<string, unknown>) {
@@ -650,28 +702,13 @@ export function FlowEditor({
     );
     setConfigDraft(JSON.stringify(nextCleanConfig, null, 2));
     setConfigValid(true);
-    setDirty(true);
+    markDirty();
   }
 
   function deleteSelectedNode() {
     if (!selectedNode) return;
     if (!confirm(`Delete node "${selectedNode.id}"?`)) return;
-    const nextRfEdges = rfEdges.filter(
-      (e) => e.source !== selectedNode.id && e.target !== selectedNode.id,
-    );
-    const nextNexaEdges = fromRFEdges(nextRfEdges);
-
-    setNexaNodes((prev) =>
-      syncNodeRoutingFromEdges(
-        removeNodeRoutingReferences(prev, selectedNode.id),
-        nextNexaEdges,
-      ),
-    );
-    setRfNodes((prev) => prev.filter((rn) => rn.id !== selectedNode.id));
-    setRfEdges(nextRfEdges);
-    setNexaEdges(nextNexaEdges);
-    setSelectedId(null);
-    setDirty(true);
+    onNodesChange([{ id: selectedNode.id, type: "remove" }]);
   }
 
   function toggleEntry() {
@@ -697,36 +734,71 @@ export function FlowEditor({
               },
       ),
     );
-    setDirty(true);
+    markDirty();
+  }
+
+  function getDefinition(): FlowDefinition {
+    const edges = fromRFEdges(rfEdges);
+    return { nodes: syncNodeRoutingFromEdges(fromRFNodes(rfNodes, nexaNodes), edges), edges };
   }
 
   async function handleSave() {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    const savedRevision = revision.current;
     setSaving(true);
     setSaveError(null);
     try {
-      const routedNodes = syncNodeRoutingFromEdges(nexaNodes, nexaEdges);
-      await onSave(routedNodes, nexaEdges);
-      setNexaNodes(routedNodes);
-      setDirty(false);
+      const { nodes, edges } = getDefinition();
+      await onSave(nodes, edges);
+      if (revision.current === savedRevision) setDirty(false);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Save failed");
     } finally {
+      savingRef.current = false;
       setSaving(false);
+    }
+  }
+
+  async function handleTest() {
+    if (previewing) return;
+    setPreviewing(true);
+    setPreview(null);
+    try {
+      setPreview(await onTest(sampleMessage, getDefinition()));
+    } catch (error) {
+      setPreview({ status: "FAILED", steps: [], error: error instanceof Error ? error.message : "Could not preview this chatbot." });
+    } finally {
+      setPreviewing(false);
     }
   }
 
   return (
     <div className="grid gap-3 xl:h-[calc(100vh-180px)] xl:grid-cols-[11rem_minmax(0,1fr)_18rem]">
       {/* Left palette */}
-      <div className="max-h-56 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 xl:max-h-none">
+      <div aria-label="Bot actions" className="max-h-56 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 xl:max-h-none">
         <div>
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            Add node
-          </div>
+          <h2 className="mb-2 text-sm font-semibold text-slate-900">Bot actions</h2>
+          {addingAfterId && (
+            <div className="mb-2 rounded-md bg-emerald-50 p-2 text-xs text-emerald-800">
+              <p>Choose an action to connect after the selected step.</p>
+              <button type="button" onClick={() => setAddingAfterId(null)} className="mt-1 font-semibold underline">Cancel connected add</button>
+            </div>
+          )}
+          <input
+            ref={paletteSearchRef}
+            type="search"
+            aria-label="Search bot actions"
+            placeholder="Find an action"
+            value={paletteQuery}
+            onChange={(event) => setPaletteQuery(event.target.value)}
+            className="mb-2 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+          />
           <div className="space-y-1">
-            {availableNodeTypes.map((nt) => (
+            {visibleNodeTypes.map((nt) => (
               <button
                 key={nt.type}
+                type="button"
                 draggable
                 onDragStart={(e) => {
                   e.dataTransfer.setData("application/reactflow", nt.type);
@@ -745,6 +817,7 @@ export function FlowEditor({
                 <span className="text-slate-700">{nt.label}</span>
               </button>
             ))}
+            {visibleNodeTypes.length === 0 && <p className="py-2 text-xs text-slate-600">No matching actions.</p>}
           </div>
         </div>
         <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] text-slate-600">
@@ -756,8 +829,12 @@ export function FlowEditor({
 
       {/* Canvas */}
       <div
+        ref={canvasRef}
+        role="region"
+        aria-label="Chatbot canvas"
         className="relative min-h-[34rem] overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
         onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes("application/reactflow")) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "move";
         }}
@@ -778,8 +855,12 @@ export function FlowEditor({
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
+          isValidConnection={isValidConnection}
           onNodeClick={onNodeClick}
-          onPaneClick={() => setSelectedId(null)}
+          onPaneClick={() => {
+            setSelectedId(null);
+            setAddingAfterId(null);
+          }}
           onInit={setRfInstance}
           nodeTypes={nodeTypes}
           fitView
@@ -788,25 +869,83 @@ export function FlowEditor({
           <MiniMap pannable zoomable className="!bg-white" />
           <Controls />
         </ReactFlow>
-        <div className="absolute right-3 top-3 flex items-center gap-2">
+        <div className="absolute left-3 right-3 top-3 flex flex-wrap items-center justify-end gap-2">
           {dirty && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">
-              unsaved
+            <span role="status" className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">
+              Unsaved changes
             </span>
           )}
           {saveError && (
-            <span className="rounded-md bg-red-50 px-2 py-0.5 text-[11px] text-red-700">
+            <span role="alert" className="rounded-md bg-red-50 px-2 py-0.5 text-[11px] text-red-700">
               {saveError}
             </span>
           )}
           <button
+            type="button"
+            disabled={!configValid || rfNodes.length === 0}
+            onClick={() => {
+              setPreview(null);
+              previewDialogRef.current?.showModal();
+            }}
+            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-slate-50 disabled:opacity-50"
+          >
+            Test chatbot
+          </button>
+          <button
+            type="button"
             onClick={handleSave}
-            disabled={saving || !dirty}
+            disabled={saving || !dirty || !configValid}
             className="rounded-md bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
           >
             {saving ? "Saving…" : "Save flow"}
           </button>
         </div>
+        <dialog
+          ref={previewDialogRef}
+          aria-labelledby="chatbot-preview-title"
+          className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 id="chatbot-preview-title" className="font-semibold">Test chatbot</h2>
+              <p className="mt-1 text-sm text-slate-600">Preview the current canvas safely. Test runs send no WhatsApp messages.</p>
+            </div>
+            <button type="button" onClick={() => previewDialogRef.current?.close()} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">Close</button>
+          </div>
+          <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            void handleTest();
+          }}>
+            <label className="min-w-40 flex-1 text-sm text-slate-700">
+              Sample incoming message
+              <input
+                value={sampleMessage}
+                maxLength={2000}
+                onChange={(event) => setSampleMessage(event.target.value)}
+                className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5"
+              />
+            </label>
+            <button type="submit" disabled={previewing} className="rounded-md bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+              {previewing ? "Previewing…" : "Run preview"}
+            </button>
+          </form>
+          {preview && (
+            <div className="mt-4 text-sm" aria-live="polite">
+              <p className="font-semibold">
+                {preview.status === "COMPLETED" ? "Preview completed" : preview.status === "PAUSED" ? "Preview paused" : "Preview failed"}
+              </p>
+              {preview.error && <p className="mt-1 text-red-700">{preview.error}</p>}
+              <ol className="mt-2 list-decimal space-y-2 pl-5">
+                {preview.steps.map((step, index) => (
+                  <li key={`${step.nodeId}-${index}`}>
+                    <span className="font-medium">{step.label}</span>
+                    {step.detail && <p className="break-words text-slate-600">{step.detail}</p>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </dialog>
       </div>
 
       {/* Right config panel */}
@@ -841,6 +980,39 @@ export function FlowEditor({
                 Entry node (flow starts here)
               </label>
             </div>
+
+            {canSetNext(selectedNode) && (
+              <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+                <label className="block text-xs font-medium text-slate-700">
+                  Next step
+                  <select
+                    aria-label="Next step"
+                    value={selectedNextId}
+                    onChange={(event) => {
+                      const target = event.target.value;
+                      setRfEdges((edges) => connectNext(edges, selectedNode.id, target));
+                      setAddingAfterId(null);
+                      markDirty();
+                    }}
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5"
+                  >
+                    <option value="">Finish this path</option>
+                    {nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => (
+                      <option key={node.id} value={node.id}>{node.type} · {makeSubtitle(node) || node.id}</option>
+                    ))}
+                  </select>
+                </label>
+                {!selectedNextId && (
+                  <button type="button" className="text-xs font-semibold text-emerald-800 underline"
+                    onClick={() => {
+                      setPaletteQuery("");
+                      setAddingAfterId(selectedNode.id);
+                      paletteSearchRef.current?.focus();
+                    }}
+                  >Add next step</button>
+                )}
+              </div>
+            )}
 
             {selectedNode.type === "WAIT_FOR_REPLY" && (
               <div className="space-y-3 rounded-md border border-rose-200 bg-rose-50 p-3">

@@ -83,7 +83,8 @@ router.post(
       const body = createSchema.parse(req.body);
       // Enforce Meta's authoring policy (variable numbering, footer/header
       // variable rules, etc.) so we reject locally what Meta would reject.
-      assertTemplateContentPolicy(body);
+      const headerType = normalizeHeaderType(body.headerType ?? (body.headerText ? "TEXT" : "NONE"));
+      assertTemplateContentPolicy({ ...body, headerType });
       const dup = await prisma.whatsAppTemplate.findFirst({
         where: { tenantId: req.tenantId, name: body.name },
       });
@@ -95,7 +96,6 @@ router.post(
         );
       }
       const buttons = validateTemplateButtons(body.buttons);
-      const headerType = normalizeHeaderType(body.headerType ?? (body.headerText ? "TEXT" : "NONE"));
       const templateType = normalizeTemplateType(body.templateType);
       const carousel = validateCarousel(body.carousel);
       // catalogFormat only meaningful for Catalogue templates.
@@ -196,6 +196,18 @@ router.post(
       if (template.status !== TemplateStatus.DRAFT || template.metaTemplateId) {
         throw new ApiError(ErrorCodes.CONFLICT, 409, "Only a local draft can be submitted. Create a new draft for a rejected Meta template.");
       }
+      const samples = template.samples as { body?: unknown; header?: unknown } | null;
+      const bodyVariables = variableNumbers(template.bodyText);
+      if (template.templateType !== "OTP" && bodyVariables.some((_, index) => {
+        const example: unknown = Array.isArray(samples?.body) ? samples.body[index] : undefined;
+        return typeof example !== "string" || !example.trim();
+      })) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Provide an example for each body variable before submitting to Meta.");
+      }
+      if (template.headerType === "TEXT" && variableNumbers(template.headerText ?? "").length > 0 &&
+          (typeof samples?.header !== "string" || !samples.header.trim())) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Provide an example for the header variable before submitting to Meta.");
+      }
       const tenant = await prisma.tenant.findUnique({
         where: { id: req.tenantId! },
         select: { wabaId: true, wabaAccessToken: true },
@@ -213,14 +225,6 @@ router.post(
       }
 
       const payload = buildMetaTemplatePayload(template);
-      const bodyVariables = variableNumbers(template.bodyText);
-      const samples = template.samples as { body?: unknown } | null;
-      if (template.templateType !== "OTP" && bodyVariables.some((_, index) => {
-        const example: unknown = Array.isArray(samples?.body) ? samples.body[index] : undefined;
-        return typeof example !== "string" || !example.trim();
-      })) {
-        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Provide an example for each body variable before submitting to Meta.");
-      }
       const scope = { id: template.id, tenantId: req.tenantId! };
       const claim = await prisma.whatsAppTemplate.updateMany({
         where: { ...scope, ...writableDraft, updatedAt: template.updatedAt },

@@ -350,7 +350,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/whatsapp-forms",
         label: "WhatsApp Forms",
         icon: ClipboardList,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         activeRoutes: ["/whatsapp-forms"],
       },
       {
@@ -402,7 +402,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/flows",
         label: "Flow Builder",
         icon: GitBranch,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         feature: "flows",
         product: "chatbot_builder",
         activeRoutes: ["/flows"],
