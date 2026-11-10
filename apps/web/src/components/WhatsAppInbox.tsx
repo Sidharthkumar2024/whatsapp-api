@@ -109,6 +109,7 @@ interface QuickReply {
   body: string;
 }
 
+const QUICK_REPLY_COMMAND = /^\/[a-z0-9_-]*$/i;
 const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const deliveryIndicators = {
@@ -384,6 +385,9 @@ export function WhatsAppInbox({
   const [quickReplyPickerId, setQuickReplyPickerId] = useState<string | null>(null);
   const [quickReplies, setQuickReplies] = useState<QuickReply[] | null>(null);
   const [quickReplyError, setQuickReplyError] = useState<string | null>(null);
+  const [quickReplySearch, setQuickReplySearch] = useState("");
+  const quickReplyList = useRef<HTMLUListElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [sendingLocation, setSendingLocation] = useState(false);
@@ -681,6 +685,21 @@ export function WhatsAppInbox({
   }, [windowExpiresAt]);
 
   const showQuickReplies = selectedId !== null && quickReplyPickerId === selectedId && !windowExpired;
+  const shortcutQuery = QUICK_REPLY_COMMAND.test(draft.trim()) ? draft.trim().toLowerCase() : "";
+  const quickReplyQuery = quickReplySearch.trim().toLowerCase();
+  const matchingQuickReplies = quickReplies?.filter((reply) => shortcutQuery
+    ? reply.shortcut.toLowerCase().startsWith(shortcutQuery)
+    : [reply.shortcut, reply.title, reply.body].some((text) => text.toLowerCase().includes(quickReplyQuery))) ?? [];
+
+  function insertQuickReply(reply: QuickReply) {
+    if (freeFormWindowExpired()) return;
+    setDraft((current) => current && !QUICK_REPLY_COMMAND.test(current.trim())
+      ? `${current}\n${reply.body}`
+      : reply.body);
+    setQuickReplyPickerId(null);
+    composer.current?.focus();
+  }
+
   useEffect(() => {
     if (!showQuickReplies) return;
     const controller = new AbortController();
@@ -1418,7 +1437,10 @@ export function WhatsAppInbox({
                     type="button"
                     aria-expanded={showQuickReplies}
                     aria-controls={showQuickReplies ? "inbox-quick-replies" : undefined}
-                    onClick={() => setQuickReplyPickerId(showQuickReplies ? null : selectedId)}
+                    onClick={() => {
+                      setQuickReplySearch("");
+                      setQuickReplyPickerId(showQuickReplies ? null : selectedId);
+                    }}
                     className="ml-auto rounded-md px-2 py-1 font-medium text-[#056852] hover:bg-[#00a884]/10 dark:text-[#7fe0b6]"
                   >
                     Quick replies
@@ -1426,23 +1448,42 @@ export function WhatsAppInbox({
                 )}
               </div>
               {showQuickReplies && (
-                <div id="inbox-quick-replies" className="mt-1 max-h-40 overflow-auto rounded-lg border border-[#d8dedc] bg-white p-2 dark:border-[#2a3942] dark:bg-[#233138]">
+                <div id="inbox-quick-replies" className="mt-1 max-h-48 overflow-auto rounded-lg border border-[#d8dedc] bg-white p-2 dark:border-[#2a3942] dark:bg-[#233138]">
+                  {!shortcutQuery && quickReplies && quickReplies.length > 0 && (
+                    <input
+                      type="search"
+                      aria-label="Search quick replies"
+                      placeholder="Search quick replies"
+                      value={quickReplySearch}
+                      onChange={(event) => setQuickReplySearch(event.target.value)}
+                      className="nx-workspace-field mb-1 w-full py-1 text-xs dark:border-[#34444d] dark:bg-[#2a3942]"
+                    />
+                  )}
                   {quickReplyError ? (
                     <p className="px-2 text-xs text-red-600 dark:text-red-300" role="alert">{quickReplyError}</p>
                   ) : quickReplies === null ? (
                     <p className="px-2 text-xs text-[#54656f] dark:text-[#b9c3c9]">Loading quick replies…</p>
                   ) : quickReplies.length === 0 ? (
                     <p className="px-2 text-xs text-[#54656f] dark:text-[#b9c3c9]">No quick replies saved.</p>
+                  ) : matchingQuickReplies.length === 0 ? (
+                    <p role="status" className="px-2 text-xs text-[#54656f] dark:text-[#b9c3c9]">No matching quick replies.</p>
                   ) : (
-                    <ul className="space-y-1">
-                      {quickReplies.map((reply) => (
+                    <ul ref={quickReplyList} aria-label="Matching quick replies" className="space-y-1">
+                      {matchingQuickReplies.map((reply) => (
                         <li key={reply.id}>
                           <button
                             type="button"
-                            onClick={() => {
-                              if (freeFormWindowExpired()) return;
-                              setDraft((current) => current ? `${current}\n${reply.body}` : reply.body);
-                              setQuickReplyPickerId(null);
+                            onClick={() => insertQuickReply(reply)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") {
+                                setQuickReplyPickerId(null);
+                                composer.current?.focus();
+                              } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                                event.preventDefault();
+                                const row = event.currentTarget.parentElement;
+                                const neighbor = event.key === "ArrowDown" ? row?.nextElementSibling : row?.previousElementSibling;
+                                neighbor?.querySelector("button")?.focus();
+                              }
                             }}
                             className="block w-full rounded-md px-2 py-1 text-left text-xs hover:bg-[#f0f2f5] dark:hover:bg-[#202c33]"
                           >
@@ -1558,11 +1599,33 @@ export function WhatsAppInbox({
               </div>
               <div className="flex min-w-36 flex-1 items-end gap-2">
                 <textarea
+                  ref={composer}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDraft(value);
+                    if (QUICK_REPLY_COMMAND.test(value.trim())) setQuickReplyPickerId(selectedId);
+                    else if (shortcutQuery) setQuickReplyPickerId(null);
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (e.nativeEvent.isComposing) return;
+                    if (showQuickReplies && e.key === "Escape") {
                       e.preventDefault();
+                      setQuickReplyPickerId(null);
+                    } else if (showQuickReplies && e.key === "ArrowDown") {
+                      const firstOption = quickReplyList.current?.querySelector("button");
+                      if (firstOption) {
+                        e.preventDefault();
+                        firstOption.focus();
+                      }
+                    } else if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      if (showQuickReplies && shortcutQuery) {
+                        const reply = matchingQuickReplies.find((item) => item.shortcut.toLowerCase() === shortcutQuery)
+                          ?? (matchingQuickReplies.length === 1 ? matchingQuickReplies[0] : undefined);
+                        if (reply) insertQuickReply(reply);
+                        return;
+                      }
                       void send();
                     }
                   }}

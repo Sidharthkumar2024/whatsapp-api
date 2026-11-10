@@ -161,7 +161,10 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         await templateSend;
         return success({ message: { id: "template-sent" } });
       case "/api/v1/canned-replies":
-        return success([{ id: "reply-1", shortcut: "/hours", title: "Business hours", body: "We are open from 9 am to 5 pm." }]);
+        return success([
+          { id: "reply-1", shortcut: "/hours", title: "Business hours", body: "We are open from 9 am to 5 pm." },
+          { id: "reply-2", shortcut: "/location", title: "Store location", body: "The shop is on Main Street." },
+        ]);
       case `/api/v1/conversations/${openedConvo.id}/read`: {
         const count = openedConvo.unreadCount;
         openedConvo.unreadCount = 0;
@@ -441,6 +444,38 @@ test("Inbox keeps the latest server filter when an older request is delayed", as
   } finally {
     releaseOpen();
   }
+});
+
+test("Inbox Quick replies support slash selection and search without sending a message", async ({ page, baseURL }) => {
+  await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
+  const { sends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2026-11-10T11:00:00Z");
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("/unknown");
+  await expect(page.getByText("No matching quick replies.")).toBeVisible();
+  await composer.press("Enter");
+  expect(sends).toEqual([]);
+  await composer.fill("/ho");
+  const hours = page.getByRole("button", { name: /Business hours.*\/hours/ });
+  await expect(hours).toBeVisible();
+  await expect(page.getByRole("button", { name: /Store location.*\/location/ })).toHaveCount(0);
+  await composer.press("ArrowDown");
+  await expect(hours).toBeFocused();
+  await hours.press("Enter");
+  await expect(composer).toHaveValue("We are open from 9 am to 5 pm.");
+  await expect(composer).toBeFocused();
+  expect(sends).toEqual([]);
+
+  await page.getByRole("button", { name: "Quick replies", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Search quick replies" }).fill("Main Street");
+  await expect(hours).toHaveCount(0);
+  await page.getByRole("button", { name: /Store location.*\/location/ }).click();
+  const expected = "We are open from 9 am to 5 pm.\nThe shop is on Main Street.";
+  await expect(composer).toHaveValue(expected);
+  expect(sends).toEqual([]);
+  await composer.press("Enter");
+  await expect.poll(() => sends).toEqual([{ body: expected }]);
 });
 
 test("WhatsApp reply window expires without losing the draft and reopens on new inbound", async ({ page, baseURL }) => {

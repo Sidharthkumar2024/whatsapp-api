@@ -67,6 +67,107 @@ test("The business owner keeps the account, integration, and support access cont
   await expect(nav.getByRole("link", { name: "Customer support access", exact: true })).toBeVisible();
 });
 
+test("Quick replies search and edit preserve the separate create draft", async ({ page, baseURL }) => {
+  const path = "/api/v1/canned-replies";
+  let replies = [
+    { id: "reply-hours", shortcut: "/hours", title: "Opening hours", body: "Open Monday through Saturday." },
+    { id: "reply-shipping", shortcut: "/ship", title: "Delivery estimate", body: "Expect your parcel tomorrow." },
+  ];
+  const edits: unknown[] = [];
+  const creates: unknown[] = [];
+  await workspaceFixture(page, baseURL, "TEAM_LEAD", (request, { pathname }, reply) => {
+    if (pathname === path && request.method() === "GET") return reply(replies);
+    if (pathname === path && request.method() === "POST") {
+      const draft = request.postDataJSON();
+      creates.push(draft);
+      const created = { id: "reply-new", ...draft };
+      replies = [...replies, created];
+      return reply(created, 201);
+    }
+    if (pathname === `${path}/reply-hours` && request.method() === "PATCH") {
+      const edit = request.postDataJSON();
+      edits.push(edit);
+      if (edits.length === 1) return reply("That shortcut is already in use.", 409);
+      const updated = { id: "reply-hours", ...edit };
+      replies = [updated, replies[1]];
+      return reply(updated);
+    }
+  });
+
+  await page.goto("/reports/overview");
+  await page.getByRole("link", { name: "Quick replies", exact: true }).click();
+  await expect(page).toHaveURL(/\/canned-replies$/);
+  await expect(page.getByRole("heading", { name: "Quick replies", exact: true })).toBeVisible();
+  const hours = page.getByRole("row").filter({ hasText: "Opening hours" });
+  const shipping = page.getByRole("row").filter({ hasText: "Delivery estimate" });
+  const search = page.getByRole("searchbox", { name: "Search replies" });
+  await expect(hours).toBeVisible();
+  await expect(shipping).toBeVisible();
+  for (const value of ["OPENING", "/hours", "Saturday"]) {
+    await search.fill(value);
+    await expect(hours).toBeVisible();
+    await expect(shipping).toHaveCount(0);
+  }
+  await search.fill("No result");
+  await expect(page.getByText("No replies match your search.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toBeFocused();
+  await expect(shipping).toBeVisible();
+
+  const newReply = page.getByRole("button", { name: "+ New reply", exact: true });
+  const editReply = page.getByRole("button", { name: "Edit /hours", exact: true });
+  const shortcut = page.getByLabel("Shortcut", { exact: true });
+  const title = page.getByLabel("Title", { exact: true });
+  const body = page.getByLabel("Body", { exact: true });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await newReply.click();
+  await shortcut.fill("/draft");
+  await title.fill("Create draft");
+  await body.fill("Retain this create draft.");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  await editReply.click();
+  await expect(shortcut).toBeFocused();
+  await expect(shortcut).toHaveValue("/hours");
+  await expect(title).toHaveValue("Opening hours");
+  await expect(body).toHaveValue("Open Monday through Saturday.");
+  await body.fill("Discard this edit.");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(edits).toHaveLength(0);
+
+  await editReply.click();
+  await expect(body).toHaveValue("Open Monday through Saturday.");
+  await shortcut.fill("/BAD");
+  expect(await shortcut.evaluate((field: HTMLInputElement) => field.validity.patternMismatch)).toBe(true);
+  await save.click();
+  expect(edits).toHaveLength(0);
+  await shortcut.fill("/opening-hours");
+  await body.fill("Open Monday through Friday.");
+  await save.click();
+  await expect(page.getByRole("alert").filter({ hasText: "That shortcut is already in use." })).toBeVisible();
+  await expect(shortcut).toHaveValue("/opening-hours");
+  await expect(body).toHaveValue("Open Monday through Friday.");
+  await save.click();
+  await expect(hours.getByText("Open Monday through Friday.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Edit reply", exact: true })).toHaveCount(0);
+  expect(edits).toEqual(Array.from({ length: 2 }, () => ({
+    shortcut: "/opening-hours", title: "Opening hours", body: "Open Monday through Friday.",
+  })));
+
+  await page.reload();
+  await newReply.click();
+  await expect(shortcut).toHaveValue("/draft");
+  await expect(title).toHaveValue("Create draft");
+  await expect(body).toHaveValue("Retain this create draft.");
+  await save.click();
+  await expect(page.getByRole("row").filter({ hasText: "Create draft" })).toBeVisible();
+  expect(creates).toEqual([{ shortcut: "/draft", title: "Create draft", body: "Retain this create draft." }]);
+  await newReply.click();
+  await expect(shortcut).toHaveValue("/");
+  await expect(title).toHaveValue("");
+  await expect(body).toHaveValue("");
+});
+
 test("Platform Support keeps drafts and late responses with the selected ticket", async ({ page, baseURL }) => {
   const ticketsPath = "/api/v1/admin/support-tickets";
   const tickets = ["First", "Second", "Third"].map((name) => ({

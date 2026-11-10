@@ -1,6 +1,6 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma } from "@nexaflow/db";
+import { Prisma, prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -8,6 +8,7 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -31,6 +32,29 @@ const updateSchema = z.object({
   body: z.string().min(1).max(1024).optional(),
 });
 
+function writeError(error: unknown): unknown {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === "P2002") {
+      return new ApiError(ErrorCodes.CONFLICT, 409, "A canned reply with this shortcut already exists.");
+    }
+    if (error.code === "P2025") {
+      return new ApiError(ErrorCodes.NOT_FOUND, 404, "Canned reply not found.");
+    }
+  }
+  return error;
+}
+
+function auditChange(req: RequestWithAuth, action: "CREATE" | "UPDATE" | "DELETE", id: string) {
+  return logAudit({
+    tenantId: req.tenantId!,
+    userId: req.userId!,
+    action,
+    resource: "CannedReply",
+    resourceId: id,
+    ...extractRequestMeta(req),
+  });
+}
+
 router.get(
   "/",
   requirePermission(Permissions.CONVERSATION_READ),
@@ -53,27 +77,13 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
-      const dup = await prisma.cannedReply.findUnique({
-        where: {
-          tenantId_shortcut: {
-            tenantId: req.tenantId!,
-            shortcut: body.shortcut,
-          },
-        },
-      });
-      if (dup) {
-        throw new ApiError(
-          ErrorCodes.CONFLICT,
-          409,
-          `A canned reply with shortcut ${body.shortcut} already exists.`,
-        );
-      }
       const created = await prisma.cannedReply.create({
         data: { tenantId: req.tenantId!, ...body },
       });
+      await auditChange(req, "CREATE", created.id);
       res.status(201).json({ success: true, data: created });
     } catch (err) {
-      next(err);
+      next(writeError(err));
     }
   },
 );
@@ -84,19 +94,14 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateSchema.parse(req.body);
-      const existing = await prisma.cannedReply.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
-      });
-      if (!existing) {
-        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Canned reply not found.");
-      }
       const updated = await prisma.cannedReply.update({
-        where: { id: existing.id },
+        where: { id: req.params.id, tenantId: req.tenantId! },
         data: body,
       });
+      if (Object.keys(body).length > 0) await auditChange(req, "UPDATE", updated.id);
       res.json({ success: true, data: updated });
     } catch (err) {
-      next(err);
+      next(writeError(err));
     }
   },
 );
@@ -106,16 +111,13 @@ router.delete(
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const existing = await prisma.cannedReply.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+      const deleted = await prisma.cannedReply.delete({
+        where: { id: req.params.id, tenantId: req.tenantId! },
       });
-      if (!existing) {
-        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Canned reply not found.");
-      }
-      await prisma.cannedReply.delete({ where: { id: existing.id } });
+      await auditChange(req, "DELETE", deleted.id);
       res.json({ success: true });
     } catch (err) {
-      next(err);
+      next(writeError(err));
     }
   },
 );

@@ -128,6 +128,7 @@ const BUSINESS_NAV_GROUPS = [
     label: "Messaging",
     items: [
       { href: "/dashboard/inbox", label: "Inbox" },
+      { href: "/canned-replies", label: "Quick replies" },
       { href: "/dashboard/campaigns", label: "Campaigns" },
       { href: "/dashboard/templates", label: "Templates" },
     ],
@@ -580,7 +581,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       },
       {
         href: "/canned-replies",
-        label: "Canned Replies",
+        label: "Quick replies",
         icon: MessageSquare,
         roles: BUSINESS_ROLES,
       },
