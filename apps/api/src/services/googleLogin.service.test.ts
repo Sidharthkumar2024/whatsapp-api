@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 process.env.JWT_SECRET ??= "test_jwt_secret_32_chars_minimum_value";
 
+const configStore = vi.hoisted(() => ({ findUnique: vi.fn(), upsert: vi.fn() }));
+vi.mock("@nexaflow/db", () => ({ prisma: { googleLoginConfig: configStore } }));
+
 const {
   buildGoogleLoginUrl,
   exchangeCodeForGoogleUser,
@@ -11,6 +14,7 @@ const {
   isEmailDomainAllowed,
   normalizeGoogleLoginInput,
   parseAllowedDomains,
+  saveGoogleLoginConfig,
 } = await import("./googleLogin.service");
 
 const nonce = "expected-nonce";
@@ -32,6 +36,32 @@ describe("normalizeGoogleLoginInput", () => {
 
   it("coerces enabled", () => {
     expect(normalizeGoogleLoginInput({ enabled: true }).enabled).toBe(true);
+  });
+});
+
+describe("saveGoogleLoginConfig", () => {
+  it("rejects enabling Google sign-in without a client ID or secret", async () => {
+    configStore.findUnique.mockResolvedValue(null);
+    configStore.upsert.mockReset().mockImplementation(async ({ create }) => create);
+
+    await expect(saveGoogleLoginConfig({ enabled: true, clientSecret: "google-secret" }))
+      .rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining("client ID") });
+    await expect(saveGoogleLoginConfig({ enabled: true, clientId: "google-client", clientSecret: "  " }))
+      .rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining("client secret") });
+    expect(configStore.upsert).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stored secret when enabling Google sign-in with a blank replacement", async () => {
+    const row = { ...creds, enabled: true, allowedDomains: "", clientSecretCipher: "v1:stored", clientSecretLast4: "cret" };
+    configStore.findUnique.mockResolvedValue(row);
+    configStore.upsert.mockResolvedValue(row);
+
+    const result = await saveGoogleLoginConfig({ enabled: true, clientId: creds.clientId });
+
+    expect(configStore.upsert.mock.lastCall?.[0].update).not.toHaveProperty("clientSecretCipher");
+    expect(result).toMatchObject({ enabled: true, hasSecret: true });
+    expect(result).not.toHaveProperty("clientSecret");
+    expect(result).not.toHaveProperty("clientSecretCipher");
   });
 });
 

@@ -171,7 +171,7 @@ router.get(
     try {
       const canManageOrders = req.userRole === UserRole.BUSINESS_ADMIN;
       if (!canManageOrders && req.userRole !== UserRole.TEAM_LEAD) {
-        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Customer activity requires a workspace manager.");
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Customer activity requires an account manager.");
       }
       const tenantId = req.tenantId!;
       const conversation = await prisma.conversation.findFirst({

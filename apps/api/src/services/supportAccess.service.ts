@@ -152,7 +152,7 @@ export function assertCanAccessSupportTenant(args: {
   throw new ApiError(
     ErrorCodes.MULTI_TENANT_VIOLATION,
     403,
-    "This customer does not belong to your partner workspace.",
+    "This customer does not belong to your partner account.",
   );
 }
 

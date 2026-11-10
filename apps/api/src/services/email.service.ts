@@ -315,11 +315,11 @@ export function buildWelcomeEmail(opts: {
   return {
     to,
     subject: "Welcome to NexaFlow AI 👋",
-    text: `Hi ${recipientName},\n\nYour ${tenantName} workspace is live. Get started in three minutes:\n\n1. Connect WhatsApp Business: ${APP_URL}/whatsapp-settings\n2. Import contacts:           ${APP_URL}/contacts\n3. Create your first agent:   ${APP_URL}/ai-agents\n\nTrack your setup at ${APP_URL}/onboarding.\n\n— The NexaFlow team`,
+    text: `Hi ${recipientName},\n\nYour ${tenantName} account is live. Get started in three minutes:\n\n1. Connect WhatsApp Business: ${APP_URL}/whatsapp-settings\n2. Import contacts:           ${APP_URL}/contacts\n3. Create your first agent:   ${APP_URL}/ai-agents\n\nTrack your setup at ${APP_URL}/onboarding.\n\n— The NexaFlow team`,
     html: `
       <div style="font-family:Arial,sans-serif;line-height:1.6;color:#111827;max-width:560px">
         <h2 style="margin:0 0 8px">Welcome, ${recipientName} 👋</h2>
-        <p>Your <strong>${tenantName}</strong> workspace is live. Three steps to your first automated conversation:</p>
+        <p>Your <strong>${tenantName}</strong> account is live. Three steps to your first automated conversation:</p>
         <ol style="padding-left:20px">
           <li style="margin-bottom:6px"><a href="${APP_URL}/whatsapp-settings" style="color:#059669">Connect WhatsApp Business</a></li>
           <li style="margin-bottom:6px"><a href="${APP_URL}/contacts" style="color:#059669">Import your contacts</a></li>

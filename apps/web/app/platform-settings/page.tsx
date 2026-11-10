@@ -329,7 +329,7 @@ export default function PlatformSettingsPage() {
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <OverviewCard
             icon={Users}
-            label="Customer workspaces"
+            label="Customer accounts"
             value={overview?.workspaces.total ?? 0}
             detail={`${overview?.workspaces.connected ?? 0} connected · ${overview?.workspaces.pending ?? 0} pending`}
           />
@@ -438,7 +438,7 @@ export default function PlatformSettingsPage() {
               <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
                 Platform credentials for WhatsApp Embedded Signup and webhook
                 verification. Customer phone numbers remain isolated inside their
-                own workspaces.
+                own accounts.
               </p>
             </div>
             <button
@@ -600,7 +600,7 @@ export default function PlatformSettingsPage() {
               <div className="mt-4">
                 <p className="text-xs font-medium text-slate-600">Active approved templates ({form.reviewTemplateIds.length}/4)</p>
                 <div className="mt-2 space-y-2">
-                  {templates.length === 0 && <p className="rounded-md bg-amber-50 p-3 text-xs text-amber-800">No approved templates in this admin workspace. Sync or approve templates first.</p>}
+                  {templates.length === 0 && <p className="rounded-md bg-amber-50 p-3 text-xs text-amber-800">No approved templates in this admin account. Sync or approve templates first.</p>}
                   {templates.map((template) => {
                     const checked = form.reviewTemplateIds.includes(template.id);
                     const compatible = templateVariableCount(template.bodyText) >= 2;

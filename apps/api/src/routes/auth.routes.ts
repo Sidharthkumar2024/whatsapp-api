@@ -42,6 +42,7 @@ import {
 import { notifyLogin } from "../services/whatsappNotification.service";
 import { recordLoginFailureSignal } from "../services/securitySignal.service";
 import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
+import { captureException } from "../lib/observability";
 
 const router = Router();
 
@@ -181,7 +182,17 @@ async function sendFreshVerificationEmail(
     params.set("plan", requestedPlan);
   }
   const verifyUrl = `${signupWebOrigin()}/verify-email?${params}`;
-  await sendEmail({ ...buildVerifyEmailEmail(user.email, verifyUrl), authentication: true });
+  const email = buildVerifyEmailEmail(user.email, verifyUrl);
+  try {
+    await sendEmail({ ...email, authentication: true });
+  } catch (err) {
+    captureException(err, { operation: "send_verification_email" });
+    throw new ApiError(
+      ErrorCodes.EMAIL_DELIVERY_UNAVAILABLE,
+      503,
+      "We couldn't send the verification email. Please try again in a few minutes.",
+    );
+  }
 }
 
 function planPeriodEnd(start: Date, billingCycle: string): Date {
@@ -252,9 +263,8 @@ router.post(
           existing.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
           existing.tenantId
         ) {
-          const planIntent = selectedPlanName === undefined
-            ? await recoverSignupPlanIntent(existing)
-            : normalizeRequestedPlanName(selectedPlanName);
+          const planIntent = normalizeRequestedPlanName(selectedPlanName)
+            ?? await recoverSignupPlanIntent(existing);
           await sendFreshVerificationEmail(existing, planIntent);
           res.status(200).json({
             success: true,
@@ -285,7 +295,7 @@ router.post(
             throw new ApiError(
               ErrorCodes.INTERNAL_SERVER_ERROR,
               503,
-              "Free workspace signups are temporarily unavailable.",
+              "Free account signup is temporarily unavailable.",
             );
           }
           const requestedPlanEnum =
@@ -375,8 +385,8 @@ router.post(
             displayName: freePlan.displayName,
           },
           message: requestedPlan && requestedPlan.priceInPaisa > 0
-            ? `Your free workspace is ready. Verify your email to sign in and request ${requestedPlan.displayName} from Billing.`
-            : "Your free workspace is ready. Check your email to verify your address before signing in.",
+            ? `Your free account was created. Verify your email to sign in and request ${requestedPlan.displayName} from Billing.`
+            : "Your free account was created. Check your email to verify your address before signing in.",
         },
       });
     } catch (err) {

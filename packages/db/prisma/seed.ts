@@ -34,7 +34,7 @@ const PLANS: Array<{
     name: "STARTER",
     displayName: "Free Forever",
     description:
-      "Start with a free workspace for your contacts and team inbox. No card is required at signup.",
+      "Start with a free account for your contacts and team inbox. No card is required at signup.",
     priceInPaisa: 0,
     messageQuota: 1_000_000,
     contactLimit: 100,
@@ -51,7 +51,7 @@ const PLANS: Array<{
     name: "GROWTH",
     displayName: "Growth",
     description:
-      "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from a shared team workspace.",
+      "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from one account.",
     priceInPaisa: 399_900,
     billingCycle: "annual",
     messageQuota: 1_000_000,
@@ -69,7 +69,7 @@ const PLANS: Array<{
     name: "PRO",
     displayName: "Pro",
     description:
-      "Organize WhatsApp conversations, campaigns, and workflows for your team in one workspace.",
+      "Organize your team's WhatsApp conversations, campaigns, and workflows in one place.",
     priceInPaisa: 499_900,
     billingCycle: "annual",
     messageQuota: 1_000_000,

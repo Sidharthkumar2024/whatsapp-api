@@ -27,10 +27,10 @@ const outcomes = [
 ];
 
 const FALLBACK: PublicPortalContent = {
-  title: "Give your team one WhatsApp workspace",
+  title: "Bring your team together on WhatsApp",
   excerpt:
-    "Pick up where your team left off, follow up with customers, and manage campaigns in the same workspace.",
-  body: "Role-based workspace access and audit logs",
+    "Pick up where your team left off, follow up with customers, and manage campaigns in one place.",
+  body: "Role-based account access and audit logs",
   publishedAt: null,
 };
 

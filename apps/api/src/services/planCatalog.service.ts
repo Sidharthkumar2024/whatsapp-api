@@ -22,18 +22,27 @@ export interface PublicPlan extends PlanCatalogRecord {
   features: string[];
 }
 
+// Existing accounts may still have the original built-in copy stored on their plans.
+// Match those exact descriptions so custom catalog text remains editable.
+const legacyPlanDescriptions: Partial<Record<string, string>> = {
+  STARTER: "Start with a free workspace for your contacts and team inbox. No card is required at signup.",
+  GROWTH: "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from a shared team workspace.",
+  PRO: "Organize WhatsApp conversations, campaigns, and workflows for your team in one workspace.",
+  CUSTOM: "Discuss workspace capacity, onboarding, and white-label options for your business or agency.",
+};
+
 export function defaultPlanDescription(name: string): string {
   switch (name) {
     case "STARTER":
-      return "Start with a free workspace for your contacts and team inbox. No card is required at signup.";
+      return "Start with a free account for your contacts and team inbox. No card is required at signup.";
     case "GROWTH":
-      return "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from a shared team workspace.";
+      return "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from one account.";
     case "PRO":
-      return "Organize WhatsApp conversations, campaigns, and workflows for your team in one workspace.";
+      return "Organize your team's WhatsApp conversations, campaigns, and workflows in one place.";
     case "ENTERPRISE":
       return "Managed support for campaign planning, templates, broadcasts, content, and reporting.";
     case "CUSTOM":
-      return "Discuss workspace capacity, onboarding, and white-label options for your business or agency.";
+      return "Discuss account capacity, onboarding, and white-label options for your business or agency.";
     default:
       return "Managed from the SuperAdmin plan catalog.";
   }
@@ -83,7 +92,7 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
       return [
         "Discuss custom agent and number capacity",
         ...capacity,
-        "White-label workspace and branding options",
+        "White-label portal and branding options",
         "Custom domain and email sender options",
         "Onboarding and operating requirements by agreement",
         ...apiFeatures,
@@ -99,7 +108,9 @@ export function publicPlan(plan: PlanCatalogRecord | null): PublicPlan | null {
     id: plan.id,
     name: plan.name,
     displayName: plan.displayName,
-    description: plan.description ?? defaultPlanDescription(plan.name),
+    description: plan.description === null || plan.description === legacyPlanDescriptions[plan.name]
+      ? defaultPlanDescription(plan.name)
+      : plan.description,
     priceInPaisa: plan.priceInPaisa,
     billingCycle: plan.billingCycle,
     messageQuota: plan.messageQuota,

@@ -222,7 +222,8 @@ test("Team Lead sees Reports and Team while owner-only Webhooks, Commerce and Su
     if (/^\/api\/v1\/(webhooks|commerce|support-tickets)\b/.test(pathname)) ownerRequests.push(pathname);
   });
   await page.goto("/reports/overview");
-  const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  const nav = page.getByRole("navigation", { name: "Portal navigation" });
+  await expect(nav.getByRole("button", { name: "Account", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Reports", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Team", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Webhooks", exact: true })).toHaveCount(0);

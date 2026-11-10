@@ -200,7 +200,7 @@ export async function addNumber(
     select: { id: true },
   });
   if (legacyOwner) {
-    throw new ApiError(ErrorCodes.CONFLICT, 409, "This WhatsApp phone is already connected to another workspace.");
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "This WhatsApp phone number is already connected to another account.");
   }
 
   const suppliedToken = input.accessToken?.trim();
@@ -224,7 +224,7 @@ export async function addNumber(
       const legacyOwner = await tx.tenant.findFirst({
         where: { id: { not: tenantId }, wabaPhoneNumber: phoneNumberId }, select: { id: true },
       });
-      if (legacyOwner) throw new ApiError(ErrorCodes.CONFLICT, 409, "This WhatsApp phone is already connected to another workspace.");
+      if (legacyOwner) throw new ApiError(ErrorCodes.CONFLICT, 409, "This WhatsApp phone number is already connected to another account.");
       await assertWhatsAppNumberCapacity(tx, tenantId, phoneNumberId);
       return tx.wabaNumber.create({ data: {
         tenantId,

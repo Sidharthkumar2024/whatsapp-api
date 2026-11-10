@@ -87,7 +87,7 @@ export default function AuditLogsPage() {
         <p className="mt-1 text-sm text-slate-500">
           {isSuperAdmin
             ? "Security and mutation trail across the platform."
-            : "Security and mutation trail for your workspace — who changed what and when."}
+            : "Review who made changes to your account and when."}
         </p>
       </header>
 

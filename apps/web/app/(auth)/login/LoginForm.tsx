@@ -170,7 +170,7 @@ export function LoginForm({
       </div>
       <p className="mt-2 text-sm leading-6 text-[#526053]">
         {signInMode === "agent"
-          ? "Use the account your workspace administrator gave you to open the team inbox."
+          ? "Use the account your administrator gave you to open the team inbox."
           : t("auth.login.subtitle")}
       </p>
       {billingIntent.billing && (

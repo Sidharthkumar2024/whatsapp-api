@@ -621,7 +621,7 @@ export async function assertAssignableWorkforceMember(
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Assignee must be an active member of this workspace.",
+      "Assignee must be an active member of this account.",
     );
   }
   return { id: user.id, name: user.name };

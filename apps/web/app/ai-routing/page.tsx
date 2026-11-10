@@ -297,7 +297,7 @@ export default function AiRoutingPage() {
               </p>
               <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
                 Set the default language, writing style, creativity level, and
-                safe working limits for AI requests across the admin workspace.
+                safe working limits for AI requests across the admin portal.
               </p>
 
               <div className="mt-5 grid gap-4 md:grid-cols-2">

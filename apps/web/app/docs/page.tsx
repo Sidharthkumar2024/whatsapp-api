@@ -14,11 +14,11 @@ import { customerPortalHref, partnerPortalHref } from "../../src/lib/portalLinks
 
 const quickstart = [
   {
-    title: "Create the business workspace",
+    title: "Create your business account",
     description:
       "Sign up directly or let a permitted partner provision the organization and its first Business Admin.",
     href: customerPortalHref("/signup"),
-    label: "Create workspace",
+    label: "Create account",
     icon: BookOpen,
   },
   {
@@ -40,9 +40,9 @@ const quickstart = [
   {
     title: "Secure the integration",
     description:
-      "Create a workspace API key in Developer. In Webhooks, get a signing secret for outbound events and review delivery logs.",
+      "Create an API key for your account in Developer. In Webhooks, get a signing secret for outbound events and review delivery logs.",
     href: customerPortalHref("/developer"),
-    label: "Developer workspace",
+    label: "Developer portal",
     icon: ShieldCheck,
   },
 ];
@@ -68,8 +68,8 @@ const webhookResults = [
   ["200", "The event was already accepted. The response returns the original data.runId and data.duplicate is true."],
   ["400", "The request fields are invalid or the stored context exceeds 16 KiB, including event metadata."],
   ["401", "The API key is missing, invalid, or expired."],
-  ["403", "The workspace is inactive."],
-  ["404", "The contact or an active matching flow could not be found in this workspace."],
+  ["403", "The account is inactive."],
+  ["404", "The contact or an active matching flow could not be found in this account."],
   ["409", "The event ID already belongs to another contact for this target, or several active flows share the webhook name."],
   ["429", "A rate limit was reached. Wait the seconds shown in Retry-After or RateLimit-Reset and reuse the same event ID."],
 ] as const;
@@ -84,7 +84,7 @@ export default function DocumentationPage() {
             <BookOpen className="h-3.5 w-3.5" /> {PRODUCT_NAME} documentation
           </span>
           <h1 className="nx-display mt-6 max-w-4xl text-5xl leading-[1.02] text-[#17171f] md:text-6xl">
-            From a new workspace to the first WhatsApp conversation.
+            From a new account to the first WhatsApp conversation.
           </h1>
           <p className="mt-5 max-w-3xl text-lg leading-8 text-[#63636f]">
             A practical quickstart for customer onboarding, Meta connection,
@@ -121,7 +121,7 @@ export default function DocumentationPage() {
             <span className="nx-mono inline-flex items-center gap-2 text-[9px] font-semibold text-[#9b94ff]">
               <KeyRound className="h-4 w-4" /> API quickstart
             </span>
-            <h2 className="nx-display mt-4 text-3xl text-white">Authenticate with your workspace key.</h2>
+            <h2 className="nx-display mt-4 text-3xl text-white">Authenticate with your API key.</h2>
             <p className="mt-4 text-sm leading-7 text-[#aaaab6]">
               Create a key in <Link href={customerPortalHref("/developer")} className="font-semibold text-[#c7c2ff] underline">Developer</Link>.
               Copy it when it is shown and store it as <code>NEXAFLOW_API_KEY</code> in your integration&apos;s secret store.
@@ -145,7 +145,7 @@ export default function DocumentationPage() {
         <div className="mx-auto max-w-6xl">
           <h2 className="nx-display text-3xl text-[#17171f]">Start a flow from an incoming webhook</h2>
           <p className="mt-3 max-w-3xl text-sm leading-7 text-[#63636f]">
-            Use a JSON POST from Zapier, Make, n8n, or your backend to queue a flow for an existing contact in your workspace.
+            Use a JSON POST from Zapier, Make, n8n, or your backend to queue a flow for an existing contact in your account.
           </p>
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <div className="min-w-0">
@@ -155,7 +155,7 @@ export default function DocumentationPage() {
                 <li>Use a stable <code>eventId</code> from the source system. On retries, keep the event ID, target, and contact ID the same. The original variables are kept while the run exists.</li>
               </ol>
               <p className="mt-4 text-sm leading-6 text-[#63636f]">
-                The event ID is scoped to the workspace and target. Keep the same targeting method on retries. A queued run is picked up by the flow worker.
+                The event ID is scoped to the account and target. Keep the same targeting method on retries. A queued run is picked up by the flow worker.
               </p>
             </div>
             <div className="min-w-0 space-y-3">
@@ -192,9 +192,9 @@ export default function DocumentationPage() {
           <h2 className="nx-display text-3xl text-[#17171f]">Choose the right portal.</h2>
           <div className="mt-6 grid gap-3 md:grid-cols-3">
             {[
-              ["Customer workspace", "Inbox, campaigns, templates, automation and settings", customerPortalHref("/login")],
-              ["Partner workspace", "Customers, wallet, branding, domains and team access", partnerPortalHref("/login")],
-              ["Agent workspace", "Assigned inbox, tasks, leads and schedule", customerPortalHref("/login")],
+              ["Customer portal", "Inbox, campaigns, templates, automation and settings", customerPortalHref("/login")],
+              ["Partner portal", "Customers, wallet, branding, domains and team access", partnerPortalHref("/login")],
+              ["Agent portal", "Assigned inbox, tasks, leads and schedule", customerPortalHref("/login")],
             ].map(([title, description, href]) => (
               <Link key={title} href={href} className="rounded-xl border border-[#e4e4eb] bg-[#fbfbfd] p-4 hover:border-[#bdb9f2] hover:bg-white">
                 <div className="font-bold text-[#17171f]">{title}</div>

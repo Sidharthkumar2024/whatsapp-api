@@ -184,6 +184,35 @@ test("Create account is visible on mobile and carries the selected plan through 
   expect(signups).toEqual([{ name: "Demo User", companyName: "Demo Company", email: "person@example.test", password: "demo-password", selectedPlanName: "GROWTH" }]);
 });
 
+test("signup preserves form fields and permits retry after a mail outage", async ({ page, baseURL }) => {
+  const { signups } = await mockAuth(page, baseURL!, "BUSINESS_ADMIN");
+  const message = "We couldn't send the verification email. Please try again in a few minutes.";
+  let failed = false;
+  await page.route("**/api/v1/auth/signup", async (route) => {
+    if (failed || route.request().method() !== "POST") return route.fallback();
+    failed = true;
+    return route.fulfill({
+      status: 503,
+      headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin },
+      json: { success: false, error: { code: "EMAIL_DELIVERY_UNAVAILABLE", message } },
+    });
+  });
+
+  await page.goto("/signup?billing=1&plan=GROWTH");
+  await page.locator("#signup-name").fill("Demo User");
+  await page.locator("#signup-company").fill("Demo Company");
+  await page.locator("#signup-email").fill("person@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("demo-password");
+  const submit = page.getByRole("button", { name: "Create account", exact: true });
+  await submit.click();
+  await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
+  await expect(page.locator("#signup-email")).toHaveValue("person@example.test");
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByText("Check your email for your verification link.")).toBeVisible();
+  expect(signups).toEqual([expect.objectContaining({ email: "person@example.test", selectedPlanName: "GROWTH" })]);
+});
+
 test("Agent mode opens the authenticated Agent inbox", async ({ page, baseURL }) => {
   const { logins } = await mockAuth(page, baseURL!, "AGENT");
   await page.goto("/login");
@@ -192,7 +221,7 @@ test("Agent mode opens the authenticated Agent inbox", async ({ page, baseURL })
   const agent = mode.getByRole("button", { name: "Agent" });
   await agent.press("Enter");
   await expect(agent).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText(/account your workspace administrator gave you/)).toBeVisible();
+  await expect(page.getByText(/account your administrator gave you/)).toBeVisible();
   await page.getByLabel("Email", { exact: true }).fill("person@example.test");
   await page.getByLabel("Password", { exact: true }).fill("demo-password");
   await page.getByRole("button", { name: loginButton }).click();

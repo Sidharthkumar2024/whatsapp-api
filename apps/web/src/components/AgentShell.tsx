@@ -133,7 +133,7 @@ export function AgentShell({
         <header className="sticky top-0 z-20 hidden h-16 items-center justify-between border-b border-[#e4e4eb] bg-white/90 px-6 backdrop-blur-xl md:flex">
           <div>
             <p className="nx-mono text-[8.5px] font-semibold text-[#8b8b97]">
-              Agent workspace
+              Agent portal
             </p>
             <p className="mt-0.5 text-sm font-bold text-[#17171f]">Your live work queue</p>
           </div>

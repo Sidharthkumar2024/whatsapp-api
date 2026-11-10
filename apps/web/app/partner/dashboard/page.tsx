@@ -355,7 +355,7 @@ export default function PartnerDashboardPage() {
       {data && <div className="grid gap-6 lg:grid-cols-3 mb-6">
         <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md lg:col-span-2">
           <h2 className="text-base font-bold text-white">Client activity</h2>
-          <p className="text-xs text-slate-400">Usage across your client workspaces</p>
+          <p className="text-xs text-slate-400">Usage across your client accounts</p>
           <dl className="mt-5 grid gap-4 sm:grid-cols-2">
             <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
               <dt className="text-xs font-semibold text-slate-400">Recorded AI cost</dt>
@@ -368,7 +368,7 @@ export default function PartnerDashboardPage() {
               <dt className="text-xs font-semibold text-slate-400">Total client contacts</dt>
               <dd className="mt-2 text-xl font-bold text-white">
                 {data.contacts.toLocaleString()}
-                <span className="mt-1 block text-xs font-normal text-slate-400">Current count across workspaces</span>
+                <span className="mt-1 block text-xs font-normal text-slate-400">Current count across accounts</span>
               </dd>
             </div>
           </dl>

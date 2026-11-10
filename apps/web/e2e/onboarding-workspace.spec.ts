@@ -12,7 +12,7 @@ async function mockOnboarding(page: Page, baseURL: string, role: "BUSINESS_ADMIN
     completedSteps: Number(savedProfile.complete),
     totalSteps: 2,
     steps: [
-      { key: "complete_profile", title: "Complete your business profile", description: "Review the workspace profile.", ctaHref: "/onboarding", ctaLabel: "Review profile", done: savedProfile.complete },
+      { key: "complete_profile", title: "Complete your business profile", description: "Review the account profile.", ctaHref: "/onboarding", ctaLabel: "Review profile", done: savedProfile.complete },
       { key: "connect_whatsapp", title: "Connect WhatsApp Business", description: "Connect a number.", ctaHref: "/whatsapp-settings", ctaLabel: "Connect now", done: false },
     ],
   });

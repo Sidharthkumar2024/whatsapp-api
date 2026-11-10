@@ -33,7 +33,7 @@ export function HeroProductMockup() {
           </span>
           {PRODUCT_NAME} Team Inbox
         </span>
-        <span className="text-xs font-medium text-[#63636f]">Example workspace</span>
+        <span className="text-xs font-medium text-[#63636f]">Example account</span>
       </figcaption>
 
       <div className="grid min-h-[19rem] sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">

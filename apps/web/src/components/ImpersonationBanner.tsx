@@ -92,7 +92,7 @@ export function ImpersonationBanner() {
           <span className="sm:hidden">Support mode</span>
         </span>
         <span className="hidden text-xs text-amber-800 lg:inline">
-          Customer workspace is open. Every action is audited and high-risk
+          Customer account is open. Every action is audited and high-risk
           changes are blocked.
         </span>
         {info.expiresAt ? (

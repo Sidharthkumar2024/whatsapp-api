@@ -219,7 +219,7 @@ export default function PartnerTeamMembersPage() {
   }
 
   async function removeMember(member: TeamMember) {
-    if (!window.confirm("Remove " + member.name + " from this partner workspace?")) {
+    if (!window.confirm("Remove " + member.name + " from this partner account?")) {
       return;
     }
     setBusy(true);
@@ -249,7 +249,7 @@ export default function PartnerTeamMembersPage() {
       <div className="mb-7 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">
-            Reseller workspace
+            Reseller portal
           </p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
             Team & access

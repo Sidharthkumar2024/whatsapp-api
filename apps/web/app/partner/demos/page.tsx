@@ -229,7 +229,7 @@ export default function PartnerDemosPage() {
   }
 
   async function remove(id: string) {
-    if (!confirm("Delete this demo workspace? This cannot be undone.")) return;
+    if (!confirm("Delete this demo account? This cannot be undone.")) return;
     setBusy(`delete:${id}`);
     setErr(null);
     try {
@@ -265,7 +265,7 @@ export default function PartnerDemosPage() {
           <input
             value={demoName}
             onChange={(e) => setDemoName(e.target.value)}
-            placeholder="Prospect workspace name"
+            placeholder="Demo account name"
             className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-indigo-500 sm:w-72"
           />
           <button
@@ -287,7 +287,7 @@ export default function PartnerDemosPage() {
               AI Demo Builder
             </div>
             <h2 className="mt-3 text-lg font-black tracking-tight text-white">
-              Generate a tailored demo workspace from a prospect brief
+              Generate a tailored demo account from a prospect brief
             </h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">
               Build contacts, templates, a starter campaign, lead example, and AI agent persona before creating the sandbox.
@@ -534,7 +534,7 @@ export default function PartnerDemosPage() {
 
         {demos.length === 0 && (
           <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-10 text-center text-sm text-slate-400">
-            No demo workspaces yet. Create one for a prospect above.
+            No demo accounts yet. Create one for a prospect above.
           </div>
         )}
       </div>

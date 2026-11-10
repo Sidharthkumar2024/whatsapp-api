@@ -65,7 +65,7 @@ export function SupportAccessDialog({
       setError(
         caught instanceof ApiClientError
           ? caught.message
-          : "Could not open the customer workspace. Please retry.",
+          : "Could not open the customer account. Please retry.",
       );
       setBusy(false);
     }
@@ -164,7 +164,7 @@ export function SupportAccessDialog({
 
           {customer.adminEmail ? (
             <p className="rounded-xl border border-[#e4e4eb] bg-white px-3 py-2 text-xs text-[#6c6c78]">
-              Workspace owner:{" "}
+              Account owner:{" "}
               <span className="font-semibold text-[#33333d]">
                 {customer.adminEmail}
               </span>
@@ -199,7 +199,7 @@ export function SupportAccessDialog({
               ) : (
                 <ArrowUpRight className="h-4 w-4" />
               )}
-              {busy ? "Verifying…" : "Verify & open workspace"}
+              {busy ? "Verifying…" : "Verify & open account"}
             </button>
           </div>
         </form>

@@ -118,7 +118,7 @@ export async function getOnboardingStatus(
       key: "complete_profile",
       title: "Complete your business profile",
       description:
-        "Add the business name, country, industry, and website used across your workspace.",
+        "Add the business name, country, industry, and website for your account.",
       ctaHref: "/onboarding",
       ctaLabel: tenant?.onboardingProfileAt ? "Review profile" : "Complete profile",
       done: Boolean(tenant?.onboardingProfileAt),

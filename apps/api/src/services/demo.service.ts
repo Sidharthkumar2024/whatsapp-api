@@ -85,7 +85,7 @@ export async function createDemoTenant(
 ): Promise<DemoTenantInfo> {
   const {
     partnerTenantId,
-    demoName = "Demo Workspace",
+    demoName = "Demo Account",
     expiryDays = 30,
     seedPlan,
   } = input;
@@ -584,7 +584,7 @@ async function seedBlueprintData(
       : [
           {
             name: "welcome_demo",
-            bodyText: plan.welcomeMessage ?? "Hello {{1}}, welcome to our demo workspace.",
+            bodyText: plan.welcomeMessage ?? "Hello {{1}}, welcome to our demo account.",
             category: "MARKETING" as const,
             headerText: "Welcome",
             footerText: "Demo",
@@ -621,7 +621,7 @@ async function seedBlueprintData(
         description:
           plan.industry
             ? `Sample broadcast tailored for ${plan.industry}.`
-            : "Sample broadcast for the demo workspace.",
+            : "Sample broadcast for the demo account.",
         type: "BROADCAST",
         status: "DRAFT",
         templateId: primaryTemplate.id,

@@ -240,7 +240,7 @@ export default function AnalyticsPage() {
       <header className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-            {summary?.scope === "platform" ? "Platform report" : "Workspace report"}
+            {summary?.scope === "platform" ? "Platform report" : "Account report"}
           </p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">
             Analytics

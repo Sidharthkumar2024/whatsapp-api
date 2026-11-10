@@ -352,7 +352,7 @@ export default function IntegrationsPage() {
         <p className="mt-1 max-w-2xl text-sm text-slate-500">
           Connect e-commerce stores, CRMs, spreadsheets, calendars, payment
           providers, and automation tools. Each connection is scoped to your
-          workspace and its credential is stored encrypted in the Secret Vault.
+          account. Its credential is encrypted in the Secret Vault.
         </p>
       </div>
 

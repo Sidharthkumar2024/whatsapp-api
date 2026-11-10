@@ -142,7 +142,7 @@ export async function createOrder(tenantId: string, input: CreateOrderInput): Pr
       select: { id: true },
     });
     if (!contact) {
-      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Order contact was not found in this workspace.");
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Order contact was not found in this account.");
     }
   }
 
@@ -154,7 +154,7 @@ export async function createOrder(tenantId: string, input: CreateOrderInput): Pr
       where: { tenantId, id: { in: [...productIds] } },
     });
     if (productCount !== productIds.size) {
-      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "An order product was not found in this workspace.");
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "An order product was not found in this account.");
     }
   }
 

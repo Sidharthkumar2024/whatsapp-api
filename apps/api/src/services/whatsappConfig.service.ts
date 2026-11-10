@@ -144,7 +144,7 @@ export async function claimPrimaryWhatsAppNumber(
     tx.wabaNumber.findUnique({ where: { phoneNumberId }, select: { id: true, tenantId: true } }),
   ]);
   if (legacyClash || (byNumber && byNumber.tenantId !== tenantId)) {
-    throw new ApiError(ErrorCodes.CONFLICT, 409, "This WhatsApp account or phone number is already connected to another workspace.");
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "This WhatsApp account or phone number is already connected to another account.");
   }
 
   await assertWhatsAppNumberCapacity(tx, tenantId, phoneNumberId, true);

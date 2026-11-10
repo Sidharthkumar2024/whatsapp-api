@@ -46,7 +46,7 @@ async function findScopedUser(req: RequestWithAuth, userId: string) {
     throw new ApiError(
       ErrorCodes.FORBIDDEN,
       403,
-      "You can only manage users in your own workspace.",
+      "You can only manage users in your own account.",
     );
   }
   return user as typeof user & { tenantId: string };

@@ -141,7 +141,7 @@ export async function syncAdminWhatsAppDisplayNameCase(
     select: { id: true },
   });
   if (!target) {
-    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer workspace not found.");
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer account not found.");
   }
 
   await syncWhatsAppBusinessStatus(target.id);
@@ -150,7 +150,7 @@ export async function syncAdminWhatsAppDisplayNameCase(
     select: DISPLAY_NAME_SELECT,
   });
   if (!row) {
-    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer workspace not found.");
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer account not found.");
   }
   return toDisplayNameCase(row);
 }

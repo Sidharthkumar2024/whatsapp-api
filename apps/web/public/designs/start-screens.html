@@ -73,7 +73,7 @@
 
           <sc-if value="{{ showLogin }}" hint-placeholder-val="{{ true }}">
             <div style="font-family: Newsreader, serif; font-size: 26px; font-weight: 500; letter-spacing: -0.015em; text-align: center;">Welcome back</div>
-            <div style="font-size: 12.5px; color: #6b6859; text-align: center; margin-top: 6px;">Log in to your workspace</div>
+            <div style="font-size: 12.5px; color: #6b6859; text-align: center; margin-top: 6px;">Log in to your account</div>
             <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 24px;">
               <div>
                 <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; margin-bottom: 5px;">Email</div>
@@ -110,7 +110,7 @@
           </sc-if>
 
           <sc-if value="{{ showSignup }}" hint-placeholder-val="{{ false }}">
-            <div style="font-family: Newsreader, serif; font-size: 26px; font-weight: 500; letter-spacing: -0.015em; text-align: center;">Create your workspace</div>
+            <div style="font-family: Newsreader, serif; font-size: 26px; font-weight: 500; letter-spacing: -0.015em; text-align: center;">Create your account</div>
             <div style="font-size: 12.5px; color: #6b6859; text-align: center; margin-top: 6px;">Free for 14 days · no card needed</div>
             <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 24px;">
               <div>
@@ -125,7 +125,7 @@
                 <div style="font-family: 'Geist Mono', monospace; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #aaa593; margin-bottom: 5px;">Password</div>
                 <input type="password" placeholder="8+ characters" style="width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid #e7e2d4; border-radius: 9px; background: #fbfaf5; font-family: Geist, sans-serif; font-size: 13px; outline: none;" style-focus="border-color: #16753c;">
               </div>
-              <button onClick="{{ goOnboarding }}" style="padding: 11px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; margin-top: 4px;" style-hover="background: #2c2839;">Create workspace</button>
+              <button onClick="{{ goOnboarding }}" style="padding: 11px; background: #1a1726; color: #ffffff; border: none; border-radius: 9px; font-family: Geist, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; margin-top: 4px;" style-hover="background: #2c2839;">Create account</button>
             </div>
             <div style="font-size: 11px; color: #908c7c; text-align: center; margin-top: 14px; line-height: 1.5;">By continuing you agree to the <a href="#">Terms</a> and <a href="#">Privacy policy</a>.</div>
             <div style="font-size: 12px; color: #6b6859; text-align: center; margin-top: 14px;">Already have an account? <a href="#" onClick="{{ goLogin }}">Log in</a></div>

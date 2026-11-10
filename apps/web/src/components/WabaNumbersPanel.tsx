@@ -86,7 +86,7 @@ function HealthResult({ check }: { check: HealthCheck }) {
   const message = data.reason === "missing_credentials"
     ? "Meta health is unavailable because this number has no usable access token."
     : data.reason === "disabled"
-      ? "This number is disabled in the workspace."
+      ? "This number is disabled for your account."
       : "Meta health is currently unavailable for this number.";
 
   return (
@@ -203,7 +203,7 @@ export function WabaNumbersPanel() {
   }
 
   async function remove(number: WabaNumber) {
-    if (busy || !window.confirm(`Remove ${numberName(number)} from this workspace? You can remove a number only if it has no conversation history.`)) return;
+    if (busy || !window.confirm(`Remove ${numberName(number)} from this account? You can remove a number only if it has no conversation history.`)) return;
     setError(null);
     setNotice(null);
     setBusy(true);
@@ -302,7 +302,7 @@ export function WabaNumbersPanel() {
               type="tel" maxLength={40} disabled={busy} placeholder="+91 98765 43210" className={fieldClass} />
           </label>
           <label className="text-xs font-semibold text-slate-700">
-            Workspace label (optional)
+            Number label (optional)
             <input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })}
               maxLength={60} disabled={busy} placeholder="Sales or Support" className={fieldClass} />
           </label>
@@ -369,7 +369,7 @@ export function WabaNumbersPanel() {
                       <h3 className="break-all font-semibold text-slate-950">{numberName(number)}</h3>
                       {number.isPrimary && <span className="rounded-full bg-[#eaf3e0] px-2 py-0.5 text-xs font-semibold text-[#274313]">Primary</span>}
                       <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
-                        {active ? "Enabled in inbox" : disabled ? "Disabled in inbox" : "Workspace status unknown"}
+                        {active ? "Enabled in inbox" : disabled ? "Disabled in inbox" : "Inbox status unknown"}
                       </span>
                     </div>
                     {number.label && number.displayPhoneNumber && <p className="mt-1 text-sm text-slate-700">{number.displayPhoneNumber}</p>}
@@ -389,7 +389,7 @@ export function WabaNumbersPanel() {
                   <form onSubmit={(e) => { e.preventDefault(); void updateNumber(number, { label: rename.label.trim() || null }); }}
                     className="mt-3 flex flex-wrap items-end gap-2 rounded-lg bg-slate-50 p-3">
                     <label className="min-w-0 flex-1 basis-40 text-xs font-semibold text-slate-700">
-                      Workspace label
+                      Number label
                       <input autoFocus value={rename.label} maxLength={60} disabled={busy} onChange={(e) => setRename({ id: number.id, label: e.target.value })}
                         placeholder="Leave blank to use the number" className={fieldClass} />
                     </label>

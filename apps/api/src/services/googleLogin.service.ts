@@ -97,6 +97,18 @@ export async function saveGoogleLoginConfig(
 ): Promise<SafeGoogleLoginConfig> {
   const base = normalizeGoogleLoginInput(input);
   const secret = (input.clientSecret ?? "").trim();
+  if (base.enabled && !base.clientId) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter a Google OAuth client ID before enabling sign-in.");
+  }
+  if (base.enabled && !secret) {
+    const saved = await prisma.googleLoginConfig.findUnique({
+      where: { id: CONFIG_ID },
+      select: { clientSecretCipher: true },
+    });
+    if (!saved?.clientSecretCipher) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter a Google OAuth client secret before enabling sign-in.");
+    }
+  }
   const secretFields = secret
     ? { clientSecretCipher: encryptToken(secret), clientSecretLast4: last4(secret) }
     : {}; // preserve existing secret when none supplied

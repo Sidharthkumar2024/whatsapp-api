@@ -120,8 +120,7 @@ export default function DashboardProductsPage() {
               My products
             </h1>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
-              Modules and add-ons currently available for your customer
-              workspace.
+              Modules and add-ons currently available for your business account.
             </p>
           </div>
           <button

@@ -1262,7 +1262,7 @@ export function Sidebar({
         </button>
       )}
 
-      <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Workspace navigation"} className={cn("nx-scroll flex-1 overflow-y-auto", workspace ? "space-y-2 px-2 py-3" : "space-y-2 px-3 py-4")}>
+      <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Portal navigation"} className={cn("nx-scroll flex-1 overflow-y-auto", workspace ? "space-y-2 px-2 py-3" : "space-y-2 px-3 py-4")}>
         {sections.map((section, sectionIndex) => {
           if (collapsed) {
             return (
@@ -1447,7 +1447,7 @@ export function MobileDrawer({
           </button>
         </div>
 
-        <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Workspace navigation"} className={cn("flex-1 space-y-2 overflow-y-auto", workspace ? "px-2 py-3" : "px-3 py-4")}>
+        <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Portal navigation"} className={cn("flex-1 space-y-2 overflow-y-auto", workspace ? "px-2 py-3" : "px-3 py-4")}>
           {sections.map((section, sectionIndex) => (
             <NavigationGroup
               key={section.label ?? sectionIndex}

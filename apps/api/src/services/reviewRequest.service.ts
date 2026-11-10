@@ -118,7 +118,7 @@ export async function resolveReviewSendConfig(tenantId: string) {
       wabaAccessToken: true,
     },
   });
-  if (!tenant) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Workspace not found.");
+  if (!tenant) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Account not found.");
 
   if (tenant.providerOwnership === ProviderOwnership.NEXAFLOW_OWNED) {
     const platform = await getPlatformReviewRequestConfig();
@@ -145,7 +145,7 @@ export async function resolveReviewSendConfig(tenantId: string) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Connect this workspace's WhatsApp Business account before sending review requests.",
+      "Connect the WhatsApp Business account before sending review requests.",
     );
   }
   return {

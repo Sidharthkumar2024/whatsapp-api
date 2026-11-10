@@ -159,7 +159,7 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       });
       if (templates.length !== new Set(body.reviewTemplateIds).size) {
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400,
-          "Every review-request template must be APPROVED and owned by the SuperAdmin workspace.",
+          "Every review-request template must be APPROVED and owned by the Super Admin account.",
         );
       }
       if (templates.some((template) => getReviewTemplateVariableCount(template.bodyText) < 2)) {
@@ -189,7 +189,7 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
         throw new ApiError(
           ErrorCodes.BAD_REQUEST,
           400,
-          `The ${label} template must be an APPROVED UTILITY template in the SuperAdmin workspace.`,
+          `The ${label} template must be an APPROVED UTILITY template in the Super Admin account.`,
         );
       }
       if (getReviewTemplateVariableCount(template.bodyText) !== requiredVariables) {

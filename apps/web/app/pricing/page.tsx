@@ -12,11 +12,11 @@ import { customerPortalHref } from "../../src/lib/portalLinks";
 const questions = [
   {
     q: "When does my paid plan start?",
-    a: "You start on Free after email verification. If you select a paid plan, open Subscription in your workspace to review and submit your upgrade request.",
+    a: "You start on Free after email verification. If you select a paid plan, open Subscription in your account to review and submit your upgrade request.",
   },
   {
     q: "Can I connect more than one number?",
-    a: "Each plan lists how many numbers it supports. A workspace administrator can add another number in WhatsApp Setup while capacity is available.",
+    a: "Each plan lists how many numbers it supports. An account administrator can add another number in WhatsApp Setup while capacity is available.",
   },
   {
     q: "How do I get a reseller or white-label quote?",
@@ -25,9 +25,9 @@ const questions = [
 ];
 
 const billingItems = [
-  { title: "Workspace subscription", description: "Choose a plan for your team, connected numbers, and tools. Start free and request an upgrade when you need it." },
+  { title: "Account subscription", description: "Choose a plan for your team, connected numbers, and tools. Start free and request an upgrade when you need it." },
   { title: "WhatsApp messaging from Meta", description: "For eligible direct connections, add your own payment method in WhatsApp Manager. Meta bills your messaging usage directly." },
-  { title: "Template delivery fee", description: `When enabled, ${PRODUCT_NAME} charges ₹0.08 for each eligible template confirmed delivered. Your workspace Billing page shows the rate and recorded deliveries.` },
+  { title: "Template delivery fee", description: `When enabled, ${PRODUCT_NAME} charges ₹0.08 for each eligible template confirmed delivered. Your Billing page shows the rate and recorded deliveries.` },
 ];
 
 export const metadata = {
@@ -48,7 +48,7 @@ export default function PricingPage() {
             Start free. Upgrade when your team needs more.
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-            Create a workspace without adding a card. Use Billing after signup to request a plan with more team capacity, automation or API access.
+            Create an account without adding a card. Use Billing after signup to request a plan with more team capacity, automation or API access.
           </p>
         </div>
       </section>
@@ -91,7 +91,7 @@ export default function PricingPage() {
           <SectionHeader
             align="center"
             title="Enterprise and managed operations"
-            description="Choose a tailored enterprise workspace or let our specialists plan, execute, and report your WhatsApp campaigns."
+            description="Choose a tailored enterprise account or let our specialists plan, execute, and report your WhatsApp campaigns."
           />
           <div className="mx-auto mt-10 max-w-5xl">
             <PricingPlans segment="services" />
@@ -103,7 +103,7 @@ export default function PricingPage() {
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 md:flex-row md:items-center">
           <div>
             <h2 className="text-3xl font-semibold tracking-tight">
-              Ready to launch your first WhatsApp workspace?
+              Ready to set up WhatsApp for your business?
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
               Start with one pilot tenant, validate the inbox and campaign loop,

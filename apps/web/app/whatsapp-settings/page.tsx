@@ -436,9 +436,9 @@ export default function WhatsAppSettingsPage() {
               </div>
               {config?.displayPhoneNumber && <p className="mt-1 break-words text-base font-semibold text-[#25401c]">{config.displayPhoneNumber}</p>}
               <p className="mt-1 text-sm leading-relaxed text-[#43543b]">
-                {!config ? (err ? "Reload the connection before making changes." : "Loading your workspace connection…")
+                {!config ? (err ? "Reload the connection before making changes." : "Loading your WhatsApp connection…")
                   : reconnectNeeded ? "Sign in to Meta again and select this same account and number."
-                  : connected ? "This number is the primary sender for your workspace."
+                  : connected ? "This number is the primary sender for your account."
                   : "Choose the option that matches how you use your WhatsApp number today."}
               </p>
               {signupSetup === undefined && <p className="mt-2 text-xs text-[#43543b]">Loading Meta sign-in…</p>}
@@ -494,7 +494,7 @@ export default function WhatsAppSettingsPage() {
                   Keep using the WhatsApp Business app
                   <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition group-open:rotate-180" />
                 </summary>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">Meta calls this Coexistence. Eligible businesses confirm the connection from the WhatsApp Business app. Self-serve setup is pending in this workspace.</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">Meta calls this Coexistence. Eligible businesses confirm the connection from the WhatsApp Business app. Self-serve setup is pending for this account.</p>
                 <a href="/dashboard/support" className={`${actionButton} mt-3`}>Ask about Coexistence</a>
               </details>
               <details className="group rounded-xl border border-[#dce8d3] bg-white p-3">

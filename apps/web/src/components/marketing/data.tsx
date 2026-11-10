@@ -14,7 +14,7 @@ export const productPillars = [
   {
     title: "Manage",
     description:
-      "Shared WhatsApp inbox, assignment, notes, labels, SLA timers, and AI reply suggestions in one team workspace.",
+      "Shared WhatsApp inbox, assignment, notes, labels, SLA timers, and AI reply suggestions in one place.",
     href: "/features/inbox",
     icon: Inbox,
   },
@@ -160,7 +160,7 @@ export const featurePages = {
 
 export const fallbackFreePlan = {
   name: "Free Forever",
-  description: "Start with a free workspace for your contacts and team inbox. No card is required at signup.",
+  description: "Start with a free account for your contacts and team inbox. No card is required at signup.",
   features: [
     "1 user",
     "100 contacts",

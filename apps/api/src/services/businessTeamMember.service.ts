@@ -181,7 +181,7 @@ async function sendBusinessTeamInvite(args: {
     subject: `You're invited to join the team as ${roleLabel}`,
     text:
       `Hi ${args.name},\n\n` +
-      `You've been invited to join the workspace as ${roleLabel}.\n\n` +
+      `You've been invited to join the account as ${roleLabel}.\n\n` +
       `Set your password and activate your account (link expires in 48 hours):\n${args.inviteUrl}\n\n` +
       "If you were not expecting this invitation, you can ignore this email.",
   });

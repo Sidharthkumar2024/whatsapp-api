@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   applicationName: PRODUCT_NAME,
   icons: { icon: { url: "/brand/nexadly-mark.png", type: "image/png" } },
   description:
-    "Run WhatsApp sales, support, campaigns, AI agents, team routing, and partner operations from one governed workspace.",
+    "Run WhatsApp sales, support, campaigns, AI agents, team routing, and partner operations in one business portal.",
 };
 
 export default function RootLayout({

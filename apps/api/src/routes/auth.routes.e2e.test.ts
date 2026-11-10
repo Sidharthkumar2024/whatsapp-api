@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
+import { sendEmail } from "../services/email.service";
 
 // T-070: E2E test for the auth flow — signup → verify-email → login →
 // refresh → logout — driven through a real Express app + real HTTP
@@ -539,6 +540,41 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
     expect(replacement.searchParams.get("billing")).toBe("1");
     expect(replacement.searchParams.get("token")).not.toBe(initialToken);
     expect(subscriptionModel.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports verification email outages and lets a pending signup recover", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const paidPlan = { ...freePlan, id: "paid-plan", name: "PRO", displayName: "Pro", priceInPaisa: 499900 };
+    planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValue(paidPlan);
+    const email = vi.mocked(sendEmail);
+    const deliveryError = new Error("Authentication email delivery failed.");
+    email.mockRejectedValueOnce(deliveryError).mockRejectedValueOnce(deliveryError).mockRejectedValueOnce(deliveryError);
+    const signupBody = { ...SIGNUP_BODY, selectedPlanName: paidPlan.id };
+
+    for (const [path, body] of [
+      ["/signup", signupBody],
+      ["/signup", signupBody],
+      ["/resend-verification", { email: SIGNUP_BODY.email }],
+    ] as const) {
+      const failure = await post(path, body);
+      expect(failure.status).toBe(503);
+      expect(failure.json.error).toEqual({
+        code: "EMAIL_DELIVERY_UNAVAILABLE",
+        message: "We couldn't send the verification email. Please try again in a few minutes.",
+      });
+    }
+
+    expect(tenantModel.create).toHaveBeenCalledTimes(1);
+    expect(userModel.create).toHaveBeenCalledTimes(1);
+    expect(subscriptionModel.create).toHaveBeenCalledTimes(1);
+    expect([...users.values()][0].status).toBe("PENDING_EMAIL_VERIFICATION");
+    expect((await post("/login", { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password })).status).toBe(403);
+
+    expect((await post("/signup", signupBody)).status).toBe(200);
+    const verificationLink = new URL(lastVerifyUrl!);
+    expect(verificationLink.searchParams.get("plan")).toBe("PRO");
+    expect((await post("/verify-email", { token: verificationLink.searchParams.get("token") })).status).toBe(200);
+    expect((await post("/login", { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password })).status).toBe(200);
   });
 
   it("resends a normal verification link when a pending account has no signup event", async () => {

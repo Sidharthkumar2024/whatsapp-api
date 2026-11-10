@@ -7,7 +7,7 @@ import { publishCustomerLaunchPlans } from "../services/customerLaunchPlans.serv
 const starterPlan = {
   name: "STARTER",
   displayName: "Free Forever",
-  description: "Start with a free workspace for your contacts and team inbox. No card is required at signup.",
+  description: "Start with a free account for your contacts and team inbox. No card is required at signup.",
   priceInPaisa: 0,
   billingCycle: "monthly",
   messageQuota: 1_000_000,

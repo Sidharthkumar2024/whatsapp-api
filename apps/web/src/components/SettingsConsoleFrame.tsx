@@ -50,7 +50,7 @@ export const CUSTOMER_SETTINGS_NAV: SettingsNavItem[] = [
     label: "WhatsApp notifications",
     href: "/settings/whatsapp-notifications",
   },
-  { key: "ai", label: "AI workspace", href: "/ai-agents" },
+  { key: "ai", label: "AI agents", href: "/ai-agents" },
   {
     key: "integrations",
     label: "Integrations",
@@ -92,7 +92,7 @@ export function SettingsConsoleFrame({
   children,
   title = "Settings",
   eyebrow = "Admin settings",
-  description = "Configure shared admin modules, platform defaults, and account controls from one workspace.",
+  description = "Configure shared admin modules, platform defaults, and account controls in one place.",
   pagesCount = 15,
   workspaceLabel = "Shared admin control surface",
 }: {
@@ -143,7 +143,7 @@ export function SettingsConsoleFrame({
             <div className="rounded-lg border border-slate-100 bg-white/80 p-4 shadow-sm">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-xs font-black uppercase tracking-[0.32em] text-slate-500">
-                  Workspace
+                  Portal
                 </p>
                 <LayoutGrid className="h-4 w-4 text-emerald-600" />
               </div>

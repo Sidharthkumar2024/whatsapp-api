@@ -35,7 +35,7 @@ export default function MobilePage() {
             </span>
             <h1 className="nx-display mt-4 text-4xl text-[#17171f] sm:text-5xl">Your WhatsApp inbox on your phone</h1>
             <p className="mx-auto mt-4 max-w-xl text-base leading-7 text-[#565663]">
-              Use {PRODUCT_NAME} in your mobile browser to open your assigned conversations and reply from your workspace.
+              Use {PRODUCT_NAME} in your mobile browser to open your assigned conversations and reply from your account.
             </p>
             <a href={customerPortalHref("/inbox")} className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313]">
               Open team inbox <ArrowRight aria-hidden="true" className="h-4 w-4" />

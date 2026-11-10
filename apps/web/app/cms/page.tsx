@@ -110,17 +110,17 @@ export default function CmsPage() {
         type: "PAGE",
         title: "Convert conversations into repeatable growth.",
         slug: "auth-login",
-        excerpt: "Give sales and support teams one official WhatsApp workspace for every customer conversation.",
+        excerpt: "Give sales and support teams one official WhatsApp inbox for every customer conversation.",
         body: "Multi-tenant security, audit logs, and role-based access included.",
         metaTitle: "Login experience",
         metaDescription: "Published copy for the customer and operator login screen.",
       },
       "auth-signup": {
         type: "PAGE",
-        title: "Launch your WhatsApp workspace with confidence.",
+        title: "Set up WhatsApp for your business.",
         slug: "auth-signup",
         excerpt: "Start with official Meta onboarding, a shared team inbox, templates, contacts, and governed automation.",
-        body: "Your workspace stays isolated, encrypted, and auditable from day one.",
+        body: "Your account stays isolated, encrypted, and auditable from day one.",
         metaTitle: "Signup experience",
         metaDescription: "Published copy for the signup screen.",
       },
@@ -137,8 +137,8 @@ export default function CmsPage() {
         type: "PAGE",
         title: "One more check keeps every conversation protected.",
         slug: "auth-otp",
-        excerpt: "Complete two-factor verification to continue into your NexaFlow workspace.",
-        body: "Two-factor challenges are time limited and never expose your workspace data.",
+        excerpt: "Complete two-factor verification to sign in to your NexaFlow account.",
+        body: "Two-factor challenges are time limited and never expose your account data.",
         metaTitle: "Two-factor authentication experience",
         metaDescription: "Published copy for OTP and verification screens.",
       },
@@ -146,9 +146,9 @@ export default function CmsPage() {
         type: "PAGE",
         title: "Platform update",
         slug: "system-announcement",
-        excerpt: "Add the short, action-oriented message every signed-in workspace should see.",
+        excerpt: "Add the short, action-oriented message every signed-in user should see.",
         body: "Archive or unpublish this record to remove the banner.",
-        metaTitle: "Workspace announcement",
+        metaTitle: "Portal announcement",
         metaDescription: "Published announcement shown across signed-in portals.",
       },
     } as const;
@@ -258,7 +258,7 @@ export default function CmsPage() {
           <span className="mt-1 block text-xs text-[#777783]">Start login copy, then use the presets below for signup, reset and OTP.</span>
         </button>
         <button type="button" onClick={() => prefillPortalTemplate("system-announcement")} className="rounded-2xl border border-[#f2dfbd] bg-[#fff9ed] p-4 text-left transition hover:border-[#e6c788]">
-          <span className="text-sm font-bold text-[#8a5b11]">Workspace announcement</span>
+          <span className="text-sm font-bold text-[#8a5b11]">Portal announcement</span>
           <span className="mt-1 block text-xs text-[#777783]">Publish a dismissible banner across every signed-in panel.</span>
         </button>
       </div>

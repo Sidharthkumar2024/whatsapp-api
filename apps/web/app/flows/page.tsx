@@ -609,7 +609,7 @@ export default function FlowsPage() {
                             Enable and set your weekly schedule in{" "}
                             <Link className="font-medium text-emerald-700 underline" href="/settings/business-hours">Business Hours</Link>.
                           </>
-                        ) : "This trigger uses the weekly schedule set by your workspace admin."}
+                        ) : "This trigger uses the weekly schedule set by your account admin."}
                       </p>
                     )}
                     {(triggerDraft === "keyword" || triggerDraft === "tag_added") && (

@@ -157,7 +157,7 @@ export function MarketingFooter() {
               ["Customer login", customerPortalHref("/login")],
               ["Create account", customerPortalHref("/signup")],
               ["Partner login", partnerPortalHref("/login")],
-              ["Workspace support", customerPortalHref("/dashboard/support")],
+              ["Account support", customerPortalHref("/dashboard/support")],
             ]}
           />
           <FooterColumn

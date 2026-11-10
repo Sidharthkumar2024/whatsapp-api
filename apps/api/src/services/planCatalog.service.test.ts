@@ -74,7 +74,7 @@ describe("public plan catalog", () => {
     expect(result?.features).not.toContain("Dedicated operating team");
   });
 
-  it("keeps Custom workspace options without offering a shared credit line", () => {
+  it("keeps Custom portal options without offering a shared credit line", () => {
     const result = publicPlan(plan({
       name: "CUSTOM",
       description: "Configured custom description",
@@ -82,8 +82,19 @@ describe("public plan catalog", () => {
     }));
 
     expect(result).toMatchObject({ description: "Configured custom description", apiAccessEnabled: true });
-    expect(result?.features).toContain("White-label workspace and branding options");
+    expect(result?.features).toContain("White-label portal and branding options");
     expect(result?.features).toContain("Scoped API keys and webhook tools");
     expect(result?.features.join(" ")).not.toMatch(/credit line|provider rates|\bSLA\b/i);
+  });
+
+  it.each([
+    ["STARTER", "Start with a free workspace for your contacts and team inbox. No card is required at signup."],
+    ["GROWTH", "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from a shared team workspace."],
+    ["PRO", "Organize WhatsApp conversations, campaigns, and workflows for your team in one workspace."],
+  ])("refreshes the saved default description for %s", (name, description) => {
+    const result = publicPlan(plan({ name, description }));
+
+    expect(result?.description).toBeTruthy();
+    expect(result?.description).not.toMatch(/workspace/i);
   });
 });

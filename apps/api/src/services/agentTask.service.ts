@@ -151,7 +151,7 @@ async function assertAssignableMember(
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Assignee must be an active member of this workspace.",
+      "Assignee must be an active member of this account.",
     );
   }
 }

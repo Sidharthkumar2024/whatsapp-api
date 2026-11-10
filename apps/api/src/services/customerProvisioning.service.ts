@@ -389,10 +389,10 @@ export async function sendInviteEmail(args: {
       tenantId: args.tenantId,
       text:
         `Hi ${args.toName},\n\n` +
-        `Your workspace "${args.customerWorkspaceName}" is ready.\n\n` +
+        `Your account "${args.customerWorkspaceName}" is ready.\n\n` +
         `Sign in: ${args.loginUrl}\n\n` +
         (args.hasStarterPack
-          ? "Your workspace includes a welcome message template, a draft campaign, and a starter chatbot flow.\n\n"
+          ? "Your account includes a welcome message template, a draft campaign, and a starter chatbot flow.\n\n"
           : "") +
         "Reply to this email with any questions.\n",
     });

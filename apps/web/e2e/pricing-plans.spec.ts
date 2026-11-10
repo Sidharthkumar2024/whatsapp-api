@@ -74,6 +74,7 @@ test("public pricing uses live annual tiers and compares the configured WhatsApp
   await mockPlans(page, baseURL!, { catalog });
   await page.goto("/pricing");
   await expect(page.getByRole("heading", { name: "Free Forever", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Create free account", exact: true })).toHaveAttribute("href", /\/signup$/);
   await expect(page.getByRole("link", { name: "Start free to request this plan" })).toHaveCount(0);
   publish();
 

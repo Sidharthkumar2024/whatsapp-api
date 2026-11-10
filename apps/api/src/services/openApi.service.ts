@@ -73,7 +73,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
         post: {
           tags: ["Automation"],
           summary: "Queue a flow once per incoming webhook event",
-          description: "Authenticate with a workspace API key and use one active flow ID or the exact name of an active Incoming webhook trigger. Reuse the event ID, contact ID and target on retries. The event ID is scoped to the workspace and target, and the original run and variables are reused while the run exists.",
+          description: "Authenticate with your account's API key and use one active flow ID or the exact name of an active Incoming webhook trigger. Reuse the event ID, contact ID and target on retries. The event ID is scoped to the account and target, and the original run and variables are reused while the run exists.",
           requestBody: {
             required: true,
             content: {
@@ -85,8 +85,8 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
                   oneOf: [{ required: ["flowId"] }, { required: ["triggerName"] }],
                   properties: {
                     eventId: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", example: "booking-101" },
-                    contactId: { type: "string", description: "ID of an existing contact in this workspace." },
-                    flowId: { type: "string", description: "ID of an active flow in this workspace." },
+                    contactId: { type: "string", description: "ID of an existing contact in this account." },
+                    flowId: { type: "string", description: "ID of an active flow in this account." },
                     triggerName: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$", description: "Exact, case-sensitive name of one active Incoming webhook trigger.", example: "new_booking" },
                     vars: { type: "object", additionalProperties: true, description: "Optional flow variables. The stored context is limited to 16 KiB." },
                   },
@@ -98,8 +98,8 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
             "202": webhookReceiptResponse("Accepted and queued for the flow worker.", false),
             "200": webhookReceiptResponse("Replay of an accepted event. Returns the original run ID.", true),
             "400": { description: "Invalid body or variables exceed the context limit.", content: webhookErrorContent },
-            "401": { description: "The workspace API key is missing, invalid, or expired.", content: webhookErrorContent },
-            "403": { description: "The workspace is inactive.", content: webhookErrorContent },
+            "401": { description: "The API key is missing, invalid, or expired.", content: webhookErrorContent },
+            "403": { description: "The account is inactive.", content: webhookErrorContent },
             "404": { description: "The tenant contact or active flow does not exist.", content: webhookErrorContent },
             "409": { description: "The event was already used for a different contact, or the name matches several active flows.", content: webhookErrorContent },
             "429": {

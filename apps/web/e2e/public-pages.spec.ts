@@ -31,6 +31,6 @@ test.describe("public pages render without auth", () => {
       page.getByRole("heading", { name: "Sell and support on WhatsApp from one inbox" }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Nexa Flow by Nexadly home" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Create free workspace" }).first()).toHaveAttribute("href", /\/signup$/);
+    await expect(page.getByRole("link", { name: "Create free account" }).first()).toHaveAttribute("href", /\/signup$/);
   });
 });

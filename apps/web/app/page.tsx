@@ -35,7 +35,7 @@ const workflowSteps = [
 const faqs = [
   {
     q: "Can I start without adding a card?",
-    a: "Yes. Create a workspace, verify your email, and start on the Free plan. You can request a paid upgrade from Billing when you need more capacity.",
+    a: "Yes. Create an account, verify your email, and start on the Free plan. You can request a paid upgrade from Billing when you need more capacity.",
   },
   {
     q: "Who bills me for WhatsApp messages?",
@@ -47,19 +47,19 @@ const faqs = [
   },
   {
     q: "How do I add another WhatsApp number?",
-    a: "A workspace administrator can open WhatsApp Setup and choose Add number. Your plan determines how many numbers you can connect. For direct Meta billing, connect with an authorized Meta account and check the number’s status before sending.",
+    a: "An account administrator can open WhatsApp Setup and choose Add number. Your plan determines how many numbers you can connect. For direct Meta billing, connect with an authorized Meta account and check the number’s status before sending.",
   },
   {
     q: "How do my agents sign in?",
-    a: "Ask your workspace administrator for an invitation and an assigned role. Agents use their own sign-in and see the conversations and tools their role allows.",
+    a: "Ask your account administrator for an invitation and an assigned role. Agents use their own sign-in and see the conversations and tools their role allows.",
   },
   {
     q: "Can I use the inbox on Android or iPhone?",
-    a: "Yes. Open the inbox in your phone’s browser and sign in with your existing workspace account. You can add a home-screen shortcut on Android or iPhone.",
+    a: "Yes. Open the inbox in your phone’s browser and sign in with your existing account. You can add a home-screen shortcut on Android or iPhone.",
   },
   {
     q: "Where do I get help or ask about becoming a partner?",
-    a: "Use Workspace support for an account question. The partner program page explains referral, reseller and white-label options and how to request a quote.",
+    a: "Use Account support for an account question. The partner program page explains referral, reseller and white-label options and how to request a quote.",
   },
 ];
 
@@ -89,7 +89,7 @@ export default function LandingPage() {
                   href={signupHref}
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-bold text-white shadow-[0_12px_28px_rgba(52,87,27,.21)] transition hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]"
                 >
-                  Create free workspace
+                  Create free account
                   <ArrowRight aria-hidden="true" className="h-4 w-4" />
                 </a>
                 <Link
@@ -101,7 +101,7 @@ export default function LandingPage() {
               </div>
               <p className="mt-4 text-sm leading-6 text-[#565663]">
                 No card required for the Free plan.{" "}
-                <a href={loginHref} className="font-semibold text-[#34571b] underline underline-offset-4">Log in to your workspace</a>
+                <a href={loginHref} className="font-semibold text-[#34571b] underline underline-offset-4">Log in to your account</a>
               </p>
             </div>
             <HeroProductMockup />
@@ -174,7 +174,7 @@ export default function LandingPage() {
           </div>
           <div className="rounded-[20px] border border-[#e4e4eb] bg-[#f7f7fa] p-6 sm:p-8">
             <Users className="h-6 w-6 text-[#5147c3]" />
-            <h2 className="nx-display mt-4 text-2xl">Manage client workspaces</h2>
+            <h2 className="nx-display mt-4 text-2xl">Manage client accounts</h2>
             <p className="mt-2 text-sm leading-6 text-[#63636f]">Partner teams can provision customers, manage their plans and apply their own branding from a dedicated portal.</p>
             <Link href="/partners" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#5147c3]">
               Explore the partner program <ArrowRight className="h-4 w-4" />
@@ -253,7 +253,7 @@ export default function LandingPage() {
             <p className="mt-3 max-w-3xl text-sm leading-7 text-[#6c6c78]">
               Follow the Meta connection checklist, send a test message, verify
               signed webhooks, and download the tenant-scoped OpenAPI contract
-              from the authenticated developer workspace.
+              from the Developer portal.
             </p>
           </div>
           <Link
@@ -270,7 +270,7 @@ export default function LandingPage() {
           <SectionHeader
             align="center"
             title="Plans for businesses, teams, and partners"
-            description="Start with the core WhatsApp workspace, then unlock AI, compliance, automation, and partner controls as operations scale."
+            description="Start with the core WhatsApp tools, then unlock AI, compliance, automation, and partner controls as operations scale."
           />
           <div className="mt-12">
             <PricingPlans compact />
@@ -302,7 +302,7 @@ export default function LandingPage() {
             ))}
           </div>
           <div className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-3 text-sm font-semibold text-[#5147c3]">
-            <a href={customerPortalHref("/dashboard/support")} className="hover:underline">Workspace support</a>
+            <a href={customerPortalHref("/dashboard/support")} className="hover:underline">Account support</a>
             <Link href="/contact-us" className="hover:underline">Contact Nexadly</Link>
           </div>
         </div>
@@ -311,11 +311,11 @@ export default function LandingPage() {
       <section className="border-t border-[#dce9cf] bg-[#f2f7e8] px-4 py-12 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-col items-start gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="nx-display text-2xl text-[#17171f] sm:text-3xl">Set up your team’s WhatsApp workspace</h2>
-            <p className="mt-2 text-sm leading-6 text-[#565663]">Create a Free workspace and connect your number when you’re ready.</p>
+            <h2 className="nx-display text-2xl text-[#17171f] sm:text-3xl">Set up WhatsApp for your team</h2>
+            <p className="mt-2 text-sm leading-6 text-[#565663]">Create a free account and connect your number when you’re ready.</p>
           </div>
           <a href={signupHref} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#34571b] px-5 py-3 text-sm font-bold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#34571b]">
-            Create free workspace <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            Create free account <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </a>
         </div>
       </section>

@@ -403,7 +403,7 @@ export default function TemplatesPage() {
           <p className="mt-1 text-sm text-slate-600">
             {canManageTemplates
               ? "Create templates for campaigns and workflows, and check approval likelihood before submitting to Meta."
-              : "Browse and copy workspace templates for campaigns and workflows."}
+              : "Browse and copy saved templates for campaigns and workflows."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -721,7 +721,7 @@ export default function TemplatesPage() {
                 <Sparkles className="h-4 w-4" aria-hidden="true" /> Predict approval
               </button>
             </div>}
-          </form> : <p className="text-sm text-slate-600">Select a workspace template to view it here.</p>}
+          </form> : <p className="text-sm text-slate-600">Select a saved template to view it here.</p>}
 
           {predict && <PredictPanel result={predict} />}
 

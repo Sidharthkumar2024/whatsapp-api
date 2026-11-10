@@ -208,7 +208,7 @@ export default function DisplayNameStatusPage() {
         </header>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          <MetricCard icon={Building2} label="Customer workspaces" value={data?.summary.total ?? 0} />
+          <MetricCard icon={Building2} label="Customer accounts" value={data?.summary.total ?? 0} />
           <MetricCard icon={BadgeCheck} label="Approved" value={data?.summary.approved ?? 0} tone="emerald" />
           <MetricCard icon={Clock3} label="Pending review" value={data?.summary.pending ?? 0} tone="amber" />
           <MetricCard icon={AlertTriangle} label="Needs action" value={data?.summary.actionRequired ?? 0} tone="red" />
@@ -229,7 +229,7 @@ export default function DisplayNameStatusPage() {
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search workspace, number, WABA or name"
+                placeholder="Search account, number, WABA or name"
                 className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none ring-emerald-500 focus:ring-2"
               />
             </label>
@@ -249,7 +249,7 @@ export default function DisplayNameStatusPage() {
             <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-5 py-3 font-semibold">Workspace</th>
+                  <th className="px-5 py-3 font-semibold">Account</th>
                   <th className="px-5 py-3 font-semibold">WhatsApp number</th>
                   <th className="px-5 py-3 font-semibold">Verified name</th>
                   <th className="px-5 py-3 font-semibold">Meta state</th>

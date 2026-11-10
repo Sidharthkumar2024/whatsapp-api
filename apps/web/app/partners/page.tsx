@@ -17,7 +17,7 @@ const plans = [
   {
     name: "Referral",
     audience: "For consultants and communities",
-    description: "Introduce businesses that want a WhatsApp workspace and let Nexa Flow handle onboarding.",
+    description: "Introduce businesses that want to use WhatsApp with their team and let Nexa Flow handle onboarding.",
     fee: 0,
     term: "platform fee",
     note: "Referral eligibility, attribution and commission terms are agreed separately.",
@@ -26,7 +26,7 @@ const plans = [
   {
     name: "Reseller",
     audience: "For agencies and implementers",
-    description: "Set up and manage separate client workspaces under the Nexa Flow brand.",
+    description: "Set up and manage separate client accounts under the Nexa Flow brand.",
     fee: 0,
     term: "platform fee",
     clientRates: { inbox: 1499, automation: 2299 },
@@ -45,7 +45,7 @@ const plans = [
   {
     name: "White-label Growth",
     audience: "For a growing client base",
-    description: "Plan a branded portal and a yearly bundle of client workspaces.",
+    description: "Plan a branded portal and a yearly bundle of client accounts.",
     fee: 14999,
     term: "per year",
     included: 10,
@@ -55,7 +55,7 @@ const plans = [
   {
     name: "White-label Scale",
     audience: "For an established client portfolio",
-    description: "Plan a larger branded workspace bundle on a two-year platform term.",
+    description: "Plan a larger bundle of branded client accounts on a two-year platform term.",
     fee: 27999,
     term: "per 24 months",
     included: 25,
@@ -68,20 +68,20 @@ type PartnerPlan = (typeof plans)[number];
 
 const models = [
   { title: "Refer", description: "Introduce businesses that can benefit from a shared WhatsApp inbox.", Icon: Users },
-  { title: "Resell", description: "Manage multiple client workspaces from a partner dashboard.", Icon: Layers },
+  { title: "Resell", description: "Manage multiple client accounts from a partner dashboard.", Icon: Layers },
   { title: "White-label", description: "Scope a branded web portal and domain setup for your agency.", Icon: Building2 },
 ] as const;
 
 const launchSteps = [
-  { title: "Share your client mix", description: "Tell us how many workspaces you expect, which tools they need and whether you want your own brand." },
+  { title: "Share your client mix", description: "Tell us how many accounts you expect, which tools they need and whether you want your own brand." },
   { title: "Review a written quote", description: "Agree on the client plans, number and agent limits, term, and how your team will support customers." },
-  { title: "Pilot with one client", description: "Check sign-in, branding and WhatsApp setup with one workspace before inviting more customers." },
+  { title: "Pilot with one client", description: "Check sign-in, branding and WhatsApp setup with one account before inviting more customers." },
 ] as const;
 
 const questions = [
   {
-    question: "What comes with each client workspace?",
-    answer: "Inbox proposals cover a shared inbox, contacts, approved templates and broadcasts. Automation + API proposals can add workflows and scoped API access. The quote confirms the features, agent seats, connected numbers and limits for each workspace.",
+    question: "What comes with each client account?",
+    answer: "Inbox proposals cover a shared inbox, contacts, approved templates and broadcasts. Automation + API proposals can add workflows and scoped API access. The quote confirms the features, agent seats, connected numbers and limits for each account.",
   },
   {
     question: "Who pays for WhatsApp messages?",
@@ -92,8 +92,8 @@ const questions = [
     answer: "Logo and colour controls are available in the partner portal. Before launch, we review which screens carry your brand and verify your domain's DNS, HTTPS and email sender where relevant. Partner-owned Meta apps and branded native apps need separate scoping and approval.",
   },
   {
-    question: "How do included workspaces and renewals work?",
-    answer: "The Growth and Scale offers propose included Inbox workspaces. Additional workspace rates are annual, including on the 24-month platform term. Your quote confirms allocation, renewals and any upgrades.",
+    question: "How do included accounts and renewals work?",
+    answer: "The Growth and Scale offers propose included Inbox accounts. Additional account rates are annual, including on the 24-month platform term. Your quote confirms allocation, renewals and any upgrades.",
   },
   {
     question: "How are referrals and customer payments handled?",
@@ -110,7 +110,7 @@ function enquiryHref(plan?: string) {
     "",
     ...(plan ? [`Plan of interest: ${plan}`] : []),
     "Company:",
-    "Expected number of client workspaces:",
+    "Expected number of client accounts:",
     "Branding or custom domain requirements:",
     "",
     "Thank you.",
@@ -132,13 +132,13 @@ function PartnerPlanCard({ plan }: { plan: PartnerPlan }) {
       {included && (
         <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-[#285b48]">
           <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
-          {included} Inbox workspaces included in the proposal
+          {included} Inbox accounts included in the proposal
         </p>
       )}
       {"note" in plan && <p className="mt-3 text-sm leading-6 text-[#5f5f6b]">{plan.note}</p>}
       {"clientRates" in plan && (
         <div className="mt-5 rounded-2xl bg-[#f7f7fa] p-4">
-          <p className="text-xs font-semibold text-[#5f5f6b]">{included ? "Additional workspaces" : "Client workspaces"} · per workspace/year</p>
+          <p className="text-xs font-semibold text-[#5f5f6b]">{included ? "Additional accounts" : "Client accounts"} · per account/year</p>
           <dl className="mt-2 space-y-2 text-sm">
             <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
               <dt>Inbox</dt>
@@ -207,7 +207,7 @@ export default function PartnersPage() {
           <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#5147c3]">Proposed launch pricing</p>
           <h2 id="partner-plans-heading" className="nx-display mt-3 text-3xl text-[#17171f] sm:text-4xl">Choose how you want to partner</h2>
           <p className="mt-3 max-w-3xl text-base leading-7 text-[#5f5f6b]">
-            Indicative software rates in INR before applicable taxes. Your written quote confirms prices, included workspaces and setup. Each enquiry link opens an email draft for you to review.
+            Indicative software rates in INR before applicable taxes. Your written quote confirms prices, included accounts and setup. Each enquiry link opens an email draft for you to review.
           </p>
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {plans.slice(0, 3).map((plan) => <PartnerPlanCard key={plan.name} plan={plan} />)}

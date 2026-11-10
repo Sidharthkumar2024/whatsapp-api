@@ -507,7 +507,7 @@ function renderDataTab(tab: string, state: TabState | undefined) {
       );
       return (
         <>
-          <Panel title="Brand identity" sub="Read-only summary — edit these under Branding & theme in your workspace settings.">
+          <Panel title="Brand identity" sub="Read-only summary — edit these under Branding & theme in your account settings.">
             <div style={{ display: "flex", gap: 28, flexWrap: "wrap" }}>
               {swatch("Primary", b.primaryColor)}
               {swatch("Secondary", b.secondaryColor)}
@@ -530,7 +530,7 @@ function renderDataTab(tab: string, state: TabState | undefined) {
       const e = d as EmailSender;
       const verified = !!e.emailDomainVerifiedAt;
       return (
-        <Panel title="Sending identity" sub="How outbound email is addressed for your workspace.">
+        <Panel title="Sending identity" sub="How outbound email is addressed for your account.">
           <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", rowGap: 12, fontSize: 13.5 }}>
             <Muted>From address</Muted><div>{e.emailFromAddress || <Muted>not set</Muted>}</div>
             <Muted>From name</Muted><div>{e.emailFromName || <Muted>not set</Muted>}</div>
@@ -562,14 +562,14 @@ function renderDataTab(tab: string, state: TabState | undefined) {
     case "Security": {
       const a = d as Account;
       return (
-        <Panel title="Account & security" sub="Manage your login and workspace identity.">
+        <Panel title="Account & security" sub="Manage your login and business profile.">
           <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", rowGap: 12, fontSize: 13.5 }}>
             <Muted>Signed in as</Muted><div>{a.user.name}</div>
             <Muted>Email</Muted><div>{a.user.email}</div>
-            <Muted>Workspace</Muted><div>{a.account.name} <span style={{ color: C.faint }}>· {a.account.type}</span></div>
+            <Muted>Account</Muted><div>{a.account.name} <span style={{ color: C.faint }}>· {a.account.type}</span></div>
             <Muted>Member since</Muted><div>{date(a.user.createdAt)}</div>
           </div>
-          <div style={{ marginTop: 16, fontSize: 12.5, color: C.faint }}>Change your password from Account settings in the workspace.</div>
+          <div style={{ marginTop: 16, fontSize: 12.5, color: C.faint }}>Change your password in Account settings.</div>
         </Panel>
       );
     }

@@ -139,7 +139,7 @@ export default function SupportAccessSettingsPage() {
         navItems={CUSTOMER_SETTINGS_NAV}
         eyebrow="Security & support"
         title="Customer-approved support access"
-        description="Create a short-lived, single-use PIN when you want an authorised NexaFlow or agency operator to inspect your WhatsApp workspace."
+        description="Create a short-lived, single-use PIN when you want an authorised NexaFlow or agency operator to inspect your WhatsApp account."
         pagesCount={CUSTOMER_SETTINGS_NAV.length}
         workspaceLabel="Customer-controlled access"
       >
@@ -156,8 +156,7 @@ export default function SupportAccessSettingsPage() {
                 </h2>
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-[#6c6c78]">
                   Only create a PIN while speaking with support. They must enter
-                  both this code and an audit reason before your workspace
-                  opens.
+                  both this code and an audit reason to open your account.
                 </p>
               </div>
             </div>
@@ -219,7 +218,7 @@ export default function SupportAccessSettingsPage() {
                   </h3>
                   <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#777783]">
                     Creating a new PIN immediately replaces any older code for
-                    this workspace.
+                    this account.
                   </p>
                   <button
                     type="button"

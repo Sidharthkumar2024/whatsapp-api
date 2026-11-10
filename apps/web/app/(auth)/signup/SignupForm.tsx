@@ -90,7 +90,7 @@ export function SignupForm({
           <p className="mt-1 break-words">{t("auth.signup.selectedPlanNamed", { plan: billingIntent.plan })}</p>
         )}
         <p className="mt-1 leading-5">
-          Verify your email to open your workspace. You can request a paid upgrade in Subscription after signing in.
+          Verify your email to access your account. You can request a paid upgrade in Subscription after signing in.
         </p>
       </div>
 

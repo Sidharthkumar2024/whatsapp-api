@@ -139,7 +139,7 @@ export default function DashboardPage() {
         </div>
         <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-2 text-xs font-semibold text-[#0f7a57]">
           <span className="h-2 w-2 rounded-full bg-[#159669]" />
-          {user.role === "SUPER_ADMIN" ? "Super Admin" : "Workspace"}
+          {user.role === "SUPER_ADMIN" ? "Super Admin" : "Portal"}
         </div>
       </header>
       )}
@@ -209,11 +209,11 @@ function formatCurrencyFromPaisa(value?: number) {
 }
 
 const platformActions = [
-  { title: "Customers", description: "Manage business workspaces and their access.", href: "/tenants", icon: Building2 },
-  { title: "Partners", description: "Review agencies and their customer workspaces.", href: "/partner-overview", icon: Users },
+  { title: "Customers", description: "Manage business accounts and their access.", href: "/tenants", icon: Building2 },
+  { title: "Partners", description: "Review agencies and their customer accounts.", href: "/partner-overview", icon: Users },
   { title: "WhatsApp setup", description: "Configure Meta onboarding and verify webhook readiness.", href: "/platform-settings", icon: Smartphone },
   { title: "Plans & billing", description: "Set software plans and manage subscriptions.", href: "/billing", icon: CreditCard },
-  { title: "Customer support", description: "Respond to support tickets across workspaces.", href: "/platform-support", icon: LifeBuoy },
+  { title: "Customer support", description: "Respond to support tickets across accounts.", href: "/platform-support", icon: LifeBuoy },
   { title: "Platform health", description: "Check service availability and job queues.", href: "/platform-health", icon: HeartPulse },
 ] as const;
 
@@ -388,7 +388,7 @@ function BusinessCards({
 
       <section className="mt-7" aria-labelledby="business-activity-heading">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 id="business-activity-heading" className="text-lg font-semibold text-slate-900">Workspace activity</h2>
+          <h2 id="business-activity-heading" className="text-lg font-semibold text-slate-900">Account activity</h2>
           <a href="/dashboard/analytics" className="text-sm font-semibold text-[#5147c3] hover:underline">View analytics</a>
         </div>
         <dl className="grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white">
@@ -485,7 +485,7 @@ function BusinessCards({
         </details>
       )}
 
-      <nav aria-label="Workspace resources" className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-slate-600">
+      <nav aria-label="Account resources" className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-slate-600">
         {canManageWorkspace && <a href="/dashboard/billing" className="hover:text-[#5147c3] hover:underline">Subscription</a>}
         <a href="/dashboard/products" className="hover:text-[#5147c3] hover:underline">Product marketplace</a>
       </nav>

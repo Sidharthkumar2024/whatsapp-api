@@ -152,7 +152,7 @@ router.get("/start", async (req: Request, res: Response, next: NextFunction) => 
 router.post("/link", requireAuth, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     if (splitOriginsEnabled() && req.get("Origin") !== workspaceWebOrigin()) {
-      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Open Security from your workspace.");
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Open Security from your account.");
     }
     if (req.impersonating) {
       throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Connect Google from your own account.");

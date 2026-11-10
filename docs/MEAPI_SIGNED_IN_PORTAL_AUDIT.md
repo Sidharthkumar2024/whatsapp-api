@@ -57,6 +57,32 @@ The inspected desktop and narrow layouts had no shared page footer. The sidebar 
 | Account | **Seen.** Profile fields and Save disabled in the inspected state. Current password, New password, Show password, Confirm password and Change password were visible. | Account security settings exist. Password and recovery changes require a dedicated test login. [Reference](https://meapi.in/learn/account/account-security/) |
 | Support | **Tried.** New ticket opened the support form with Subject and Cancel. **Seen.** Header assistant entry and ticket link. | Closed tickets hide reply in the UI, while the customer API can reopen one. Agent and Team Lead access also differ between the page and API. [Reply source](../apps/api/src/services/supportTicket.service.ts#L240) · [Reference](https://meapi.in/learn/account/support/) |
 
+## Follow-up on individual controls
+
+These checks use the same signed-in owner session with a disconnected number. The campaign and template inputs were discarded without saving.
+
+| Control | Result in MeAPI |
+| --- | --- |
+| Campaigns → Refresh, All, Active, Scheduled, Completed, Drafts | Clicked Refresh, then selected every tab and verified the selected state. All returned to the empty campaign list. Refresh showed no separate success confirmation. |
+| Campaigns → Search | Entered and cleared a test query. The campaign list had no records to verify a positive match. |
+| New campaign → Next with a blank name | Stayed on Details and showed “Give the campaign a name”. |
+| Campaign Details → Schedule → Repeat this campaign | Enabled and disabled Repeat. Enabling it revealed an interval, unit, time zone and end controls. Last date was disabled while the series was set to keep repeating. |
+| Campaign Details → Send now | Selected Send now and proceeded to Audience without creating a campaign. |
+| Campaign Audience → All contacts, Filtered, Upload or paste, Retarget | Verified all four selected states. Filtered opened a condition selector. Upload or paste opened file and number inputs. Retarget opened two selectors. No file was uploaded and no recipients were added. |
+| Campaign Message, Review, Save draft and send | Message opened its template picker. The earlier Next check stopped there because no template was available. Back to campaigns returned to the list. Review and final actions remain unverified. |
+| Templates → Library and Back to templates | Library opened the signed-in template gallery. Back to templates returned to the list. This resolves the unconfirmed Library click in the initial pass. |
+| Library → Search and Format | A synthetic query returned “No templates match”. Searching for Appointment reminder showed matching cards. Applying Carousel to that query returned no matches. The format menu offered Text, Image / video / file, With buttons and Carousel. |
+| Library → Template card and Close | Appointment reminder opened a preview with Confirm and Reschedule. Close returned to the gallery. Use this template was visible and would begin draft creation. |
+| Templates → New template | Opened the editor with name, language, category and format controls. Continue was disabled with a blank name. |
+| Templates → Sync from Meta and row actions | Sync was visible. The list had no templates, so row edit, performance, translation, deletion and cross-number copy could not be exercised in this state. |
+| Automation → Chatbots, Rules, Built-ins, Templates | Chatbots showed one existing draft. Rules showed an empty state. Built-ins showed first-message, outside-hours and drip sections. Templates showed a Classic starter chatbots entry. |
+| Automation → New rule and Cancel | New rule opened a Name field, Create and open and Cancel. Cancel returned to the list without creating a rule. |
+| Automation → Auto reminders → Log → Status and Rule | Auto reminders opened its own page. Log offered Scheduled, Sent, Delivered, Read, Replied, Failed, Skipped and Cancelled. Selecting Failed showed an empty table. Rule offered All reminders because there were no configured rules. |
+| Auto reminders → Settings and Close | Settings opened a dialog with quiet hours, Test mode and Save. Close dismissed it without changing any setting. |
+| Integrations → Shopify, WooCommerce, Google Sheets and Incoming webhook → Connect | Each opened a named dialog with a Name field, number selector, Cancel and a final Connect action. Shopify's number selector listed the current account number. Cancel closed each dialog without connecting. |
+| WhatsApp Flows → New form and Cancel | Opened a chooser with a blank form and nine starter cards. Selecting Appointment booking prefilled the title and indicated two screens and five questions. Cancel returned to the list. |
+| Existing QA form → Screen 2, JSON, Settings, Responses and Build | Clicking the draft opened its editor. Screen 2 changed the title and preview to Pick a time. All four tabs switched. Settings exposed the Dynamic data endpoint switch. Save, Sync to Meta and Publish were visible. Their effects were outside this read-only pass. |
+
 ## WhatsApp number controls
 
 | Control | Result and next evidence |

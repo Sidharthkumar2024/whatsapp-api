@@ -132,7 +132,7 @@ export default function SupportPage() {
         setErr(unavailable);
         return;
       }
-      startCompose(`Workspace number reference: ${reportNumber}\n\n`, "WhatsApp number health");
+      startCompose(`WhatsApp number reference: ${reportNumber}\n\n`, "WhatsApp number health");
     }).catch(() => {
       if (!controller.signal.aborted && detailRequest.current === 0) setErr(unavailable);
     });

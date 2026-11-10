@@ -305,8 +305,8 @@ export default function PartnerCustomersPage() {
     const isSuspending = status === "SUSPENDED";
     const confirmed = window.confirm(
       isSuspending
-        ? `Suspend ${customer.name}? Their users will no longer be treated as an active customer workspace.`
-        : `Reactivate ${customer.name}? Their workspace users will regain normal access.`,
+        ? `Suspend ${customer.name}? Their users will lose access to the customer account.`
+        : `Reactivate ${customer.name}? Their users will regain access to the customer account.`,
     );
     if (!confirmed) return;
 
@@ -542,7 +542,7 @@ export default function PartnerCustomersPage() {
     return (
       <PartnerShell user={user} signOut={signOut}>
         <h1 className="text-2xl font-semibold">Customers</h1>
-        <p className="mt-2 text-sm text-slate-600">Ask a partner owner or admin to manage customer workspaces.</p>
+        <p className="mt-2 text-sm text-slate-600">Ask a partner owner or admin to manage customer accounts.</p>
       </PartnerShell>
     );
   }
@@ -733,7 +733,7 @@ export default function PartnerCustomersPage() {
               Admin name
               <input
                 className="nx-input mt-1 h-10"
-                placeholder="Workspace owner"
+                placeholder="Account owner"
                 value={form.adminName}
                 onChange={(e) =>
                   setForm({ ...form, adminName: e.target.value })
@@ -1123,14 +1123,14 @@ export default function PartnerCustomersPage() {
                             className="nx-button nx-button-brand min-h-8 w-full px-2.5 py-1.5 text-xs"
                             title={
                               c.status !== "ACTIVE"
-                                ? "Reactivate this customer before opening the workspace."
+                                ? "Reactivate this customer before opening the account."
                                 : !c.primaryAdmin
-                                  ? "Create a business admin before opening the workspace."
+                                  ? "Create a business admin before opening the account."
                                   : "Enter the one-time PIN supplied by this customer."
                             }
                           >
                             <ArrowUpRight className="h-3.5 w-3.5" />
-                            Open workspace
+                            Open account
                           </button>
                           <button
                             type="button"

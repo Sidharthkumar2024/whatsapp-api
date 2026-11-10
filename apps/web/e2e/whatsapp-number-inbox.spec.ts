@@ -601,12 +601,12 @@ test("Report this opens an editable diagnostic draft and submits only on demand"
   const subject = page.getByRole("textbox", { name: "Subject" });
   const message = page.getByRole("textbox", { name: "Message", exact: true });
   await expect(subject).toHaveValue("WhatsApp number health");
-  await expect(message).toHaveValue(`Workspace number reference: ${number.id}\n\n`);
+  await expect(message).toHaveValue(`WhatsApp number reference: ${number.id}\n\n`);
   await expect(page.getByText("Existing ticket", { exact: true })).toBeVisible();
   expect(ticketWrites).toEqual([]);
 
   await subject.fill("WhatsApp delivery issue");
-  const draft = `Workspace number reference: ${number.id}\nI cannot check delivery status.`;
+  const draft = `WhatsApp number reference: ${number.id}\nI cannot check delivery status.`;
   await message.fill(draft);
   expect(ticketWrites).toEqual([]);
   await page.getByRole("button", { name: "Submit ticket" }).click();

@@ -38,7 +38,7 @@ type AnswerRequest =
 const answerFallback = {
   no_answer: "The product guides do not have enough information to answer this question. Browse the guides or open a support ticket.",
   unavailable: "AI answers are unavailable right now. You can still search the guides or open a support ticket.",
-  credits_required: "AI answers are unavailable for this workspace. You can search the guides or open a support ticket.",
+  credits_required: "AI answers are unavailable for this account. You can search the guides or open a support ticket.",
 };
 
 function AnswerCard({ request }: { request: AnswerRequest }) {
@@ -87,7 +87,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
       setAnswer({ question, state: "complete", result });
     } catch (error) {
       const message = error instanceof ApiClientError && error.status === 429
-        ? "The workspace reached the AI answer limit. Try again in a minute or use the guides."
+        ? "Your account reached the AI answer limit. Try again in a minute or use the guides."
         : answerFallback.unavailable;
       setAnswer({ question, state: "error", message });
     }
@@ -127,7 +127,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
           <Sparkles aria-hidden="true" className="h-4 w-4" /> {asking ? "Asking AI…" : "Ask AI"}
         </button>
         <p id="support-ai-usage" className="max-w-md text-xs leading-5 text-[#475940]">
-          Your question and product guides go to the AI provider. Requests may use an existing workspace balance. Leave out passwords, keys, and customer details.
+          Your question and product guides go to the AI provider. Requests may use an existing account balance. Leave out passwords, keys, and customer details.
         </p>
       </div>
       {answer?.question === question && <AnswerCard request={answer} />}

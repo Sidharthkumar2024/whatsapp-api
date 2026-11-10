@@ -126,7 +126,7 @@ export default function TeamsSettingsPage() {
       setTeams(teamRows);
       setRoster(memberRoster);
     } catch (error) {
-      setError(errorMessage(error, "Unable to load the team workspace."));
+      setError(errorMessage(error, "Unable to load team settings."));
     } finally {
       setBusyKey(null);
     }
@@ -267,7 +267,7 @@ export default function TeamsSettingsPage() {
   async function deleteTeam(team: Team) {
     if (
       !window.confirm(
-        `Delete ${team.name}? Members will stay in the workspace but lose this team assignment.`,
+        `Delete ${team.name}? Members will keep their account access and lose this team assignment.`,
       )
     ) {
       return;
@@ -305,7 +305,7 @@ export default function TeamsSettingsPage() {
         <header className="mb-6 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
-              Workspace access
+              Account access
             </p>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">
               Team
@@ -443,7 +443,7 @@ export default function TeamsSettingsPage() {
               <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center">
                 <div>
                   <h2 className="font-semibold text-slate-950">People and access</h2>
-                  <p className="text-xs text-slate-500">One primary team per member in the current workspace model.</p>
+                  <p className="text-xs text-slate-500">Each member can have one primary team.</p>
                 </div>
                 <label className="relative block sm:w-72">
                   <span className="sr-only">Search members</span>

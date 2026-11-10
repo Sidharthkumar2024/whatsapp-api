@@ -219,7 +219,7 @@ export async function completeEmbeddedSignup(args: {
     throw new ApiError(
       ErrorCodes.CONFLICT,
       409,
-      "Reconnect requires the same WhatsApp Business account and primary phone number saved in this workspace.",
+      "Reconnect requires the same WhatsApp Business account and primary phone number saved in this account.",
     );
   }
 
