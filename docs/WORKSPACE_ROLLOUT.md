@@ -27,10 +27,28 @@ The API baseline passed 2,594 tests in 295 files. Local test data and simulated 
 - Track behavior separately where the reference has more coverage. Reply-button branches, chatbot published version rollback, multi-screen Forms, advanced recurrence, and self-serve number migration or Coexistence require their own implementation and acceptance. Adding a matching control requires a working action behind it. [Feature comparison](./MEAPI_FEATURE_PARITY.md)
 - The direct Forms Send test guard covers repeated clicks in one dialog. Lost provider responses and API replays need a separately verified send contract before automatic retries are offered.
 
-## Candidate verification
+## Initial UI candidate verification
 
 - Local results were 2,605 API tests, 85 distinct Chrome checks, API type checking, and the production web build. The generic credential-dependent Chrome case skipped. Signup, login and password recovery passed against the separate real local API and test mailbox. No database migration is required for these changes.
 - The owner login tab reads **Account owner**, and the Agent tab and signup plan routing passed Chrome checks.
 - The customer shell and the five audited workflow surfaces use the measured reference control sizes and palette. Desktop panel widths were chosen for the Nexa Flow layout. The available controls reflect the feature comparison above.
 - Inbox applies Assigned, Open and Done before the list limit and cancels older queries when switching filters. Agent access remains assignment scoped.
 - Draft chatbots require Save draft before publishing edits. Saved changes to a published chatbot update that flow directly, so the button is labeled Save changes. The editor stays open when a status action fails.
+
+## Subsequent parity pass
+
+The earlier signed-in MeAPI pass opened all 23 sidebar destinations and exercised selected reversible controls. The current pass cross-checked the published guides and verified the Nexa Flow actions below. A page opening confirms navigation. Functional acceptance also needs the action, resulting state and role boundary to pass. [Control inventory](./MEAPI_FEATURE_PARITY.md) · [MeAPI panel tour](https://meapi.in/learn/getting-started/panel-tour/)
+
+| Surface | Local acceptance | Still open |
+| --- | --- | --- |
+| Inbox | Chrome exercised bulk read confirmation, cancellation and the selected number. The API checks Agent assignment and number ownership before updating unread inbound messages. | Mark as unread, per-agent number access, and delivery and read-state verification on two connected Meta numbers. |
+| Campaigns | Chrome opened a campaign report, paginated attempts, searched contacts, filtered by status and downloaded the filtered CSV. PostgreSQL confirmed search, cursor pagination, tenant isolation and safe spreadsheet values. | Live delivery metrics, a campaign time series and additional repeat schedules. |
+| Forms | The editor adds and reorders screens, previews navigation and submits all answers. Local database checks exercised persistence, legacy drafts, tenant isolation and publication state. | Meta import, contact mapping, dynamic endpoints, and a live publish, send and reply. |
+| Chatbots | Drafts, version history and rollback are separate from the live graph. A running conversation keeps the version it started with. | Reply-button branches, interactive simulation and live trigger delivery. |
+| Contacts, Reports, Team, Webhooks and Orders | Chrome exercised consent, CSV download, date filters, role redirects, team invites, webhook creation and delivery-log controls, order creation and status changes. Commerce and Webhooks require the Business Admin permissions enforced by their APIs. | Inbox report export, multi-session reassignment, partner operations and external provider delivery. |
+
+The candidate passed 2,615 Vitest checks across 296 files, web and API type checks, and a production web build. Chrome passed 96 checks against the standalone build. The credential-dependent sign-in case skipped. Disposable PostgreSQL checks covered campaign report isolation, legacy form updates and chatbot version backfill and rollback.
+
+Stage the additive chatbot version migration before starting the candidate API and worker. Keep a compatible rollback image. A binary from before this pass cannot interpret the multi-screen form records or honor chatbot version pins. Pause form editing and worker dispatch before an incompatible rollback. Rehearse recovery using an isolated database and media backup before the pilot.
+
+Public production pages and API readiness passed HTTPS checks. Anonymous protected routes redirected to login. Production still displayed the earlier Workspace tab. Staging deployment, SMTP delivery, a signed Meta callback with customer billing and authorized test delivery require trusted VPS access and approved pilot assets. [Production sign-in](https://login.nexadly.com/login) · [API readiness](https://api.nexadly.com/api/v1/ready)

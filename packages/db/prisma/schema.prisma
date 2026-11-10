@@ -2036,6 +2036,10 @@ model ChatbotFlow {
   // Flow nodes and edges (JSON)
   nodes String // JSON array of flow nodes
   edges String? // JSON array of connections
+  draft Json?
+  editRevision Int @default(0)
+  runtimeVersion Int?
+  versions ChatbotFlowVersion[]
 
   aiIntentEnabled Boolean @default(false)
   aiIntentModels  String? // "claude-3-sonnet"
@@ -2045,6 +2049,31 @@ model ChatbotFlow {
 
   @@index([tenantId])
   @@index([isActive])
+  @@unique([tenantId, id])
+}
+
+model ChatbotFlowVersion {
+  tenantId String
+  flowId String
+  version Int
+  flow ChatbotFlow @relation(fields: [tenantId, flowId], references: [tenantId, id], onDelete: Cascade)
+
+  nodes String
+  edges String?
+  trigger String
+  triggerKeywords String[]
+  timeoutMinutes Int
+  fallbackMessage String?
+  aiIntentEnabled Boolean
+  aiIntentModels String?
+
+  kind String
+  note String?
+  authorName String?
+  sourceVersion Int?
+  createdAt DateTime @default(now())
+
+  @@id([tenantId, flowId, version])
 }
 
 // ============================================================================
@@ -3071,6 +3100,7 @@ model FlowRun {
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   flowId         String
+  flowVersion    Int?
   contactId      String?
   conversationId String?
 

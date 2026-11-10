@@ -81,7 +81,7 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateSchema.parse(req.body);
-      res.json({ success: true, data: await updateBot(req.tenantId!, req.params.id, body) });
+      res.json({ success: true, data: await updateBot(req.tenantId!, req.params.id, body, req.actorUserId ?? req.userId) });
     } catch (err) {
       next(err);
     }

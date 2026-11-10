@@ -1,10 +1,9 @@
-import type { FormQuestion } from "./whatsappForm.service";
+import type { FormQuestion, FormScreen } from "./whatsappForm.service";
 
 // =====================================================================
 // Maps a WhatsApp Form (Google-Form-style questions) → Meta WhatsApp Flow JSON
-// (the payload the Flows API consumes). Pure + unit-tested. Each question type
-// maps to a Flow component; the screen ends with a Footer "complete" action
-// whose payload echoes every field back to the business.
+// (the payload the Flows API consumes). Each question maps to a component.
+// A Footer advances to the next screen or returns every answer on submission.
 // Ref: Meta "Flow JSON" — SingleColumnLayout + components.
 // =====================================================================
 
@@ -55,7 +54,8 @@ export interface FlowJson {
   screens: Array<{
     id: string;
     title: string;
-    terminal: boolean;
+    terminal?: boolean;
+    success?: boolean;
     data: Record<string, unknown>;
     layout: { type: "SingleColumnLayout"; children: Record<string, unknown>[] };
   }>;
@@ -66,7 +66,11 @@ export function buildFlowJson(form: {
   name: string;
   description?: string | null;
   questions: FormQuestion[];
+  screens?: FormScreen[];
 }): FlowJson {
+  if (form.screens?.length) {
+    return buildScreenFlow(form.screens, form.description);
+  }
   const children: Record<string, unknown>[] = [];
   if (form.description?.trim()) {
     children.push({ type: "TextBody", text: form.description.trim() });
@@ -99,5 +103,48 @@ export function buildFlowJson(form: {
         layout: { type: "SingleColumnLayout", children },
       },
     ],
+  };
+}
+
+function buildScreenFlow(screens: FormScreen[], description?: string | null): FlowJson {
+  // Each Next carries previous screen data together with the current inputs.
+  // The terminal screen returns the same flat keys as legacy form replies.
+  const priorFields: Record<string, unknown> = {};
+  return {
+    version: "6.0",
+    screens: screens.map((screen, index) => {
+      const data = { ...priorFields };
+      const payload = Object.fromEntries(Object.keys(data).map((key) => [key, `\${data.${key}}`]));
+      const children: Record<string, unknown>[] = [];
+      if (index === 0 && description?.trim()) {
+        children.push({ type: "TextBody", text: description.trim() });
+      }
+      for (const question of screen.questions) {
+        const component = componentFor(question);
+        if (!component) continue;
+        children.push(component);
+        if (typeof component.name !== "string") continue;
+        const key = component.name;
+        payload[key] = `\${form.${key}}`;
+        priorFields[key] = question.type === "CHECKBOXES"
+          ? { type: "array", items: { type: "string" }, __example__: [] }
+          : { type: "string", __example__: "" };
+      }
+      const next = screens[index + 1];
+      children.push({
+        type: "Footer",
+        label: screen.buttonLabel || (next ? "Continue" : "Submit"),
+        "on-click-action": next
+          ? { name: "navigate", next: { type: "screen", name: next.id }, payload }
+          : { name: "complete", payload },
+      });
+      return {
+        id: screen.id,
+        title: (screen.title || "Form").slice(0, SCREEN_TITLE_MAX),
+        ...(next ? {} : { terminal: true, success: true }),
+        data,
+        layout: { type: "SingleColumnLayout", children: [{ type: "Form", name: "form", children }] },
+      };
+    }),
   };
 }

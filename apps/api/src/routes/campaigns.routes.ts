@@ -1,4 +1,6 @@
 import { Router, Response, NextFunction } from "express";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
 import {
@@ -6,6 +8,7 @@ import {
   CampaignStatus,
   CampaignType,
   ErrorCodes,
+  MessageStatus,
   Permissions,
 } from "@nexaflow/shared";
 import {
@@ -34,6 +37,7 @@ import {
 } from "../services/campaign.service";
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
 import { requireFeature } from "../services/features.service";
+import { campaignReportCsv, findCampaignReport, listCampaignReportAttempts } from "../services/campaignReport.service";
 import {
   ComplianceScope,
   enforceCompliance,
@@ -121,6 +125,36 @@ router.get(
     res.json({ success: true, data: { recurrenceEnabled: recurrenceEnabled() } });
   },
 );
+
+const reportFilters = z.object({
+  status: z.nativeEnum(MessageStatus).optional(),
+  search: z.string().trim().max(120).optional(),
+});
+const reportPage = reportFilters.extend({ after: z.string().cuid().optional() });
+const requireCampaignReport = requirePermission(Permissions.CAMPAIGN_CREATE, Permissions.CONTACT_READ);
+
+router.get("/:id/report", requireCampaignReport, async (req: RequestWithAuth, res, next) => {
+  try {
+    const filters = reportPage.parse(req.query);
+    const campaign = await findCampaignReport(req.tenantId!, req.params.id);
+    const attempts = await listCampaignReportAttempts(req.tenantId!, campaign.id, filters);
+    res.set("Cache-Control", "private, no-store");
+    res.json({ success: true, data: { campaign, ...attempts } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/:id/report.csv", requireCampaignReport, async (req: RequestWithAuth, res, next) => {
+  try {
+    const filters = reportFilters.parse(req.query);
+    const campaign = await findCampaignReport(req.tenantId!, req.params.id);
+    res.type("text/csv").attachment("campaign-delivery.csv").set("Cache-Control", "private, no-store");
+    await pipeline(Readable.from(campaignReportCsv(req.tenantId!, campaign.id, filters)), res);
+  } catch (err) {
+    if (!res.destroyed) next(err);
+  }
+});
 
 router.post(
   "/",

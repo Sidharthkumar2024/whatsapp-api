@@ -1,8 +1,9 @@
 import { prisma } from "@nexaflow/db";
-import { normalizeQuestions, type FormQuestion } from "./whatsappForm.service";
+import { readFormQuestions, type FormQuestion } from "./whatsappForm.service";
 import { emitToTenant } from "../lib/realtime";
 import { emitWebhookEvent } from "./webhook.service";
 import { executeFlowRun } from "./flow/engine";
+import { findFlowVersion } from "./flow/flowVersions.service";
 import { dispatchFlowTriggers } from "./flow/flowTrigger.service";
 import { fieldName } from "./whatsappFlowJson";
 
@@ -138,7 +139,7 @@ export async function handleFormSubmission(args: {
     where: { id: row.formId, tenantId: row.tenantId },
     select: { questions: true },
   });
-  const questions = normalizeQuestions(form?.questions);
+  const questions = readFormQuestions(form?.questions);
   const answers = resolveAnswers(questions, fields);
   const formAnswers = answersByLabel(answers);
 
@@ -205,11 +206,11 @@ export async function resumeFormWaitingRun(
   try {
     const run = await prisma.flowRun.findFirst({
       where: { id: row.flowRunId, tenantId: row.tenantId, status: "WAITING" },
-      select: { id: true, currentNodeId: true, flowId: true, context: true },
+      select: { id: true, currentNodeId: true, flowId: true, flowVersion: true, context: true },
     });
     if (!run || !run.currentNodeId) return;
 
-    const flow = await prisma.chatbotFlow.findFirst({
+    const flow = run.flowVersion != null ? await findFlowVersion(row.tenantId, run.flowId, run.flowVersion) : await prisma.chatbotFlow.findFirst({
       where: { id: run.flowId, tenantId: row.tenantId },
       select: { nodes: true },
     });
@@ -238,16 +239,17 @@ export async function resumeFormWaitingRun(
     delete vars.awaitingFormToken;
 
     const claim = await prisma.flowRun.updateMany({
-      where: { id: run.id, status: "WAITING" },
+      where: { id: run.id, tenantId: row.tenantId, status: "WAITING", currentNodeId: run.currentNodeId, context: run.context },
       data: {
-        status: "RUNNING",
+        status: waitNode.next ? "RUNNING" : "COMPLETED",
         currentNodeId: waitNode.next ?? null,
         resumeAt: null,
         context: JSON.stringify(vars),
+        ...(waitNode.next ? {} : { completedAt: new Date() }),
       },
     });
     if (claim.count === 0) return;
-    await executeFlowRun(run.id);
+    if (waitNode.next) await executeFlowRun(run.id);
   } catch (err) {
     console.error("[whatsapp:form-reply:resume]", err);
   }

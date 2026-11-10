@@ -40,7 +40,7 @@ const ALL_EVENTS = [
 export default function WebhooksPage() {
   const { user, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [items, setItems] = useState<Webhook[]>([]);
   const [err, setErr] = useState<string | null>(null);

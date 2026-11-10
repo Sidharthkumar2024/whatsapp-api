@@ -511,6 +511,9 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     <div className="flex flex-wrap justify-end gap-2">
+                      <Link href={`/campaigns/${c.id}/report`} className="nx-workspace-button text-xs">
+                        View report
+                      </Link>
                       {!c.recurrence && (c.status === "DRAFT" || c.status === "SCHEDULED" || c.status === "PAUSED") && (
                         <button
                           type="button"

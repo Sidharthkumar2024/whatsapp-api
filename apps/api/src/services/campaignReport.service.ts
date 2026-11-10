@@ -1,0 +1,102 @@
+import { prisma, Prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow/shared";
+import { csvEscape } from "./analyticsExport.service";
+
+interface ReportFilters {
+  status?: MessageStatus;
+  search?: string;
+}
+
+export async function findCampaignReport(tenantId: string, campaignId: string) {
+  const campaign = await prisma.campaign.findFirst({
+    where: { tenantId, id: campaignId },
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      totalContacts: true,
+      sentCount: true,
+      deliveredCount: true,
+      readCount: true,
+      failedCount: true,
+      template: { select: { name: true } },
+    },
+  });
+  if (!campaign) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
+  return campaign;
+}
+
+function reportWhere(tenantId: string, campaignId: string, filters: ReportFilters): Prisma.MessageWhereInput {
+  const search = filters.search;
+  return {
+    campaignId,
+    campaign: { tenantId },
+    direction: MessageDirection.OUTBOUND,
+    status: filters.status,
+    conversation: {
+      tenantId,
+      contact: {
+        tenantId,
+        OR: search ? [
+          { name: { contains: search, mode: "insensitive" } },
+          { phoneNumber: { contains: search } },
+        ] : undefined,
+      },
+    },
+  };
+}
+
+async function readAttempts(where: Prisma.MessageWhereInput, take: number, after?: string) {
+  return prisma.message.findMany({
+    where: { ...where, id: after ? { lt: after } : undefined },
+    orderBy: { id: "desc" },
+    take,
+    select: {
+      id: true,
+      status: true,
+      createdAt: true,
+      deliveredAt: true,
+      readAt: true,
+      failureReason: true,
+      conversation: { select: { contact: { select: { name: true, phoneNumber: true } } } },
+    },
+  });
+}
+
+export async function listCampaignReportAttempts(
+  tenantId: string,
+  campaignId: string,
+  filters: ReportFilters & { after?: string },
+) {
+  const pageSize = 25;
+  const rows = await readAttempts(reportWhere(tenantId, campaignId, filters), pageSize + 1, filters.after);
+  const next = rows.length > pageSize ? rows[pageSize - 1].id : null;
+  return { rows: rows.slice(0, pageSize), next };
+}
+
+function spreadsheetCell(value: string | null): string {
+  // Keep phone numbers as text and prevent spreadsheet formula execution.
+  return csvEscape(value && /^(?:\s*[=+@-]|[\t\r\n])/.test(value) ? `'${value}` : value);
+}
+
+export async function* campaignReportCsv(tenantId: string, campaignId: string, filters: ReportFilters) {
+  const batchSize = 1000;
+  const where = { ...reportWhere(tenantId, campaignId, filters), createdAt: { lte: new Date() } };
+  yield "Contact,Phone,Status,Attempted at (UTC),Delivered at (UTC),Read at (UTC),Failure reason\r\n";
+  let after: string | undefined;
+  for (;;) {
+    const rows = await readAttempts(where, batchSize, after);
+    if (!rows.length) return;
+    yield rows.map((row) => [
+      row.conversation.contact.name,
+      row.conversation.contact.phoneNumber,
+      row.status,
+      row.createdAt.toISOString(),
+      row.deliveredAt?.toISOString() ?? null,
+      row.readAt?.toISOString() ?? null,
+      row.failureReason,
+    ].map(spreadsheetCell).join(",")).join("\r\n") + "\r\n";
+    if (rows.length < batchSize) return;
+    after = rows[rows.length - 1].id;
+  }
+}

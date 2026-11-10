@@ -44,7 +44,7 @@ const money = (minor: number, currency: string) => `${(minor / 100).toFixed(2)} 
 export default function OrdersPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [orders, setOrders] = useState<Order[]>([]);
   const [err, setErr] = useState<string | null>(null);

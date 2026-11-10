@@ -72,13 +72,15 @@ function formStore(initial = dbForm({ questions })) {
     status?: string | { in: string[] };
     AND?: { status: string };
     updatedAt?: Date;
+    questions?: { equals: unknown };
   };
   const matches = (where: Where) =>
     where.id === current.id && where.tenantId === current.tenantId &&
     (!("metaFlowId" in where) || where.metaFlowId === current.metaFlowId) &&
     (!where.status || (typeof where.status === "string" ? where.status === current.status : where.status.in.includes(current.status))) &&
     (!where.AND || where.AND.status === current.status) &&
-    (!where.updatedAt || where.updatedAt.getTime() === current.updatedAt.getTime());
+    (!where.updatedAt || where.updatedAt.getTime() === current.updatedAt.getTime()) &&
+    (!where.questions || JSON.stringify(where.questions.equals) === JSON.stringify(current.questions));
   const apply = (data: Record<string, unknown>) => {
     current = { ...current, ...data, updatedAt: new Date(current.updatedAt.getTime() + 1) };
     return current;
@@ -158,6 +160,29 @@ describe("createForm / updateForm / setFormStatus", () => {
     formStore(dbForm({ status: "PUBLISHED" }));
     const f = await updateForm("t1", "f1", { questions: [{ type: "SHORT_ANSWER", label: "Q" }] });
     expect(f.status).toBe("DRAFT");
+  });
+
+  it("keeps screen order in storage, protects it from a legacy writer, and publishes the same screens", async () => {
+    const form = formStore();
+    const second = { id: "slot", type: "DATE", label: "Preferred date", required: true };
+    const screens = [{ id: "DETAILS", title: "Details", questions }, { id: "BOOKING", title: "Booking", questions: [second] }];
+    await expect(updateForm("t1", "f1", { screens })).resolves.toMatchObject({ screens, questions: [...questions, second] });
+    expect(form().questions).toEqual({ screens });
+    await expect(updateForm("t1", "f1", { questions })).rejects.toMatchObject({ statusCode: 409 });
+    await expect(updateForm("t2", "f1", { screens })).rejects.toMatchObject({ statusCode: 404 });
+    await expect(setFormStatus("t1", "f1", true)).resolves.toMatchObject({ screens, status: "PUBLISHED" });
+    expect(mocks.sync).toHaveBeenCalledWith("t1", expect.objectContaining({ screens }));
+  });
+
+  it("prevents publishing when two screens would overwrite one answer key", async () => {
+    const screens = [
+      { id: "DETAILS", title: "Details", questions: [{ ...questions[0], id: "answer-one" }] },
+      { id: "BOOKING", title: "Booking", questions: [{ ...questions[0], id: "answer_one" }] },
+    ];
+    const form = formStore(dbForm({ questions: { screens } }));
+    await expect(setFormStatus("t1", "f1", true)).rejects.toThrow(/shares a response key/);
+    expect(form().status).toBe("DRAFT");
+    expect(mocks.sync).not.toHaveBeenCalled();
   });
 
   it("refuses to publish an invalid form", async () => {

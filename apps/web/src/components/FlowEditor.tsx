@@ -53,7 +53,7 @@ export interface NexaEdge {
   label?: string;
 }
 
-interface FlowDefinition {
+export interface FlowDefinition {
   nodes: NexaNode[];
   edges: NexaEdge[];
 }
@@ -75,8 +75,7 @@ interface FlowEditorProps {
   nodeTypes: NodeTypeMeta[];
   onSave: (nodes: NexaNode[], edges: NexaEdge[]) => Promise<void>;
   onTest: (triggerText: string, definition: FlowDefinition) => Promise<FlowPreview>;
-  publishAction?: (dirty: boolean) => ReactNode;
-  isPublished?: boolean;
+  publishAction?: (dirty: boolean, getDefinition: () => FlowDefinition) => ReactNode;
 }
 
 interface AiAgentOption {
@@ -356,7 +355,6 @@ export function FlowEditor({
   onSave,
   onTest,
   publishAction,
-  isPublished = false,
 }: FlowEditorProps) {
   const [nexaNodes, setNexaNodes] = useState<NexaNode[]>(initialNodes);
   const [rfNodes, setRfNodes] = useState<RFNode[]>(() => toRFNodes(initialNodes));
@@ -878,7 +876,7 @@ export function FlowEditor({
         <div className="absolute inset-x-0 top-0 flex flex-wrap items-center justify-end gap-2 border-b border-[#e3e8e6] bg-white/95 px-3 py-2">
           {dirty && (
             <span role="status" className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">
-              {isPublished ? "Saving updates the published flow" : "Unsaved changes"}
+              Unsaved changes
             </span>
           )}
           {saveError && (
@@ -904,9 +902,9 @@ export function FlowEditor({
             disabled={saving || !dirty || !configValid}
             className="nx-workspace-button"
           >
-            <Save aria-hidden="true" className="h-4 w-4" /> {saving ? "Saving…" : isPublished ? "Save changes" : "Save draft"}
+            <Save aria-hidden="true" className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
           </button>
-          {publishAction?.(dirty || saving)}
+          {publishAction?.(dirty || saving, getDefinition)}
         </div>
         <dialog
           ref={previewDialogRef}

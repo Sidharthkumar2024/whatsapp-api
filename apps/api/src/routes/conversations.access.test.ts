@@ -4,7 +4,7 @@ import { ApiError, UserRole } from "@nexaflow/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { conversationViewerIds } from "../services/conversationAccess";
 import { logAudit } from "../services/audit.service";
-import { emitToConversation } from "../lib/realtime";
+import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { sendToConversationViewers } from "../services/pushNotification.service";
 import conversations from "./conversations.routes";
 
@@ -61,7 +61,7 @@ vi.mock("../services/paymentInChat.service", () => ({}));
 vi.mock("../services/audit.service", () => ({ logAudit: vi.fn(), extractRequestMeta: () => ({}) }));
 vi.mock("../services/ai.service", () => ({}));
 vi.mock("../services/agentRouter.service", () => ({}));
-vi.mock("../lib/realtime", () => ({ emitToConversation: vi.fn() }));
+vi.mock("../lib/realtime", () => ({ emitToConversation: vi.fn(), emitToTenant: vi.fn() }));
 vi.mock("../services/webhook.service", () => ({}));
 
 const rows = [
@@ -339,6 +339,30 @@ describe("WhatsApp conversation chatbot pause", () => {
 });
 
 describe("app-local conversation read state", () => {
+  it("limits a bulk read to assigned chats on an authorized number before the request cutoff", async () => {
+    mocks.findNumber.mockResolvedValueOnce({ isPrimary: false });
+    mocks.markRead.mockResolvedValueOnce({ count: 3 });
+    const readAll = (wabaNumberId: string) => fetch(`${base}/read-all`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wabaNumberId }),
+    });
+    const response = await readAll("secondary");
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual({ markedRead: 3 });
+    expect(mocks.markRead).toHaveBeenCalledWith({
+      where: {
+        direction: "INBOUND", readAt: null, createdAt: { lte: expect.any(Date) },
+        conversation: {
+          tenantId: "tenant-a", agentId: "agent-a", channel: "WHATSAPP", wabaNumberId: "secondary",
+          AND: [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: expect.any(Date) } }] }],
+        },
+      },
+      data: { readAt: expect.any(Date) },
+    });
+    expect(emitToTenant).toHaveBeenCalledWith("tenant-a", "conversation:updated", {});
+    expect((await readAll("foreign")).status).toBe(404);
+    expect(mocks.markRead).toHaveBeenCalledOnce();
+  });
+
   it("marks only unread inbound messages within the Agent assignment and tenant", async () => {
     mocks.markRead.mockResolvedValue({ count: 2 });
     const response = await fetch(`${base}/owned/read`, { method: "POST" });

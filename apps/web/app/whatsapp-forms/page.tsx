@@ -30,12 +30,19 @@ interface Question {
   placeholder?: string;
   options?: string[];
 }
+interface FormScreen {
+  id: string;
+  title: string;
+  buttonLabel?: string;
+  questions: Question[];
+}
 interface Form {
   id: string;
   name: string;
   description: string | null;
   status: string;
   questions: Question[];
+  screens?: FormScreen[];
   metaFlowId?: string | null;
 }
 
@@ -85,8 +92,12 @@ interface FormStarter {
   summary: string;
   name: string;
   description?: string;
-  questions: Omit<Question, "id">[];
+  questions?: Omit<Question, "id">[];
+  screens?: Array<Omit<FormScreen, "questions"> & { questions: Omit<Question, "id">[] }>;
 }
+
+const MAX_SCREENS = 10;
+const MAX_FIELDS = 50;
 
 const FORM_STARTERS: FormStarter[] = [
   {
@@ -100,11 +111,19 @@ const FORM_STARTERS: FormStarter[] = [
     summary: "Ask customers when they would like to visit.",
     name: "Appointment request",
     description: "Tell us what you would like to book. Our team will confirm availability.",
-    questions: [
-      { type: "SHORT_ANSWER", label: "Your name", required: true },
-      { type: "SHORT_ANSWER", label: "Service", required: true },
-      { type: "DATE", label: "Preferred date", required: true },
-      { type: "DROPDOWN", label: "Preferred time", required: false, options: ["Morning", "Afternoon", "Evening"] },
+    screens: [
+      {
+        id: "APPOINTMENT", title: "Appointment details", questions: [
+          { type: "SHORT_ANSWER", label: "Your name", required: true },
+          { type: "SHORT_ANSWER", label: "Service", required: true },
+        ],
+      },
+      {
+        id: "VISIT_TIME", title: "Choose a time", buttonLabel: "Request appointment", questions: [
+          { type: "DATE", label: "Preferred date", required: true },
+          { type: "DROPDOWN", label: "Preferred time", required: false, options: ["Morning", "Afternoon", "Evening"] },
+        ],
+      },
     ],
   },
   {
@@ -132,6 +151,18 @@ const FORM_STARTERS: FormStarter[] = [
 
 function uid() {
   return Math.random().toString(36).slice(2, 10);
+}
+
+function screensFor(form: Form) {
+  return form.screens ?? [{ id: "FORM", title: (form.name || "Form").slice(0, 30), questions: form.questions }];
+}
+
+function withScreens(form: Form, screens: FormScreen[]) {
+  return { ...form, screens, questions: screens.flatMap(({ questions }) => questions) };
+}
+
+function formFields(form: Form) {
+  return form.screens ? { screens: form.screens } : { questions: form.questions };
 }
 
 function canEditForm(form: Form) {
@@ -168,7 +199,13 @@ export default function WhatsAppFormsPage() {
   const [moveNotice, setMoveNotice] = useState("");
   const [editorTab, setEditorTab] = useState<"build" | "json" | "responses">("build");
   const [sendFor, setSendFor] = useState<Form | null>(null);
+  const [screenIndex, setScreenIndex] = useState(0);
   const editorLocked = Boolean(editing && !canEditForm(editing));
+  const screens = editing ? screensFor(editing) : [];
+  const screen = screens[screenIndex];
+  const fields = screen?.questions ?? [];
+  const nextScreen = screens[screenIndex + 1];
+  const footerLabel = screen?.buttonLabel || (nextScreen ? "Continue" : "Submit");
 
   async function refresh() {
     try {
@@ -184,6 +221,7 @@ export default function WhatsAppFormsPage() {
 
   function openEditor(form: Form) {
     setEditing(form);
+    setScreenIndex(0);
     setEditorTab("build");
     setFlowJson(null);
     setDrag(null);
@@ -199,7 +237,7 @@ export default function WhatsAppFormsPage() {
       const f = await api.post<Form>("/api/v1/whatsapp-forms", {
         name: starter.name,
         description: starter.description,
-        questions: starter.questions,
+        ...(starter.screens ? { screens: starter.screens } : { questions: starter.questions }),
       });
       setShowStarters(false);
       openEditor(f);
@@ -219,7 +257,7 @@ export default function WhatsAppFormsPage() {
       const copy = await api.post<Form>("/api/v1/whatsapp-forms", {
         name: `${form.name.slice(0, 113).trimEnd()} (copy)`,
         description: form.description ?? undefined,
-        questions: form.questions,
+        ...formFields(form),
       });
       setShowStarters(false);
       openEditor(copy);
@@ -246,54 +284,88 @@ export default function WhatsAppFormsPage() {
   function patchForm(p: Partial<Form>) {
     setEditing((f) => (f ? { ...f, ...p } : f));
   }
+
+  function selectScreen(index: number) {
+    setScreenIndex(index);
+    setDrag(null);
+    setMoveNotice("");
+  }
+
+  function patchScreen(patch: Partial<FormScreen>) {
+    setEditing((form) => form ? withScreens(form, screensFor(form).map((item, index) => (
+      index === screenIndex ? { ...item, ...patch } : item
+    ))) : form);
+  }
+
+  function addScreen() {
+    if (!editing || screens.length >= MAX_SCREENS) return;
+    const usedIds = new Set(screens.map(({ id }) => id));
+    const suffix = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].find((letter) => !usedIds.has(`SCREEN_${letter}`));
+    setEditing(withScreens(editing, [...screens, {
+      id: `SCREEN_${suffix}`,
+      title: `Screen ${screens.length + 1}`,
+      questions: [],
+    }]));
+    selectScreen(screens.length);
+  }
+
+  function moveScreen(target: number) {
+    if (!editing || target < 0 || target >= screens.length) return;
+    const reordered = [...screens];
+    const [moved] = reordered.splice(screenIndex, 1);
+    reordered.splice(target, 0, moved);
+    setEditing(withScreens(editing, reordered));
+    selectScreen(target);
+  }
+
+  function removeScreen() {
+    if (!editing || screens.length <= 1) return;
+    if (fields.length && !confirm("Delete this screen and its fields?")) return;
+    setEditing(withScreens(editing, screens.filter((_, index) => index !== screenIndex)));
+    selectScreen(Math.min(screenIndex, screens.length - 2));
+  }
+
+  function updateFields(update: (questions: Question[]) => Question[]) {
+    setEditing((form) => {
+      if (!form) return form;
+      if (!form.screens) return { ...form, questions: update(form.questions) };
+      return withScreens(form, form.screens.map((item, index) => (
+        index === screenIndex ? { ...item, questions: update(item.questions) } : item
+      )));
+    });
+  }
+
   function addQuestion(type: QType) {
-    setEditing((f) =>
-      f
-        ? {
-            ...f,
-            questions: [
-              ...f.questions,
-              {
-                id: uid(),
-                type,
-                label: "",
-                required: false,
-                ...(CHOICE.includes(type) ? { options: ["Option 1"] } : {}),
-              },
-            ],
-          }
-        : f,
-    );
+    if (!editing || editing.questions.length >= MAX_FIELDS) return;
+    const question = { id: uid(), type, label: "", required: false, ...(CHOICE.includes(type) ? { options: ["Option 1"] } : {}) };
+    updateFields((questions) => [...questions, question]);
   }
   function patchQuestion(i: number, p: Partial<Question>) {
-    setEditing((f) =>
-      f ? { ...f, questions: f.questions.map((q, idx) => (idx === i ? { ...q, ...p } : q)) } : f,
-    );
+    updateFields((questions) => questions.map((q, idx) => (idx === i ? { ...q, ...p } : q)));
   }
   function moveQuestion(questionId: string, targetId: string | undefined) {
     if (!editing || editorLocked || busy || !targetId || questionId === targetId) return;
-    const question = editing.questions.find((entry) => entry.id === questionId);
-    const targetIndex = editing.questions.findIndex((entry) => entry.id === targetId);
+    const question = fields.find((entry) => entry.id === questionId);
+    const targetIndex = fields.findIndex((entry) => entry.id === targetId);
     if (!question || targetIndex < 0) return;
-    setEditing((f) => {
-      if (f?.id !== editing.id) return f;
-      const qs = [...f.questions];
+    updateFields((questions) => {
+      const qs = [...questions];
       const from = qs.findIndex((entry) => entry.id === questionId);
       const to = qs.findIndex((entry) => entry.id === targetId);
-      if (from < 0 || to < 0 || from === to) return f;
+      if (from < 0 || to < 0 || from === to) return questions;
       const [moved] = qs.splice(from, 1);
       qs.splice(to, 0, moved);
-      return { ...f, questions: qs };
+      return qs;
     });
     setMoveNotice(`${question.label.trim() || "Field"} moved to position ${targetIndex + 1}.`);
   }
   function removeQuestion(i: number) {
-    setEditing((f) => (f ? { ...f, questions: f.questions.filter((_, idx) => idx !== i) } : f));
+    updateFields((questions) => questions.filter((_, idx) => idx !== i));
   }
   function changeType(i: number, type: QType) {
     patchQuestion(i, {
       type,
-      options: CHOICE.includes(type) ? editing?.questions[i].options ?? ["Option 1"] : undefined,
+      options: CHOICE.includes(type) ? fields[i]?.options ?? ["Option 1"] : undefined,
     });
   }
 
@@ -306,7 +378,7 @@ export default function WhatsAppFormsPage() {
       const saved = await api.patch<Form>(`/api/v1/whatsapp-forms/${editing.id}`, {
         name: editing.name,
         description: editing.description || null,
-        questions: editing.questions,
+        ...formFields(editing),
       });
       setEditing(saved);
       if (publish) {
@@ -350,7 +422,7 @@ export default function WhatsAppFormsPage() {
         ? await api.post<unknown>(path, {
             name: editing.name,
             description: editing.description || null,
-            questions: editing.questions,
+            ...formFields(editing),
           })
         : await api.get<unknown>(path);
       setFlowJson(JSON.stringify(json, null, 2));
@@ -437,7 +509,10 @@ export default function WhatsAppFormsPage() {
                     </div>
                     <FormStatus form={f} />
                   </div>
-                  <p className="mt-2 text-sm text-slate-500">{f.questions.length} {f.questions.length === 1 ? "field" : "fields"}</p>
+                  <p className="mt-2 text-sm text-slate-500">
+                    {f.questions.length} {f.questions.length === 1 ? "field" : "fields"}
+                    {f.screens && f.screens.length > 1 && ` · ${f.screens.length} screens`}
+                  </p>
                   {f.status === "PUBLISHED" && !f.metaFlowId && (
                     <p className="mt-2 rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-700">
                       Published locally — connect the WhatsApp Business API to send.
@@ -497,6 +572,7 @@ export default function WhatsAppFormsPage() {
               <input
                 aria-label="Form title"
                 value={editing.name}
+                maxLength={120}
                 onChange={(e) => patchForm({ name: e.target.value })}
                 placeholder="Form title"
                 disabled={editorLocked || busy}
@@ -589,7 +665,41 @@ export default function WhatsAppFormsPage() {
           {editorTab === "responses" && (
             <ResponsesPanel key={editing.id} form={forms.find((form) => form.id === editing.id) ?? editing} />
           )}
-          {editorTab === "build" && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr),320px]">
+          {editorTab === "build" && screen && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr),320px] xl:grid-cols-[176px,minmax(0,1fr),320px]">
+            <section aria-label="Form screens" className="self-start rounded-2xl border border-[#e3e8e6] bg-white p-3 lg:col-span-2 xl:col-span-1">
+              <h2 className="mb-2 text-sm font-semibold text-slate-950">Screens</h2>
+              <div className="mb-2 flex flex-wrap gap-1.5 xl:flex-col">
+                {screens.map((item, index) => (
+                  <button
+                    key={index}
+                    type="button"
+                    aria-pressed={screenIndex === index}
+                    onClick={() => selectScreen(index)}
+                    className={`nx-workspace-button min-w-0 max-w-full !justify-start ${screenIndex === index ? "!border-[#0b8560] !bg-emerald-50 !text-emerald-800" : ""}`}
+                  >
+                    <span className="truncate">{index + 1}. {item.title.trim() || "Untitled screen"}</span>
+                  </button>
+                ))}
+              </div>
+              {!editorLocked && (
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" onClick={addScreen} disabled={busy || screens.length >= MAX_SCREENS} className="nx-workspace-button">
+                    <Plus size={14} aria-hidden="true" /> Add screen
+                  </button>
+                  {screens.length > 1 && <>
+                    <button type="button" onClick={() => moveScreen(screenIndex - 1)} disabled={busy || screenIndex === 0} className="nx-workspace-button size-8 !px-0" aria-label="Move screen up" title="Move screen up">
+                      <ArrowUp size={14} aria-hidden="true" />
+                    </button>
+                    <button type="button" onClick={() => moveScreen(screenIndex + 1)} disabled={busy || screenIndex === screens.length - 1} className="nx-workspace-button size-8 !px-0" aria-label="Move screen down" title="Move screen down">
+                      <ArrowDown size={14} aria-hidden="true" />
+                    </button>
+                    <button type="button" onClick={removeScreen} disabled={busy} className="nx-workspace-button size-8 !px-0 !text-red-700" aria-label="Delete screen" title="Delete screen">
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  </>}
+                </div>
+              )}
+            </section>
             {/* builder column */}
             <fieldset disabled={editorLocked || busy} className="min-w-0">
               <p role="status" className="sr-only">{moveNotice}</p>
@@ -598,13 +708,29 @@ export default function WhatsAppFormsPage() {
                 <input
                   id="form-description"
                   value={editing.description ?? ""}
+                  maxLength={300}
                   onChange={(e) => patchForm({ description: e.target.value })}
                   placeholder="Form description (optional)"
                   className="nx-workspace-field mt-2 block w-full"
                 />
               </div>
 
-              {editing.questions.map((q, i) => (
+              <div className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-[#e3e8e6] bg-white p-4 sm:grid-cols-3">
+                <label className="text-sm font-semibold text-slate-950">
+                  Screen title
+                  <input value={screen.title} onChange={(event) => patchScreen({ title: event.target.value })} maxLength={30} className="nx-workspace-field mt-2 block w-full" />
+                </label>
+                <label className="text-sm font-semibold text-slate-950">
+                  Screen ID
+                  <input value={screen.id} onChange={(event) => patchScreen({ id: event.target.value.toUpperCase().replace(/[^A-Z_]/g, "") })} maxLength={50} spellCheck={false} className="nx-workspace-field mt-2 block w-full" />
+                </label>
+                <label className="text-sm font-semibold text-slate-950">
+                  Button label
+                  <input value={screen.buttonLabel ?? ""} onChange={(event) => patchScreen({ buttonLabel: event.target.value })} maxLength={20} placeholder={nextScreen ? "Continue" : "Submit"} className="nx-workspace-field mt-2 block w-full" />
+                </label>
+              </div>
+
+              {fields.map((q, i) => (
                 <div
                   key={q.id}
                   role="group"
@@ -651,6 +777,7 @@ export default function WhatsAppFormsPage() {
                     )}
                     <input
                       value={q.label}
+                      maxLength={160}
                       onChange={(e) => patchQuestion(i, { label: e.target.value })}
                       aria-label={`Field ${i + 1} label`}
                       placeholder={DISPLAY.includes(q.type) ? "Caption text" : `Question ${i + 1}`}
@@ -682,6 +809,7 @@ export default function WhatsAppFormsPage() {
                           <input
                             aria-label={`Option ${oi + 1} for field ${i + 1}`}
                             value={opt}
+                            maxLength={60}
                             onChange={(e) =>
                               patchQuestion(i, {
                                 options: (q.options ?? []).map((o, idx) => (idx === oi ? e.target.value : o)),
@@ -703,6 +831,7 @@ export default function WhatsAppFormsPage() {
                       ))}
                       <button
                         type="button"
+                        disabled={(q.options?.length ?? 0) >= 20}
                         onClick={() =>
                           patchQuestion(i, {
                             options: [...(q.options ?? []), `Option ${(q.options?.length ?? 0) + 1}`],
@@ -733,7 +862,7 @@ export default function WhatsAppFormsPage() {
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
-                        onClick={() => moveQuestion(q.id, editing.questions[i - 1]?.id)}
+                        onClick={() => moveQuestion(q.id, fields[i - 1]?.id)}
                         disabled={i === 0}
                         aria-label={`Move ${q.label.trim() || `field ${i + 1}`} up`}
                         className="nx-workspace-button size-8 !px-0"
@@ -742,8 +871,8 @@ export default function WhatsAppFormsPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => moveQuestion(q.id, editing.questions[i + 1]?.id)}
-                        disabled={i === editing.questions.length - 1}
+                        onClick={() => moveQuestion(q.id, fields[i + 1]?.id)}
+                        disabled={i === fields.length - 1}
                         aria-label={`Move ${q.label.trim() || `field ${i + 1}`} down`}
                         className="nx-workspace-button size-8 !px-0"
                       >
@@ -770,6 +899,7 @@ export default function WhatsAppFormsPage() {
                           <button
                             key={t}
                             type="button"
+                            disabled={editing.questions.length >= MAX_FIELDS}
                             onClick={() => addQuestion(t)}
                             className="nx-workspace-button"
                           >
@@ -802,19 +932,24 @@ export default function WhatsAppFormsPage() {
                     {editing.description || "Hi! Please fill out the form below."}
                   </div>
                   <div className="rounded-lg bg-white p-3 shadow-sm">
-                    <p className="mb-2 text-sm font-semibold text-slate-900">{editing.name || "Form"}</p>
-                    {editing.questions.length === 0 ? (
+                    <p className="mb-2 text-sm font-semibold text-slate-900">{screen.title || "Form"}</p>
+                    {fields.length === 0 ? (
                       <p className="py-4 text-center text-xs text-slate-400">Add fields to preview</p>
                     ) : (
                       <div className="space-y-3">
-                        {editing.questions.map((q) => (
+                        {fields.map((q) => (
                           <PreviewField key={q.id} q={q} />
                         ))}
-                        <span className="mt-1 block rounded-[10px] bg-[#0b8560] py-2 text-center text-xs font-semibold text-white">
-                          Submit
-                        </span>
                       </div>
                     )}
+                    <div className="mt-3 flex gap-2">
+                      {screenIndex > 0 && <button type="button" onClick={() => selectScreen(screenIndex - 1)} className="nx-workspace-button">Back</button>}
+                      {nextScreen ? (
+                        <button type="button" onClick={() => selectScreen(screenIndex + 1)} className="nx-workspace-button nx-workspace-button-primary flex-1">{footerLabel}</button>
+                      ) : (
+                        <span className="flex-1 rounded-[10px] bg-[#0b8560] py-2 text-center text-xs font-semibold text-white">{footerLabel}</span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

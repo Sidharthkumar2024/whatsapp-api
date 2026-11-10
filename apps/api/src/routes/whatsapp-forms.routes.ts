@@ -10,11 +10,14 @@ import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/
 import { requirePermission } from "../middleware/rbac";
 import {
   FORM_QUESTION_TYPES,
+  FORM_SCREEN_ID,
+  MAX_FORM_SCREENS,
   createForm,
   deleteForm,
   getForm,
   listForms,
   normalizeQuestions,
+  normalizeScreens,
   setFormStatus,
   updateForm,
 } from "../services/whatsappForm.service";
@@ -35,17 +38,28 @@ const questionSchema = z.object({
   options: z.array(z.string().max(60)).max(20).optional(),
 });
 
-const createSchema = z.object({
+const questionsSchema = z.array(questionSchema).max(50);
+const screensSchema = z.array(z.object({
+  id: z.string().regex(FORM_SCREEN_ID, "Use capital letters and underscores for the screen ID.").refine((id) => id !== "SUCCESS", "SUCCESS is reserved by WhatsApp."),
+  title: z.string().trim().max(30),
+  buttonLabel: z.string().trim().max(20).optional(),
+  questions: questionsSchema,
+})).min(1).max(MAX_FORM_SCREENS)
+  .refine((screens) => new Set(screens.map(({ id }) => id)).size === screens.length, "Screen IDs must be unique.")
+  .refine((screens) => screens.reduce((total, screen) => total + screen.questions.length, 0) <= 50, "Add at most 50 fields across the form.");
+
+const contentSchema = z.object({ questions: questionsSchema.optional(), screens: screensSchema.optional() });
+const hasSingleContent = (input: z.infer<typeof contentSchema>) => !input.questions || !input.screens;
+
+const createSchema = contentSchema.extend({
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(300).optional(),
-  questions: z.array(questionSchema).max(50).optional(),
-});
+}).refine(hasSingleContent, "Provide screens or a single list of questions.");
 
-const updateSchema = z.object({
+const updateSchema = contentSchema.extend({
   name: z.string().trim().min(1).max(120).optional(),
   description: z.string().trim().max(300).nullable().optional(),
-  questions: z.array(questionSchema).max(50).optional(),
-});
+}).refine(hasSingleContent, "Provide screens or a single list of questions.");
 
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
@@ -66,7 +80,9 @@ router.get("/:id", async (req: RequestWithAuth, res: Response, next: NextFunctio
 router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = createSchema.parse(req.body);
-    res.status(201).json({ success: true, data: await createForm(req.tenantId!, body) });
+    const form = await createForm(req.tenantId!, body);
+    await auditForm(req, "CREATE", form.id, form.status);
+    res.status(201).json({ success: true, data: form });
   } catch (err) {
     next(err);
   }
@@ -75,7 +91,9 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
 router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = updateSchema.parse(req.body);
-    res.json({ success: true, data: await updateForm(req.tenantId!, req.params.id, body) });
+    const form = await updateForm(req.tenantId!, req.params.id, body);
+    await auditForm(req, "UPDATE", form.id, form.status);
+    res.json({ success: true, data: form });
   } catch (err) {
     next(err);
   }
@@ -100,6 +118,7 @@ router.post("/:id/flow-json", async (req: RequestWithAuth, res: Response, next: 
       name: draft.name ?? form.name,
       description: draft.description === undefined ? form.description : draft.description,
       questions: draft.questions === undefined ? form.questions : normalizeQuestions(draft.questions),
+      screens: draft.screens ? normalizeScreens(draft.screens) : draft.questions === undefined ? form.screens : undefined,
     }) });
   } catch (err) {
     next(err);
@@ -108,7 +127,9 @@ router.post("/:id/flow-json", async (req: RequestWithAuth, res: Response, next: 
 
 router.post("/:id/publish", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    res.json({ success: true, data: await setFormStatus(req.tenantId!, req.params.id, true) });
+    const form = await setFormStatus(req.tenantId!, req.params.id, true);
+    await auditForm(req, "UPDATE", form.id, form.status);
+    res.json({ success: true, data: form });
   } catch (err) {
     next(err);
   }
@@ -169,7 +190,9 @@ router.post("/:id/send", async (req: RequestWithAuth, res: Response, next: NextF
 
 router.post("/:id/unpublish", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    res.json({ success: true, data: await setFormStatus(req.tenantId!, req.params.id, false) });
+    const form = await setFormStatus(req.tenantId!, req.params.id, false);
+    await auditForm(req, "UPDATE", form.id, form.status);
+    res.json({ success: true, data: form });
   } catch (err) {
     next(err);
   }
@@ -178,10 +201,19 @@ router.post("/:id/unpublish", async (req: RequestWithAuth, res: Response, next: 
 router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteForm(req.tenantId!, req.params.id);
-    res.json({ success: true });
+    await auditForm(req, "DELETE", req.params.id);
+    res.json({ success: true, data: null });
   } catch (err) {
     next(err);
   }
 });
+
+function auditForm(req: RequestWithAuth, action: "CREATE" | "UPDATE" | "DELETE", id: string, status?: string) {
+  return logAudit({
+    tenantId: req.tenantId!, userId: req.userId!, action, resource: "WhatsAppForm", resourceId: id,
+    ...(status ? { newValues: { status } } : {}),
+    ...extractRequestMeta(req),
+  });
+}
 
 export default router;

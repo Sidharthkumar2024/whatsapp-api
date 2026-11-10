@@ -37,6 +37,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const ticketWrites: Array<{ subject: string; initialMessage: string; priority: string }> = [];
   let numberDeleteAttempts = 0;
   const markedRead: string[] = [];
+  const bulkReads: unknown[] = [];
   const onboardingReads: string[] = [];
   let onboardingComplete = false;
   const sends: unknown[] = [];
@@ -155,12 +156,34 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         markedRead.push(openedConvo.id);
         return success({ conversationId: openedConvo.id, markedRead: count });
       }
+      case "/api/v1/conversations/read-all": {
+        bulkReads.push(request.postDataJSON());
+        const count = numberConvo.unreadCount;
+        numberConvo.unreadCount = 0;
+        return success({ markedRead: count });
+      }
       default:
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, sends, openedConvo, templateSends, formSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
+  return { queries, ticketWrites, markedRead, bulkReads, sends, openedConvo, templateSends, formSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
+
+test("Mark all as read confirms and updates only the selected number", async ({ page, baseURL }) => {
+  const { bulkReads } = await mockInbox(page, baseURL!);
+  await page.goto(`/inbox?number=${number.id}`);
+  await expect(page.getByText("Support line contact")).toBeVisible();
+  await page.getByRole("button", { name: "Unread", exact: true }).click();
+  const mark = page.getByRole("button", { name: "Mark all as read" });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await mark.click();
+  expect(bulkReads).toEqual([]);
+  page.once("dialog", (dialog) => dialog.accept());
+  await mark.click();
+  await expect(page.getByText("Marked 2 messages as read.")).toBeVisible();
+  await expect(page.getByText("No unread chats in this view.")).toBeVisible();
+  expect(bulkReads).toEqual([{ wabaNumberId: number.id }]);
+});
 
 test("Home prioritizes the owner’s setup action, then Inbox after setup", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });

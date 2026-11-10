@@ -8,6 +8,7 @@ import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { resolveSendIdentity } from "./wabaNumber.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { assertWhatsAppReplyWindow } from "../lib/whatsappReplyWindow";
+import { readFormScreens } from "./whatsappForm.service";
 
 // Resolve + decrypt a tenant's primary WhatsApp Cloud credentials. Inlined
 // (rather than importing conversationSend.service) so this module — reachable
@@ -160,6 +161,7 @@ export async function sendFormMessage(
       "Form is not published to WhatsApp yet (publish it, and connect the WhatsApp Business API).",
     );
   }
+  const firstScreen = readFormScreens(form.questions)?.[0];
 
   const { contact, conversationId, wabaNumberId, lastInboundAt } = await resolveTarget(input);
   if (contact.optedOut) {
@@ -205,6 +207,7 @@ export async function sendFormMessage(
       body: input.bodyText?.trim() || form.description?.trim() || form.name,
       flowId: form.metaFlowId,
       flowToken,
+      screenId: firstScreen?.id ?? "FORM",
       ctaLabel: (input.ctaLabel?.trim() || DEFAULT_CTA).slice(0, 20),
     });
   } catch (err) {

@@ -117,7 +117,7 @@ export type SyncResult = { skipped: "not_configured" } | { metaFlowId: string };
  */
 export async function syncFormToMeta(
   tenantId: string,
-  form: Pick<FormPublic, "name" | "description" | "questions">,
+  form: Pick<FormPublic, "name" | "description" | "questions" | "screens">,
 ): Promise<SyncResult> {
   const cfg = await getFlowsConfig(tenantId);
   if (!cfg) return { skipped: "not_configured" };

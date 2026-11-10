@@ -38,7 +38,7 @@ import {
   extractStructuredData,
 } from "../services/ai.service";
 import { routeBestAgent } from "../services/agentRouter.service";
-import { emitToConversation } from "../lib/realtime";
+import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { conversationAssignmentScope, conversationReaderRoles } from "../services/conversationAccess";
 import { setConversationChatbotPause } from "../services/chatbotPause.service";
@@ -66,6 +66,7 @@ router.param("id", async (req: RequestWithAuth, _res, next, conversationId) => {
   }
 });
 
+const inboxNumberId = z.string().trim().min(1).max(40);
 const listSchema = z.object({
   // page is retained for backwards compatibility; cursor takes precedence.
   page: z.coerce.number().int().min(1).default(1),
@@ -80,11 +81,25 @@ const listSchema = z.object({
   slaBreached: z.coerce.boolean().optional(),
   // Multi-number inbox (T-035): filter threads by the WABA number they
   // arrived on / reply from.
-  wabaNumberId: z.string().trim().min(1).max(40).optional(),
+  wabaNumberId: inboxNumberId.optional(),
   includePrimaryFallback: z.literal("true").optional(),
   // Omnichannel (T-042): filter by channel (WHATSAPP/INSTAGRAM/FACEBOOK/WEBCHAT).
   channel: z.enum(["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"]).optional(),
 });
+
+async function inboxNumberScope(tenantId: string, numberId: string, includePrimaryFallback: boolean) {
+  if (!includePrimaryFallback) return { where: { wabaNumberId: numberId } };
+  const number = await prisma.wabaNumber.findFirst({
+    where: { id: numberId, tenantId }, select: { isPrimary: true },
+  });
+  if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
+  if (!number.isPrimary) return { where: { channel: "WHATSAPP", wabaNumberId: numberId } } as const;
+  const fallback: Prisma.ConversationWhereInput = { OR: [
+    { wabaNumberId: numberId },
+    { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: numberId, isPrimary: true } } } },
+  ] };
+  return { where: { channel: "WHATSAPP" } as const, fallback };
+}
 
 interface ConversationCursor {
   lastMessageAt: string | null;
@@ -220,29 +235,9 @@ router.get(
         { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },
       ];
       if (q.wabaNumberId) {
-        if (!q.includePrimaryFallback) {
-          where.wabaNumberId = q.wabaNumberId;
-        } else {
-          const number = await prisma.wabaNumber.findFirst({
-            where: { id: q.wabaNumberId, tenantId: req.tenantId },
-            select: { isPrimary: true },
-          });
-          if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
-          where.channel = "WHATSAPP";
-          if (number.isPrimary) {
-            inboxConditions.push({
-              OR: [
-                { wabaNumberId: q.wabaNumberId },
-                {
-                  wabaNumberId: null,
-                  tenant: { wabaNumbers: { some: { id: q.wabaNumberId, isPrimary: true } } },
-                },
-              ],
-            });
-          } else {
-            where.wabaNumberId = q.wabaNumberId;
-          }
-        }
+        const numberScope = await inboxNumberScope(req.tenantId!, q.wabaNumberId, Boolean(q.includePrimaryFallback));
+        Object.assign(where, numberScope.where);
+        if (numberScope.fallback) inboxConditions.push(numberScope.fallback);
       }
       where.AND = inboxConditions;
 
@@ -430,6 +425,45 @@ router.patch(
     }
   },
 );
+
+router.post("/read-all", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { wabaNumberId } = z.object({ wabaNumberId: inboxNumberId.optional() }).strict().parse(req.body);
+    const tenantId = req.tenantId!;
+    const readAt = new Date();
+    const numberScope = wabaNumberId ? await inboxNumberScope(tenantId, wabaNumberId, true) : undefined;
+    const inboxConditions: Prisma.ConversationWhereInput[] = [
+      { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: readAt } }] },
+    ];
+    if (numberScope?.fallback) inboxConditions.push(numberScope.fallback);
+
+    const result = await prisma.message.updateMany({
+      where: {
+        direction: "INBOUND",
+        readAt: null,
+        createdAt: { lte: readAt },
+        conversation: {
+          tenantId,
+          ...conversationAssignmentScope(req.userRole, req.userId),
+          ...numberScope?.where,
+          AND: inboxConditions,
+        },
+      },
+      data: { readAt },
+    });
+    if (result.count) {
+      await logAudit({
+        tenantId, userId: req.userId!, action: "UPDATE", resource: "ConversationReadState",
+        resourceId: wabaNumberId ?? tenantId, newValues: { readAt, messageCount: result.count },
+        ...extractRequestMeta(req),
+      });
+      emitToTenant(tenantId, "conversation:updated", {});
+    }
+    res.json({ success: true, data: { markedRead: result.count } });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.post(
   "/:id/read",

@@ -114,6 +114,14 @@ describe("sendFormMessage", () => {
     expect(mocks.responseCreate).not.toHaveBeenCalled();
   });
 
+  it("opens a multi-screen form on its saved first screen", async () => {
+    mocks.formFindFirst.mockResolvedValue({ ...PUBLISHED_FORM, questions: { screens: [{ id: "BOOKING", title: "Booking", questions: [] }] } });
+    mocks.contactFindFirst.mockResolvedValue({ id: "c1", phoneNumber: "+15550001111", optedOut: false });
+    mocks.conversationFindFirst.mockResolvedValue({ id: "conv1", wabaNumberId: null });
+    await sendFormMessage({ tenantId: "t1", formId: "form1", contactId: "c1" });
+    expect(mocks.sendWhatsAppFlow).toHaveBeenCalledWith(expect.objectContaining({ screenId: "BOOKING", flowId: "MFLOW1" }));
+  });
+
   it("creates the correlation row before sending, then persists the message", async () => {
     mocks.formFindFirst.mockResolvedValue(PUBLISHED_FORM);
     mocks.contactFindFirst.mockResolvedValue({

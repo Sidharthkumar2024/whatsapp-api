@@ -83,4 +83,22 @@ describe("WhatsApp Form JSON preview", () => {
     expect(mocks.findFirst).toHaveBeenLastCalledWith({ where: { id: form.id, tenantId: "tenant-a" } });
     expect((await preview({ questions: [{ type: "UNSUPPORTED" }] })).status).toBe(400);
   });
+
+  it("previews new screens without writing and rejects ambiguous or invalid screen routing", async () => {
+    mocks.findFirst.mockResolvedValue(form);
+    const screens = [
+      { id: "DETAILS", title: "Details", questions: [questions[0]] },
+      { id: "CONTACT", title: "Contact", questions: [questions[1]] },
+    ];
+    const response = await preview({ screens });
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data.screens.map(({ id }: { id: string }) => id)).toEqual(["DETAILS", "CONTACT"]);
+    expect(data.screens[0].layout.children[0].children.at(-1)["on-click-action"]).toMatchObject({ name: "navigate", next: { name: "CONTACT" } });
+    expect((await preview({ questions, screens })).status).toBe(400);
+    expect((await preview({ screens: [screens[0], screens[0]] })).status).toBe(400);
+    expect((await preview({ screens: [{ ...screens[0], id: "SUCCESS" }] })).status).toBe(400);
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.syncToMeta).not.toHaveBeenCalled();
+  });
 });

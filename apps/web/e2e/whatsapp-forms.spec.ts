@@ -6,6 +6,7 @@ const questions = [
   { id: "email", type: "EMAIL", label: "Email", required: false },
   { id: "date", type: "DATE", label: "Preferred date", required: true },
 ];
+type FixtureScreen = { id: string; title: string; buttonLabel?: string; questions: typeof questions };
 
 async function mockForms(page: Page, baseURL: string, published = false) {
   const origin = new URL(baseURL).origin;
@@ -13,6 +14,7 @@ async function mockForms(page: Page, baseURL: string, published = false) {
     form: {
       id: "form-1", name: "Appointment request", description: null, questions: [...questions],
       status: published ? "PUBLISHED" : "DRAFT", metaFlowId: published ? "meta-form-1" : null,
+      screens: undefined as FixtureScreen[] | undefined,
     },
     previewMethods: [] as string[],
     responsePages: [] as number[],
@@ -37,13 +39,15 @@ async function mockForms(page: Page, baseURL: string, published = false) {
     }
     if (pathname === formsPath) {
       if (request.method() !== "POST") return success([state.form]);
-      state.form = { ...request.postDataJSON(), id: "form-1", status: "DRAFT", metaFlowId: null };
+      const draft = request.postDataJSON();
+      state.form = { ...draft, questions: draft.screens?.flatMap((screen: FixtureScreen) => screen.questions) ?? draft.questions, id: "form-1", status: "DRAFT", metaFlowId: null };
       return success(state.form);
     }
     if (pathname === `${formsPath}/${state.form.id}/flow-json`) {
       state.previewMethods.push(request.method());
       const form: typeof state.form = request.method() === "POST" ? request.postDataJSON() : state.form;
-      return success({ screens: [{ title: form.name, fields: form.questions.map(({ label }) => label) }] });
+      const screens = form.screens ?? [{ title: form.name, questions: form.questions }];
+      return success({ screens: screens.map((screen) => ({ ...screen, fields: screen.questions.map(({ label }) => label) })) });
     }
     if (pathname === `${formsPath}/${state.form.id}/responses`) {
       const pageNumber = Number(searchParams.get("page"));
@@ -57,6 +61,7 @@ async function mockForms(page: Page, baseURL: string, published = false) {
     if (pathname === `${formsPath}/${state.form.id}` && request.method() === "PATCH") {
       state.saves += 1;
       state.form = { ...state.form, ...request.postDataJSON() };
+      if (state.form.screens) state.form.questions = state.form.screens.flatMap((screen) => screen.questions);
       return success(state.form);
     }
     if (pathname === `${formsPath}/${state.form.id}/publish` && request.method() === "POST") {
@@ -83,7 +88,9 @@ test("reorders a draft by keyboard and native pointer drag, previews unsaved JSO
   await expect(page.getByLabel("Field 1 label")).toHaveValue("Email");
   await expect(page.getByText("Your name moved to position 2.")).toHaveCount(1);
 
-  await fields.nth(0).getByTestId("form-field-drag-handle").dragTo(fields.nth(2));
+  const lastField = fields.nth(2);
+  await lastField.scrollIntoViewIfNeeded();
+  await fields.nth(0).getByTestId("form-field-drag-handle").dragTo(lastField);
   await expect(page.getByLabel("Field 1 label")).toHaveValue("Your name");
   await expect(page.getByLabel("Field 2 label")).toHaveValue("Preferred date");
   await expect(page.getByLabel("Field 3 label")).toHaveValue("Email");
@@ -123,6 +130,51 @@ test("keeps Meta-published forms locked and previews their stored JSON", async (
   await expect(previewJson.locator("pre")).toContainText("Appointment request");
   expect(state.previewMethods).toEqual(["GET"]);
   expect(state.saves).toBe(0);
+});
+
+test("builds multiple screens, previews their sequence, and preserves it through save and publish", async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error("The forms test requires a base URL.");
+  const state = await mockForms(page, baseURL);
+  await page.getByRole("button", { name: "New form", exact: true }).click();
+  await page.getByRole("button", { name: /Appointment request/ }).click();
+  const screens = page.getByRole("region", { name: "Form screens" });
+  const preview = page.getByRole("region", { name: "WhatsApp form preview" });
+  await expect(screens.getByRole("button", { name: "1. Appointment details" })).toHaveAttribute("aria-pressed", "true");
+  await preview.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByLabel("Field 1 label")).toHaveValue("Preferred date");
+  await expect(preview.getByText("Request appointment")).toBeVisible();
+  await preview.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByLabel("Field 1 label")).toHaveValue("Your name");
+
+  await screens.getByRole("button", { name: "Add screen" }).click();
+  await expect(page.getByLabel("Screen title")).toHaveValue("Screen 3");
+  await screens.getByRole("button", { name: "Delete screen" }).click();
+  await screens.getByRole("button", { name: "Move screen up" }).click();
+  await page.getByLabel("Screen title").fill("Pick your slot");
+  await page.getByLabel("Screen ID").fill("PICK_SLOT");
+  await page.getByLabel("Button label").fill("Next step");
+  await page.getByRole("button", { name: "Flow JSON" }).click();
+  const previewJson = page.getByRole("region", { name: "Meta WhatsApp Flow JSON" });
+  const json = JSON.parse(await previewJson.locator("pre").innerText());
+  expect(json.screens.map(({ title }: { title: string }) => title)).toEqual(["Pick your slot", "Appointment details"]);
+  expect(state.form.screens?.map(({ id }) => id)).toEqual(["APPOINTMENT", "VISIT_TIME"]);
+
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "All forms", exact: false }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(screens.getByRole("button", { name: "1. Pick your slot" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Screen ID")).toHaveValue("PICK_SLOT");
+  await preview.getByRole("button", { name: "Next step" }).click();
+  await expect(page.getByLabel("Field 1 label")).toHaveValue("Your name");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByText("Form published to WhatsApp.")).toBeVisible();
+  await expect(screens.getByRole("button", { name: "Add screen" })).toHaveCount(0);
+  await expect(page.getByLabel("Screen title")).toBeDisabled();
+  await page.getByRole("button", { name: "Duplicate to edit" }).click();
+  await expect(screens.getByRole("button", { name: "Add screen" })).toBeVisible();
+  expect(state.form.screens?.map(({ id }) => id)).toEqual(["PICK_SLOT", "APPOINTMENT"]);
 });
 
 test("opens paginated responses for the selected form and keeps its unsaved editor fields", async ({ page, baseURL }) => {

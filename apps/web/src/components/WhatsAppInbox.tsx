@@ -367,6 +367,8 @@ export function WhatsAppInbox({
   const [statusFilter, setStatusFilter] = useState<ChatStatus>("all");
   const [search, setSearch] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [markingInboxRead, setMarkingInboxRead] = useState(false);
+  const [readNotice, setReadNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [selection, setSelection] = useState<{ id: string; unread: boolean } | null>(null);
   const selectedId = selection?.id ?? null;
   const currentConversationId = useRef(selectedId);
@@ -449,6 +451,22 @@ export function WhatsAppInbox({
   });
   const currentRefresh = useRef(refresh);
   useEffect(() => { currentRefresh.current = refresh; }, [refresh]);
+
+  async function markInboxRead() {
+    const scope = numberId ? "on this WhatsApp number" : "across your inbox";
+    if (!window.confirm(`Mark all unread chats ${scope} as read for your team?`)) return;
+    setMarkingInboxRead(true);
+    setReadNotice(null);
+    try {
+      const { markedRead } = await api.post<{ markedRead: number }>("/api/v1/conversations/read-all", numberId ? { wabaNumberId: numberId } : {});
+      setReadNotice({ text: markedRead ? `Marked ${markedRead} ${markedRead === 1 ? "message" : "messages"} as read.` : "No unread chats in this inbox.", error: false });
+      await currentRefresh.current();
+    } catch (error) {
+      setReadNotice({ text: error instanceof Error ? error.message : "Unable to mark chats as read.", error: true });
+    } finally {
+      setMarkingInboxRead(false);
+    }
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -885,6 +903,10 @@ export function WhatsAppInbox({
             >
               <RefreshCw aria-hidden="true" className="h-4 w-4" />
             </button>
+            <button type="button" disabled={listLoading || markingInboxRead} onClick={() => void markInboxRead()}
+              title="Mark all as read" aria-label="Mark all as read" className={INBOX_TOOL_BUTTON}>
+              <CheckCheck aria-hidden="true" className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={toggle}
@@ -900,6 +922,9 @@ export function WhatsAppInbox({
             </button>
           </div>
         </div>
+        {readNotice && (
+          <p role={readNotice.error ? "alert" : "status"} className="px-3 pb-2 text-xs">{readNotice.text}</p>
+        )}
 
         {(numberOptions.length > 0 || numberId) && (
           <div className="space-y-2 px-3 pb-2 text-xs">

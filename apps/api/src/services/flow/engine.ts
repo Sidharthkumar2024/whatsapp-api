@@ -3,6 +3,7 @@ import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { nodeRegistry } from "./nodes";
 import { eligibleScheduledConversation, isInitialScheduledRun, isSchedulableFlow } from "./flowSchedule.service";
+import { ensureFlowRuntimeVersion, findFlowVersion } from "./flowVersions.service";
 import { CHATBOT_PAUSED_REASON, isConversationChatbotPaused } from "../chatbotPause.service";
 import {
   FlowDefinition,
@@ -91,7 +92,25 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     return;
   }
 
-  const def = parseDefinition(flow);
+  // Due jobs choose the current version on their first execution. Every later
+  // reply or delay must resume the same graph, even after publication changes.
+  const runtime = flow.runtimeVersion === null && run.flowVersion == null
+    ? await ensureFlowRuntimeVersion(run.tenantId, run.flowId)
+    : flow;
+  const version = run.flowVersion ?? runtime.runtimeVersion;
+  const content = version != null && runtime.runtimeVersion !== version
+    ? await findFlowVersion(run.tenantId, run.flowId, version)
+    : runtime;
+  if (!content) {
+    await persist({ status: "FAILED", error: "flow version not found", completedAt: new Date() });
+    return;
+  }
+  if (run.flowVersion == null && version != null) {
+    const pin = await prisma.flowRun.updateMany({ where: { ...scope, flowVersion: null }, data: { flowVersion: version } });
+    if (!pin.count) return;
+  }
+
+  const def = parseDefinition(content);
   const nodeById = new Map(def.nodes.map((n) => [n.id, n]));
 
   let currentNodeId: string | null =
@@ -343,10 +362,13 @@ export async function startFlowRun(args: {
     ...(args.triggerText ? { triggerText: args.triggerText } : {}),
   };
 
+  const runtime = flow.runtimeVersion === null ? await ensureFlowRuntimeVersion(args.tenantId, args.flowId) : flow;
+
   const run = await prisma.flowRun.create({
     data: {
       tenantId: args.tenantId,
       flowId: flow.id,
+      ...(runtime.runtimeVersion != null ? { flowVersion: runtime.runtimeVersion } : {}),
       contactId: args.contactId ?? null,
       conversationId: args.conversationId ?? null,
       status: "RUNNING",

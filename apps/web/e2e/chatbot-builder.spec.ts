@@ -22,6 +22,15 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
     ],
     edges: [],
   };
+  let draft: Definition | null = null;
+  let revision = 0;
+  const versions: Array<{ version: number; definition: Definition; kind: string; note: string | null; sourceVersion: number | null }> = [];
+  const settings = { timeoutMinutes: 5, fallbackMessage: null, trigger: "keyword", triggerKeywords: ["support"] };
+  const detail = () => ({
+    id: "builder-fixture", name: "Support bot", description: null, isActive: isPublished,
+    isPublished, ...settings, definition, draft: draft && { ...settings, definition: draft },
+    runtimeVersion: versions.length || null, editRevision: revision,
+  });
   const saves: Definition[] = [];
   const tests: Array<{ triggerText: string; definition: Definition }> = [];
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-chatbot-access"));
@@ -59,18 +68,25 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
           if (body.isPublished === false) {
             return route.fulfill({ headers, status: 503, json: { success: false, error: { code: "SERVICE_UNAVAILABLE", message: "Unpublish failed. Try again." } } });
           }
-          if (body.isPublished === true) isPublished = true;
-          if (body.definition) {
-            definition = body.definition;
-            saves.push(definition);
-            if (saves.length === 1) await holdFirstSave;
-          }
         }
-        return success({
-          id: "builder-fixture", name: "Support bot", description: null, isActive: false,
-          isPublished, timeoutMinutes: 5, fallbackMessage: null, trigger: "keyword",
-          triggerKeywords: ["support"], definition,
-        });
+        return success(detail());
+      case "/api/v1/flows/builder-fixture/draft": {
+        const saved: Definition = request.postDataJSON().definition;
+        draft = saved;
+        revision += 1;
+        saves.push(saved);
+        if (saves.length === 1) await holdFirstSave;
+        return success(detail());
+      }
+      case "/api/v1/flows/builder-fixture/publish":
+        definition = draft ?? definition;
+        draft = null;
+        revision += 1;
+        isPublished = true;
+        versions.push({ version: versions.length + 1, definition, kind: "PUBLISH", note: request.postDataJSON().note, sourceVersion: null });
+        return success(detail());
+      case "/api/v1/flows/builder-fixture/versions":
+        return success({ items: versions.toReversed().map(({ definition: _graph, ...version }) => ({ ...version, authorName: "Operator", createdAt: "2026-11-10T00:00:00Z" })), before: null });
       case "/api/v1/flows/builder-fixture/test-run": {
         const body = request.postDataJSON();
         tests.push(body);
@@ -81,8 +97,22 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
           steps: [{ nodeId: "start", label: "Start" }, { nodeId: next?.id, label: "Send WhatsApp message", detail: next?.config.text }],
         });
       }
-      default:
+      default: {
+        const match = /^\/api\/v1\/flows\/builder-fixture\/versions\/(\d+)(?:\/(load|rollback))?$/.exec(url.pathname);
+        const version = match && versions.find((entry) => entry.version === Number(match[1]));
+        if (version && match) {
+          if (!match[2]) return success({ ...settings, definition: version.definition });
+          revision += 1;
+          if (match[2] === "load") draft = version.definition;
+          else {
+            definition = version.definition;
+            draft = null;
+            versions.push({ version: versions.length + 1, definition, kind: "ROLLBACK", note: null, sourceVersion: version.version });
+          }
+          return success(detail());
+        }
         return route.fulfill({ headers, status: 404, json: { success: false, error: { code: "NOT_FOUND", message: "Outside this fixture." } } });
+      }
     }
   });
   return { saves, tests };
@@ -153,15 +183,52 @@ test("canvas drop, movement, and wiring survive save and reload", async ({ page,
   await expect(nextStep).toHaveValue(end.id);
 });
 
-test("published edits are labeled and a failed unpublish keeps the canvas open", async ({ page, baseURL }) => {
+test("published edits save as a draft and a failed unpublish keeps the canvas open", async ({ page, baseURL }) => {
   await mockBuilder(page, baseURL!);
   await page.goto("/flows/builder-fixture/edit");
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   await canvas.getByRole("button", { name: "Publish", exact: true }).click();
-  await expect(canvas.getByRole("button", { name: "Save changes" })).toBeDisabled();
-  await canvas.getByRole("button", { name: "Unpublish", exact: true }).click();
+  await page.getByRole("dialog", { name: "Publish chatbot" }).getByRole("button", { name: "Publish version" }).click();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  await expect(canvas.getByRole("button", { name: "Publish changes" })).toBeDisabled();
+  await page.getByRole("button", { name: "Unpublish", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Unpublish failed. Try again." })).toBeVisible();
   await expect(canvas.getByTestId("rf__node-reply")).toBeVisible();
+});
+
+test("versions compare a draft, load an older draft and roll it back as a new live version", async ({ page, baseURL }) => {
+  await mockBuilder(page, baseURL!);
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  await canvas.getByRole("button", { name: "Publish", exact: true }).click();
+  const publish = page.getByRole("dialog", { name: "Publish chatbot" });
+  await publish.getByLabel("What changed? (optional)").fill("Original welcome");
+  await publish.getByRole("button", { name: "Publish version" }).click();
+  const reply = canvas.getByTestId("rf__node-reply");
+  await reply.click();
+  await page.getByLabel("Message text").fill("Version two welcome");
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Unpublished draft changes")).toBeVisible();
+
+  const history = page.getByRole("dialog", { name: "Chatbot versions" });
+  await canvas.getByRole("button", { name: "Versions" }).click();
+  await expect(history.getByText("Original welcome")).toBeVisible();
+  await history.getByRole("button", { name: "Compare version 1" }).click();
+  await expect(history.getByText("Changed step reply (MESSAGE)")).toBeVisible();
+  await history.getByRole("button", { name: "Close" }).click();
+
+  await canvas.getByRole("button", { name: "Publish changes" }).click();
+  await page.getByRole("dialog", { name: "Publish chatbot changes" }).getByRole("button", { name: "Publish version" }).click();
+  await expect(page.getByText("Published · v2")).toBeVisible();
+  await canvas.getByRole("button", { name: "Versions" }).click();
+  await history.getByRole("button", { name: "Load version 1 as draft" }).click();
+  await expect(reply).toContainText("Welcome");
+  await expect(page.getByText("Published · v2")).toBeVisible();
+  await canvas.getByRole("button", { name: "Versions" }).click();
+  await history.getByRole("button", { name: "Roll back to version 1" }).click();
+  await expect(page.getByText("Published · v3")).toBeVisible();
+  await expect(reply).toContainText("Welcome");
 });
 
 test("click-to-add connects the next step and a save keeps newer edits dirty", async ({ page, baseURL }) => {

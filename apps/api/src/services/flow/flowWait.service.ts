@@ -1,5 +1,6 @@
 import { prisma } from "@nexaflow/db";
 import { executeFlowRun } from "./engine";
+import { findFlowVersion } from "./flowVersions.service";
 
 const WAIT_NODE_TYPE = "WAIT_FOR_REPLY";
 
@@ -23,12 +24,12 @@ export async function resumeWaitingFlowRuns(args: {
         currentNodeId: { not: null },
         OR: [{ resumeAt: null }, { resumeAt: { gt: receivedAt } }],
       },
-      select: { id: true, currentNodeId: true, flowId: true, context: true, resumeAt: true, trail: true },
+      select: { id: true, currentNodeId: true, flowId: true, flowVersion: true, context: true, resumeAt: true, trail: true },
       take: 5,
     });
 
     for (const run of waiting) {
-      const flow = await prisma.chatbotFlow.findFirst({
+      const flow = run.flowVersion != null ? await findFlowVersion(args.tenantId, run.flowId, run.flowVersion) : await prisma.chatbotFlow.findFirst({
         where: { id: run.flowId, tenantId: args.tenantId },
         select: { nodes: true },
       });

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 const campaign = {
   id: "campaign-a", name: "Appointment offer", type: "BROADCAST", status: "SCHEDULED",
@@ -70,6 +71,21 @@ async function mockMarketing(page: Page, baseURL: string, {
       case "/api/v1/campaigns/campaign-a/stop-schedule":
         campaignRow = { ...campaign, status: "PAUSED", scheduledFor: null };
         return success({ status: campaignRow.status });
+      case "/api/v1/campaigns/campaign-a/report": {
+        const after = url.searchParams.get("after");
+        const status = url.searchParams.get("status");
+        const search = url.searchParams.get("search");
+        const rows = [{
+          id: after ? "attempt-b" : "attempt-a",
+          status: status ?? "READ",
+          createdAt: "2026-11-10T12:00:00Z", deliveredAt: null, readAt: null,
+          failureReason: status === "FAILED" ? "Provider rejected the number" : null,
+          conversation: { contact: { name: search || (after ? "Second contact" : "First contact"), phoneNumber: "+15550001234" } },
+        }];
+        return success({ campaign: campaignRow, rows, next: after || search ? null : "attempt-a" });
+      }
+      case "/api/v1/campaigns/campaign-a/report.csv":
+        return route.fulfill({ headers, contentType: "text/csv", body: `Contact,Status\n${url.searchParams.get("search")},${url.searchParams.get("status")}\n` });
       case "/api/v1/campaigns/repeat-3/stop-schedule":
         repeatRows = repeatRows.map((row) => ({
           ...row,
@@ -105,6 +121,30 @@ async function mockMarketing(page: Page, baseURL: string, {
   });
   return mutations;
 }
+
+test("Campaign report opens, paginates, filters and exports without sending messages", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/campaigns");
+  const row = page.getByRole("row").filter({ hasText: "Appointment offer" });
+  await row.getByRole("link", { name: "View report" }).click();
+  await expect(page.getByRole("heading", { name: "Appointment offer" })).toBeVisible();
+  await expect(page.getByText("First contact")).toBeVisible();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByText("Second contact")).toBeVisible();
+  await page.getByRole("button", { name: "Previous" }).click();
+  await expect(page.getByText("First contact")).toBeVisible();
+  await page.getByLabel("Delivery status").selectOption("FAILED");
+  await expect(page.getByText("Provider rejected the number")).toBeVisible();
+  await page.getByLabel("Contact or phone").fill("Example contact");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByText("Example contact")).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("campaign-delivery.csv");
+  expect(await readFile(await download.path(), "utf8")).toContain("Example contact,FAILED");
+  expect(mutations).toEqual([]);
+});
 
 test("the legacy Broadcast route shares Campaigns reporting and starts filtered", async ({ page, baseURL }) => {
   await mockMarketing(page, baseURL!);

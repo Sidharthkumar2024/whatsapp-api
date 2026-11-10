@@ -31,7 +31,7 @@ const money = (minor: number, currency: string) => `${(minor / 100).toFixed(2)} 
 export default function CommercePage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
-    roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+    roles: ["BUSINESS_ADMIN"],
   });
   const [catalogs, setCatalogs] = useState<Catalog[]>([]);
   const [selected, setSelected] = useState<string | null>(null);

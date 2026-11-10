@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Rocket, Settings2 } from "lucide-react";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
+import { FlowVersionsPanel, type VersionContent } from "../../../../src/components/FlowVersionsPanel";
 import { api, ApiClientError } from "../../../../src/lib/api";
 import {
   FlowEditor,
@@ -15,17 +16,15 @@ import {
   type NexaNode,
 } from "../../../../src/components/FlowEditor";
 
-interface FlowDetail {
+interface FlowDetail extends VersionContent {
   id: string;
   name: string;
   description: string | null;
   isActive: boolean;
   isPublished: boolean;
-  timeoutMinutes: number;
-  fallbackMessage: string | null;
-  trigger: string;
-  triggerKeywords: string[];
-  definition: { nodes: NexaNode[]; edges?: NexaEdge[] } | null;
+  draft: VersionContent | null;
+  editRevision: number;
+  runtimeVersion: number | null;
 }
 
 interface NodeTypeMeta {
@@ -69,12 +68,21 @@ export default function FlowEditPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [timeoutMinutes, setTimeoutMinutes] = useState(5);
   const [fallbackMessage, setFallbackMessage] = useState("");
-  const [isPublished, setIsPublished] = useState(false);
   const [trigger, setTrigger] = useState("keyword");
   const [keywords, setKeywords] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
   const [changingStatus, setChangingStatus] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [canvasRevision, setCanvasRevision] = useState(0);
+  const [publishNote, setPublishNote] = useState("");
+  const publishDialog = useRef<HTMLDialogElement>(null);
+
+  function setSettings(content: VersionContent) {
+    setTimeoutMinutes(content.timeoutMinutes);
+    setFallbackMessage(content.fallbackMessage ?? "");
+    setTrigger(content.trigger);
+    setKeywords(content.triggerKeywords.join(", "));
+  }
 
   useEffect(() => {
     if (!user || !id) return;
@@ -85,11 +93,7 @@ export default function FlowEditPage() {
       .then(([f, nt]) => {
         setFlow(f);
         setNodeTypes(nt);
-        setTimeoutMinutes(f.timeoutMinutes ?? 5);
-        setFallbackMessage(f.fallbackMessage ?? "");
-        setIsPublished(f.isPublished ?? false);
-        setTrigger(f.trigger ?? "keyword");
-        setKeywords(f.triggerKeywords.join(", "));
+        setSettings(f.draft ?? f);
       })
       .catch((e) => setErr(e instanceof ApiClientError ? e.message : "Load failed"));
   }, [user, id]);
@@ -114,10 +118,17 @@ export default function FlowEditPage() {
     );
   }
 
+  const { isPublished } = flow;
+  const draft = flow.draft ?? flow;
+  const settingsDirty = trigger !== draft.trigger || keywords !== draft.triggerKeywords.join(", ") ||
+    timeoutMinutes !== draft.timeoutMinutes || fallbackMessage !== (draft.fallbackMessage ?? "");
+
   const handleSave = async (nodes: NexaNode[], edges: NexaEdge[]) => {
-    await api.patch(`/api/v1/flows/${flow.id}`, {
+    const updated = await api.patch<FlowDetail>(`/api/v1/flows/${flow.id}/draft`, {
       definition: { nodes, edges },
+      expectedRevision: flow.editRevision,
     });
+    setFlow(updated);
   };
 
   const saveSettings = async () => {
@@ -127,14 +138,16 @@ export default function FlowEditPage() {
     setActionError(null);
     try {
       const triggerKeywords = trigger === "scheduled_date" ? [] : keywords.split(",").map((k) => k.trim()).filter(Boolean);
-      await api.patch(`/api/v1/flows/${flow.id}`, {
+      const updated = await api.patch<FlowDetail>(`/api/v1/flows/${flow.id}/draft`, {
         timeoutMinutes,
-        fallbackMessage,
+        fallbackMessage: fallbackMessage || null,
         trigger,
         triggerKeywords,
+        expectedRevision: flow.editRevision,
       });
-      setFlow((current) => current ? { ...current, trigger, triggerKeywords } : current);
-      setNotice("Settings saved.");
+      setFlow(updated);
+      setSettings(updated.draft ?? updated);
+      setNotice("Draft settings saved.");
     } catch (e) {
       setActionError(e instanceof ApiClientError ? e.message : "Save failed");
     } finally {
@@ -142,18 +155,39 @@ export default function FlowEditPage() {
     }
   };
 
-  const togglePublish = async () => {
-    if (!flow) return;
-    const next = !isPublished;
+  async function publish(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!flow || changingStatus) return;
     setChangingStatus(true);
     setNotice(null);
     setActionError(null);
     try {
-      await api.patch(`/api/v1/flows/${flow.id}`, { isPublished: next });
-      setIsPublished(next);
-      setNotice(next ? "Published." : "Moved back to draft.");
+      const updated = await api.post<FlowDetail>(`/api/v1/flows/${flow.id}/publish`, {
+        note: publishNote, expectedRevision: flow.editRevision,
+      });
+      setFlow(updated);
+      setSettings(updated.draft ?? updated);
+      publishDialog.current?.close();
+      setNotice(`Version ${updated.runtimeVersion} published.`);
     } catch (e) {
       setActionError(e instanceof ApiClientError ? e.message : "Publish failed");
+    } finally {
+      setChangingStatus(false);
+    }
+  }
+
+  const unpublish = async () => {
+    setChangingStatus(true);
+    setNotice(null);
+    setActionError(null);
+    try {
+      const updated = await api.patch<Pick<FlowDetail, "isActive" | "isPublished" | "editRevision">>(`/api/v1/flows/${flow.id}`, {
+        isPublished: false, isActive: false, expectedRevision: flow.editRevision,
+      });
+      setFlow((current) => current ? { ...current, isPublished: updated.isPublished, isActive: updated.isActive, editRevision: updated.editRevision } : current);
+      setNotice("Chatbot unpublished.");
+    } catch (e) {
+      setActionError(e instanceof ApiClientError ? e.message : "Unpublish failed");
     } finally {
       setChangingStatus(false);
     }
@@ -165,8 +199,8 @@ export default function FlowEditPage() {
     setNotice(null);
     setActionError(null);
     try {
-      await api.patch(`/api/v1/flows/${flow.id}`, { isActive });
-      setFlow((current) => current ? { ...current, isActive } : current);
+      const updated = await api.patch<Pick<FlowDetail, "editRevision">>(`/api/v1/flows/${flow.id}`, { isActive, expectedRevision: flow.editRevision });
+      setFlow((current) => current ? { ...current, isActive, editRevision: updated.editRevision } : current);
       setNotice(isActive ? "Flow activated." : "Flow paused.");
     } catch (e) {
       setActionError(e instanceof ApiClientError ? e.message : "Unable to update flow activation.");
@@ -175,8 +209,17 @@ export default function FlowEditPage() {
     }
   };
 
-  const initialNodes = flow.definition?.nodes ?? [];
-  const initialEdges = flow.definition?.edges ?? [];
+  async function applyVersion(version: number, action: "load" | "rollback") {
+    if (!flow) return;
+    const updated = await api.post<FlowDetail>(`/api/v1/flows/${flow.id}/versions/${version}/${action}`, { expectedRevision: flow.editRevision });
+    setFlow(updated);
+    setSettings(updated.draft ?? updated);
+    setCanvasRevision((value) => value + 1);
+    setNotice(action === "load" ? `Version ${version} loaded as a draft.` : `Version ${version} restored as version ${updated.runtimeVersion}.`);
+  }
+
+  const initialNodes = draft.definition?.nodes ?? [];
+  const initialEdges = draft.definition?.edges ?? [];
 
   return (
     <DashboardShell user={user} signOut={signOut}>
@@ -195,8 +238,9 @@ export default function FlowEditPage() {
                   : "bg-amber-100 text-amber-800"
               }`}
             >
-              {isPublished ? "Published" : "Draft"}
+              {isPublished ? `Published${flow.runtimeVersion ? ` · v${flow.runtimeVersion}` : ""}` : "Draft"}
             </span>
+            {isPublished && flow.draft && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Unpublished draft changes</span>}
             </div>
             <p className="text-xs text-[#536760]">
             Trigger: <b>{flow.trigger}</b>
@@ -206,11 +250,16 @@ export default function FlowEditPage() {
             </p>
           </div>
         </div>
-        {flow.trigger === "scheduled_date" && (
+        <div className="flex flex-wrap items-center gap-2">
+        {isPublished && (
+          <button type="button" onClick={() => void unpublish()} disabled={changingStatus} className="nx-workspace-button">Unpublish</button>
+        )}
+        {isPublished && (
           <button type="button" onClick={() => void toggleActive()} disabled={changingStatus} className="nx-workspace-button">
             {flow.isActive ? "Pause flow" : "Activate flow"}
           </button>
         )}
+        </div>
       </header>
 
       {notice && (
@@ -312,28 +361,48 @@ export default function FlowEditPage() {
         enabled={flow.trigger === "scheduled_date" && isPublished && flow.isActive} />
 
       <FlowEditor
-        key={flow.id}
+        key={`${flow.id}:${canvasRevision}`}
         initialNodes={initialNodes}
         initialEdges={initialEdges}
         nodeTypes={nodeTypes}
-        isPublished={isPublished}
         onSave={handleSave}
-        publishAction={(draftPending) => (
-          <button
-            type="button"
-            onClick={() => void togglePublish()}
-            disabled={changingStatus || (!isPublished && draftPending)}
-            title={!isPublished && draftPending ? "Save the draft before publishing" : undefined}
-            className={`nx-workspace-button ${isPublished ? "" : "nx-workspace-button-primary"}`}
-          >
-            <Rocket aria-hidden="true" className="h-4 w-4" /> {isPublished ? "Unpublish" : "Publish"}
-          </button>
-        )}
+        publishAction={(draftPending, getDefinition) => {
+          const unsaved = draftPending || settingsDirty || savingSettings || changingStatus;
+          return <>
+            <FlowVersionsPanel flowId={flow.id} runtimeVersion={flow.runtimeVersion} isPublished={isPublished}
+              isActive={flow.isActive} draftPending={unsaved} onApply={applyVersion}
+              getDraft={() => ({ definition: getDefinition(), trigger, timeoutMinutes, fallbackMessage,
+                triggerKeywords: keywords.split(",").map((value) => value.trim()).filter(Boolean) })} />
+            <button type="button" onClick={() => { setPublishNote(""); setActionError(null); publishDialog.current?.showModal(); }}
+              disabled={unsaved || (isPublished && !flow.draft)}
+              title={unsaved ? "Save the draft and settings before publishing" : undefined}
+              className="nx-workspace-button nx-workspace-button-primary">
+              <Rocket aria-hidden="true" className="h-4 w-4" /> {isPublished ? "Publish changes" : "Publish"}
+            </button>
+          </>;
+        }}
         onTest={(triggerText, definition) => api.post<FlowPreview>(
           `/api/v1/flows/${flow.id}/test-run`,
           { triggerText, definition },
         )}
       />
+      <dialog ref={publishDialog} aria-labelledby="publish-chatbot-title" onCancel={(event) => { if (changingStatus) event.preventDefault(); }}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40">
+        <form onSubmit={publish}>
+          <h2 id="publish-chatbot-title" className="text-base font-semibold">{isPublished ? "Publish chatbot changes" : "Publish chatbot"}</h2>
+          <p className="mt-1 text-sm text-slate-600">Publishing saves a version for new runs. Conversations in progress keep their starting version.</p>
+          <label className="mt-3 block text-sm font-medium">
+            What changed? (optional)
+            <textarea value={publishNote} onChange={(event) => setPublishNote(event.target.value)} maxLength={500} rows={3}
+              className="nx-workspace-field mt-1 block w-full" />
+          </label>
+          {actionError && <p role="alert" className="mt-2 text-sm text-red-800">{actionError}</p>}
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" disabled={changingStatus} onClick={() => publishDialog.current?.close()} className="nx-workspace-button">Cancel</button>
+            <button type="submit" disabled={changingStatus} className="nx-workspace-button nx-workspace-button-primary">{changingStatus ? "Publishing…" : "Publish version"}</button>
+          </div>
+        </form>
+      </dialog>
     </DashboardShell>
   );
 }

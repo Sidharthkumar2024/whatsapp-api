@@ -97,4 +97,33 @@ describe("buildFlowJson", () => {
     expect(payload).toHaveProperty("q_p");
     expect(payload).not.toHaveProperty("q_c");
   });
+
+  it("carries earlier text and checkbox answers through navigation to the final submission", () => {
+    const flow = buildFlowJson({
+      name: "Booking",
+      description: "Choose your appointment",
+      questions: [],
+      screens: [
+        { id: "DETAILS", title: "Details", buttonLabel: "Next", questions: [q({ id: "name", type: "SHORT_ANSWER" })] },
+        { id: "SERVICES", title: "Services", questions: [q({ id: "services", type: "CHECKBOXES", options: ["Cut", "Color"] })] },
+        { id: "BOOKING", title: "Booking", buttonLabel: "Book now", questions: [
+          q({ id: "date", type: "DATE" }), q({ id: "caption", type: "CAPTION" }),
+        ] },
+      ],
+    });
+    expect(flow.version).toBe("6.0");
+    const [details, services, booking] = flow.screens;
+    const children = (screen: typeof details) => screen.layout.children[0].children as Record<string, unknown>[];
+    const navigate = (name: string, payload: Record<string, string>) => ({ name: "navigate", next: { type: "screen", name }, payload });
+    expect(details.terminal).toBeUndefined();
+    expect(children(details)[0]).toMatchObject({ type: "TextBody", text: "Choose your appointment" });
+    expect(children(details).at(-1)).toMatchObject({ label: "Next", "on-click-action": navigate("SERVICES", { q_name: "${form.q_name}" }) });
+    expect(children(services).at(-1)).toMatchObject({ label: "Continue", "on-click-action": navigate("BOOKING", {
+      q_name: "${data.q_name}", q_services: "${form.q_services}",
+    }) });
+    expect(booking).toMatchObject({ terminal: true, success: true, data: { q_name: { type: "string" }, q_services: { type: "array", items: { type: "string" } } } });
+    expect(children(booking).at(-1)).toEqual({ type: "Footer", label: "Book now", "on-click-action": {
+      name: "complete", payload: { q_name: "${data.q_name}", q_services: "${data.q_services}", q_date: "${form.q_date}" },
+    } });
+  });
 });

@@ -374,7 +374,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/commerce",
         label: "Commerce",
         icon: ShoppingBag,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         product: "commerce",
         activeRoutes: ["/commerce"],
       },
@@ -531,7 +531,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/webhooks",
         label: "Webhooks",
         icon: Workflow,
-        roles: BUSINESS_ROLES,
+        roles: ["BUSINESS_ADMIN"],
         product: "developer_hub",
       },
       {

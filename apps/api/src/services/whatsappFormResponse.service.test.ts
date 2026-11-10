@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   flowRunFindFirst: vi.fn(),
   flowRunUpdateMany: vi.fn(),
   chatbotFlowFindFirst: vi.fn(),
+  chatbotFlowVersionFindUnique: vi.fn(),
   emitToTenant: vi.fn(),
   emitWebhookEvent: vi.fn(),
   dispatchFlowTriggers: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("@nexaflow/db", () => ({
       updateMany: mocks.flowRunUpdateMany,
     },
     chatbotFlow: { findFirst: mocks.chatbotFlowFindFirst },
+    chatbotFlowVersion: { findUnique: mocks.chatbotFlowVersionFindUnique },
   },
 }));
 vi.mock("../lib/realtime", () => ({ emitToTenant: mocks.emitToTenant }));
@@ -180,6 +182,20 @@ describe("handleFormSubmission", () => {
     expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
   });
 
+  it("resolves answers from all saved screens", async () => {
+    mocks.responseFindUnique.mockResolvedValue({ id: "r1", tenantId: "t1", formId: "f1", contactId: "c1" });
+    mocks.formFindFirst.mockResolvedValue({ questions: { screens: [
+      { id: "CONTACT", title: "Contact", questions: [QUESTIONS[0]] },
+      { id: "PLAN", title: "Plan", questions: [QUESTIONS[1]] },
+    ] } });
+    mocks.responseUpdateMany.mockResolvedValue({ count: 1 });
+    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+    expect(mocks.responseUpdateMany.mock.calls[0][0].data.answers).toMatchObject({
+      q1: { label: "Name", value: "Sid" },
+      q2: { label: "Plan", value: "Pro" },
+    });
+  });
+
   it("resumes only the waiting SEND_FORM run for a chatbot submission", async () => {
     mocks.responseFindUnique.mockResolvedValue({
       id: "r1",
@@ -205,7 +221,7 @@ describe("handleFormSubmission", () => {
     await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
 
     const claim = mocks.flowRunUpdateMany.mock.calls[0][0];
-    expect(claim.where).toEqual({ id: "run1", status: "WAITING" });
+    expect(claim.where).toEqual({ id: "run1", tenantId: "t1", status: "WAITING", currentNodeId: "n1", context: "{}" });
     expect(claim.data.status).toBe("RUNNING");
     expect(claim.data.currentNodeId).toBe("n2");
     const ctx = JSON.parse(claim.data.context);
@@ -214,6 +230,22 @@ describe("handleFormSubmission", () => {
     expect(mocks.executeFlowRun).toHaveBeenCalledWith("run1");
     expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
     expect(mocks.emitWebhookEvent).toHaveBeenCalledWith("t1", "FORM_SUBMITTED", expect.any(Object));
+  });
+
+  it("finishes a terminal form using the run's pinned chatbot version", async () => {
+    mocks.responseFindUnique.mockResolvedValue({ id: "r1", tenantId: "t1", formId: "f1", flowRunId: "run1" });
+    mocks.formFindFirst.mockResolvedValue({ questions: QUESTIONS });
+    mocks.responseUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.flowRunFindFirst.mockResolvedValue({ id: "run1", currentNodeId: "n1", flowId: "flow1", flowVersion: 2, context: "{}" });
+    mocks.chatbotFlowVersionFindUnique.mockResolvedValue({ nodes: JSON.stringify([{ id: "n1", type: "SEND_FORM" }]) });
+    mocks.flowRunUpdateMany.mockResolvedValue({ count: 1 });
+
+    await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
+
+    expect(mocks.chatbotFlowVersionFindUnique).toHaveBeenCalledWith({ where: { tenantId_flowId_version: { tenantId: "t1", flowId: "flow1", version: 2 } } });
+    expect(mocks.chatbotFlowFindFirst).not.toHaveBeenCalled();
+    expect(mocks.flowRunUpdateMany.mock.calls[0][0].data).toMatchObject({ status: "COMPLETED", currentNodeId: null });
+    expect(mocks.executeFlowRun).not.toHaveBeenCalled();
   });
 
   it("does not resume when the parked node isn't a SEND_FORM node", async () => {

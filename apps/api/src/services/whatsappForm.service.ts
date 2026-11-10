@@ -1,13 +1,13 @@
 import crypto from "node:crypto";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { fieldName } from "./whatsappFlowJson";
 import { MetaFormPublicationUnconfirmed, syncFormToMeta } from "./whatsappFlowsApi.service";
 
 // =====================================================================
-// WhatsApp Forms (Google-Form-style builder → Meta WhatsApp Flows). A form is
-// an ordered list of questions. Drafts can be incomplete; publishing requires a
-// valid form (validateForm). The stored questions remain fixed after Meta
-// publishing so older response tokens still resolve their original fields.
+// WhatsApp Forms store either a legacy question list or ordered screens in the
+// same JSON column. Drafts can be incomplete. Published Meta forms keep their
+// field definitions so older response tokens still resolve their original fields.
 // =====================================================================
 
 export const FORM_QUESTION_TYPES = [
@@ -30,6 +30,8 @@ const CHOICE_TYPES: FormQuestionType[] = ["MULTIPLE_CHOICE", "CHECKBOXES", "DROP
 export const DISPLAY_TYPES: FormQuestionType[] = ["CAPTION"];
 const MAX_QUESTIONS = 50;
 const MAX_OPTIONS = 20;
+export const MAX_FORM_SCREENS = 10;
+export const FORM_SCREEN_ID = /^[A-Z][A-Z_]{0,49}$/;
 
 export interface FormQuestion {
   id: string;
@@ -39,6 +41,15 @@ export interface FormQuestion {
   placeholder?: string;
   options?: string[];
 }
+
+export interface FormScreen {
+  id: string;
+  title: string;
+  buttonLabel?: string;
+  questions: FormQuestion[];
+}
+
+type FormScreenInput = Omit<FormScreen, "questions"> & { questions: unknown };
 
 function dedupeOptions(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -82,6 +93,24 @@ export function normalizeQuestions(raw: unknown): FormQuestion[] {
   return out;
 }
 
+export function normalizeScreens(screens: FormScreenInput[]): FormScreen[] {
+  return screens.map(({ id, title, buttonLabel, questions }) => ({
+    id,
+    title: title.trim(),
+    ...(buttonLabel?.trim() ? { buttonLabel: buttonLabel.trim() } : {}),
+    questions: normalizeQuestions(questions),
+  }));
+}
+
+export function readFormScreens(raw: unknown): FormScreen[] | undefined {
+  if (!raw || typeof raw !== "object" || !("screens" in raw) || !Array.isArray(raw.screens)) return undefined;
+  return normalizeScreens(raw.screens as FormScreen[]);
+}
+
+export function readFormQuestions(raw: unknown): FormQuestion[] {
+  return readFormScreens(raw)?.flatMap((screen) => screen.questions) ?? normalizeQuestions(raw);
+}
+
 /** Pure: strict validation for publishing. Returns violations ([] = valid). */
 export function validateForm(name: string, questions: FormQuestion[]): string[] {
   const errs: string[] = [];
@@ -96,12 +125,34 @@ export function validateForm(name: string, questions: FormQuestion[]): string[] 
   return errs;
 }
 
+function validateScreens(screens: FormScreen[]): string[] {
+  const errors: string[] = [];
+  const screenIds = new Set<string>();
+  const fieldNames = new Set<string>();
+  for (const screen of screens) {
+    if (!FORM_SCREEN_ID.test(screen.id) || screen.id === "SUCCESS" || screenIds.has(screen.id)) {
+      errors.push(`Screen ID "${screen.id}" must be unique and use capital letters and underscores.`);
+    }
+    screenIds.add(screen.id);
+    if (!screen.title.trim()) errors.push(`Screen ${screen.id} needs a title.`);
+    if (!screen.questions.length) errors.push(`Screen ${screen.id} needs at least one field.`);
+    for (const question of screen.questions) {
+      if (DISPLAY_TYPES.includes(question.type)) continue;
+      const key = fieldName(question.id);
+      if (fieldNames.has(key)) errors.push(`Field "${question.label}" shares a response key with another field.`);
+      fieldNames.add(key);
+    }
+  }
+  return errors;
+}
+
 export interface FormPublic {
   id: string;
   name: string;
   description: string | null;
   status: string;
   questions: FormQuestion[];
+  screens?: FormScreen[];
   metaFlowId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -119,12 +170,14 @@ interface FormRow {
 }
 
 export function toPublic(row: FormRow): FormPublic {
+  const screens = readFormScreens(row.questions);
   return {
     id: row.id,
     name: row.name,
     description: row.description,
     status: row.status,
-    questions: normalizeQuestions(row.questions),
+    questions: screens?.flatMap((screen) => screen.questions) ?? normalizeQuestions(row.questions),
+    ...(screens ? { screens } : {}),
     metaFlowId: row.metaFlowId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -135,6 +188,12 @@ export interface FormInput {
   name: string;
   description?: string | null;
   questions?: unknown;
+  screens?: FormScreenInput[];
+}
+
+function formContent(input: { questions?: unknown; screens?: FormScreenInput[] }): Prisma.InputJsonValue {
+  const content = input.screens ? { screens: normalizeScreens(input.screens) } : normalizeQuestions(input.questions);
+  return content as unknown as Prisma.InputJsonValue;
 }
 
 export async function createForm(tenantId: string, input: FormInput): Promise<FormPublic> {
@@ -143,7 +202,7 @@ export async function createForm(tenantId: string, input: FormInput): Promise<Fo
       tenantId,
       name: input.name.trim(),
       description: input.description?.trim() || null,
-      questions: normalizeQuestions(input.questions) as unknown as Prisma.InputJsonValue,
+      questions: formContent(input),
     },
   });
   return toPublic(row);
@@ -170,6 +229,7 @@ export interface UpdateFormInput {
   name?: string;
   description?: string | null;
   questions?: unknown;
+  screens?: FormScreenInput[];
 }
 
 const WRITABLE_FORM_STATUSES = ["DRAFT", "PUBLISHED"];
@@ -202,12 +262,22 @@ export async function updateForm(
   const data: Prisma.WhatsAppFormUpdateInput = {};
   if (input.name !== undefined) data.name = input.name.trim();
   if (input.description !== undefined) data.description = input.description?.trim() || null;
-  if (input.questions !== undefined) {
-    data.questions = normalizeQuestions(input.questions) as unknown as Prisma.InputJsonValue;
+  let legacyQuestions: Prisma.InputJsonValue | undefined;
+  if (input.questions !== undefined && input.screens === undefined) {
+    const existing = await findScoped(tenantId, id);
+    if (readFormScreens(existing.questions)) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "This form uses screens. Reopen it before editing its fields.");
+    }
+    legacyQuestions = existing.questions as Prisma.InputJsonValue;
+  }
+  if (input.questions !== undefined || input.screens !== undefined) {
+    data.questions = formContent(input);
     // A locally published form can still be edited and saved as a draft.
     data.status = "DRAFT";
   }
-  const row = await mutateWritableForm(tenantId, id, (where) => prisma.whatsAppForm.update({ where, data }));
+  const row = await mutateWritableForm(tenantId, id, (where) => prisma.whatsAppForm.update({
+    where: { ...where, ...(legacyQuestions === undefined ? {} : { questions: { equals: legacyQuestions } }) }, data,
+  }));
   return toPublic(row);
 }
 
@@ -239,6 +309,7 @@ export async function setFormStatus(
   let sync: Awaited<ReturnType<typeof syncFormToMeta>>;
   try {
     const errs = validateForm(form.name, form.questions);
+    if (form.screens) errs.push(...validateScreens(form.screens));
     if (errs.length > 0) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, errs.join(" "));
     }
