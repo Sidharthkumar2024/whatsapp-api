@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   download: vi.fn(),
   emit: vi.fn(),
   emitWebhook: vi.fn(),
+  resume: vi.fn(),
+  dispatch: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
@@ -53,8 +55,8 @@ vi.mock("../services/whatsappNotification.service", () => ({ notifyTenantInbound
 vi.mock("../services/automationRunner.service", () => ({ fireAutomation: async () => undefined }));
 vi.mock("../services/pushNotification.service", () => ({ sendToConversationViewers: async () => undefined }));
 vi.mock("../services/nps.service", () => ({ captureNpsReply: async () => undefined }));
-vi.mock("../services/flow/flowWait.service", () => ({ resumeWaitingFlowRuns: async () => undefined }));
-vi.mock("../services/flow/flowTrigger.service", () => ({ dispatchInboundMessageFlows: async () => undefined }));
+vi.mock("../services/flow/flowWait.service", () => ({ resumeWaitingFlowRuns: mocks.resume }));
+vi.mock("../services/flow/flowTrigger.service", () => ({ dispatchInboundMessageFlows: mocks.dispatch }));
 
 let server: Server;
 let url: string;
@@ -84,15 +86,13 @@ beforeEach(() => {
   mocks.findConversation.mockResolvedValue({ conversation, existingConvo: conversation, now: createdAt });
   mocks.createMessage.mockImplementation(async ({ metaMessageId }) => ({ id: metaMessageId, createdAt, isFirstMessage: false }));
   mocks.download.mockResolvedValue({ mediaUrl, mimeType: "image/jpeg", sizeBytes: 42 });
+  mocks.resume.mockResolvedValue(false);
 });
 
-async function postInbound(phoneNumberId = "secondary-phone") {
+async function postMessages(phoneNumberId: string, messages: Record<string, unknown>[]) {
   const body = JSON.stringify({ entry: [{ id: "waba-a", changes: [{
     field: "messages",
-    value: { metadata: { phone_number_id: phoneNumberId }, messages: [
-      { from: "12025550101", id: "image-message", timestamp, type: "image", image: { id: "media-id" } },
-      { from: "12025550101", id: "text-message", timestamp, type: "text", text: { body: "Next message" } },
-    ] },
+    value: { metadata: { phone_number_id: phoneNumberId }, messages },
   }] }] });
   const signature = createHmac("sha256", secret).update(body).digest("hex");
   const response = await fetch(url, { method: "POST", headers: {
@@ -101,6 +101,13 @@ async function postInbound(phoneNumberId = "secondary-phone") {
   }, body });
   expect(response.status).toBe(200);
   expect(await response.text()).toBe("EVENT_RECEIVED");
+}
+
+async function postInbound(phoneNumberId = "secondary-phone") {
+  await postMessages(phoneNumberId, [
+    { from: "12025550101", id: "image-message", timestamp, type: "image", image: { id: "media-id" } },
+    { from: "12025550101", id: "text-message", timestamp, type: "text", text: { body: "Next message" } },
+  ]);
   await vi.waitFor(() => expect(mocks.emitWebhook).toHaveBeenCalledWith(tenant.id, "MESSAGE_RECEIVED", expect.objectContaining({ messageId: "text-message" })));
 }
 
@@ -152,5 +159,24 @@ describe("WhatsApp inbound media webhook", () => {
 
     await postInbound("other-phone");
     expect(mocks.download).not.toHaveBeenCalled();
+  });
+});
+
+describe("WhatsApp chatbot reply webhook", () => {
+  it("sends signed taps without a display title to the waiting flow and preserves other inbound routes", async () => {
+    const opaqueId = "nxb_0a1bb400-4c46-4f60-8a04-f1a9c35ab123_1";
+    mocks.resume.mockImplementation(async ({ reply }) => reply?.kind === "button" && reply.buttonId === opaqueId);
+    await postMessages("primary-phone", [
+      { from: "12025550101", id: "button-message", timestamp, type: "interactive", interactive: { type: "button_reply", button_reply: { id: opaqueId } } },
+      { from: "12025550101", id: "text-message", timestamp, type: "text", text: { body: "Sales" } },
+      { from: "12025550101", id: "list-message", timestamp, type: "interactive", interactive: { type: "list_reply", list_reply: { id: "legacy-item", title: "List" } } },
+    ]);
+    await vi.waitFor(() => expect(mocks.dispatch).toHaveBeenCalledTimes(2));
+    expect(mocks.resume.mock.calls.map(([args]) => [args.inboundText, args.reply])).toEqual([
+      [opaqueId, { kind: "button", buttonId: opaqueId }],
+      ["Sales", { kind: "text", text: "Sales" }],
+      ["legacy-item", undefined],
+    ]);
+    expect(mocks.dispatch.mock.calls.map(([args]) => args.text)).toEqual(["Sales", "legacy-item"]);
   });
 });

@@ -35,6 +35,7 @@ import { resolveWhatsAppMessageBilling } from "../services/whatsapp/metaBilling"
 import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.service";
 import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
+import type { ButtonReply } from "../services/flow/buttonReply";
 import { extractInboundReply } from "../services/flow/inboundReply";
 import { describeInbound } from "../services/whatsappInboundParse.service";
 import {
@@ -644,31 +645,41 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
 
           // Form submissions have their own event. A first media message can
           // trigger a flow without resuming one that is waiting for text.
-          if ((flowReplyText || inboundMessage.isFirstMessage) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
+          const buttonId = msg.type === "interactive" && msg.interactive?.button_reply?.id;
+          const reply: ButtonReply | undefined = typeof buttonId === "string" && buttonId
+            ? { kind: "button", buttonId }
+            : msg.type === "text" && typeof msg.text?.body === "string"
+              ? { kind: "text", text: msg.text.body }
+              : undefined;
+          const replyText = reply?.kind === "button" ? reply.buttonId : flowReplyText;
+          if ((replyText || inboundMessage.isFirstMessage) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
             const freshContact = await prisma.contact.findFirst({
               where: { id: contact.id, tenantId: tenant.id },
               select: { optedOut: true },
             });
             if (freshContact && !freshContact.optedOut) {
-              if (flowReplyText) {
-                void resumeWaitingFlowRuns({
+              const timestamp = Number(msg.timestamp);
+              void (async () => {
+                if (replyText && await resumeWaitingFlowRuns({
                   tenantId: tenant.id,
                   contactId: contact.id,
                   conversationId: conversation.id,
-                  inboundText: flowReplyText,
+                  inboundText: replyText,
+                  reply,
+                  inboundAt: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : inboundMessage.createdAt,
+                })) return;
+                await dispatchInboundMessageFlows({
+                  tenantId: tenant.id,
+                  contactId: contact.id,
+                  conversationId: conversation.id,
+                  text: replyText ?? "",
+                  firstMessage: inboundMessage.isFirstMessage,
+                  inboundAt: inboundMessage.createdAt,
+                  adReferral: referral && (referral.source_type === "ad" || referral.ctwa_clid)
+                    ? { adId: referral.source_id ?? null, headline: referral.headline ?? null }
+                    : undefined,
                 });
-              }
-              void dispatchInboundMessageFlows({
-                tenantId: tenant.id,
-                contactId: contact.id,
-                conversationId: conversation.id,
-                text: flowReplyText ?? "",
-                firstMessage: inboundMessage.isFirstMessage,
-                inboundAt: inboundMessage.createdAt,
-                adReferral: referral && (referral.source_type === "ad" || referral.ctwa_clid)
-                  ? { adId: referral.source_id ?? null, headline: referral.headline ?? null }
-                  : undefined,
-              });
+              })();
             }
           }
 

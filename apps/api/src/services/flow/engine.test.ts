@@ -34,6 +34,11 @@ const mocks = vi.hoisted(() => {
     eligible: vi.fn(),
     scheduledChat: vi.fn(),
     pausedChat: vi.fn(),
+    sendButtons: vi.fn(),
+    logMessage: vi.fn(),
+    getContact: vi.fn(),
+    getTenant: vi.fn(),
+    canSend: vi.fn(),
   };
 });
 
@@ -91,10 +96,11 @@ vi.mock("@nexaflow/db", () => ({
     },
     contact: {
       findFirst: mocks.eligible,
-      findUnique: vi.fn(() => Promise.resolve(null)),
+      findUnique: mocks.getContact,
       update: vi.fn(),
     },
-    message: { findFirst: mocks.inbound },
+    tenant: { findUnique: mocks.getTenant },
+    message: { findFirst: mocks.inbound, create: mocks.logMessage },
     conversation: { update: vi.fn(), findFirst: (args: { where: { chatbotPaused?: boolean } }) => (
       args.where.chatbotPaused ? mocks.pausedChat(args) : mocks.scheduledChat(args)
     ) },
@@ -121,7 +127,7 @@ vi.mock("../whatsapp.service", () => ({
   sendWhatsAppText: vi.fn(),
   sendWhatsAppTemplate: vi.fn(),
   sendWhatsAppMedia: vi.fn(),
-  sendWhatsAppButtons: vi.fn(),
+  sendWhatsAppButtons: mocks.sendButtons,
   sendWhatsAppList: vi.fn(),
   sendWhatsAppCtaUrl: vi.fn(),
   sendWhatsAppCatalog: vi.fn(),
@@ -129,12 +135,15 @@ vi.mock("../whatsapp.service", () => ({
 }));
 vi.mock("../webhook.service", () => ({ emitWebhookEvent: vi.fn() }));
 vi.mock("../sendThrottle.service", () => ({
-  canSendNow: vi.fn(() => Promise.resolve({ ok: true })),
+  canSendNow: mocks.canSend,
   recordSend: vi.fn(),
 }));
 vi.mock("../billing.service", () => ({
   assertCanAffordMessage: vi.fn(),
   debitMessage: vi.fn(),
+}));
+vi.mock("../whatsapp/metaBilling", () => ({
+  resolveWhatsAppMessageBilling: vi.fn(async () => ({ metaBillingDirect: true })),
 }));
 vi.mock("../routing.service", () => ({ pickNextAgent: vi.fn() }));
 vi.mock("../ai.service", () => ({ suggestReplies: vi.fn() }));
@@ -185,6 +194,11 @@ beforeEach(() => {
   mocks.eligible.mockReset().mockResolvedValue({ id: "contact-1" });
   mocks.scheduledChat.mockReset().mockResolvedValue({ contactId: "contact-1" });
   mocks.pausedChat.mockReset().mockResolvedValue(null);
+  mocks.sendButtons.mockReset().mockResolvedValue("wamid.mock");
+  mocks.logMessage.mockReset().mockResolvedValue({ id: "outbound-message" });
+  mocks.getContact.mockReset().mockResolvedValue(null);
+  mocks.getTenant.mockReset().mockResolvedValue(null);
+  mocks.canSend.mockReset().mockResolvedValue({ ok: true });
   vi.stubGlobal("fetch", mocks.fetch);
 });
 
@@ -384,6 +398,81 @@ describe("executeFlowRun — reply deadlines", () => {
     expect(run.status).toBe("COMPLETED");
     expect(JSON.parse(run.context).waitOutcome).toBe("cancelled");
     expect(mocks.inbound).not.toHaveBeenCalled();
+  });
+
+  it("expires a reply-button prompt without resending it", async () => {
+    const flowId = seedFlow([{ id: "prompt", type: "BUTTONS", config: { waitForButtonReply: true } }]);
+    const run = seedRun(flowId, {
+      currentNodeId: "prompt",
+      resumeAt: new Date("2026-01-01T00:05:00.000Z"),
+      trail: JSON.stringify([{ nodeId: "prompt", type: "BUTTONS", at: "2026-01-01T00:00:00.000Z", result: { waiting: true } }]),
+    });
+    await executeFlowRun(run.id, true);
+    expect(run).toMatchObject({ status: "COMPLETED", currentNodeId: null, resumeAt: null });
+    expect(JSON.parse(run.context)).toMatchObject({ waitingForReply: false, waitOutcome: "no_reply" });
+    expect(mocks.sendButtons).not.toHaveBeenCalled();
+  });
+});
+
+describe("executeFlowRun — reply button sends", () => {
+  const buttons = [{ id: "sales", title: "Sales" }, { id: "support", title: "Support" }];
+  const config = { body: "Choose a team", buttons };
+
+  beforeEach(() => {
+    mocks.getContact.mockResolvedValue({ id: "contact-1", phoneNumber: "+911234567890", optedOut: false });
+    mocks.getTenant.mockResolvedValue({ wabaPhoneNumber: "primary-phone", wabaAccessToken: "fixture-token" });
+    mocks.canSend.mockResolvedValue({ allowed: true });
+  });
+
+  function start(branching: boolean) {
+    const flow = seedFlow([
+      {
+        id: "prompt", type: "BUTTONS", config: { ...config, waitForButtonReply: branching },
+        ...(branching ? { branches: { "button:sales": "end" } } : { next: "end" }),
+      },
+      { id: "end", type: "END" },
+    ]);
+    return seedRun(flow, { conversationId: "conversation-1", contactId: "contact-1" });
+  }
+
+  it("sends opaque IDs on the same primary-number thread and saves a fresh mapping per prompt", async () => {
+    const first = start(true);
+    const second = start(true);
+    await executeFlowRun(first.id);
+    await executeFlowRun(second.id);
+    const sends = mocks.sendButtons.mock.calls.map(([payload]) => payload);
+    expect(sends).toHaveLength(2);
+    expect(sends[0]).toMatchObject({ phoneNumberId: "primary-phone", buttons: [
+      { id: expect.stringMatching(/^nxb_.+_1$/), title: "Sales" },
+      { id: expect.stringMatching(/^nxb_.+_2$/), title: "Support" },
+    ] });
+    expect(sends[0].buttons[0].id).not.toBe(sends[1].buttons[0].id);
+    expect(first).toMatchObject({ status: "WAITING", currentNodeId: "prompt", resumeAt: expect.any(Date) });
+    expect(JSON.parse(first.trail).at(-1).result.promptButtons).toEqual(Object.fromEntries(
+      sends[0].buttons.map(({ id }: { id: string }, index: number) => [id, buttons[index]]),
+    ));
+    expect(mocks.scheduledChat).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: "t1", contactId: "contact-1", OR: [
+        { wabaNumberId: null }, { wabaNumber: { tenantId: "t1", phoneNumberId: "primary-phone" } },
+      ] }),
+    }));
+  });
+
+  it("skips an unmatched sender thread without sending or creating a wait", async () => {
+    mocks.scheduledChat.mockResolvedValue(null);
+    const run = start(true);
+    await executeFlowRun(run.id);
+    expect(run.status).toBe("COMPLETED");
+    expect(mocks.sendButtons).not.toHaveBeenCalled();
+    expect(mocks.logMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps legacy provider button IDs and the immediate next step", async () => {
+    const run = start(false);
+    await executeFlowRun(run.id);
+    expect(run.status).toBe("COMPLETED");
+    expect(mocks.sendButtons).toHaveBeenCalledWith(expect.objectContaining({ buttons }));
+    expect(JSON.parse(run.trail).at(-1).nodeId).toBe("end");
   });
 });
 

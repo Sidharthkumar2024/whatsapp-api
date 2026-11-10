@@ -13,7 +13,7 @@ import { getSlaReport } from "../services/reportsSla.service";
 import { getConversationsReport } from "../services/reportsConversations.service";
 import { getTeamReport } from "../services/reportsTeams.service";
 import { getLabelsReport } from "../services/reportsLabels.service";
-import { getInboxReport } from "../services/reportsInbox.service";
+import { getInboxReport, inboxReportToCsv } from "../services/reportsInbox.service";
 import { getCsatReport } from "../services/csat.service";
 import { getBotReport } from "../services/reportsBot.service";
 
@@ -114,21 +114,33 @@ router.get("/labels", async (req: RequestWithAuth, res: Response, next: NextFunc
   }
 });
 
+async function loadInboxReport(req: RequestWithAuth) {
+  if (!req.tenantId) {
+    throw new ApiError(
+      ErrorCodes.MULTI_TENANT_VIOLATION,
+      400,
+      "Tenant context required for reports.",
+    );
+  }
+  const days = daysSchema.parse(req.query.days ?? 7);
+  const since = new Date(Date.now() - days * 86_400_000);
+  return { rows: await getInboxReport(req.tenantId, since), days };
+}
+
 router.get("/inbox", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    if (!req.tenantId) {
-      throw new ApiError(
-        ErrorCodes.MULTI_TENANT_VIOLATION,
-        400,
-        "Tenant context required for reports.",
-      );
-    }
-    const days = daysSchema.parse(req.query.days ?? 7);
-    const since = new Date(Date.now() - days * 86_400_000);
-    res.json({
-      success: true,
-      data: { rows: await getInboxReport(req.tenantId, since), days },
-    });
+    res.json({ success: true, data: await loadInboxReport(req) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/inbox/export.csv", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { rows, days } = await loadInboxReport(req);
+    res.attachment(`inbox-report-${days}-days.csv`)
+      .set("Cache-Control", "private, no-store")
+      .send(inboxReportToCsv(rows));
   } catch (err) {
     next(err);
   }

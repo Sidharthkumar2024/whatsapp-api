@@ -3,6 +3,7 @@ import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { fieldName } from "./whatsappFlowJson";
 import { MetaFormPublicationUnconfirmed, syncFormToMeta } from "./whatsappFlowsApi.service";
+import { supportsContactMapping } from "./whatsappFormMapping";
 
 // =====================================================================
 // WhatsApp Forms store either a legacy question list or ordered screens in the
@@ -40,6 +41,7 @@ export interface FormQuestion {
   required: boolean;
   placeholder?: string;
   options?: string[];
+  contactAttributeId?: string;
 }
 
 export interface FormScreen {
@@ -86,6 +88,9 @@ export function normalizeQuestions(raw: unknown): FormQuestion[] {
     }
     if (CHOICE_TYPES.includes(type)) {
       q.options = dedupeOptions(obj.options);
+    }
+    if (typeof obj.contactAttributeId === "string" && obj.contactAttributeId.trim()) {
+      q.contactAttributeId = obj.contactAttributeId.trim();
     }
     out.push(q);
     if (out.length >= MAX_QUESTIONS) break;
@@ -196,13 +201,41 @@ function formContent(input: { questions?: unknown; screens?: FormScreenInput[] }
   return content as unknown as Prisma.InputJsonValue;
 }
 
+async function validateContactMappings(tenantId: string, questions: FormQuestion[]) {
+  const mapped = questions.filter((question) => question.contactAttributeId);
+  if (!mapped.length) return;
+
+  const ids = mapped.map((question) => question.contactAttributeId!);
+  if (new Set(ids).size !== ids.length) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Each contact field can be mapped to only one question.");
+  }
+  const keys = questions.filter((question) => !DISPLAY_TYPES.includes(question.type)).map((question) => fieldName(question.id));
+  if (mapped.some((question) => keys.filter((key) => key === fieldName(question.id)).length !== 1)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Mapped questions must have unique response keys.");
+  }
+
+  const targets = await prisma.customAttribute.findMany({
+    where: { tenantId, appliesTo: "CONTACT", id: { in: ids } },
+    select: { id: true, type: true },
+  });
+  const typeById = new Map(targets.map(({ id, type }) => [id, type]));
+  for (const question of mapped) {
+    const targetType = typeById.get(question.contactAttributeId!);
+    if (!targetType || !supportsContactMapping(question, targetType)) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a compatible contact custom field for each mapped question.");
+    }
+  }
+}
+
 export async function createForm(tenantId: string, input: FormInput): Promise<FormPublic> {
+  const questions = formContent(input);
+  await validateContactMappings(tenantId, readFormQuestions(questions));
   const row = await prisma.whatsAppForm.create({
     data: {
       tenantId,
       name: input.name.trim(),
       description: input.description?.trim() || null,
-      questions: formContent(input),
+      questions,
     },
   });
   return toPublic(row);
@@ -271,7 +304,9 @@ export async function updateForm(
     legacyQuestions = existing.questions as Prisma.InputJsonValue;
   }
   if (input.questions !== undefined || input.screens !== undefined) {
-    data.questions = formContent(input);
+    const questions = formContent(input);
+    await validateContactMappings(tenantId, readFormQuestions(questions));
+    data.questions = questions;
     // A locally published form can still be edited and saved as a draft.
     data.status = "DRAFT";
   }
@@ -313,6 +348,7 @@ export async function setFormStatus(
     if (errs.length > 0) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, errs.join(" "));
     }
+    await validateContactMappings(tenantId, form.questions);
     sync = await syncFormToMeta(tenantId, form);
   } catch (error) {
     // Meta might have published this asset despite a lost acknowledgement.

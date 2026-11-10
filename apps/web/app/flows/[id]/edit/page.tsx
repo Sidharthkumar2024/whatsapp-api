@@ -381,9 +381,9 @@ export default function FlowEditPage() {
             </button>
           </>;
         }}
-        onTest={(triggerText, definition) => api.post<FlowPreview>(
+        onTest={(triggerText, definition, replies) => api.post<FlowPreview>(
           `/api/v1/flows/${flow.id}/test-run`,
-          { triggerText, definition },
+          { triggerText, definition, replies },
         )}
       />
       <dialog ref={publishDialog} aria-labelledby="publish-chatbot-title" onCancel={(event) => { if (changingStatus) event.preventDefault(); }}

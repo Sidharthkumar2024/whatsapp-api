@@ -10,6 +10,7 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { simulateFlow } from "../services/flow/simulator";
+import { buttonBranch, TYPED_REPLY_BRANCH, waitsForButtonReply } from "../services/flow/buttonReply";
 import { listNodeTypes, nodeRegistry } from "../services/flow/nodes";
 import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
@@ -113,7 +114,7 @@ const generateFlowSchema = z.object({
   useAi: z.boolean().default(true),
 });
 
-function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>): void {
+function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>, readyToRun = false): void {
   const ids = new Set(def.nodes.map((n) => n.id));
   if (ids.size !== def.nodes.length) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Node ids must be unique within a flow.");
@@ -141,6 +142,24 @@ function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>): void
         400,
         `Node "${node.id}" .next references unknown id "${node.next}".`,
       );
+    }
+    if (waitsForButtonReply(node)) {
+      const buttons = node.config.buttons;
+      const buttonIds = Array.isArray(buttons) ? buttons.map((button) => button?.id) : [];
+      if (node.next || buttonIds.length < 1 || buttonIds.length > 3 ||
+          buttonIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) ||
+          new Set(buttonIds).size !== buttonIds.length) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Reply buttons on "${node.id}" need one to three unique button IDs and separate reply branches.`);
+      }
+      const outputs = new Set([TYPED_REPLY_BRANCH, ...buttonIds.map(buttonBranch)]);
+      if (Object.keys(node.branches ?? {}).some((key) => !outputs.has(key))) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Reply buttons on "${node.id}" contain an unknown branch.`);
+      }
+      if (readyToRun && (typeof node.config.body !== "string" || !node.config.body.trim() ||
+          !Array.isArray(buttons) || buttons.some((button) => typeof button?.title !== "string" ||
+            !button.title.trim() || button.title.trim().length > 20))) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Add a message and a title of 1–20 characters to every reply button on "${node.id}".`);
+      }
     }
     if (node.branches) {
       for (const [k, target] of Object.entries(node.branches)) {
@@ -176,7 +195,7 @@ function flowDetail(flow: ChatbotFlow) {
 function validateReleaseContent(content: FlowContent) {
   const definition = flowDefinitionSchema.safeParse(readDefinition(content));
   if (!definition.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Save a valid chatbot definition before publishing.");
-  validateFlowDefinition(definition.data);
+  validateFlowDefinition(definition.data, true);
   validateIncomingTrigger(content.trigger, content.triggerKeywords);
 }
 
@@ -307,7 +326,7 @@ router.post(
     try {
       const body = createFlowSchema.parse(req.body);
       validateIncomingTrigger(body.trigger, body.triggerKeywords);
-      validateFlowDefinition(body.definition);
+      validateFlowDefinition(body.definition, body.isActive || body.isPublished);
       const created = await prisma.$transaction(async (tx) => {
         const flow = await tx.chatbotFlow.create({ data: {
           tenantId: req.tenantId!,
@@ -351,13 +370,18 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateFlowSchema.parse(req.body);
-      if (body.definition) {
-        validateFlowDefinition(body.definition);
-      }
       const { existing, updated } = await updateFlowDirectly(
         { tenantId: req.tenantId!, flowId: req.params.id, expectedRevision: body.expectedRevision },
         req.actorUserId ?? req.userId,
         (flow) => {
+          if (body.definition) {
+            validateFlowDefinition(body.definition, (body.isActive ?? flow.isActive) || (body.isPublished ?? flow.isPublished));
+          } else if ((body.isActive && !flow.isActive) || (body.isPublished && !flow.isPublished)) {
+            const existingDefinition = flowDefinitionSchema.safeParse(readDefinition(flow));
+            if (existingDefinition.success && existingDefinition.data.nodes.some(waitsForButtonReply)) {
+              validateFlowDefinition(existingDefinition.data, true);
+            }
+          }
           validateIncomingTrigger(body.trigger ?? flow.trigger, body.triggerKeywords ?? flow.triggerKeywords);
           return {
             name: body.name,
@@ -510,6 +534,10 @@ const testRunSchema = z.object({
   triggerText: z.string().max(2000).optional(),
   vars: z.record(z.unknown()).optional(),
   definition: flowDefinitionSchema.optional(),
+  replies: z.array(z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("button"), nodeId: z.string().min(1).max(80), buttonId: z.string().min(1).max(80) }),
+    z.object({ kind: z.literal("text"), nodeId: z.string().min(1).max(80), text: z.string().trim().min(1).max(2000) }),
+  ])).max(50).optional(),
 });
 
 router.post(
@@ -522,13 +550,13 @@ router.post(
         where: { id: req.params.id, tenantId: req.tenantId },
       });
       if (!flow) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
-      const { definition, triggerText, vars } = body;
+      const { definition, triggerText, vars, replies } = body;
       if (definition) validateFlowDefinition(definition);
       const previewFlow = definition ? {
         nodes: JSON.stringify(definition.nodes),
         edges: definition.edges ? JSON.stringify(definition.edges) : null,
       } : draftContent(flow);
-      res.json({ success: true, data: simulateFlow(previewFlow, { triggerText, vars }) });
+      res.json({ success: true, data: simulateFlow(previewFlow, { triggerText, vars, replies }) });
     } catch (err) {
       next(err);
     }

@@ -37,6 +37,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const ticketWrites: Array<{ subject: string; initialMessage: string; priority: string }> = [];
   let numberDeleteAttempts = 0;
   const markedRead: string[] = [];
+  const markedUnread: string[] = [];
   const bulkReads: unknown[] = [];
   const onboardingReads: string[] = [];
   let onboardingComplete = false;
@@ -156,6 +157,10 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         markedRead.push(openedConvo.id);
         return success({ conversationId: openedConvo.id, markedRead: count });
       }
+      case `/api/v1/conversations/${openedConvo.id}/unread`:
+        openedConvo.unreadCount = 1;
+        markedUnread.push(openedConvo.id);
+        return success({ conversationId: openedConvo.id });
       case "/api/v1/conversations/read-all": {
         bulkReads.push(request.postDataJSON());
         const count = numberConvo.unreadCount;
@@ -166,8 +171,26 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, bulkReads, sends, openedConvo, templateSends, formSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
+  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, openedConvo, templateSends, formSends, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
+
+test("Mark as unread closes the chat and opening it again clears the unread badge", async ({ page, baseURL }) => {
+  const { markedRead, markedUnread } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", new Date().toISOString());
+  await page.goto(`/inbox?number=${number.id}`);
+  const chat = page.getByRole("button", { name: /Support line contact/ });
+  await chat.click();
+  const markUnread = page.getByRole("button", { name: "Mark as unread", exact: true });
+  await expect(markUnread).toBeEnabled();
+  await markUnread.click();
+  await expect(page.getByText("Chat marked as unread.")).toBeVisible();
+  await expect(chat).toHaveAccessibleName(/Support line contact.*1 unread message/);
+  await expect(chat).not.toHaveAttribute("aria-current", "true");
+  expect(markedUnread).toEqual(["number"]);
+
+  await chat.click();
+  await expect(chat).not.toHaveAccessibleName(/unread messages?/);
+  expect(markedRead).toEqual(["number", "number"]);
+});
 
 test("Mark all as read confirms and updates only the selected number", async ({ page, baseURL }) => {
   const { bulkReads } = await mockInbox(page, baseURL!);

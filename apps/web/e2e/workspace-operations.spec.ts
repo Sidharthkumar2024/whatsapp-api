@@ -108,6 +108,65 @@ test("Team Lead can change the report window and sees the returned team totals",
   expect([...new Set(daysRequested)]).toEqual([7, 30]);
 });
 
+test("Inbox Reports CSV downloads the selected date range and retries an export failure", async ({ page, baseURL }) => {
+  const exports: Array<{ days: string | null; authorization: string | undefined }> = [];
+  let showSelectedReport: () => void = () => {};
+  const selectedReportReady = new Promise<void>((resolve) => { showSelectedReport = resolve; });
+  await workspaceFixture(page, baseURL, "TEAM_LEAD", (_request, { pathname, searchParams }, reply) => {
+    if (pathname !== "/api/v1/reports/inbox") return;
+    const days = Number(searchParams.get("days"));
+    const report = {
+      days,
+      rows: [{ inboxName: "Inbox Fixture", conversations: days === 7 ? 4 : 16, avgFirstResponseSeconds: 75, resolutionCount: 2 }],
+    };
+    return days === 30 ? selectedReportReady.then(() => reply(report)) : reply(report);
+  });
+  const csv = "Inbox,No. of conversations,Avg First Response (seconds),Resolution Count\r\nInbox Fixture,16,75,2\r\n";
+  await page.route("**/api/v1/reports/inbox/export.csv?*", (route) => {
+    const request = route.request();
+    const headers = {
+      "Access-Control-Allow-Origin": new URL(baseURL!).origin,
+      "Access-Control-Allow-Headers": "Authorization",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    exports.push({ days: new URL(request.url()).searchParams.get("days"), authorization: request.headers().authorization });
+    return route.fulfill({
+      status: exports.length === 1 ? 503 : 200,
+      contentType: "text/csv",
+      headers,
+      body: csv,
+    });
+  });
+  await page.goto("/reports/inbox");
+  const row = page.getByRole("row").filter({ hasText: "Inbox Fixture" });
+  const exportButton = page.getByRole("button", { name: "Export CSV" });
+  await expect(row.getByRole("cell", { name: "4", exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Report date range" }).selectOption("30");
+  try {
+    await expect(exportButton).toBeDisabled();
+    await expect(row).toHaveCount(0);
+  } finally {
+    showSelectedReport();
+  }
+  await expect(row.getByRole("cell", { name: "16", exact: true })).toBeVisible();
+  await expect(row.getByRole("cell", { name: "1m 15s", exact: true })).toBeVisible();
+  await exportButton.click();
+  const exportAlert = page.getByRole("alert").filter({ hasText: "Unable to export the inbox report" });
+  await expect(exportAlert).toBeVisible();
+  await expect(exportButton).toBeEnabled();
+
+  const downloadPromise = page.waitForEvent("download");
+  await exportButton.click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("inbox-report-30-days.csv");
+  expect(await readFile(await download.path(), "utf8")).toBe(csv);
+  await expect(exportAlert).toHaveCount(0);
+  expect(exports).toEqual([
+    { days: "30", authorization: "Bearer fixture-workspace-access" },
+    { days: "30", authorization: "Bearer fixture-workspace-access" },
+  ]);
+});
+
 test("Agent redirects away from report, team, webhook and order settings", async ({ page, baseURL }) => {
   const protectedRequests: string[] = [];
   await workspaceFixture(page, baseURL, "AGENT", (_request, { pathname }, reply) => {

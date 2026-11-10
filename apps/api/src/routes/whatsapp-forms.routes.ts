@@ -20,6 +20,7 @@ import {
   normalizeScreens,
   setFormStatus,
   updateForm,
+  type FormQuestion,
 } from "../services/whatsappForm.service";
 import { buildFlowJson } from "../services/whatsappFlowJson";
 import { sendFormMessage } from "../services/whatsappFormSend.service";
@@ -36,6 +37,7 @@ const questionSchema = z.object({
   required: z.boolean().optional(),
   placeholder: z.string().max(80).optional(),
   options: z.array(z.string().max(60)).max(20).optional(),
+  contactAttributeId: z.string().trim().min(1).max(100).optional(),
 });
 
 const questionsSchema = z.array(questionSchema).max(50);
@@ -81,7 +83,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
   try {
     const body = createSchema.parse(req.body);
     const form = await createForm(req.tenantId!, body);
-    await auditForm(req, "CREATE", form.id, form.status);
+    await auditForm(req, "CREATE", form.id, form.status, form.questions);
     res.status(201).json({ success: true, data: form });
   } catch (err) {
     next(err);
@@ -92,7 +94,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
   try {
     const body = updateSchema.parse(req.body);
     const form = await updateForm(req.tenantId!, req.params.id, body);
-    await auditForm(req, "UPDATE", form.id, form.status);
+    await auditForm(req, "UPDATE", form.id, form.status, form.questions);
     res.json({ success: true, data: form });
   } catch (err) {
     next(err);
@@ -208,10 +210,11 @@ router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunc
   }
 });
 
-function auditForm(req: RequestWithAuth, action: "CREATE" | "UPDATE" | "DELETE", id: string, status?: string) {
+function auditForm(req: RequestWithAuth, action: "CREATE" | "UPDATE" | "DELETE", id: string, status?: string, questions?: FormQuestion[]) {
+  const contactMappings = questions?.flatMap(({ id, contactAttributeId }) => contactAttributeId ? [{ id, contactAttributeId }] : []);
   return logAudit({
     tenantId: req.tenantId!, userId: req.userId!, action, resource: "WhatsAppForm", resourceId: id,
-    ...(status ? { newValues: { status } } : {}),
+    ...(status ? { newValues: { status, ...(contactMappings ? { contactMappings } : {}) } } : {}),
     ...extractRequestMeta(req),
   });
 }

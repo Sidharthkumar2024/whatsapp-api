@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   send: vi.fn(),
   listForms: vi.fn(),
   sendForm: vi.fn(),
+  findLatestInbound: vi.fn(),
   markRead: vi.fn(),
   listOrders: vi.fn(),
   listAppointments: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
       flowRun: { updateMany: mocks.abortChatbotRuns },
     }),
     conversation: { findFirst: mocks.findConversation, update: vi.fn() },
-    message: { updateMany: mocks.markRead },
+    message: { findFirst: mocks.findLatestInbound, updateMany: mocks.markRead },
     whatsAppForm: { findMany: mocks.listForms },
     wabaNumber: { findFirst: mocks.findNumber },
     user: { findMany: mocks.findUsers, findFirst: mocks.findAssignee },
@@ -104,12 +105,16 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.listConversations.mockResolvedValue([]);
   mocks.findNumber.mockResolvedValue(null);
+  mocks.findLatestInbound.mockResolvedValue(null);
   mocks.markRead.mockResolvedValue({ count: 0 });
-  mocks.findConversation.mockImplementation(async ({ where }) => rows.find((row) => (
-    row.id === where.id && row.tenantId === where.tenantId &&
-    (where.channel === undefined || where.channel === (row.id === "webchat" ? "WEBCHAT" : "WHATSAPP")) &&
-    (where.agentId === undefined || row.agentId === where.agentId)
-  )) ?? null);
+  mocks.findConversation.mockImplementation(async ({ where }) => {
+    const row = rows.find((candidate) => (
+      candidate.id === where.id && candidate.tenantId === where.tenantId &&
+      (where.channel === undefined || where.channel === (candidate.id === "webchat" ? "WEBCHAT" : "WHATSAPP")) &&
+      (where.agentId === undefined || candidate.agentId === where.agentId)
+    ));
+    return row ? { ...row, messages: [] } : null;
+  });
 });
 
 describe("number inbox routing", () => {
@@ -339,6 +344,20 @@ describe("WhatsApp conversation chatbot pause", () => {
 });
 
 describe("app-local conversation read state", () => {
+  it("selects the newest message window and returns it in display order", async () => {
+    const latest = [{ id: "later" }, { id: "earlier" }];
+    mocks.findConversation.mockResolvedValueOnce({ id: "owned" }).mockResolvedValueOnce({ id: "owned", messages: latest });
+    const response = await fetch(`${base}/owned`);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.messages).toEqual([{ id: "earlier" }, { id: "later" }]);
+    expect(mocks.findConversation).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: "owned", tenantId: "tenant-a", agentId: "agent-a" },
+      include: expect.objectContaining({ messages: expect.objectContaining({
+        take: 200, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      }) }),
+    }));
+  });
+
   it("limits a bulk read to assigned chats on an authorized number before the request cutoff", async () => {
     mocks.findNumber.mockResolvedValueOnce({ isPrimary: false });
     mocks.markRead.mockResolvedValueOnce({ count: 3 });
@@ -389,6 +408,35 @@ describe("app-local conversation read state", () => {
 
     expect(response.status).toBe(200);
     expect((await response.json()).data.markedRead).toBe(0);
+    expect(logAudit).not.toHaveBeenCalled();
+    expect(emitToConversation).not.toHaveBeenCalled();
+  });
+
+  it("marks only the newest inbound message unread for the assigned Agent", async () => {
+    const readAt = new Date("2026-11-10T01:00:00Z");
+    mocks.findLatestInbound.mockResolvedValue({ id: "inbound", readAt });
+    mocks.markRead.mockResolvedValue({ count: 1 });
+    const scope = { conversationId: "owned", direction: "INBOUND", conversation: { tenantId: "tenant-a", agentId: "agent-a" } };
+
+    expect((await fetch(`${base}/owned/unread`, { method: "POST" })).status).toBe(200);
+    expect(mocks.findLatestInbound).toHaveBeenCalledWith(expect.objectContaining({
+      where: scope, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }));
+    expect(mocks.markRead).toHaveBeenCalledWith({ where: { ...scope, id: "inbound", readAt }, data: { readAt: null } });
+    expect(logAudit).toHaveBeenCalledOnce();
+    expect(emitToConversation).toHaveBeenCalledWith("tenant-a", "owned", "conversation:updated", { conversationId: "owned" });
+
+    mocks.findLatestInbound.mockResolvedValue({ id: "inbound", readAt: null });
+    expect((await fetch(`${base}/owned/unread`, { method: "POST" })).status).toBe(200);
+    expect((await fetch(`${base}/other-agent/unread`, { method: "POST" })).status).toBe(404);
+    expect((await fetch(`${base}/other-tenant/unread`, { method: "POST" })).status).toBe(404);
+    expect(mocks.markRead).toHaveBeenCalledOnce();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("returns a conflict when the Agent loses the chat before marking it unread", async () => {
+    mocks.findLatestInbound.mockResolvedValue({ id: "inbound", readAt: new Date("2026-11-10T01:00:00Z") });
+    expect((await fetch(`${base}/owned/unread`, { method: "POST" })).status).toBe(409);
     expect(logAudit).not.toHaveBeenCalled();
     expect(emitToConversation).not.toHaveBeenCalled();
   });

@@ -91,4 +91,36 @@ describe("test a chatbot draft", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'Node "start" .next references unknown id "reply".' });
   });
+
+  it("previews individual taps and typed replies from the unsaved graph", async () => {
+    const definition = { nodes: [
+      { id: "start", type: "START", next: "prompt" },
+      { id: "prompt", type: "BUTTONS", config: {
+        waitForButtonReply: true, body: "What can we help with?",
+        buttons: [{ id: "sales", title: "Sales" }, { id: "support", title: "Support" }],
+      }, branches: { "button:sales": "sales", "button:support": "support", typed: "typed" } },
+      { id: "sales", type: "MESSAGE", config: { text: "Talk to sales: {{lastReplyText}}" } },
+      { id: "support", type: "MESSAGE", config: { text: "Talk to support: {{lastButtonId}}" } },
+      { id: "typed", type: "MESSAGE", config: { text: "Free text: {{triggerText}}" } },
+    ] };
+    const prompt = await testRun({ definition });
+    expect(await prompt.json()).toMatchObject({ data: { status: "PAUSED", awaitingReply: {
+      nodeId: "prompt", buttons: [{ id: "sales", title: "Sales" }, { id: "support", title: "Support" }],
+    } } });
+    for (const [reply, detail] of [
+      [{ kind: "button", buttonId: "sales" }, "Talk to sales: Sales"],
+      [{ kind: "button", buttonId: "support" }, "Talk to support: support"],
+      [{ kind: "text", text: "sales" }, "Free text: sales"],
+    ] as const) {
+      const result = await testRun({ definition, replies: [{ ...reply, nodeId: "prompt" }] });
+      expect(await result.json()).toMatchObject({ data: {
+        status: "COMPLETED", steps: [{ nodeId: "start" }, { nodeId: "prompt" }, { detail }],
+      } });
+    }
+    const wrongButton = await testRun({ definition, replies: [{ nodeId: "prompt", kind: "button", buttonId: "foreign" }] });
+    expect(await wrongButton.json()).toMatchObject({ data: { status: "FAILED" } });
+    const malformed = structuredClone(definition);
+    malformed.nodes[1].branches = { ...malformed.nodes[1].branches!, "button:foreign": "typed" } as typeof malformed.nodes[1]["branches"];
+    expect((await testRun({ definition: malformed })).status).toBe(400);
+  });
 });

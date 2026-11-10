@@ -19,6 +19,7 @@ import {
   Clock3,
   FileText,
   Info,
+  Mail,
   MapPin,
   MessageCircle,
   Moon,
@@ -368,6 +369,7 @@ export function WhatsAppInbox({
   const [search, setSearch] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [markingInboxRead, setMarkingInboxRead] = useState(false);
+  const [markingUnread, setMarkingUnread] = useState(false);
   const [readNotice, setReadNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [selection, setSelection] = useState<{ id: string; unread: boolean } | null>(null);
   const selectedId = selection?.id ?? null;
@@ -465,6 +467,27 @@ export function WhatsAppInbox({
       setReadNotice({ text: error instanceof Error ? error.message : "Unable to mark chats as read.", error: true });
     } finally {
       setMarkingInboxRead(false);
+    }
+  }
+
+  async function markChatUnread() {
+    if (!selection || markingUnread) return;
+    if (draft.trim() && !window.confirm("Mark this chat as unread and discard your unsent reply?")) return;
+    setMarkingUnread(true);
+    setReadNotice(null);
+    setErr(null);
+    try {
+      await api.post(`/api/v1/conversations/${selection.id}/unread`);
+      if (currentConversationId.current === selection.id) setPanelOpen(false);
+      setSelection((current) => current === selection ? null : current);
+      setReadNotice({ text: "Chat marked as unread.", error: false });
+      await currentRefresh.current();
+    } catch (error) {
+      if (currentConversationId.current === selection.id) {
+        setErr(error instanceof Error ? error.message : "Unable to mark chat as unread.");
+      }
+    } finally {
+      setMarkingUnread(false);
     }
   }
 
@@ -903,7 +926,7 @@ export function WhatsAppInbox({
             >
               <RefreshCw aria-hidden="true" className="h-4 w-4" />
             </button>
-            <button type="button" disabled={listLoading || markingInboxRead} onClick={() => void markInboxRead()}
+            <button type="button" disabled={listLoading || markingInboxRead || markingUnread} onClick={() => void markInboxRead()}
               title="Mark all as read" aria-label="Mark all as read" className={INBOX_TOOL_BUTTON}>
               <CheckCheck aria-hidden="true" className="h-4 w-4" />
             </button>
@@ -1145,6 +1168,18 @@ export function WhatsAppInbox({
                 >
                   {sentiment.label}
                 </span>
+              )}
+              {selectedThread && (lastInboundAt > 0 || selectedThread.messages.some((message) => message.direction === "INBOUND")) && (
+                <button
+                  type="button"
+                  disabled={markingUnread || markingInboxRead || sending || uploading || sendingLocation || Boolean(sendingFormId) || (selectedConvo.unreadCount ?? 0) > 0}
+                  onClick={() => void markChatUnread()}
+                  aria-label="Mark as unread"
+                  title="Mark as unread"
+                  className={INBOX_TOOL_BUTTON}
+                >
+                  <Mail aria-hidden="true" className="h-4 w-4" />
+                </button>
               )}
               <button
                 ref={detailsButtonRef}

@@ -4,12 +4,18 @@ interface FixtureNode {
   id: string;
   type: string;
   next?: string;
-  config: { text?: string; _editor: { position: { x: number; y: number }; note?: string } };
+  branches?: Record<string, string>;
+  config: {
+    text?: string;
+    body?: string;
+    buttons?: { id: string; title: string }[];
+    _editor: { position: { x: number; y: number }; note?: string };
+  };
 }
 
 interface Definition {
   nodes: FixtureNode[];
-  edges: Array<{ from: string; to: string }>;
+  edges: Array<{ from: string; to: string; label?: string }>;
 }
 
 async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<void>) {
@@ -32,7 +38,7 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
     runtimeVersion: versions.length || null, editRevision: revision,
   });
   const saves: Definition[] = [];
-  const tests: Array<{ triggerText: string; definition: Definition }> = [];
+  const tests: Array<{ triggerText: string; definition: Definition; replies?: { kind: string; buttonId?: string; text?: string }[] }> = [];
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-chatbot-access"));
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -60,6 +66,7 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
         return success([
           { type: "START", label: "Start" },
           { type: "MESSAGE", label: "Send WhatsApp message" },
+          { type: "BUTTONS", label: "Send reply buttons" },
           { type: "END", label: "End" },
         ]);
       case "/api/v1/flows/builder-fixture":
@@ -92,6 +99,14 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
         tests.push(body);
         const entry = body.definition.nodes.find((node: FixtureNode) => node.id === "start");
         const next = body.definition.nodes.find((node: FixtureNode) => node.id === entry?.next);
+        if (next?.type === "BUTTONS") {
+          const steps = [{ nodeId: "start", label: "Start" }, { nodeId: next.id, label: "Send reply buttons", detail: next.config.body }];
+          const reply = body.replies?.[0];
+          if (!reply) return success({ status: "PAUSED", steps, awaitingReply: { nodeId: next.id, buttons: next.config.buttons } });
+          const target = next.branches?.[reply.kind === "button" ? `button:${reply.buttonId}` : "typed"];
+          const destination = body.definition.nodes.find((node: FixtureNode) => node.id === target);
+          return success({ status: "COMPLETED", steps: [...steps, { nodeId: target, label: destination?.type, detail: destination?.config.text }] });
+        }
         return success({
           status: "COMPLETED",
           steps: [{ nodeId: "start", label: "Start" }, { nodeId: next?.id, label: "Send WhatsApp message", detail: next?.config.text }],
@@ -134,6 +149,55 @@ async function drag(page: Page, source: Locator, destination: { x: number; y: nu
 }
 
 test.use({ viewport: { width: 1600, height: 1150 } });
+
+test("reply buttons have independent canvas outputs, saved paths and interactive preview", async ({ page, baseURL }) => {
+  const { saves, tests } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Add next step" }).click();
+  await page.getByRole("button", { name: "BUTTONS Send reply buttons" }).click();
+  const prompt = canvas.locator(".react-flow__node").filter({ hasText: "BUTTONS" });
+  await page.getByLabel("Body text").fill("Choose a team");
+  await page.getByPlaceholder("Button 1").fill("Sales");
+  await page.getByRole("button", { name: "Add button" }).click();
+  await page.getByPlaceholder("Button 2").fill("Support");
+
+  await page.getByRole("button", { name: "END End", exact: true }).click();
+  const endNode = canvas.locator(".react-flow__node").filter({ hasText: "END" });
+  const endId = (await endNode.getAttribute("data-testid"))!.replace("rf__node-", "");
+  await prompt.click();
+  await page.getByLabel("Sales next step").selectOption(endId);
+  const reply = canvas.getByTestId("rf__node-reply");
+  await drag(page, prompt.getByLabel("Connect Support"), await centerOf(reply.locator(".react-flow__handle.target")));
+  await expect(page.getByLabel("Support next step")).toHaveValue("reply");
+  await page.getByLabel("Typed reply next step").selectOption("reply");
+  await expect(canvas.locator(".react-flow__edge")).toHaveCount(4);
+
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  const savedPrompt = saves[0].nodes.find((node) => node.type === "BUTTONS")!;
+  expect(savedPrompt.branches).toEqual({ "button:btn_1": endId, "button:btn_2": "reply", typed: "reply" });
+  expect(savedPrompt.next).toBeUndefined();
+  await page.reload();
+  await expect(canvas.locator(".react-flow__edge")).toHaveCount(4);
+  await prompt.click();
+  await expect(page.getByLabel("Sales next step")).toHaveValue(endId);
+  await expect(page.getByLabel("Support next step")).toHaveValue("reply");
+  await expect(page.getByLabel("Typed reply next step")).toHaveValue("reply");
+
+  await canvas.getByRole("button", { name: "Test chatbot" }).click();
+  const preview = page.getByRole("dialog", { name: "Test chatbot" });
+  await preview.getByRole("button", { name: "Run preview" }).click();
+  await preview.getByRole("button", { name: "Support" }).click();
+  await expect(preview.getByText("Welcome")).toBeVisible();
+  expect(tests.at(-1)?.replies).toEqual([{ nodeId: savedPrompt.id, kind: "button", buttonId: "btn_2" }]);
+  await preview.getByRole("button", { name: "Run preview" }).click();
+  await preview.getByLabel("Typed reply").fill("Sales");
+  await preview.getByRole("button", { name: "Send test reply" }).click();
+  await expect(preview.getByText("Welcome")).toBeVisible();
+  expect(tests.at(-1)?.replies).toEqual([{ nodeId: savedPrompt.id, kind: "text", text: "Sales" }]);
+});
 
 test("canvas drop, movement, and wiring survive save and reload", async ({ page, baseURL }) => {
   const { saves } = await mockBuilder(page, baseURL!);

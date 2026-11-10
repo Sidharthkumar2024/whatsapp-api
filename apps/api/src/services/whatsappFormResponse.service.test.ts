@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Prisma } from "@nexaflow/db";
 import type { FormQuestion } from "./whatsappForm.service";
 
 // Slice 2: inbound WhatsApp Form (nfm_reply) handling. Pure helpers are tested
@@ -12,6 +13,10 @@ const mocks = vi.hoisted(() => ({
   responseCount: vi.fn(),
   formFindFirst: vi.fn(),
   contactFindMany: vi.fn(),
+  contactFindFirst: vi.fn(),
+  contactUpdateMany: vi.fn(),
+  attributeFindMany: vi.fn(),
+  transaction: vi.fn(),
   flowRunFindFirst: vi.fn(),
   flowRunUpdateMany: vi.fn(),
   chatbotFlowFindFirst: vi.fn(),
@@ -22,8 +27,10 @@ const mocks = vi.hoisted(() => ({
   executeFlowRun: vi.fn(),
 }));
 
-vi.mock("@nexaflow/db", () => ({
+vi.mock("@nexaflow/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@nexaflow/db")>()),
   prisma: {
+    $transaction: mocks.transaction,
     whatsAppFormResponse: {
       findUnique: mocks.responseFindUnique,
       updateMany: mocks.responseUpdateMany,
@@ -151,7 +158,7 @@ describe("handleFormSubmission", () => {
     await handleFormSubmission({ tenantId: "t1", responseJson: RESPONSE_JSON });
 
     const call = mocks.responseUpdateMany.mock.calls[0][0];
-    expect(call.where).toEqual({ id: "r1", status: "SENT" });
+    expect(call.where).toEqual({ id: "r1", tenantId: "t1", status: "SENT" });
     expect(call.data.status).toBe("SUBMITTED");
     expect(call.data.answers.q2).toEqual({ label: "Plan", value: "Pro" });
     expect(mocks.emitToTenant).toHaveBeenCalledWith("t1", "form:submitted", expect.any(Object));
@@ -163,6 +170,74 @@ describe("handleFormSubmission", () => {
       conversationId: "conv1",
       initialVars: { formId: "f1", formResponseId: "r1", formAnswers: { Name: "Sid", Plan: "Pro" } },
     });
+  });
+
+  function mappedSubmissionFixture() {
+    const submitted = JSON.stringify({ flow_token: "tok1", q_q1: "  Sid  ", q_q2: "1", q_q5: "0x99", q_q6: "0", q_q7: "ignored" });
+    const input = { tenantId: "t1", contactId: "c1", conversationId: "conv1", responseJson: submitted };
+    mocks.responseFindUnique.mockResolvedValue({ id: "r1", tenantId: "t1", formId: "f1", contactId: "c1", conversationId: "conv1" });
+    mocks.formFindFirst.mockResolvedValue({
+      status: "PUBLISHED", metaFlowId: "meta-f1", questions: { screens: [
+        { id: "CONTACT", title: "Contact", questions: [
+          { ...QUESTIONS[0], contactAttributeId: "field-name" },
+          { ...QUESTIONS[1], contactAttributeId: "field-plan" },
+        ] },
+        { id: "DETAILS", title: "Details", questions: [
+          { id: "q5", type: "NUMBER", label: "Amount", contactAttributeId: "field-amount" },
+          { id: "q6", type: "DROPDOWN", label: "Consent preference", options: ["False", "True"], contactAttributeId: "field-preference" },
+          { id: "q7", type: "SHORT_ANSWER", label: "Deleted or foreign", contactAttributeId: "field-missing" },
+        ] },
+      ] },
+    });
+    mocks.transaction.mockImplementation(async (fn) => fn({
+      whatsAppFormResponse: { updateMany: mocks.responseUpdateMany },
+      customAttribute: { findMany: mocks.attributeFindMany },
+      contact: { findFirst: mocks.contactFindFirst, updateMany: mocks.contactUpdateMany },
+    }));
+    mocks.responseUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.attributeFindMany.mockResolvedValue([
+      { id: "field-name", key: "display_name", type: "TEXT", options: [] },
+      { id: "field-plan", key: "requested_plan", type: "LIST", options: ["PRO"] },
+      { id: "field-amount", key: "quoted_amount", type: "NUMBER", options: [] },
+      { id: "field-preference", key: "preference", type: "CHECKBOX", options: [] },
+    ]);
+    mocks.contactFindFirst.mockResolvedValue({ customFields: JSON.stringify({ retained: "original", quoted_amount: 5 }) });
+    return input;
+  }
+
+  it("merges mapped answers once into the recipient's custom fields and keeps invalid or unknown answers out", async () => {
+    const input = mappedSubmissionFixture();
+    mocks.responseUpdateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    await handleFormSubmission(input);
+    await handleFormSubmission(input);
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+    expect(mocks.attributeFindMany).toHaveBeenCalledTimes(1);
+    expect(mocks.attributeFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: "t1", appliesTo: "CONTACT", id: { in: ["field-name", "field-plan", "field-amount", "field-preference", "field-missing"] } },
+    }));
+    expect(mocks.contactUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.contactUpdateMany).toHaveBeenCalledWith({
+      where: { id: "c1", tenantId: "t1" },
+      data: { customFields: JSON.stringify({ retained: "original", quoted_amount: 5, display_name: "Sid", requested_plan: "PRO", preference: false }) },
+    });
+    expect(mocks.emitWebhookEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("captures the legacy response without changing contact fields when the recipient is unconfirmed", async () => {
+    const input = mappedSubmissionFixture();
+    await handleFormSubmission({ ...input, contactId: undefined });
+    expect(mocks.responseUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.contactUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("retries serialization conflicts before emitting a mapped submission", async () => {
+    const input = mappedSubmissionFixture();
+    mocks.transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("Write conflict", { code: "P2034", clientVersion: "test" }));
+    await handleFormSubmission(input);
+    expect(mocks.transaction).toHaveBeenCalledTimes(2);
+    expect(mocks.contactUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.emitWebhookEvent).toHaveBeenCalledTimes(1);
   });
 
   it("is idempotent — a replay (claim count 0) emits nothing", async () => {

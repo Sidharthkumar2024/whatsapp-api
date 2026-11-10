@@ -373,12 +373,16 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const convo = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+        where: {
+          id: req.params.id,
+          tenantId: req.tenantId,
+          ...conversationAssignmentScope(req.userRole, req.userId),
+        },
         include: {
           contact: true,
           agent: { select: { id: true, name: true } },
           messages: {
-            orderBy: { createdAt: "asc" },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 200,
             include: {
               replyTo: {
@@ -396,7 +400,8 @@ router.get(
       if (!convo) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
-      res.json({ success: true, data: convo });
+      // Display the newest window in chronological order for existing clients.
+      res.json({ success: true, data: { ...convo, messages: convo.messages.reverse() } });
     } catch (err) {
       next(err);
     }
@@ -518,6 +523,42 @@ router.post(
     }
   },
 );
+
+router.post("/:id/unread", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res, next) => {
+  try {
+    const tenantId = req.tenantId!;
+    const conversationId = req.params.id;
+    const scope = {
+      conversationId,
+      direction: "INBOUND" as const,
+      conversation: { tenantId, ...conversationAssignmentScope(req.userRole, req.userId) },
+    };
+    const message = await prisma.message.findFirst({
+      where: scope,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, readAt: true },
+    });
+    if (!message) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "No customer message found for this conversation.");
+
+    if (message.readAt) {
+      // Recheck assignment and the observed timestamp at the write so an
+      // intervening change to the read state isn't overwritten.
+      const result = await prisma.message.updateMany({
+        where: { ...scope, id: message.id, readAt: message.readAt },
+        data: { readAt: null },
+      });
+      if (!result.count) throw new ApiError(ErrorCodes.CONFLICT, 409, "This chat changed. Refresh and try again.");
+      await logAudit({
+        tenantId, userId: req.userId!, action: "UPDATE", resource: "ConversationReadState",
+        resourceId: conversationId, newValues: { readAt: null, messageCount: 1 }, ...extractRequestMeta(req),
+      });
+      emitToConversation(tenantId, conversationId, "conversation:updated", { conversationId });
+    }
+    res.json({ success: true, data: { conversationId } });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // ----------------------------------------------------------------------------
 // POST /conversations/:id/messages — send a reply via WhatsApp from inside an

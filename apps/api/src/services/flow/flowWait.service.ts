@@ -1,34 +1,94 @@
 import { prisma } from "@nexaflow/db";
 import { executeFlowRun } from "./engine";
 import { findFlowVersion } from "./flowVersions.service";
+import { isPromptButtonId, readWaitingButtonPrompt, routeButtonReply, waitsForButtonReply, type ButtonReply } from "./buttonReply";
+import type { FlowNode } from "./types";
 
 const WAIT_NODE_TYPE = "WAIT_FOR_REPLY";
 
 /**
- * Resume flow runs paused on WAIT_FOR_REPLY when the customer sends a message.
+ * Resume a button prompt or the legacy WAIT_FOR_REPLY steps. The return value
+ * suppresses new inbound automations only when this message belongs to a button prompt.
  */
 export async function resumeWaitingFlowRuns(args: {
   tenantId: string;
   conversationId: string;
   contactId: string;
   inboundText: string;
-}): Promise<void> {
+  reply?: ButtonReply;
+  inboundAt?: Date;
+}): Promise<boolean> {
   const receivedAt = new Date();
+  const reply = args.reply;
+  const isPromptTap = reply?.kind === "button" && isPromptButtonId(reply.buttonId);
+  let consumed = Boolean(isPromptTap);
   try {
-    const waiting = await prisma.flowRun.findMany({
+    const scope = {
+      tenantId: args.tenantId,
+      conversationId: args.conversationId,
+      contactId: args.contactId,
+      status: "WAITING" as const,
+      currentNodeId: { not: null },
+    };
+    const select = { id: true, currentNodeId: true, flowId: true, flowVersion: true, context: true, resumeAt: true, trail: true } as const;
+    const possiblePrompts = isPromptTap || reply?.kind === "text" ? await prisma.flowRun.findMany({
       where: {
-        tenantId: args.tenantId,
-        conversationId: args.conversationId,
-        contactId: args.contactId,
-        status: "WAITING",
-        currentNodeId: { not: null },
-        OR: [{ resumeAt: null }, { resumeAt: { gt: receivedAt } }],
+        ...scope,
+        resumeAt: { gt: receivedAt },
+        trail: { contains: isPromptTap ? `"${reply.buttonId}":{` : '"promptButtons":{' },
       },
-      select: { id: true, currentNodeId: true, flowId: true, flowVersion: true, context: true, resumeAt: true, trail: true },
+      select,
+      orderBy: [{ resumeAt: "desc" }, { id: "desc" }],
+      take: isPromptTap ? 1 : 25,
+    }) : [];
+    const prompts = possiblePrompts.flatMap((run) => {
+      const prompt = readWaitingButtonPrompt(run.trail);
+      return prompt && prompt.nodeId === run.currentNodeId ? [{ run, prompt }] : [];
+    }).sort((a, b) => b.prompt.at.localeCompare(a.prompt.at));
+    const selected = isPromptTap
+      ? prompts.find(({ prompt }) => Object.prototype.hasOwnProperty.call(prompt.buttons, reply.buttonId))
+      : reply?.kind === "text"
+        ? prompts.find(({ prompt }) => !args.inboundAt || Math.floor(Date.parse(prompt.at) / 1000) <= Math.floor(args.inboundAt.getTime() / 1000))
+        : undefined;
+
+    if (selected && reply) {
+      consumed = true;
+      const { run, prompt } = selected;
+      const flow = run.flowVersion != null && await findFlowVersion(args.tenantId, run.flowId, run.flowVersion);
+      const node = flow && (JSON.parse(flow.nodes) as FlowNode[]).find(({ id }) => id === prompt.nodeId);
+      if (!node || !waitsForButtonReply(node)) return true;
+      const button = reply.kind === "button" ? prompt.buttons[reply.buttonId] : undefined;
+      const selection = button ? { kind: "button", buttonId: button.id } as const : reply;
+      const { nextNodeId, vars } = routeButtonReply(node, selection, button?.title);
+      const trail = JSON.parse(run.trail) as unknown[];
+      trail.push({ nodeId: node.id, type: node.type, at: receivedAt.toISOString(), result: { reply: selection.kind, buttonId: button?.id } });
+      const claim = await prisma.flowRun.updateMany({
+        where: {
+          id: run.id, tenantId: args.tenantId, status: "WAITING",
+          currentNodeId: run.currentNodeId, resumeAt: run.resumeAt, trail: run.trail,
+        },
+        data: {
+          status: nextNodeId ? "RUNNING" : "COMPLETED",
+          currentNodeId: nextNodeId,
+          resumeAt: null,
+          context: JSON.stringify({ ...JSON.parse(run.context), ...vars }),
+          trail: JSON.stringify(trail),
+          ...(nextNodeId ? {} : { completedAt: receivedAt }),
+        },
+      });
+      if (claim.count && nextNodeId) await executeFlowRun(run.id);
+      return true;
+    }
+
+    // A late or foreign tap cannot become a typed reply or trigger another bot.
+    if (isPromptTap) return true;
+
+    const legacyRuns = await prisma.flowRun.findMany({
+      where: { ...scope, OR: [{ resumeAt: null }, { resumeAt: { gt: receivedAt } }] },
+      select,
       take: 5,
     });
-
-    for (const run of waiting) {
+    for (const run of legacyRuns) {
       const flow = run.flowVersion != null ? await findFlowVersion(args.tenantId, run.flowId, run.flowVersion) : await prisma.chatbotFlow.findFirst({
         where: { id: run.flowId, tenantId: args.tenantId },
         select: { nodes: true },
@@ -70,9 +130,10 @@ export async function resumeWaitingFlowRuns(args: {
         },
       });
       if (claim.count === 0) continue;
-      if (waitNode.next) await executeFlowRun(run.id);
+      if (waitNode.next) void executeFlowRun(run.id).catch((err) => console.error("[flow-wait:execute]", err));
     }
   } catch (err) {
     console.error("[flow-wait:resume]", err);
   }
+  return consumed;
 }

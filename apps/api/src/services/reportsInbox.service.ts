@@ -1,4 +1,5 @@
 import { getConversationsReport } from "./reportsConversations.service";
+import { csvEscape } from "./analyticsExport.service";
 
 // =====================================================================
 // Reports → Inbox. Conversations don't carry a per-channel/inbox FK yet
@@ -34,4 +35,15 @@ export function toInboxRows(
 export async function getInboxReport(tenantId: string, since: Date): Promise<InboxReportRow[]> {
   const report = await getConversationsReport(tenantId, since);
   return toInboxRows(report);
+}
+
+export function inboxReportToCsv(rows: InboxReportRow[]): string {
+  const lines = ["Inbox,No. of conversations,Avg First Response (seconds),Resolution Count"];
+  for (const row of rows) {
+    const name = /^(?:\s*[=+@-]|[\t\r\n])/.test(row.inboxName) ? `'${row.inboxName}` : row.inboxName;
+    lines.push([
+      name, row.conversations, row.avgFirstResponseSeconds, row.resolutionCount,
+    ].map(csvEscape).join(","));
+  }
+  return `${lines.join("\r\n")}\r\n`;
 }

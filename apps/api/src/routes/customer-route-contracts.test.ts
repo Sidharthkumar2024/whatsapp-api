@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   webhookList: vi.fn(),
   webhookUpdate: vi.fn(),
   reportOverview: vi.fn(),
+  reportInbox: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
@@ -46,6 +47,10 @@ vi.mock("../services/features.service", () => ({
 }));
 vi.mock("../services/reportsOverview.service", () => ({
   getConversationOverview: mocks.reportOverview,
+}));
+vi.mock("../services/reportsInbox.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/reportsInbox.service")>(),
+  getInboxReport: mocks.reportInbox,
 }));
 
 const contactsByTenant = [
@@ -186,12 +191,13 @@ describe("customer API contracts", () => {
   });
 
   it("restricts workspace reports to Business Admin and Team Lead", async () => {
-    const reportPaths = ["overview", "sla", "conversations", "team", "labels", "inbox", "csat", "bot"];
+    const reportPaths = ["overview", "sla", "conversations", "team", "labels", "inbox", "inbox/export.csv", "csat", "bot"];
     const agentReports = await Promise.all(reportPaths.map((path) => fetch(`${base}/reports/${path}`, {
       headers: { "x-test-role": UserRole.AGENT },
     })));
     expect(agentReports.map((response) => response.status)).toEqual(reportPaths.map(() => 403));
     expect(mocks.reportOverview).not.toHaveBeenCalled();
+    expect(mocks.reportInbox).not.toHaveBeenCalled();
 
     for (const role of [UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD]) {
       const response = await fetch(base + "/reports/overview", { headers: { "x-test-role": role } });
@@ -199,5 +205,45 @@ describe("customer API contracts", () => {
       expect((await response.json()).data).toMatchObject({ open: 2, unassigned: 1 });
     }
     expect(mocks.reportOverview).toHaveBeenCalledWith("tenant-a");
+  });
+
+  it("exports the same inbox metrics for the selected tenant and date range", async () => {
+    const rows = [
+      { inboxName: '=North, "Support"', conversations: 16, avgFirstResponseSeconds: 75, resolutionCount: 2 },
+      { inboxName: "Archive", conversations: 0, avgFirstResponseSeconds: null, resolutionCount: 0 },
+    ];
+    mocks.reportInbox.mockImplementation(async (tenantId: string) => tenantId === "tenant-a" ? rows : []);
+    const header = "Inbox,No. of conversations,Avg First Response (seconds),Resolution Count\r\n";
+    const query = "?days=30&tenantId=tenant-b";
+    const teamLead = { headers: { "x-test-role": UserRole.TEAM_LEAD } };
+    const start = Date.now();
+    const report = await fetch(base + "/reports/inbox" + query, teamLead);
+    expect(report.status).toBe(200);
+    expect((await report.json()).data).toEqual({ days: 30, rows });
+
+    const csv = await fetch(base + "/reports/inbox/export.csv" + query, teamLead);
+    const end = Date.now();
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get("content-type")).toContain("text/csv");
+    expect(csv.headers.get("content-disposition")).toBe('attachment; filename="inbox-report-30-days.csv"');
+    expect(csv.headers.get("cache-control")).toBe("private, no-store");
+    expect(await csv.text()).toBe(header + '"\'=North, ""Support""",16,75,2\r\nArchive,0,,0\r\n');
+    expect(mocks.reportInbox).toHaveBeenCalledTimes(2);
+    const rangeMs = 30 * 86_400_000;
+    for (const [tenantId, since] of mocks.reportInbox.mock.calls) {
+      expect(tenantId).toBe("tenant-a");
+      expect(since.getTime()).toBeGreaterThanOrEqual(start - rangeMs);
+      expect(since.getTime()).toBeLessThanOrEqual(end - rangeMs);
+    }
+
+    const otherTenant = await fetch(base + "/reports/inbox/export.csv", { headers: { "x-test-tenant": "tenant-b" } });
+    expect(otherTenant.status).toBe(200);
+    expect(otherTenant.headers.get("content-disposition")).toBe('attachment; filename="inbox-report-7-days.csv"');
+    expect(await otherTenant.text()).toBe(header);
+    expect(mocks.reportInbox).toHaveBeenLastCalledWith("tenant-b", expect.any(Date));
+
+    const invalid = await fetch(base + "/reports/inbox/export.csv?days=366", teamLead);
+    expect(invalid.status).toBe(400);
+    expect(mocks.reportInbox).toHaveBeenCalledTimes(3);
   });
 });

@@ -8,10 +8,12 @@ const mocks = vi.hoisted(() => ({
   updateMany: vi.fn(),
   remove: vi.fn(),
   sync: vi.fn(),
+  attributes: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
+    customAttribute: { findMany: mocks.attributes },
     whatsAppForm: {
       findFirst: mocks.findFirst,
       findMany: mocks.findMany,
@@ -160,6 +162,39 @@ describe("createForm / updateForm / setFormStatus", () => {
     formStore(dbForm({ status: "PUBLISHED" }));
     const f = await updateForm("t1", "f1", { questions: [{ type: "SHORT_ANSWER", label: "Q" }] });
     expect(f.status).toBe("DRAFT");
+  });
+
+  it("saves an explicit, compatible mapping to a contact attribute in the same tenant", async () => {
+    mocks.attributes.mockResolvedValue([{ id: "preferred_date", type: "DATE" }]);
+    mocks.create.mockImplementation((a: { data: Record<string, unknown> }) => dbForm(a.data));
+    const questions = [{ id: "date", type: "DATE", label: "Preferred date", contactAttributeId: "preferred_date" }];
+    const saved = await createForm("t1", { name: "Booking", questions });
+    expect(saved.questions).toMatchObject(questions);
+    expect(mocks.attributes).toHaveBeenCalledWith({
+      where: { tenantId: "t1", appliesTo: "CONTACT", id: { in: ["preferred_date"] } },
+      select: { id: true, type: true },
+    });
+  });
+
+  it("rejects missing, incompatible and repeated mappings before saving", async () => {
+    const mapping = { id: "date", type: "DATE", label: "Preferred date", contactAttributeId: "date_field" };
+    mocks.attributes.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "date_field", type: "TEXT" }]);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(createForm("t1", { name: "Booking", questions: [mapping] })).rejects.toThrow("compatible contact custom field");
+    }
+    await expect(createForm("t1", { name: "Booking", questions: [mapping, { ...mapping, id: "second" }] }))
+      .rejects.toThrow("only one question");
+    await expect(createForm("t1", { name: "Booking", questions: [mapping, { ...mapping, contactAttributeId: undefined }] }))
+      .rejects.toThrow("unique response keys");
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks publishing a draft whose mapping target disappeared, and unlocks it for correction", async () => {
+    formStore(dbForm({ questions: [{ ...questions[0], contactAttributeId: "deleted" }] }));
+    mocks.attributes.mockResolvedValue([]);
+    await expect(setFormStatus("t1", "f1", true)).rejects.toThrow("compatible contact custom field");
+    expect(mocks.sync).not.toHaveBeenCalled();
+    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "DRAFT" } }));
   });
 
   it("keeps screen order in storage, protects it from a legacy writer, and publishes the same screens", async () => {

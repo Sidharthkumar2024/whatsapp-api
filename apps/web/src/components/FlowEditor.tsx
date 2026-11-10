@@ -20,6 +20,7 @@ import {
   Handle,
   Position,
   MarkerType,
+  useUpdateNodeInternals,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { api } from "../lib/api";
@@ -62,7 +63,13 @@ export interface FlowPreview {
   status: "COMPLETED" | "PAUSED" | "FAILED";
   steps: Array<{ nodeId: string; label: string; detail?: string }>;
   error?: string;
+  awaitingReply?: { nodeId: string; buttons: { id: string; title: string }[] };
 }
+
+export type PreviewReply = { nodeId: string } & (
+  | { kind: "button"; buttonId: string }
+  | { kind: "text"; text: string }
+);
 
 interface NodeTypeMeta {
   type: string;
@@ -74,7 +81,7 @@ interface FlowEditorProps {
   initialEdges: NexaEdge[];
   nodeTypes: NodeTypeMeta[];
   onSave: (nodes: NexaNode[], edges: NexaEdge[]) => Promise<void>;
-  onTest: (triggerText: string, definition: FlowDefinition) => Promise<FlowPreview>;
+  onTest: (triggerText: string, definition: FlowDefinition, replies?: PreviewReply[]) => Promise<FlowPreview>;
   publishAction?: (dirty: boolean, getDefinition: () => FlowDefinition) => ReactNode;
 }
 
@@ -135,13 +142,41 @@ const NODE_PILL_STYLES: Record<string, string> = {
   AI_AGENT: "bg-gradient-to-r from-violet-700 to-fuchsia-600 text-white",
 };
 
+interface ReplyOutput { key: string; label: string }
+
+function isReplyBranchNode(node: NexaNode) {
+  return node.type === "BUTTONS" && node.config.waitForButtonReply === true;
+}
+
+function configuredButtons(config: NexaNode["config"]): { id?: string; title?: string }[] {
+  return Array.isArray(config.buttons) ? config.buttons.filter((button) => button && typeof button === "object") : [];
+}
+
+function replyOutputs(node: NexaNode): ReplyOutput[] | undefined {
+  if (!isReplyBranchNode(node)) return;
+  return [
+    ...configuredButtons(node.config).slice(0, 3).flatMap((button, index) => typeof button.id === "string" && button.id
+      ? [{ key: `button:${button.id}`, label: typeof button.title === "string" && button.title.trim() ? button.title : `Button ${index + 1}` }]
+      : []),
+    { key: "typed", label: "Typed reply" },
+  ];
+}
+
 function NexaNodeCard({
+  id,
   data,
   selected,
 }: {
-  data: { label: string; type: string; isEntry?: boolean; subtitle?: string };
+  id: string;
+  data: { label: string; type: string; isEntry?: boolean; subtitle?: string; outputs?: ReplyOutput[] };
   selected: boolean;
 }) {
+  const updateNodeInternals = useUpdateNodeInternals();
+  const outputs = data.outputs;
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, outputs, updateNodeInternals]);
+
   return (
     <div
       className={`min-w-[180px] rounded-[14px] border-2 shadow-sm transition-colors ${
@@ -176,12 +211,24 @@ function NexaNodeCard({
           <div className="mt-1 line-clamp-2 text-slate-500">{data.subtitle}</div>
         )}
       </div>
-      <Handle
-        type="source"
-        position={Position.Right}
-        isConnectable={data.type !== "END" && data.type !== "LINK_BOT"}
-        className="!h-3 !w-3 !bg-[#0b8560]"
-      />
+      {outputs ? (
+        <div className="border-t border-slate-100 px-3 py-1 text-right text-xs text-slate-700">
+          {outputs.map((output) => (
+            <div key={output.key} className="relative py-1 pr-2">
+              {output.label}
+              <Handle type="source" id={output.key} position={Position.Right}
+                aria-label={`Connect ${output.label}`} className="!-right-3 !h-3 !w-3 !bg-[#0b8560]" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Handle
+          type="source"
+          position={Position.Right}
+          isConnectable={data.type !== "END" && data.type !== "LINK_BOT"}
+          className="!h-3 !w-3 !bg-[#0b8560]"
+        />
+      )}
     </div>
   );
 }
@@ -199,6 +246,7 @@ interface EditorPosition {
 
 function canSetNext(node: NexaNode) {
   return node.type !== "END" && node.type !== "LINK_BOT" &&
+    !isReplyBranchNode(node) &&
     !(node.branches && Object.keys(node.branches).length > 0) &&
     !(node.type === "CONDITION" && node.config.default !== undefined);
 }
@@ -211,12 +259,12 @@ function placeNode(origin: EditorPosition, nodes: RFNode[]): EditorPosition {
   return position;
 }
 
-function connectNext(edges: RFEdge[], source: string, target: string) {
-  const previous = edges.filter((edge) => edge.source !== source);
+function connectNext(edges: RFEdge[], source: string, target: string, output: string | null = null) {
+  const previous = edges.filter((edge) => edge.source !== source || (edge.sourceHandle ?? null) !== output);
   return target ? addEdge({
     source,
     target,
-    sourceHandle: null,
+    sourceHandle: output,
     targetHandle: null,
     markerEnd: { type: MarkerType.ArrowClosed },
   }, previous) : previous;
@@ -283,12 +331,14 @@ function toRFNodes(nexaNodes: NexaNode[]): RFNode[] {
       type: n.type,
       isEntry: n.isEntry,
       subtitle: makeSubtitle(n),
+      outputs: replyOutputs(n),
     },
   }));
 }
 
 function toRFEdges(nexaEdges: NexaEdge[], nexaNodes: NexaNode[]): RFEdge[] {
-  const explicit = nexaEdges.map((e, idx) => ({
+  const replyNodes = new Set(nexaNodes.filter(isReplyBranchNode).map(({ id }) => id));
+  const explicit = nexaEdges.filter((edge) => !replyNodes.has(edge.from)).map((e, idx) => ({
     id: `e_${idx}_${e.from}_${e.to}`,
     source: e.from,
     target: e.to,
@@ -299,6 +349,19 @@ function toRFEdges(nexaEdges: NexaEdge[], nexaNodes: NexaNode[]): RFEdge[] {
   // edges show their wiring.
   const implicit: RFEdge[] = [];
   for (const n of nexaNodes) {
+    if (isReplyBranchNode(n)) {
+      for (const output of replyOutputs(n) ?? []) {
+        const target = n.branches?.[output.key];
+        if (target) implicit.push({
+          id: `branch_${n.id}_${output.key}`,
+          source: n.id,
+          sourceHandle: output.key,
+          target,
+          markerEnd: { type: MarkerType.ArrowClosed },
+        });
+      }
+      continue;
+    }
     if (n.next) {
       implicit.push({
         id: `next_${n.id}_${n.next}`,
@@ -311,7 +374,7 @@ function toRFEdges(nexaEdges: NexaEdge[], nexaNodes: NexaNode[]): RFEdge[] {
   // Dedupe by source-target
   const seen = new Set<string>();
   return [...explicit, ...implicit].filter((e) => {
-    const k = `${e.source}->${e.target}`;
+    const k = JSON.stringify([e.source, "sourceHandle" in e ? e.sourceHandle : null, e.target]);
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -340,7 +403,7 @@ function fromRFEdges(rfEdges: RFEdge[]): NexaEdge[] {
   return rfEdges.map((e) => ({
     from: e.source,
     to: e.target,
-    label: typeof e.label === "string" ? e.label : undefined,
+    label: e.sourceHandle ?? (typeof e.label === "string" ? e.label : undefined),
   }));
 }
 
@@ -371,6 +434,8 @@ export function FlowEditor({
   const [sampleMessage, setSampleMessage] = useState("");
   const [previewing, setPreviewing] = useState(false);
   const [preview, setPreview] = useState<FlowPreview | null>(null);
+  const [previewTextReply, setPreviewTextReply] = useState("");
+  const previewSession = useRef<{ triggerText: string; definition: FlowDefinition; replies: PreviewReply[] } | null>(null);
   const [dirty, setDirty] = useState(false);
   const revision = useRef(0);
   const savingRef = useRef(false);
@@ -469,11 +534,13 @@ export function FlowEditor({
 
   const isValidConnection = useCallback((connection: Connection | RFEdge) => {
     const source = nexaNodes.find((node) => node.id === connection.source);
-    return Boolean(source && canSetNext(source) && connection.source !== connection.target);
+    if (!source || connection.source === connection.target) return false;
+    const outputs = replyOutputs(source);
+    return outputs ? outputs.some(({ key }) => key === connection.sourceHandle) : canSetNext(source);
   }, [nexaNodes]);
 
-  const onConnect = useCallback(({ source, target }: Connection) => {
-    setRfEdges((edges) => connectNext(edges, source, target));
+  const onConnect = useCallback(({ source, target, sourceHandle }: Connection) => {
+    setRfEdges((edges) => connectNext(edges, source, target, sourceHandle));
     setAddingAfterId(null);
     markDirty();
   }, [markDirty]);
@@ -491,7 +558,7 @@ export function FlowEditor({
             : type === "DOCUMENT"
               ? { mediaUrl: "", caption: "", filename: "" }
               : type === "BUTTONS"
-                ? { body: "", buttons: [{ id: "btn_1", title: "" }] }
+                ? { body: "", buttons: [{ id: "btn_1", title: "" }], waitForButtonReply: true }
                 : type === "LIST"
                   ? { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] }
                   : type === "CTA_URL"
@@ -617,6 +684,7 @@ export function FlowEditor({
             type,
             isEntry: newNode.isEntry,
             subtitle: makeSubtitle(newNode),
+            outputs: replyOutputs(newNode),
           },
         },
       ]);
@@ -651,42 +719,28 @@ export function FlowEditor({
       setConfigValid(false);
       return;
     }
-    setConfigValid(true);
-    setNexaNodes((prev) =>
-      prev.map((n) => {
-        if (n.id !== selectedNode.id) return n;
-        const editor = (n.config as Record<string, unknown>)._editor;
-        const newConfig = { ...parsed, _editor: editor };
-        return { ...n, config: newConfig };
-      }),
-    );
-    setRfNodes((prev) =>
-      prev.map((rn) =>
-        rn.id === selectedNode.id
-          ? {
-              ...rn,
-              data: {
-                ...(rn.data as object),
-                subtitle: makeSubtitle({ ...selectedNode, config: parsed }),
-              },
-            }
-          : rn,
-      ),
-    );
-    markDirty();
+    updateSelectedConfig(parsed);
   }
 
   function patchSelectedConfig(patch: Record<string, unknown>) {
     if (!selectedNode) return;
-    const existingConfig = selectedNode.config as Record<string, unknown>;
-    const editor = existingConfig._editor;
-    const cleanConfig = { ...existingConfig };
-    delete cleanConfig._editor;
-    const nextCleanConfig = { ...cleanConfig, ...patch };
+    updateSelectedConfig({ ...selectedNode.config, ...patch });
+  }
+
+  function updateSelectedConfig(config: Record<string, unknown>) {
+    if (!selectedNode) return;
+    const nextCleanConfig = { ...config };
+    delete nextCleanConfig._editor;
     const nextNode = {
       ...selectedNode,
-      config: { ...nextCleanConfig, _editor: editor },
+      config: { ...nextCleanConfig, _editor: selectedNode.config._editor },
     };
+    const outputs = replyOutputs(nextNode);
+    if (selectedNode.type === "BUTTONS") {
+      setRfEdges((edges) => edges.filter((edge) => edge.source !== nextNode.id ||
+        (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
+      if (!outputs && isReplyBranchNode(selectedNode)) delete nextNode.branches;
+    }
 
     setNexaNodes((prev) =>
       prev.map((n) => (n.id === selectedNode.id ? nextNode : n)),
@@ -699,6 +753,7 @@ export function FlowEditor({
               data: {
                 ...(rn.data as object),
                 subtitle: makeSubtitle(nextNode),
+                outputs,
               },
             }
           : rn,
@@ -743,7 +798,15 @@ export function FlowEditor({
 
   function getDefinition(): FlowDefinition {
     const edges = fromRFEdges(rfEdges);
-    return { nodes: syncNodeRoutingFromEdges(fromRFNodes(rfNodes, nexaNodes), edges), edges };
+    const nodes = syncNodeRoutingFromEdges(fromRFNodes(rfNodes, nexaNodes), edges).map((node) => {
+      const outputs = replyOutputs(node);
+      if (!outputs) return node;
+      const branches = Object.fromEntries(edges
+        .filter((edge) => edge.from === node.id && outputs.some(({ key }) => key === edge.label))
+        .map((edge) => [edge.label, edge.to]));
+      return { ...node, next: undefined, branches };
+    });
+    return { nodes, edges };
   }
 
   async function handleSave() {
@@ -764,12 +827,17 @@ export function FlowEditor({
     }
   }
 
-  async function handleTest() {
+  async function handleTest(reply?: PreviewReply) {
     if (previewing) return;
+    const session = reply ? previewSession.current : { triggerText: sampleMessage, definition: getDefinition(), replies: [] };
+    if (!session) return;
+    const replies = reply ? [...session.replies, reply] : session.replies;
     setPreviewing(true);
-    setPreview(null);
+    if (!reply) setPreview(null);
     try {
-      setPreview(await onTest(sampleMessage, getDefinition()));
+      setPreview(await onTest(session.triggerText, session.definition, replies.length ? replies : undefined));
+      previewSession.current = { ...session, replies };
+      setPreviewTextReply("");
     } catch (error) {
       setPreview({ status: "FAILED", steps: [], error: error instanceof Error ? error.message : "Could not preview this chatbot." });
     } finally {
@@ -951,6 +1019,34 @@ export function FlowEditor({
               </ol>
             </div>
           )}
+          {preview?.awaitingReply && (
+            <div className="mt-4 space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+              <p className="text-sm font-semibold text-emerald-950">Try a reply</p>
+              <div className="flex flex-wrap gap-2">
+                {preview.awaitingReply.buttons.map((button) => (
+                  <button key={button.id} type="button" disabled={previewing}
+                    onClick={() => void handleTest({ kind: "button", nodeId: preview.awaitingReply!.nodeId, buttonId: button.id })}
+                    className="rounded-md border border-emerald-300 bg-white px-3 py-1.5 text-sm text-emerald-950 hover:bg-emerald-100 disabled:opacity-50">
+                    {button.title}
+                  </button>
+                ))}
+              </div>
+              <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+                event.preventDefault();
+                if (previewTextReply.trim()) void handleTest({ kind: "text", nodeId: preview.awaitingReply!.nodeId, text: previewTextReply });
+              }}>
+                <label className="min-w-40 flex-1 text-sm text-emerald-950">
+                  Typed reply
+                  <input className={fieldInput} value={previewTextReply} maxLength={2000}
+                    onChange={(event) => setPreviewTextReply(event.target.value)} />
+                </label>
+                <button type="submit" disabled={previewing || !previewTextReply.trim()}
+                  className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm text-white disabled:opacity-50">
+                  Send test reply
+                </button>
+              </form>
+            </div>
+          )}
         </dialog>
       </div>
 
@@ -1017,6 +1113,32 @@ export function FlowEditor({
                     }}
                   >Add next step</button>
                 )}
+              </div>
+            )}
+
+            {isReplyBranchNode(selectedNode) && (
+              <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+                <h3 className="text-xs font-semibold text-slate-900">Reply paths</h3>
+                <p className="text-xs text-slate-600">Choose a next step or connect each output on the canvas. The prompt expires after 24 hours.</p>
+                {replyOutputs(selectedNode)?.map((output) => (
+                  <label key={output.key} className="block text-xs font-medium text-slate-700">
+                    {output.label} next step
+                    <select
+                      value={rfEdges.find((edge) => edge.source === selectedNode.id && edge.sourceHandle === output.key)?.target ?? ""}
+                      onChange={(event) => {
+                        const target = event.target.value;
+                        setRfEdges((edges) => connectNext(edges, selectedNode.id, target, output.key));
+                        markDirty();
+                      }}
+                      className={fieldInput}
+                    >
+                      <option value="">Finish this path</option>
+                      {nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => (
+                        <option key={node.id} value={node.id}>{node.type} · {makeSubtitle(node) || node.id}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
               </div>
             )}
 
@@ -1729,9 +1851,8 @@ function ButtonsForm({
   patch: (p: Record<string, unknown>) => void;
 }) {
   const body = typeof config.body === "string" ? config.body : "";
-  const buttons = Array.isArray(config.buttons)
-    ? (config.buttons as Array<{ id?: string; title?: string }>)
-    : [];
+  const buttons = configuredButtons(config);
+  const branching = config.waitForButtonReply === true;
   return (
     <div className="space-y-2">
       <label className="block text-xs font-medium text-slate-600">
@@ -1743,11 +1864,29 @@ function ButtonsForm({
           className={fieldInput}
         />
       </label>
+      <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+        <input type="checkbox" checked={branching} onChange={(event) => {
+          if (!event.target.checked) {
+            patch({ waitForButtonReply: false });
+            return;
+          }
+          const ids = new Set<string>();
+          const normalized = buttons.slice(0, 3).map((button) => {
+            const current = typeof button.id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(button.id) && !ids.has(button.id) ? button.id : null;
+            const id = current ?? nextButtonId(ids);
+            ids.add(id);
+            return { ...button, id };
+          });
+          patch({ waitForButtonReply: true, buttons: normalized.length ? normalized : [{ id: "btn_1", title: "" }] });
+        }} />
+        Wait for a reply and use separate paths
+      </label>
+      <p className="text-xs text-slate-600">Changing this option clears this step’s outgoing connections.</p>
       <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
         Buttons (max 3)
       </div>
       {buttons.map((b, i) => (
-        <div key={i} className="flex items-center gap-1">
+        <div key={branching ? b.id : i} className="flex items-center gap-1">
           <input
             value={typeof b.title === "string" ? b.title : ""}
             maxLength={20}
@@ -1763,9 +1902,10 @@ function ButtonsForm({
           />
           <button
             type="button"
+            disabled={branching && buttons.length === 1}
             onClick={() => patch({ buttons: buttons.filter((_, idx) => idx !== i) })}
             className="rounded p-1 text-red-500 hover:bg-red-50"
-            title="Remove"
+            aria-label={`Remove button ${i + 1}`}
           >
             ✕
           </button>
@@ -1775,7 +1915,7 @@ function ButtonsForm({
         <button
           type="button"
           onClick={() =>
-            patch({ buttons: [...buttons, { id: `btn_${buttons.length + 1}`, title: "" }] })
+            patch({ buttons: [...buttons, { id: nextButtonId(new Set(buttons.map(({ id }) => id))), title: "" }] })
           }
           className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
         >
@@ -1784,6 +1924,12 @@ function ButtonsForm({
       )}
     </div>
   );
+}
+
+function nextButtonId(ids: Set<string | undefined>): string {
+  let number = 1;
+  while (ids.has(`btn_${number}`)) number += 1;
+  return `btn_${number}`;
 }
 
 function ListForm({

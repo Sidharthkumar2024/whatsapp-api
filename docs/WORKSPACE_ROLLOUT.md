@@ -37,7 +37,7 @@ The API baseline passed 2,594 tests in 295 files. Local test data and simulated 
 
 ## Subsequent parity pass
 
-The earlier signed-in MeAPI pass opened all 23 sidebar destinations and exercised selected reversible controls. The current pass cross-checked the published guides and verified the Nexa Flow actions below. A page opening confirms navigation. Functional acceptance also needs the action, resulting state and role boundary to pass. [Control inventory](./MEAPI_FEATURE_PARITY.md) · [MeAPI panel tour](https://meapi.in/learn/getting-started/panel-tour/)
+The earlier signed-in MeAPI pass opened all 23 sidebar destinations and exercised selected reversible controls. Candidate `b4caa01` cross-checked the published guides and verified the Nexa Flow actions below. A page opening confirms navigation. Functional acceptance also needs the action, resulting state and role boundary to pass. [Control inventory](./MEAPI_FEATURE_PARITY.md) · [MeAPI panel tour](https://meapi.in/learn/getting-started/panel-tour/)
 
 | Surface | Local acceptance | Still open |
 | --- | --- | --- |
@@ -52,3 +52,16 @@ The candidate passed 2,615 Vitest checks across 296 files, web and API type chec
 Stage the additive chatbot version migration before starting the candidate API and worker. Keep a compatible rollback image. A binary from before this pass cannot interpret the multi-screen form records or honor chatbot version pins. Pause form editing and worker dispatch before an incompatible rollback. Rehearse recovery using an isolated database and media backup before the pilot.
 
 Public production pages and API readiness passed HTTPS checks. Anonymous protected routes redirected to login. Production still displayed the earlier Workspace tab. Staging deployment, SMTP delivery, a signed Meta callback with customer billing and authorized test delivery require trusted VPS access and approved pilot assets. [Production sign-in](https://login.nexadly.com/login) · [API readiness](https://api.nexadly.com/api/v1/ready)
+
+## Production hold for the MeAPI review
+
+Complete the requested MeAPI control review, its corresponding fixes, and the final acceptance tests before promoting a release. Access to the server terminal is only a prerequisite for deployment. Use the acceptance table and the [control inventory](./MEAPI_FEATURE_PARITY.md) to track the outstanding behavior and provider checks.
+
+- Inbox now supports Mark as unread on the open chat. Chrome checked that the action closes the thread, restores the unread badge, and clears it on reopening. A real local PostgreSQL and HTTP test confirmed Agent scope, tenant isolation and that the newest 200 of 204 messages load in display order.
+- Inbox Reports exports the report's date-filtered results to CSV. Chrome checked the download, failed export and retry. The local API confirmed the same report counts and denied Agent exports. The current report groups the WhatsApp Cloud Inbox into one row.
+- Chatbot reply buttons have independent tap outputs and a typed-reply output. Chrome checked wiring, save and reload, and the interactive test. Live provider delivery and branch mode for secondary numbers still need acceptance.
+- Forms settings can map answers to existing contact custom fields. Chrome checked configuration and reload. Isolated PostgreSQL verified concurrent submissions, replay protection and rejection of foreign-tenant mappings. Meta import, dynamic endpoints and live delivery remain open.
+
+The integrated local check passed the production web build, API and web type checks, 2,638 Vitest checks and 101 Chrome checks. The previously skipped sign-in case passed with a real local API and an isolated PostgreSQL account. Local test credentials and provider responses do not establish production access or delivery.
+
+The number review found standard primary onboarding, reconnect, and local extra-number management. Coexistence, provider migration, secondary reconnect, business verification and number-level sender permissions need further work. The current provider pilot requires an approved app and signup configuration, an authorized test number and recipient, a signed callback and verified customer billing. Production email needs an authorized sender and mailbox. [MeAPI number management](https://meapi.in/learn/connect/manage-numbers/) · [Coexistence](https://meapi.in/learn/connect/coexistence/) · [Provider moves](https://meapi.in/learn/connect/disconnect-or-move/)

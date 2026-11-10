@@ -1,4 +1,4 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { readFormQuestions, type FormQuestion } from "./whatsappForm.service";
 import { emitToTenant } from "../lib/realtime";
 import { emitWebhookEvent } from "./webhook.service";
@@ -6,6 +6,8 @@ import { executeFlowRun } from "./flow/engine";
 import { findFlowVersion } from "./flow/flowVersions.service";
 import { dispatchFlowTriggers } from "./flow/flowTrigger.service";
 import { fieldName } from "./whatsappFlowJson";
+import { mappedContactValue } from "./whatsappFormMapping";
+import { withWhatsAppConversationTransaction } from "./whatsappConversation.service";
 
 // =====================================================================
 // Inbound WhatsApp Form submissions. When a user submits a Flow (form), Meta
@@ -101,6 +103,59 @@ export function answersByLabel(
   return out;
 }
 
+async function mapContactAnswers(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  contactId: string,
+  questions: FormQuestion[],
+  fields: Record<string, unknown>,
+) {
+  const targets = await tx.customAttribute.findMany({
+    where: { tenantId, appliesTo: "CONTACT", id: { in: questions.map((question) => question.contactAttributeId!) } },
+    select: { id: true, key: true, type: true, options: true },
+  });
+  const targetById = new Map(targets.map((target) => [target.id, target]));
+  const updates = new Map<string, string | number | boolean>();
+  for (const question of questions) {
+    const target = targetById.get(question.contactAttributeId!);
+    if (!target) continue;
+    const value = mappedContactValue(question, target, fields[fieldName(question.id)]);
+    if (value !== null) updates.set(target.key, value);
+  }
+  if (!updates.size) return;
+
+  const where = { tenantId, id: contactId };
+  const contact = await tx.contact.findFirst({ where, select: { customFields: true } });
+  if (!contact) return;
+  let current: unknown;
+  try {
+    current = JSON.parse(contact.customFields ?? "{}");
+  } catch {
+    return;
+  }
+  if (!current || typeof current !== "object" || Array.isArray(current)) return;
+  const saved = current as Record<string, unknown>;
+  if ([...updates].every(([key, value]) => saved[key] === value)) return;
+  const customFields = JSON.stringify({ ...saved, ...Object.fromEntries(updates) });
+  await tx.contact.updateMany({ where, data: { customFields } });
+}
+
+async function claimMappedSubmission(
+  claim: Prisma.WhatsAppFormResponseUpdateManyArgs,
+  tenantId: string,
+  contactId: string,
+  questions: FormQuestion[],
+  fields: Record<string, unknown>,
+) {
+  // Claim and merge in one transaction. Concurrent submissions to the same
+  // contact retry with its latest custom fields, preserving unrelated values.
+  return withWhatsAppConversationTransaction(async (tx) => {
+    const result = await tx.whatsAppFormResponse.updateMany(claim);
+    if (result.count) await mapContactAnswers(tx, tenantId, contactId, questions, fields);
+    return result;
+  });
+}
+
 /**
  * Handle an inbound form submission. Fire-and-forget from the webhook (the 200
  * is already sent). Correlates on flow_token, verifies tenant ownership, stores
@@ -137,22 +192,27 @@ export async function handleFormSubmission(args: {
 
   const form = await prisma.whatsAppForm.findFirst({
     where: { id: row.formId, tenantId: row.tenantId },
-    select: { questions: true },
+    select: { questions: true, status: true, metaFlowId: true },
   });
   const questions = readFormQuestions(form?.questions);
   const answers = resolveAnswers(questions, fields);
   const formAnswers = answersByLabel(answers);
 
   // Idempotent claim: only the first SENT→SUBMITTED transition writes answers.
-  const claim = await prisma.whatsAppFormResponse.updateMany({
-    where: { id: row.id, status: "SENT" },
+  const claimArgs = {
+    where: { id: row.id, tenantId: row.tenantId, status: "SENT" },
     data: {
       status: "SUBMITTED",
       answers: answers as unknown as object,
       raw: fields as unknown as object,
       submittedAt: new Date(),
     },
-  });
+  };
+  const mapped = questions.filter((question) => question.contactAttributeId);
+  const claim = form?.status === "PUBLISHED" && form.metaFlowId && mapped.length &&
+      row.contactId && row.contactId === args.contactId
+    ? await claimMappedSubmission(claimArgs, row.tenantId, row.contactId, mapped, fields)
+    : await prisma.whatsAppFormResponse.updateMany(claimArgs);
   if (claim.count === 0) {
     // Already handled (webhook replay / double delivery). No-op.
     return;

@@ -57,13 +57,15 @@ function preview(body: unknown, role = UserRole.BUSINESS_ADMIN) {
 describe("WhatsApp Form JSON preview", () => {
   it("shows unsaved edits in draft order and leaves the saved form and Meta untouched", async () => {
     mocks.findFirst.mockResolvedValue(form);
-    const response = await preview({ name: "Draft title", description: null, questions: [...questions].reverse() });
+    const draftQuestions = [...questions].reverse().map((question) => ({ ...question, contactAttributeId: "internal-contact-field" }));
+    const response = await preview({ name: "Draft title", description: null, questions: draftQuestions });
     expect(response.status).toBe(200);
     const { data } = await response.json();
     const [draft] = data.screens;
     expect(draft.title).toBe("Draft title");
     expect(draft.layout.children.map((child: { type: string; name?: string }) => child.name ?? child.type))
       .toEqual(["q_email", "q_name", "Footer"]);
+    expect(JSON.stringify(data)).not.toContain("internal-contact-field");
 
     const savedResponse = await fetch(url);
     const [saved] = (await savedResponse.json()).data.screens;

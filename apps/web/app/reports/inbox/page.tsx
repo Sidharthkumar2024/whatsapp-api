@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { ReportsTabs } from "../../../src/components/ReportsTabs";
 import { useAuth } from "../../../src/hooks/useAuth";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { api, API_BASE, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
 
 interface Row {
   inboxName: string;
@@ -41,18 +41,52 @@ export default function ReportsInboxPage() {
   const [days, setDays] = useState(7);
   const [data, setData] = useState<Report | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const report = data?.days === days ? data : null;
 
   useEffect(() => {
     if (!user) return;
+    const controller = new AbortController();
     void (async () => {
       try {
         setErr(null);
-        setData(await api.get<Report>(`/api/v1/reports/inbox?days=${days}`));
+        const next = await api.get<Report>(`/api/v1/reports/inbox?days=${days}`, { signal: controller.signal });
+        if (!controller.signal.aborted) setData(next);
       } catch (e) {
-        setErr(e instanceof ApiClientError ? e.message : "Unable to load inbox report.");
+        if (!controller.signal.aborted) {
+          setErr(e instanceof ApiClientError ? e.message : "Unable to load inbox report.");
+        }
       }
     })();
+    return () => controller.abort();
   }, [user, days]);
+
+  async function exportCsv() {
+    if (!report || exporting) return;
+    const filename = `inbox-report-${report.days}-days.csv`;
+    setExporting(true);
+    setExportError(null);
+    try {
+      const token = await getBrowserAccessToken();
+      const response = await fetch(`${API_BASE}/api/v1/reports/inbox/export.csv?days=${report.days}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (!response.ok) throw new Error(`Unable to export the inbox report (${response.status}).`);
+      const href = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "Unable to export the inbox report.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   if (loading || !user) {
     return <div className="p-8 text-sm text-slate-500">Loading...</div>;
@@ -66,16 +100,22 @@ export default function ReportsInboxPage() {
       </div>
       <ReportsTabs />
 
-      {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {err}
+      {(err || exportError) && (
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {err || exportError}
         </div>
       )}
 
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         <select
+          aria-label="Report date range"
           value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
+          disabled={exporting}
+          onChange={(e) => {
+            setData(null);
+            setExportError(null);
+            setDays(Number(e.target.value));
+          }}
           className="rounded-md border border-slate-300 px-3 py-2 text-sm"
         >
           {RANGES.map((r) => (
@@ -84,6 +124,9 @@ export default function ReportsInboxPage() {
             </option>
           ))}
         </select>
+        <button type="button" className="nx-workspace-button" disabled={!report || exporting} onClick={() => void exportCsv()}>
+          {exporting ? "Exporting…" : "Export CSV"}
+        </button>
       </div>
 
       <div className="overflow-x-auto rounded-md border border-slate-200 bg-white shadow-sm">
@@ -97,8 +140,8 @@ export default function ReportsInboxPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {data && data.rows.length > 0 ? (
-              data.rows.map((r) => (
+            {report && report.rows.length > 0 ? (
+              report.rows.map((r) => (
                 <tr key={r.inboxName}>
                   <td className="px-4 py-3 font-medium text-slate-900">{r.inboxName}</td>
                   <td className="px-4 py-3">{r.conversations}</td>
@@ -109,7 +152,7 @@ export default function ReportsInboxPage() {
             ) : (
               <tr>
                 <td colSpan={4} className="px-4 py-8 text-center text-slate-400">
-                  {data ? "No inbox data." : "Loading…"}
+                  {report ? "No inbox data." : err ? "Unable to load inbox report." : "Loading…"}
                 </td>
               </tr>
             )}

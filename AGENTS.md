@@ -123,12 +123,14 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - Assigned agents and workspace managers can pause visual chatbot runs and AI auto-replies per WhatsApp conversation. The pause leaves manual replies and separate workspace automation rules available. Workspace managers can load customer activity scoped to the selected conversation's contact and their role.
 - Inbox operators can choose and send a Meta-published form in the selected WhatsApp conversation. Agent access is limited to assigned conversations, and the send uses that conversation's number and reply window.
 - Mark all as read confirms the action and marks unread inbound messages for the chosen inbox number or across the inbox. The API applies number ownership and Agent assignment and leaves future snoozed chats out of the update.
+- Mark as unread closes the open chat and restores its team unread badge using the latest inbound message. The action requires access to that conversation. Thread detail shows the latest 200 messages in chronological order.
 
 ### Customer Portal Navigation
 
 - Home prioritizes the next setup step or Inbox. Business Admins can switch numbers within Inbox and see the next action in WhatsApp Setup. Manual connection, diagnostics and number management remain available in Advanced settings.
 - Campaigns owns the shared listing and the Details, Audience, Message and Review creation flow. Legacy Broadcast links still work. Drip sequences live under Automation and accept CSV enrollment once a manual sequence is active.
 - Each campaign links to delivery attempts and totals. Business Admins and Team Leads can search and filter attempts and export the same result set as CSV. A retry is a separate attempt.
+- Business Admins and Team Leads can download Inbox Reports CSV for the selected date range. The export uses the same tenant metrics as the on-screen report.
 - Team Leads can read saved WhatsApp templates and preview starters. Template management follows the template submission permission. Approval predictions for edited text keep the unsaved draft and leave the saved template's score intact.
 - Operators with campaign-send permission can stop a scheduled send before the worker claims it. The campaign stays paused for manual resumption. Scheduled jobs carry their original send time and cannot dispatch a paused campaign.
 - When recurring broadcasts are enabled, authorized operators can schedule 2–12 daily or weekly runs in the browser's time zone. Each run checks its audience again and records its own results. Stop future runs preserves completed history and lets an already claimed run finish. The VPS flag defaults off; see [the deployment guide](docs/DEPLOY_VPS.md#enable-recurring-broadcasts).
@@ -137,6 +139,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 ### Scheduled Chatbot Flows
 
 - The visual editor saves a draft separately from the published chatbot. Publishing adds a version with its author and note. Operators can compare versions, load one into the draft or restore it as a new published version. A running chat keeps its starting graph. Older direct-save API clients keep live-edit behavior with version tracking.
+- A reply-buttons step can wait for a tap and route each button or a typed reply to a different step. Interactive tests exercise these branches without sending messages. Live branch mode requires a conversation on the connected primary WhatsApp number.
 - A published, active flow with the scheduled date trigger can run once for a selected primary-number WhatsApp conversation. The editor shows scheduled runs and can cancel them before the worker claims them.
 - The API stores the scheduled instant in UTC and deduplicates retries for the same flow, conversation, and instant. The flow worker rechecks the flow and conversation before starting.
 - Super Admin can set a connected WhatsApp number limit on an existing plan in Billing. A blank limit preserves uncapped legacy behavior. The tenant's primary number and each active secondary count once. The limit applies when adding or enabling a number, and existing connections can still send or replace their primary.
@@ -144,6 +147,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 ### WhatsApp Forms
 
 - A form can use sequential screens with per-screen titles and buttons. The editor previews navigation and Flow JSON, and published sends open the first screen. Answers from all screens share the existing response list. Legacy single-screen drafts and Meta-linked locks remain supported.
+- Form owners can map answers to compatible custom fields on the original recipient's contact. A published Meta form response can apply its mappings once when the sender and tenant match. Form copies require the owner to select their mappings again.
 
 ### Google account sign-in
 

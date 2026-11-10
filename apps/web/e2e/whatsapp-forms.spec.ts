@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const formsPath = "/api/v1/whatsapp-forms";
-const questions = [
+const questions: Array<{ id: string; type: string; label: string; required: boolean; contactAttributeId?: string }> = [
   { id: "name", type: "SHORT_ANSWER", label: "Your name", required: true },
   { id: "email", type: "EMAIL", label: "Email", required: false },
   { id: "date", type: "DATE", label: "Preferred date", required: true },
@@ -36,6 +36,12 @@ async function mockForms(page: Page, baseURL: string, published = false) {
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     if (pathname === "/api/v1/auth/me") {
       return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role: "BUSINESS_ADMIN" } });
+    }
+    if (pathname === "/api/v1/custom-attributes" && searchParams.get("appliesTo") === "CONTACT") {
+      return success([
+        { id: "display", label: "Display name", type: "TEXT" },
+        { id: "booking", label: "Booking date", type: "DATE" },
+      ]);
     }
     if (pathname === formsPath) {
       if (request.method() !== "POST") return success([state.form]);
@@ -73,6 +79,37 @@ async function mockForms(page: Page, baseURL: string, published = false) {
   await page.goto("/whatsapp-forms");
   return state;
 }
+
+test("maps a form answer to a compatible contact field, persists the selection and can remove it", async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error("The forms test requires a base URL.");
+  const state = await mockForms(page, baseURL);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const openSettings = () => page.getByRole("group", { name: "Form editor view" }).getByRole("button", { name: "Settings", exact: true }).click();
+  await openSettings();
+  const settings = page.getByRole("region", { name: "Form settings" });
+  const name = settings.getByRole("combobox", { name: "Your name" });
+  const email = settings.getByRole("combobox", { name: "Email", exact: true });
+  const date = settings.getByRole("combobox", { name: "Preferred date" });
+  await expect(name.getByRole("option", { name: "Booking date (date)" })).toHaveCount(0);
+  await expect(date.getByRole("option", { name: "Booking date (date)" })).toHaveCount(1);
+  await name.selectOption("display");
+  await expect(email.locator("option[value=display][disabled]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  expect(state.form.questions[0].contactAttributeId).toBe("display");
+  await page.getByRole("button", { name: "All forms", exact: false }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await openSettings();
+  await expect(name).toHaveValue("display");
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  await page.getByLabel("Field 1 type").selectOption("PASSWORD");
+  await openSettings();
+  await expect(name).toHaveCount(0);
+  await expect(email.locator("option[value=display][disabled]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  expect(state.form.questions[0].contactAttributeId).toBeUndefined();
+});
 
 test("reorders a draft by keyboard and native pointer drag, previews unsaved JSON, then saves the new order", async ({ page, baseURL }) => {
   if (!baseURL) throw new Error("The forms test requires a base URL.");

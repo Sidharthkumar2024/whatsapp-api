@@ -4,7 +4,7 @@
 // and a live WhatsApp-chat preview. Publishing maps to a Meta WhatsApp Flow.
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, FileCode2, GripVertical, LayoutTemplate, Plus, Send, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, FileCode2, GripVertical, LayoutTemplate, Plus, Send, Settings, Trash2 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -29,7 +29,9 @@ interface Question {
   required: boolean;
   placeholder?: string;
   options?: string[];
+  contactAttributeId?: string;
 }
+type ContactAttribute = { id: string; label: string; type: string };
 interface FormScreen {
   id: string;
   title: string;
@@ -86,6 +88,23 @@ const TYPE_GROUPS: { label: string; types: QType[] }[] = [
 ];
 const CHOICE: QType[] = ["MULTIPLE_CHOICE", "CHECKBOXES", "DROPDOWN"];
 const DISPLAY: QType[] = ["CAPTION"];
+const CONTACT_TARGET_TYPES: Partial<Record<QType, string[]>> = {
+  SHORT_ANSWER: ["TEXT", "LINK"],
+  PARAGRAPH: ["TEXT"],
+  EMAIL: ["TEXT"],
+  PHONE: ["TEXT"],
+  NUMBER: ["NUMBER"],
+  DATE: ["DATE"],
+  MULTIPLE_CHOICE: ["TEXT", "LIST", "CHECKBOX"],
+  DROPDOWN: ["TEXT", "LIST", "CHECKBOX"],
+};
+
+function canMapContactField(question: Question, attribute: ContactAttribute) {
+  if (attribute.type === "CHECKBOX" && !["true", "false"].every((value) =>
+    question.options?.some((option) => option.trim().toLowerCase() === value),
+  )) return false;
+  return CONTACT_TARGET_TYPES[question.type]?.includes(attribute.type) ?? false;
+}
 
 interface FormStarter {
   label: string;
@@ -197,15 +216,18 @@ export default function WhatsAppFormsPage() {
   const [flowJson, setFlowJson] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ questionId: string; overId: string | null } | null>(null);
   const [moveNotice, setMoveNotice] = useState("");
-  const [editorTab, setEditorTab] = useState<"build" | "json" | "responses">("build");
+  const [editorTab, setEditorTab] = useState<"build" | "json" | "settings" | "responses">("build");
   const [sendFor, setSendFor] = useState<Form | null>(null);
   const [screenIndex, setScreenIndex] = useState(0);
+  const [contactAttributes, setContactAttributes] = useState<ContactAttribute[] | null>(null);
+  const [contactAttributesError, setContactAttributesError] = useState(false);
   const editorLocked = Boolean(editing && !canEditForm(editing));
   const screens = editing ? screensFor(editing) : [];
   const screen = screens[screenIndex];
   const fields = screen?.questions ?? [];
   const nextScreen = screens[screenIndex + 1];
   const footerLabel = screen?.buttonLabel || (nextScreen ? "Continue" : "Submit");
+  const mappingInUse = new Set(editing?.questions.flatMap((question) => question.contactAttributeId ?? []) ?? []);
 
   async function refresh() {
     try {
@@ -218,6 +240,15 @@ export default function WhatsAppFormsPage() {
   useEffect(() => {
     if (user) void refresh();
   }, [user]);
+
+  async function loadContactAttributes() {
+    setContactAttributesError(false);
+    try {
+      setContactAttributes(await api.get<ContactAttribute[]>("/api/v1/custom-attributes?appliesTo=CONTACT"));
+    } catch {
+      setContactAttributesError(true);
+    }
+  }
 
   function openEditor(form: Form) {
     setEditing(form);
@@ -254,14 +285,22 @@ export default function WhatsAppFormsPage() {
     setOk(null);
     setBusy(true);
     try {
+      const clearMappings = (questions: Question[]) => questions.map((question) => ({ ...question, contactAttributeId: undefined }));
+      const draft = {
+        ...form,
+        questions: clearMappings(form.questions),
+        screens: form.screens?.map((screen) => ({ ...screen, questions: clearMappings(screen.questions) })),
+      };
       const copy = await api.post<Form>("/api/v1/whatsapp-forms", {
         name: `${form.name.slice(0, 113).trimEnd()} (copy)`,
         description: form.description ?? undefined,
-        ...formFields(form),
+        ...formFields(draft),
       });
       setShowStarters(false);
       openEditor(copy);
-      setOk("Draft copy created. Existing responses stay on the original form.");
+      setOk(form.questions.some((question) => question.contactAttributeId)
+        ? "Draft copy created. Select contact mappings for this copy. Existing responses stay on the original form."
+        : "Draft copy created. Existing responses stay on the original form.");
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to duplicate the form.");
@@ -366,6 +405,20 @@ export default function WhatsAppFormsPage() {
     patchQuestion(i, {
       type,
       options: CHOICE.includes(type) ? fields[i]?.options ?? ["Option 1"] : undefined,
+      contactAttributeId: undefined,
+    });
+  }
+
+  function updateContactMapping(screenIndex: number, questionIndex: number, contactAttributeId?: string) {
+    const update = (questions: Question[]) => questions.map((question, index) => (
+      index === questionIndex ? { ...question, contactAttributeId } : question
+    ));
+    setEditing((form) => {
+      if (!form) return form;
+      if (!form.screens) return { ...form, questions: update(form.questions) };
+      return withScreens(form, form.screens.map((screen, index) => (
+        index === screenIndex ? { ...screen, questions: update(screen.questions) } : screen
+      )));
     });
   }
 
@@ -619,13 +672,18 @@ export default function WhatsAppFormsPage() {
             {([
               { id: "build", label: "Build", icon: LayoutTemplate },
               { id: "json", label: "Flow JSON", icon: FileCode2 },
+              { id: "settings", label: "Settings", icon: Settings },
               { id: "responses", label: "Responses", icon: ClipboardList },
             ] as const).map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
                 aria-pressed={editorTab === id}
-                onClick={() => id === "json" ? void viewFlowJson() : setEditorTab(id)}
+                onClick={() => {
+                  if (id === "json") return void viewFlowJson();
+                  setEditorTab(id);
+                  if (id === "settings") void loadContactAttributes();
+                }}
                 disabled={busy}
                 className="nx-workspace-tab focus-visible:outline-2 focus-visible:outline-[#0b8560] disabled:opacity-60"
               >
@@ -664,6 +722,55 @@ export default function WhatsAppFormsPage() {
           )}
           {editorTab === "responses" && (
             <ResponsesPanel key={editing.id} form={forms.find((form) => form.id === editing.id) ?? editing} />
+          )}
+          {editorTab === "settings" && (
+            <section aria-label="Form settings" className="rounded-2xl border border-[#e3e8e6] bg-white p-4">
+              <h2 className="text-sm font-semibold text-slate-950">Save answers to the contact</h2>
+              <p className="mb-4 mt-1 text-sm text-slate-600">
+                Choose an existing contact custom field for each answer you want to save to the WhatsApp recipient. Every answer is still available in Responses.
+              </p>
+              {contactAttributesError ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                  Contact custom fields couldn’t load.
+                  <button type="button" onClick={() => void loadContactAttributes()} className="nx-workspace-button">Retry fields</button>
+                </div>
+              ) : contactAttributes === null && (
+                <p role="status" className="text-sm text-slate-600">Loading contact custom fields…</p>
+              )}
+              {contactAttributes?.length === 0 && (
+                <p className="mb-3 text-sm text-slate-600">Create a contact custom field in Settings → Custom attributes to enable mapping.</p>
+              )}
+              <fieldset disabled={editorLocked || busy} className="grid gap-4 sm:grid-cols-2">
+                {screens.flatMap((item, itemIndex) => item.questions.map((question, index) => {
+                  if (!question.contactAttributeId && !CONTACT_TARGET_TYPES[question.type]) return null;
+                  const targets = contactAttributes?.filter((attribute) => canMapContactField(question, attribute)) ?? [];
+                  const hasCurrentTarget = targets.some((attribute) => attribute.id === question.contactAttributeId);
+                  return (
+                    <label key={`${itemIndex}-${question.id}`} className="text-xs font-semibold text-slate-700">
+                      {screens.length > 1 ? `${item.title || `Screen ${itemIndex + 1}`} · ` : ""}{question.label || `Field ${index + 1}`}
+                      <select
+                        value={question.contactAttributeId ?? ""}
+                        onChange={(event) => updateContactMapping(itemIndex, index, event.target.value || undefined)}
+                        disabled={!question.contactAttributeId && !targets.length}
+                        className="nx-workspace-field mt-1 block w-full"
+                      >
+                        <option value="">Don’t save on the contact</option>
+                        {question.contactAttributeId && !hasCurrentTarget && (
+                          <option value={question.contactAttributeId} disabled>
+                            {contactAttributes ? "Field unavailable or incompatible" : "Saved contact field"}
+                          </option>
+                        )}
+                        {targets.map(({ id, label, type }) => (
+                          <option key={id} value={id} disabled={id !== question.contactAttributeId && mappingInUse.has(id)}>
+                            {label} ({type.toLowerCase()})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                }))}
+              </fieldset>
+            </section>
           )}
           {editorTab === "build" && screen && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr),320px] xl:grid-cols-[176px,minmax(0,1fr),320px]">
             <section aria-label="Form screens" className="self-start rounded-2xl border border-[#e3e8e6] bg-white p-3 lg:col-span-2 xl:col-span-1">

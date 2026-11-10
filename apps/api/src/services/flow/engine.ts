@@ -131,6 +131,16 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   })();
 
   const previousStep = trail.at(-1);
+  if (resumeDue && run.resumeAt && previousStep?.type === "BUTTONS" &&
+      previousStep.nodeId === currentNodeId && previousStep.result?.waiting === true) {
+    trail.push({ nodeId: currentNodeId, type: "BUTTONS", at: new Date().toISOString(), result: { outcome: "no_reply" } });
+    await persist({
+      status: "COMPLETED", currentNodeId: null, resumeAt: null,
+      context: JSON.stringify({ ...vars, waitingForReply: false, waitOutcome: "no_reply" }),
+      trail: JSON.stringify(trail), completedAt: new Date(),
+    });
+    return;
+  }
   if (resumeDue && run.resumeAt && previousStep?.type === "WAIT_FOR_REPLY" &&
       previousStep.nodeId === currentNodeId && previousStep.result?.waiting === true) {
     const waitNode = nodeById.get(currentNodeId);

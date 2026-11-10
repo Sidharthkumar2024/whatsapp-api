@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { prisma } from "@nexaflow/db";
 import { ApiError, LeadStatus, MessageDirection, MessageStatus } from "@nexaflow/shared";
 import {
@@ -33,6 +34,7 @@ import {
 import { aiFlowNodeHandlers } from "./aiNodes";
 import { assertSafeOutboundUrl } from "../../lib/ssrfGuard";
 import { sendFormMessage } from "../whatsappFormSend.service";
+import { waitsForButtonReply } from "./buttonReply";
 
 // ----------------------------------------------------------------------------
 // Variable interpolation helper — replaces {{var.path}} in strings.
@@ -675,6 +677,7 @@ async function sendContentNode(
     logContent: string;
     /** Vars merged into the run context on success. */
     vars?: Record<string, unknown>;
+    requireMatchingConversation?: boolean;
     /** Extra trail metadata on success. */
     trail?: Record<string, unknown>;
     /** Type-specific provider send; resolves to the provider message id. */
@@ -701,6 +704,19 @@ async function sendContentNode(
   });
   if (!tenant?.wabaPhoneNumber || !tenant?.wabaAccessToken) {
     return { nextNodeId: node.next ?? null, trail: { skipped: "WABA not configured" } };
+  }
+
+  if (opts.requireMatchingConversation && (!ctx.conversationId || !await prisma.conversation.findFirst({
+    where: {
+      id: ctx.conversationId,
+      tenantId: ctx.tenantId,
+      contactId: ctx.contactId,
+      channel: "WHATSAPP",
+      OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId: ctx.tenantId, phoneNumberId: tenant.wabaPhoneNumber } }],
+    },
+    select: { id: true },
+  }))) {
+    return { nextNodeId: null, trail: { skipped: "Reply buttons require a conversation on the primary WhatsApp number" } };
   }
 
   const gate = await canSendNow(ctx.tenantId, { phoneNumberId: tenant.wabaPhoneNumber });
@@ -844,40 +860,60 @@ const documentHandler = makeMediaHandler("DOCUMENT", "document", "Send document"
 // WhatsApp enforces tight length caps, so ids/titles are clamped defensively.
 // ----------------------------------------------------------------------------
 
+export function renderReplyButtons(node: FlowNode, vars: Record<string, unknown>) {
+  const body = interpolate(getConfig<string>(node, "body", ""), vars).trim();
+  if (!body) throw new FlowRuntimeError("BUTTONS node missing 'body' config", node.id);
+  const raw = getConfig<Array<{ id?: string; title?: string }>>(node, "buttons", []);
+  const buttons: InteractiveButton[] = (Array.isArray(raw) ? raw : [])
+    .map((button, index) => ({
+      id: (typeof button?.id === "string" && button.id ? button.id : `btn_${index + 1}`).slice(0, 256),
+      title: interpolate(String(button?.title ?? ""), vars).trim().slice(0, 20),
+    }))
+    .filter((button) => button.title)
+    .slice(0, 3);
+  if (buttons.length === 0) {
+    throw new FlowRuntimeError("BUTTONS node needs at least one button with a title", node.id);
+  }
+  return { body, buttons };
+}
+
 const buttonsHandler: NodeHandler = {
   type: "BUTTONS",
   label: "Send reply buttons",
   async run(node, ctx): Promise<NodeRunResult> {
-    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
-    if (!body) {
-      throw new FlowRuntimeError("BUTTONS node missing 'body' config", node.id);
-    }
-    const raw = getConfig<Array<{ id?: string; title?: string }>>(node, "buttons", []);
-    const buttons: InteractiveButton[] = raw
-      .map((b, i) => ({
-        id: (typeof b.id === "string" && b.id ? b.id : `btn_${i + 1}`).slice(0, 256),
-        title: interpolate(String(b.title ?? ""), ctx.vars).trim().slice(0, 20),
-      }))
-      .filter((b) => b.title)
-      .slice(0, 3);
-    if (buttons.length === 0) {
-      throw new FlowRuntimeError("BUTTONS node needs at least one button with a title", node.id);
-    }
+    const { body, buttons } = renderReplyButtons(node, ctx.vars);
+    const branching = waitsForButtonReply(node);
+    const promptId = branching ? randomUUID() : null;
+    const outboundButtons = promptId
+      ? buttons.map((button, index) => ({ ...button, id: `nxb_${promptId}_${index + 1}` }))
+      : buttons;
     const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
     const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
-    return sendContentNode(node, ctx, {
+    const result = await sendContentNode(node, ctx, {
       nodeType: "BUTTONS",
       logContent: body,
+      requireMatchingConversation: branching,
       trail: { buttons: buttons.length },
       send: (sender) =>
         sendWhatsAppButtons({
           ...sender,
           body,
-          buttons,
+          buttons: outboundButtons,
           header,
           footer,
         }),
     });
+    if (!branching || result.trail?.sent !== true) return result;
+    return {
+      nextNodeId: null,
+      waitForReply: true,
+      waitUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      trail: {
+        ...result.trail,
+        waiting: true,
+        promptButtons: Object.fromEntries(outboundButtons.map((button, index) => [button.id, buttons[index]])),
+      },
+    };
   },
 };
 
