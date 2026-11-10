@@ -2971,14 +2971,15 @@ model AuditLog {
 // ============================================================================
 
 model CannedReply {
-  id        String   @id @default(cuid())
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  shortcut  String // e.g. "/hours" — must be tenant-unique
-  title     String
-  body      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  tenantId           String
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shortcut           String // e.g. "/hours" — must be tenant-unique
+  title              String
+  body               String
+  additionalMessages String[] @default([])
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   @@unique([tenantId, shortcut])
   @@index([tenantId])

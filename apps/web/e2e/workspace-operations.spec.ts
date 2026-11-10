@@ -67,14 +67,22 @@ test("The business owner keeps the account, integration, and support access cont
   await expect(nav.getByRole("link", { name: "Customer support access", exact: true })).toBeVisible();
 });
 
-test("Quick replies search and edit preserve the separate create draft", async ({ page, baseURL }) => {
+test("Quick replies search, order and edit preserve the separate create draft", async ({ page, baseURL }) => {
   const path = "/api/v1/canned-replies";
   let replies = [
     { id: "reply-hours", shortcut: "/hours", title: "Opening hours", body: "Open Monday through Saturday." },
-    { id: "reply-shipping", shortcut: "/ship", title: "Delivery estimate", body: "Expect your parcel tomorrow." },
+    { id: "reply-shipping", shortcut: "/ship", title: "Delivery estimate", body: "Expect your parcel tomorrow.", additionalMessages: ["Tracking is available."] },
   ];
   const edits: unknown[] = [];
   const creates: unknown[] = [];
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("quick-reply-legacy-fixture")) return;
+    sessionStorage.setItem("quick-reply-legacy-fixture", "seeded");
+    localStorage.setItem("nx_autosave:canned-replies-form:fixture-tenant:fixture-user", JSON.stringify({
+      v: { shortcut: "/legacy-draft", title: "Legacy draft", body: "Restore this older saved body." },
+      savedAt: Date.now(),
+    }));
+  });
   await workspaceFixture(page, baseURL, "TEAM_LEAD", (request, { pathname }, reply) => {
     if (pathname === path && request.method() === "GET") return reply(replies);
     if (pathname === path && request.method() === "POST") {
@@ -108,6 +116,9 @@ test("Quick replies search and edit preserve the separate create draft", async (
     await expect(hours).toBeVisible();
     await expect(shipping).toHaveCount(0);
   }
+  await search.fill("Tracking");
+  await expect(shipping).toBeVisible();
+  await expect(hours).toHaveCount(0);
   await search.fill("No result");
   await expect(page.getByText("No replies match your search.")).toBeVisible();
   await page.getByRole("button", { name: "Clear search" }).click();
@@ -118,12 +129,23 @@ test("Quick replies search and edit preserve the separate create draft", async (
   const editReply = page.getByRole("button", { name: "Edit /hours", exact: true });
   const shortcut = page.getByLabel("Shortcut", { exact: true });
   const title = page.getByLabel("Title", { exact: true });
-  const body = page.getByLabel("Body", { exact: true });
+  const message = (number: number) => page.getByRole("textbox", { name: `Message ${number}`, exact: true });
+  const body = message(1);
+  const addMessage = page.getByRole("button", { name: "Add message", exact: true });
+  const removeMessage = (number: number) => page.getByRole("button", { name: `Remove message ${number}`, exact: true });
+  const move = (number: number, direction: "up" | "down") =>
+    page.getByRole("button", { name: `Move message ${number} ${direction}`, exact: true });
   const save = page.getByRole("button", { name: "Save", exact: true });
   await newReply.click();
+  await expect(shortcut).toHaveValue("/legacy-draft");
+  await expect(body).toHaveValue("Restore this older saved body.");
+  await expect(message(2)).toHaveCount(0);
   await shortcut.fill("/draft");
   await title.fill("Create draft");
   await body.fill("Retain this create draft.");
+  await addMessage.click();
+  await expect(message(2)).toBeFocused();
+  await message(2).fill("Retain the follow-up too.");
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
   await editReply.click();
@@ -131,6 +153,8 @@ test("Quick replies search and edit preserve the separate create draft", async (
   await expect(shortcut).toHaveValue("/hours");
   await expect(title).toHaveValue("Opening hours");
   await expect(body).toHaveValue("Open Monday through Saturday.");
+  await expect(message(2)).toHaveCount(0);
+  await expect(removeMessage(1)).toBeDisabled();
   await body.fill("Discard this edit.");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(edits).toHaveLength(0);
@@ -143,29 +167,72 @@ test("Quick replies search and edit preserve the separate create draft", async (
   expect(edits).toHaveLength(0);
   await shortcut.fill("/opening-hours");
   await body.fill("Open Monday through Friday.");
+  await addMessage.click();
+  await message(2).fill("   ");
+  await save.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Message 2 can’t be blank." })).toBeVisible();
+  await expect(message(2)).toBeFocused();
+  expect(edits).toHaveLength(0);
+  await message(2).fill("Call us for holiday hours.");
+  for (const number of [3, 4, 5]) {
+    await addMessage.click();
+    await expect(message(number)).toBeFocused();
+  }
+  await expect(addMessage).toBeDisabled();
+  await expect(move(1, "up")).toBeDisabled();
+  await expect(move(5, "down")).toBeDisabled();
+  for (const number of [5, 4, 3]) await removeMessage(number).click();
+  await expect(message(2)).toBeFocused();
+  await move(1, "down").click();
+  await expect(message(2)).toHaveValue("Open Monday through Friday.");
+  await expect(message(2)).toBeFocused();
+  await move(2, "up").click();
+  await expect(body).toHaveValue("Open Monday through Friday.");
+  await move(2, "up").click();
+  await expect(body).toHaveValue("Call us for holiday hours.");
   await save.click();
   await expect(page.getByRole("alert").filter({ hasText: "That shortcut is already in use." })).toBeVisible();
   await expect(shortcut).toHaveValue("/opening-hours");
-  await expect(body).toHaveValue("Open Monday through Friday.");
+  await expect(body).toHaveValue("Call us for holiday hours.");
+  await expect(message(2)).toHaveValue("Open Monday through Friday.");
   await save.click();
-  await expect(hours.getByText("Open Monday through Friday.")).toBeVisible();
+  await expect(hours.getByRole("listitem")).toHaveText(["Call us for holiday hours.", "Open Monday through Friday."]);
   await expect(page.getByRole("heading", { name: "Edit reply", exact: true })).toHaveCount(0);
   expect(edits).toEqual(Array.from({ length: 2 }, () => ({
-    shortcut: "/opening-hours", title: "Opening hours", body: "Open Monday through Friday.",
+    shortcut: "/opening-hours", title: "Opening hours", body: "Call us for holiday hours.",
+    additionalMessages: ["Open Monday through Friday."],
   })));
 
   await page.reload();
+  await page.getByRole("button", { name: "Edit /opening-hours", exact: true }).click();
+  await expect(body).toHaveValue("Call us for holiday hours.");
+  await expect(message(2)).toHaveValue("Open Monday through Friday.");
+  await removeMessage(1).click();
+  await expect(body).toBeFocused();
+  await expect(body).toHaveValue("Open Monday through Friday.");
+  await expect(message(2)).toHaveCount(0);
+  await save.click();
+  await expect(hours.getByRole("listitem")).toHaveCount(0);
+  await expect(hours.getByText("Open Monday through Friday.")).toBeVisible();
+  expect(edits[2]).toEqual({
+    shortcut: "/opening-hours", title: "Opening hours", body: "Open Monday through Friday.", additionalMessages: [],
+  });
+
   await newReply.click();
   await expect(shortcut).toHaveValue("/draft");
   await expect(title).toHaveValue("Create draft");
   await expect(body).toHaveValue("Retain this create draft.");
+  await expect(message(2)).toHaveValue("Retain the follow-up too.");
   await save.click();
   await expect(page.getByRole("row").filter({ hasText: "Create draft" })).toBeVisible();
-  expect(creates).toEqual([{ shortcut: "/draft", title: "Create draft", body: "Retain this create draft." }]);
+  expect(creates).toEqual([{
+    shortcut: "/draft", title: "Create draft", body: "Retain this create draft.", additionalMessages: ["Retain the follow-up too."],
+  }]);
   await newReply.click();
   await expect(shortcut).toHaveValue("/");
   await expect(title).toHaveValue("");
   await expect(body).toHaveValue("");
+  await expect(message(2)).toHaveCount(0);
 });
 
 test("Platform Support keeps drafts and late responses with the selected ticket", async ({ page, baseURL }) => {

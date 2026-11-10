@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { Prisma } from "@nexaflow/db";
 import { ApiError } from "@nexaflow/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 import cannedReplies from "./canned-replies.routes";
 
 const mocks = vi.hoisted(() => ({
@@ -27,7 +28,7 @@ vi.mock("../services/audit.service", () => ({
 }));
 
 const payload = { shortcut: "/hours", title: "Opening hours", body: "Open 9 to 5" };
-const reply = { id: "reply-1", tenantId: "tenant-1", ...payload };
+const reply = { id: "reply-1", tenantId: "tenant-1", ...payload, additionalMessages: [] };
 let server: Server;
 let base: string;
 
@@ -45,7 +46,7 @@ beforeAll(async () => {
   app.use("/canned-replies", cannedReplies);
   app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
     const apiError = error instanceof ApiError ? error : null;
-    res.status(apiError?.statusCode ?? 500).json({ code: apiError?.code, message: error.message });
+    res.status(apiError?.statusCode ?? (error instanceof ZodError ? 400 : 500)).json({ code: apiError?.code, message: error.message });
   });
   await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
   const address = server.address();
@@ -76,6 +77,62 @@ function prismaError(code: "P2002" | "P2025") {
 }
 
 describe("Quick Reply routes", () => {
+  it("creates and lists the first body and ordered extra messages", async () => {
+    const additionalMessages = ["Please come in", "\n  Find us near the entrance  ", "Bring your receipt", "Thanks!"];
+    const saved = { ...reply, additionalMessages };
+    mocks.create.mockResolvedValueOnce(saved);
+    mocks.findMany.mockResolvedValueOnce([saved]);
+
+    const created = await write("POST", "", { ...payload, additionalMessages });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({ data: saved });
+    expect(mocks.create).toHaveBeenCalledWith({ data: { tenantId: "tenant-1", ...payload, additionalMessages } });
+
+    const list = await fetch(base, { headers: { "x-test-role": "AGENT" } });
+    expect(await list.json()).toMatchObject({ data: [saved] });
+    expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(additionalMessages[0]);
+  });
+
+  it("preserves legacy create and partial update, with explicit clearing supported", async () => {
+    const created = await write("POST", "", payload);
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({ data: reply });
+    expect(mocks.create).toHaveBeenCalledWith({ data: { tenantId: "tenant-1", ...payload } });
+
+    const saved = { ...reply, body: "New first message", additionalMessages: ["Saved extra"] };
+    mocks.update.mockResolvedValueOnce(saved);
+    const edited = await write("PATCH", reply.id, { body: saved.body });
+    expect(edited.status).toBe(200);
+    expect(await edited.json()).toMatchObject({ data: saved });
+    expect(mocks.update).toHaveBeenNthCalledWith(1, {
+      where: { id: reply.id, tenantId: "tenant-1" },
+      data: { body: saved.body },
+    });
+
+    const cleared = await write("PATCH", reply.id, { additionalMessages: [] });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toMatchObject({ data: { additionalMessages: [] } });
+    expect(mocks.update).toHaveBeenNthCalledWith(2, {
+      where: { id: reply.id, tenantId: "tenant-1" },
+      data: { additionalMessages: [] },
+    });
+  });
+
+  it.each([
+    ["more than four", ["1", "2", "3", "4", "5"]],
+    ["empty text", [""]],
+    ["whitespace-only text", [" \n\t"]],
+    ["overlong text", ["x".repeat(1025)]],
+    ["non-text entry", [123]],
+    ["null list", null],
+  ])("rejects additional messages with %s before writing", async (_name, additionalMessages) => {
+    expect((await write("POST", "", { ...payload, additionalMessages })).status).toBe(400);
+    expect((await write("PATCH", reply.id, { additionalMessages })).status).toBe(400);
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
   it("returns a conflict for an edit to a shortcut already used in the account", async () => {
     mocks.update.mockRejectedValueOnce(prismaError("P2002"));
     const response = await write("PATCH", reply.id, { shortcut: "/book" });

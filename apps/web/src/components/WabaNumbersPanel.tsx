@@ -81,7 +81,7 @@ function HealthResult({ check }: { check: HealthCheck }) {
     ["Quality", data.qualityRating],
     ["Messaging limit", data.messagingLimit],
     ["Name status", data.nameStatus],
-    ["Verification", data.verificationStatus],
+    ["Phone code verification", data.verificationStatus],
   ];
   const message = data.reason === "missing_credentials"
     ? "Meta health is unavailable because this number has no usable access token."
@@ -103,6 +103,7 @@ function HealthResult({ check }: { check: HealthCheck }) {
       ) : (
         <p className="text-amber-800">{message}</p>
       )}
+      <p className="text-slate-600">Check business verification separately in Meta Business Settings.</p>
       <p className="text-slate-600">
         Last checked <time dateTime={data.checkedAt}>{new Date(data.checkedAt).toLocaleString()}</time>
       </p>

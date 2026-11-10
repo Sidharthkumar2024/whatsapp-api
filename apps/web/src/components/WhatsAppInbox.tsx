@@ -107,7 +107,17 @@ interface QuickReply {
   shortcut: string;
   title: string;
   body: string;
+  additionalMessages?: string[];
 }
+
+type InboxSelection = { id: string; unread: boolean };
+type QuickReplySequence = {
+  selection: InboxSelection;
+  title: string;
+  messages: string[];
+  next: number;
+  failure?: { message: string; checkRequired: boolean };
+};
 
 const QUICK_REPLY_COMMAND = /^\/[a-z0-9_-]*$/i;
 const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -373,10 +383,14 @@ export function WhatsAppInbox({
   const [markingInboxRead, setMarkingInboxRead] = useState(false);
   const [markingUnread, setMarkingUnread] = useState(false);
   const [readNotice, setReadNotice] = useState<{ text: string; error: boolean } | null>(null);
-  const [selection, setSelection] = useState<{ id: string; unread: boolean } | null>(null);
+  const [selection, setSelection] = useState<InboxSelection | null>(null);
   const selectedId = selection?.id ?? null;
   const currentConversationId = useRef(selectedId);
-  useEffect(() => { currentConversationId.current = selectedId; }, [selectedId]);
+  const currentSelection = useRef(selection);
+  useEffect(() => {
+    currentConversationId.current = selectedId;
+    currentSelection.current = selection;
+  }, [selectedId, selection]);
 
   const [thread, setThread] = useState<ConvoDetail | null>(null);
   const [threadLoading, setThreadLoading] = useState(false);
@@ -386,9 +400,12 @@ export function WhatsAppInbox({
   const [quickReplies, setQuickReplies] = useState<QuickReply[] | null>(null);
   const [quickReplyError, setQuickReplyError] = useState<string | null>(null);
   const [quickReplySearch, setQuickReplySearch] = useState("");
+  const [sequence, setSequence] = useState<QuickReplySequence | null>(null);
   const quickReplyList = useRef<HTMLUListElement>(null);
+  const sequencePanel = useRef<HTMLElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
+  const sendingText = useRef(false);
   const [uploading, setUploading] = useState(false);
   const [sendingLocation, setSendingLocation] = useState(false);
   const [attachErr, setAttachErr] = useState<string | null>(null);
@@ -613,6 +630,7 @@ export function WhatsAppInbox({
     setDraft("");
     setReplyTo(null);
     setQuickReplyPickerId(null);
+    setSequence(null);
     setFormPickerId(null);
     setFormError(null);
     if (!selection) {
@@ -684,21 +702,33 @@ export function WhatsAppInbox({
     return () => clearTimeout(timer);
   }, [windowExpiresAt]);
 
-  const showQuickReplies = selectedId !== null && quickReplyPickerId === selectedId && !windowExpired;
+  const activeSequence = sequence?.selection === selection && selectedThread ? sequence : null;
+  const showQuickReplies = selectedId !== null && quickReplyPickerId === selectedId && !windowExpired && !activeSequence;
   const shortcutQuery = QUICK_REPLY_COMMAND.test(draft.trim()) ? draft.trim().toLowerCase() : "";
   const quickReplyQuery = quickReplySearch.trim().toLowerCase();
   const matchingQuickReplies = quickReplies?.filter((reply) => shortcutQuery
     ? reply.shortcut.toLowerCase().startsWith(shortcutQuery)
-    : [reply.shortcut, reply.title, reply.body].some((text) => text.toLowerCase().includes(quickReplyQuery))) ?? [];
+    : [reply.shortcut, reply.title, reply.body, ...(reply.additionalMessages ?? [])].some((text) => text.toLowerCase().includes(quickReplyQuery))) ?? [];
 
   function insertQuickReply(reply: QuickReply) {
-    if (freeFormWindowExpired()) return;
+    if (!selection || sendingText.current || freeFormWindowExpired()) return;
+    if (reply.additionalMessages?.length) {
+      setSequence({ selection, title: reply.title, messages: [reply.body, ...reply.additionalMessages], next: 0 });
+      if (shortcutQuery) setDraft("");
+      setQuickReplyPickerId(null);
+      return;
+    }
     setDraft((current) => current && !QUICK_REPLY_COMMAND.test(current.trim())
       ? `${current}\n${reply.body}`
       : reply.body);
     setQuickReplyPickerId(null);
     composer.current?.focus();
   }
+
+  const sequenceOpen = activeSequence !== null;
+  useEffect(() => {
+    if (sequenceOpen) sequencePanel.current?.focus();
+  }, [sequenceOpen]);
 
   useEffect(() => {
     if (!showQuickReplies) return;
@@ -759,33 +789,74 @@ export function WhatsAppInbox({
     [selectedId, isWhatsApp, sendingFormId, freeFormWindowExpired, loadThread, refresh],
   );
 
-  const send = useCallback(async () => {
-    const body = draft.trim();
-    if (!body || !selectedId || sending || freeFormWindowExpired()) return;
+  const sendText = useCallback(async (conversationId: string, body: string, replyToMessageId?: string) => {
+    if (sendingText.current || freeFormWindowExpired()) return null;
+    sendingText.current = true;
     setSending(true);
     setErr(null);
     try {
-      await api.post(`/api/v1/conversations/${selectedId}/messages`, {
+      await api.post(`/api/v1/conversations/${conversationId}/messages`, {
         body,
-        ...(replyTo ? { replyToMessageId: replyTo.id } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
       });
-      setDraft("");
-      setReplyTo(null);
-      await loadThread(selectedId);
-      void refresh();
+      void loadThread(conversationId, undefined, true);
+      void currentRefresh.current();
+      return { ok: true } as const;
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Failed to send.");
+      return { ok: false, error: e } as const;
     } finally {
+      sendingText.current = false;
       setSending(false);
     }
-  }, [draft, selectedId, sending, replyTo, freeFormWindowExpired, loadThread, refresh]);
+  }, [freeFormWindowExpired, loadThread]);
+
+  async function send() {
+    const body = draft.trim();
+    if (!selection || !body || activeSequence) return;
+    const result = await sendText(selection.id, body, replyTo?.id);
+    if (!result || currentSelection.current !== selection) return;
+    if (result.ok) {
+      setDraft((current) => current === draft ? "" : current);
+      setReplyTo((current) => current === replyTo ? null : current);
+    } else {
+      setErr(result.error instanceof Error ? result.error.message : "Failed to send.");
+    }
+  }
+
+  async function sendSequenceMessage() {
+    if (!activeSequence || !selectedThread || activeSequence.failure?.checkRequired) return;
+    const body = activeSequence.messages[activeSequence.next].trim();
+    if (!body) return;
+    const result = await sendText(activeSequence.selection.id, body);
+    if (!result || currentSelection.current !== activeSequence.selection) return;
+    setSequence((current) => {
+      if (current !== activeSequence) return current;
+      if (result.ok) {
+        const next = current.next + 1;
+        return next === current.messages.length ? null : { ...current, next, failure: undefined };
+      }
+      const error = result.error;
+      // The route rejects a missing or unassigned conversation before sending.
+      // Other errors may happen after the provider accepted the message.
+      const confirmedRejection = error instanceof ApiClientError && error.code === "NOT_FOUND" &&
+        error.status === 404 && error.message === "Conversation not found.";
+      return {
+        ...current,
+        failure: {
+          message: confirmedRejection ? error.message : "The send could not be confirmed.",
+          checkRequired: !confirmedRejection,
+        },
+      };
+    });
+    if (!result.ok) void loadThread(activeSequence.selection.id, undefined, true);
+  }
 
   // Attach + send a media message (image / video / document). Uploads to the
   // public media store, then sends via /reply (which accepts mediaUrl). The
   // current draft, if any, rides along as the caption.
   const handleAttach = useCallback(
     async (file: File) => {
-      if (!selectedId || uploading || freeFormWindowExpired()) return;
+      if (!selectedId || activeSequence || uploading || freeFormWindowExpired()) return;
       const kind = resolveSendKind(file.type);
       if (!kind) {
         setAttachErr(
@@ -822,7 +893,7 @@ export function WhatsAppInbox({
         setUploading(false);
       }
     },
-    [selectedId, uploading, draft, replyTo, freeFormWindowExpired, loadThread, refresh],
+    [selectedId, activeSequence, uploading, draft, replyTo, freeFormWindowExpired, loadThread, refresh],
   );
 
   // Share the agent's current location as a WhatsApp location pin.
@@ -1432,7 +1503,7 @@ export function WhatsAppInbox({
                 {isWhatsApp && selectedId && thread?.id === selectedId && (
                   <InboxTemplatePicker key={selectedId} conversationId={selectedId} onSent={() => { void loadThread(selectedId); void refresh(); }} />
                 )}
-                {!windowExpired && (
+                {!windowExpired && !activeSequence && (
                   <button
                     type="button"
                     aria-expanded={showQuickReplies}
@@ -1489,6 +1560,9 @@ export function WhatsAppInbox({
                           >
                             <span className="font-medium">{reply.title}</span>
                             <span className="ml-2 text-[#54656f] dark:text-[#b9c3c9]">{reply.shortcut}</span>
+                            {!!reply.additionalMessages?.length && (
+                              <span className="ml-2 text-[#54656f] dark:text-[#b9c3c9]">{reply.additionalMessages.length + 1} messages</span>
+                            )}
                             <span className="mt-0.5 block truncate text-[#54656f] dark:text-[#b9c3c9]">{reply.body}</span>
                           </button>
                         </li>
@@ -1503,7 +1577,7 @@ export function WhatsAppInbox({
                 {attachErr}
               </div>
             )}
-            {replyTo && (
+            {replyTo && !activeSequence && (
               <div className="flex items-center gap-2 border-l-4 border-[#0b8560] bg-[#edf6f1] px-3 py-1.5 dark:bg-[#202c33]">
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-medium text-[#06cf9c]">
@@ -1526,7 +1600,80 @@ export function WhatsAppInbox({
                 </button>
               </div>
             )}
-            <div className="relative flex flex-wrap items-end gap-1.5 bg-white px-3 py-2 dark:bg-[#202c33]">
+            {activeSequence ? (
+              <section
+                ref={sequencePanel}
+                tabIndex={-1}
+                aria-label="Quick reply sequence"
+                className="space-y-2 bg-white px-3 py-2 text-xs dark:bg-[#202c33]"
+              >
+                <h3 className="font-semibold">{activeSequence.title}</h3>
+                <p className="text-[#54656f] dark:text-[#b9c3c9]">Review the messages below. Send each one separately in this order.</p>
+                <ol className="max-h-48 space-y-1.5 overflow-y-auto">
+                  {activeSequence.messages.map((message, index) => (
+                    <li key={index}>
+                      <label className="block">
+                        <span className="font-medium">Message {index + 1}</span>
+                        {index < activeSequence.next && <span className="ml-2 text-[#056852] dark:text-[#7fe0b6]">Sent</span>}
+                        <textarea
+                          aria-label={`Message ${index + 1}`}
+                          value={message}
+                          disabled={sending || windowExpired || index < activeSequence.next ||
+                            (index === activeSequence.next && activeSequence.failure?.checkRequired)}
+                          maxLength={4096}
+                          rows={2}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setSequence((current) => current ? {
+                              ...current,
+                              messages: current.messages.map((text, i) => i === index ? value : text),
+                            } : current);
+                          }}
+                          className="nx-workspace-field mt-1 w-full resize-y py-1 disabled:opacity-60 dark:border-[#34444d] dark:bg-[#2a3942] dark:text-[#e9edef]"
+                        />
+                      </label>
+                    </li>
+                  ))}
+                </ol>
+                {activeSequence.failure && (
+                  <p role="alert" className="text-red-700 dark:text-red-300">
+                    {activeSequence.failure.message}
+                    {activeSequence.failure.checkRequired && " Check the conversation and verify whether the recipient received it before retrying. If it was sent, discard this sequence."}
+                  </p>
+                )}
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => setSequence(null)}
+                    className="nx-workspace-button"
+                  >
+                    Discard sequence
+                  </button>
+                  {activeSequence.failure?.checkRequired && (
+                    <button
+                      type="button"
+                      disabled={windowExpired}
+                      onClick={() => setSequence((current) => current?.failure
+                        ? { ...current, failure: { ...current.failure, checkRequired: false } }
+                        : current)}
+                      className="nx-workspace-button"
+                    >
+                      I checked that it wasn’t sent
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void sendSequenceMessage()}
+                    disabled={sending || windowExpired || activeSequence.failure?.checkRequired ||
+                      !activeSequence.messages[activeSequence.next].trim()}
+                    className="nx-workspace-button nx-workspace-button-primary"
+                  >
+                    {sending ? "Sending…" : `Send message ${activeSequence.next + 1} of ${activeSequence.messages.length}`}
+                  </button>
+                </div>
+              </section>
+            ) : <div className="relative flex flex-wrap items-end gap-1.5 bg-white px-3 py-2 dark:bg-[#202c33]">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1654,7 +1801,7 @@ export function WhatsAppInbox({
                   <Send className="h-4 w-4" />
                 </button>
               </div>
-            </div>
+            </div>}
           </>
         )}
       </section>

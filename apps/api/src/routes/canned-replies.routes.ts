@@ -20,16 +20,22 @@ const shortcutSchema = z
   .max(40)
   .regex(/^\/[a-z0-9_-]+$/, "Shortcut must start with / and use lowercase letters, digits, _ or -");
 
+const additionalMessagesSchema = z.array(
+  z.string().max(1024).refine((message) => message.trim().length > 0, "Message must contain text."),
+).max(4).optional();
+
 const createSchema = z.object({
   shortcut: shortcutSchema,
   title: z.string().min(1).max(80),
   body: z.string().min(1).max(1024),
+  additionalMessages: additionalMessagesSchema,
 });
 
 const updateSchema = z.object({
   shortcut: shortcutSchema.optional(),
   title: z.string().min(1).max(80).optional(),
   body: z.string().min(1).max(1024).optional(),
+  additionalMessages: additionalMessagesSchema,
 });
 
 function writeError(error: unknown): unknown {

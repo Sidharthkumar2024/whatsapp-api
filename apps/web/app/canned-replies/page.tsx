@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -11,13 +12,47 @@ interface ReplyFields {
   shortcut: string;
   title: string;
   body: string;
+  additionalMessages?: string[];
 }
 
 interface CannedReply extends ReplyFields {
   id: string;
 }
 
-type Editor = { kind: "create" } | { kind: "edit"; reply: CannedReply };
+interface DraftMessage {
+  id: number;
+  text: string;
+}
+
+interface SequenceDraft {
+  shortcut: string;
+  title: string;
+  messages: DraftMessage[];
+}
+
+type ReplyDraft = ReplyFields | SequenceDraft;
+type Editor = { kind: "create" } | { kind: "edit"; id: string; draft: SequenceDraft };
+
+const MAX_REPLY_MESSAGES = 5;
+const emptyDraft: SequenceDraft = { shortcut: "/", title: "", messages: [{ id: 0, text: "" }] };
+const messageActionClass = "inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40";
+
+function replyTexts(reply: ReplyFields) {
+  return [reply.body, ...(reply.additionalMessages ?? [])];
+}
+
+function toSequenceDraft(draft: ReplyDraft): SequenceDraft {
+  if ("messages" in draft) return draft;
+  return {
+    shortcut: draft.shortcut,
+    title: draft.title,
+    messages: replyTexts(draft).map((text, id) => ({ id, text })),
+  };
+}
+
+function messageInputId(id: number) {
+  return `canned-reply-message-${id}`;
+}
 
 export default function CannedRepliesPage() {
   const { t } = useI18n();
@@ -31,13 +66,14 @@ export default function CannedRepliesPage() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [search, setSearch] = useState("");
   const userScope = `${user?.tenantId ?? "anon"}:${user?.id ?? "anon"}`;
-  const [createForm, setCreateForm, formStatus, clearCreateForm] = useAutoSave<ReplyFields>(
+  const [createForm, setCreateForm, formStatus, clearCreateForm] = useAutoSave<ReplyDraft>(
     `canned-replies-form:${userScope}`,
-    { shortcut: "/", title: "", body: "" },
+    emptyDraft,
     {
       isEmpty: (v) => {
-        const f = v as ReplyFields | null;
-        return !f || (f.shortcut === "/" && !f.title?.trim() && !f.body?.trim());
+        if (!v) return true;
+        const { shortcut, title, messages } = toSequenceDraft(v as ReplyDraft);
+        return shortcut === "/" && !title.trim() && messages.length === 1 && !messages[0].text.trim();
       },
     },
   );
@@ -45,13 +81,14 @@ export default function CannedRepliesPage() {
   const shortcutInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const listRequest = useRef<AbortController | null>(null);
-  const editing = editor?.kind === "edit" ? editor.reply : null;
+  const messageToFocus = useRef<number | null>(null);
+  const editing = editor?.kind === "edit" ? editor : null;
   const editorKey = editing?.id ?? editor?.kind;
-  const form = editing ?? createForm;
+  const form = editing?.draft ?? toSequenceDraft(createForm);
   const query = search.trim().toLowerCase();
   const error = err ?? listErr;
-  const matches = (items ?? []).filter(({ shortcut, title, body }) =>
-    [shortcut, title, body].some((value) => value.toLowerCase().includes(query)),
+  const matches = (items ?? []).filter((reply) =>
+    [reply.shortcut, reply.title, ...replyTexts(reply)].some((value) => value.toLowerCase().includes(query)),
   );
 
   const refresh = useCallback(async () => {
@@ -80,30 +117,68 @@ export default function CannedRepliesPage() {
     if (editorKey) shortcutInput.current?.focus();
   }, [editorKey]);
 
+  useEffect(() => {
+    if (messageToFocus.current === null) return;
+    document.getElementById(messageInputId(messageToFocus.current))?.focus();
+    messageToFocus.current = null;
+  }, [form.messages]);
+
   function openEditor(next: Editor | null) {
     setErr(null);
     setEditor(next);
   }
 
-  function updateForm(field: keyof ReplyFields, value: string) {
-    if (editor?.kind === "edit") {
-      setEditor({ kind: "edit", reply: { ...editor.reply, [field]: value } });
-    } else {
-      setCreateForm((draft) => ({ ...draft, [field]: value }));
-    }
+  function updateForm(change: Partial<SequenceDraft>) {
+    const draft = { ...form, ...change };
+    if (editing) setEditor({ ...editing, draft });
+    else setCreateForm(draft);
+  }
+
+  function updateMessages(messages: DraftMessage[], focus: number) {
+    messageToFocus.current = focus;
+    updateForm({ messages });
+  }
+
+  function addMessage() {
+    if (form.messages.length >= MAX_REPLY_MESSAGES) return;
+    const id = Math.max(...form.messages.map((message) => message.id)) + 1;
+    updateMessages([...form.messages, { id, text: "" }], id);
+  }
+
+  function moveMessage(index: number, offset: -1 | 1) {
+    const messages = [...form.messages];
+    const target = index + offset;
+    if (target < 0 || target >= messages.length) return;
+    const [message] = messages.splice(index, 1);
+    messages.splice(target, 0, message);
+    updateMessages(messages, message.id);
+  }
+
+  function removeMessage(index: number) {
+    if (form.messages.length <= 1) return;
+    const messages = form.messages.filter((_, position) => position !== index);
+    updateMessages(messages, messages[Math.min(index, messages.length - 1)].id);
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || !editor) return;
+    const blank = form.messages.findIndex((message) => !message.text.trim());
+    if (blank !== -1) {
+      setErr(t("cannedReplies.blankMessage", { number: blank + 1 }));
+      document.getElementById(messageInputId(form.messages[blank].id))?.focus();
+      return;
+    }
     setErr(null);
     setBusy(true);
     try {
-      const { shortcut, title, body } = form;
+      const { shortcut, title, messages } = form;
+      const [body, ...additionalMessages] = messages.map((message) => message.text);
+      const payload = { shortcut, title, body, additionalMessages };
       if (editor.kind === "edit") {
-        await api.patch(`/api/v1/canned-replies/${encodeURIComponent(editor.reply.id)}`, { shortcut, title, body });
+        await api.patch(`/api/v1/canned-replies/${encodeURIComponent(editor.id)}`, payload);
       } else {
-        await api.post("/api/v1/canned-replies", { shortcut, title, body });
+        await api.post("/api/v1/canned-replies", payload);
         clearCreateForm();
       }
       setEditor(null);
@@ -210,7 +285,7 @@ export default function CannedRepliesPage() {
               disabled={busy}
               maxLength={40}
               value={form.shortcut}
-              onChange={(e) => updateForm("shortcut", e.target.value)}
+              onChange={(e) => updateForm({ shortcut: e.target.value })}
               placeholder={t("cannedReplies.phShortcut")}
               pattern={String.raw`/[a-z0-9_\-]+`}
               className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm"
@@ -226,7 +301,7 @@ export default function CannedRepliesPage() {
               disabled={busy}
               maxLength={80}
               value={form.title}
-              onChange={(e) => updateForm("title", e.target.value)}
+              onChange={(e) => updateForm({ title: e.target.value })}
               placeholder={t("cannedReplies.phTitle")}
               className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
@@ -240,20 +315,61 @@ export default function CannedRepliesPage() {
               {busy ? t("cannedReplies.saving") : t("cannedReplies.save")}
             </button>
           </div>
-          <div className="md:col-span-3">
-            <label htmlFor="canned-reply-body" className="block text-sm font-medium text-slate-700">{t("cannedReplies.labelBody")}</label>
-            <textarea
-              id="canned-reply-body"
-              required
-              disabled={busy}
-              maxLength={1024}
-              rows={3}
-              value={form.body}
-              onChange={(e) => updateForm("body", e.target.value)}
-              placeholder={t("cannedReplies.phBody")}
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
+          <fieldset disabled={busy} className="min-w-0 space-y-3 md:col-span-3">
+            <legend className="text-sm font-semibold text-slate-900">{t("cannedReplies.messages")}</legend>
+            {form.messages.map(({ id, text }, index) => {
+              const number = index + 1;
+              const moveUp = t("cannedReplies.moveMessageUp", { number });
+              const moveDown = t("cannedReplies.moveMessageDown", { number });
+              const removeLabel = t("cannedReplies.removeMessage", { number });
+              return (
+                <div key={id} className="rounded-md border border-slate-200 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <label htmlFor={messageInputId(id)} className="text-sm font-medium text-slate-700">
+                      {t("cannedReplies.message", { number })}
+                    </label>
+                    <div className="flex shrink-0 gap-1">
+                      <button type="button" aria-label={moveUp} title={moveUp} disabled={index === 0} onClick={() => moveMessage(index, -1)} className={messageActionClass}>
+                        <ArrowUp aria-hidden="true" className="h-4 w-4" />
+                      </button>
+                      <button type="button" aria-label={moveDown} title={moveDown} disabled={number === form.messages.length} onClick={() => moveMessage(index, 1)} className={messageActionClass}>
+                        <ArrowDown aria-hidden="true" className="h-4 w-4" />
+                      </button>
+                      <button type="button" aria-label={removeLabel} title={removeLabel} disabled={form.messages.length === 1} onClick={() => removeMessage(index)} className={messageActionClass}>
+                        <Trash2 aria-hidden="true" className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    id={messageInputId(id)}
+                    required
+                    maxLength={1024}
+                    rows={3}
+                    value={text}
+                    onChange={(e) => updateForm({
+                      messages: form.messages.map((message) => message.id === id ? { ...message, text: e.target.value } : message),
+                    })}
+                    placeholder={index === 0 ? t("cannedReplies.phBody") : undefined}
+                    className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              );
+            })}
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={form.messages.length >= MAX_REPLY_MESSAGES}
+                onClick={addMessage}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                {t("cannedReplies.addMessage")}
+              </button>
+              <span className="text-xs text-slate-500">
+                {t("cannedReplies.messageCount", { count: form.messages.length, max: MAX_REPLY_MESSAGES })}
+              </span>
+            </div>
+          </fieldset>
         </form>
       )}
 
@@ -287,7 +403,7 @@ export default function CannedRepliesPage() {
             <tr>
               <th className="px-4 py-3">{t("cannedReplies.colShortcut")}</th>
               <th className="px-4 py-3">{t("cannedReplies.labelTitle")}</th>
-              <th className="px-4 py-3">{t("cannedReplies.labelBody")}</th>
+              <th className="px-4 py-3">{t("cannedReplies.messages")}</th>
               <th className="px-4 py-3 text-right"></th>
             </tr>
           </thead>
@@ -296,14 +412,22 @@ export default function CannedRepliesPage() {
               <tr key={r.id}>
                 <td className="px-4 py-3 font-mono text-xs">{r.shortcut}</td>
                 <td className="px-4 py-3 font-medium">{r.title}</td>
-                <td className="px-4 py-3 text-slate-600 line-clamp-2 max-w-md">
-                  {r.body}
+                <td className="max-w-md px-4 py-3 text-slate-600">
+                  {r.additionalMessages?.length ? (
+                    <ol className="list-decimal space-y-1 ps-5">
+                      {replyTexts(r).map((text, index) => (
+                        <li key={index}><span className="line-clamp-2 whitespace-pre-wrap break-words">{text}</span></li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <span className="line-clamp-2 whitespace-pre-wrap break-words">{r.body}</span>
+                  )}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-right">
                   <button
                     type="button"
                     aria-label={`${t("cannedReplies.edit")} ${r.shortcut}`}
-                    onClick={() => openEditor({ kind: "edit", reply: r })}
+                    onClick={() => openEditor({ kind: "edit", id: r.id, draft: toSequenceDraft(r) })}
                     disabled={busy || editing?.id === r.id}
                     className="me-3 text-xs font-medium text-slate-700 hover:underline disabled:opacity-60"
                   >

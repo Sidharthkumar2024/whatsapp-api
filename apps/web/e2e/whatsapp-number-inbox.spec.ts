@@ -51,6 +51,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const templateSend = new Promise<void>((resolve) => { completeTemplateSend = resolve; });
   const numberConvo = conversation("number", "Support line contact", 2, lastInboundAt);
   const assignedConvo = conversation("assigned", "Assigned contact", 1, lastInboundAt);
+  const resolvedConvo = conversation("resolved", "Resolved contact", 0, lastInboundAt);
   const openedConvo = role === "AGENT" ? assignedConvo : numberConvo;
   const origin = new URL(baseURL).origin;
   let emitStatus = () => {};
@@ -130,13 +131,16 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         queries.push(query);
         const target = query.get("wabaNumberId");
         if (target && target !== number.id) return missing("WhatsApp number not found.");
-        if (target) return success([numberConvo, conversation("resolved", "Resolved contact")]);
+        if (target) return success([numberConvo, resolvedConvo]);
         if (query.get("assignedToMe") === "true") return success([assignedConvo]);
         return success([conversation("all", "Other line contact")]);
       }
       case `/api/v1/conversations/${openedConvo.id}`:
         return success(openedConvo);
+      case "/api/v1/conversations/resolved":
+        return role === "AGENT" ? missing("Conversation not found.") : success(resolvedConvo);
       case `/api/v1/conversations/${openedConvo.id}/notes`:
+      case "/api/v1/conversations/resolved/notes":
         return success([]);
       case "/api/v1/teams/members":
         return success({ members: [activeAgent, { id: "agent-pending", name: "Pending agent", status: "PENDING_EMAIL_VERIFICATION" }] });
@@ -164,6 +168,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return success([
           { id: "reply-1", shortcut: "/hours", title: "Business hours", body: "We are open from 9 am to 5 pm." },
           { id: "reply-2", shortcut: "/location", title: "Store location", body: "The shop is on Main Street." },
+          { id: "reply-3", shortcut: "/welcome", title: "Welcome sequence", body: "First in saved order.", additionalMessages: ["Third in original order.", "Second in original order."] },
         ]);
       case `/api/v1/conversations/${openedConvo.id}/read`: {
         const count = openedConvo.unreadCount;
@@ -478,6 +483,104 @@ test("Inbox Quick replies support slash selection and search without sending a m
   await expect.poll(() => sends).toEqual([{ body: expected }]);
 });
 
+test("Assigned Agent reviews and sends Quick reply messages in order with one request per click", async ({ page, baseURL }) => {
+  await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
+  const { sends } = await mockInbox(page, baseURL!, "AGENT", "2026-11-10T11:00:00Z");
+  const attempts: unknown[] = [];
+  await page.route("**/api/v1/conversations/assigned/messages", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    attempts.push(route.request().postDataJSON());
+    if (attempts.length === 2 || attempts.length === 3) {
+      const rejected = attempts.length === 2;
+      return route.fulfill({
+        status: rejected ? 404 : 402,
+        headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin },
+        json: { success: false, error: { code: rejected ? "NOT_FOUND" : "INSUFFICIENT_CREDITS", message: rejected ? "Conversation not found." : "Test payment error." } },
+      });
+    }
+    return route.fallback();
+  });
+  await page.goto("/agent/inbox");
+  await page.getByRole("button", { name: /Assigned contact/ }).click();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  await composer.fill("/welcome");
+  await expect(page.getByRole("button", { name: /Welcome sequence.*3 messages/ })).toBeVisible();
+  await composer.press("Enter");
+  const review = page.getByRole("region", { name: "Quick reply sequence" });
+  await expect(review).toBeFocused();
+  await expect(review.getByRole("textbox", { name: "Message 2", exact: true })).toHaveValue("Third in original order.");
+  await expect(review.getByRole("textbox", { name: "Message 3", exact: true })).toHaveValue("Second in original order.");
+  await review.getByRole("textbox", { name: "Message 1", exact: true }).fill("Edited first message.");
+  expect(attempts).toEqual([]);
+
+  await review.getByRole("button", { name: "Send message 1 of 3" }).click();
+  const sendSecond = review.getByRole("button", { name: "Send message 2 of 3" });
+  await expect(sendSecond).toBeEnabled();
+  expect(attempts).toEqual([{ body: "Edited first message." }]);
+  await expect(review.getByRole("textbox", { name: "Message 1", exact: true })).toBeDisabled();
+  await sendSecond.click();
+  await expect(review.getByRole("alert")).toHaveText("Conversation not found.");
+  await expect(sendSecond).toBeEnabled();
+  await sendSecond.click();
+  await expect(review.getByRole("alert")).toContainText("The send could not be confirmed.");
+  await expect(sendSecond).toBeDisabled();
+  expect(attempts).toHaveLength(3);
+  await review.getByRole("button", { name: "I checked that it wasn’t sent" }).click();
+  await expect(sendSecond).toBeEnabled();
+  expect(attempts).toHaveLength(3);
+  await sendSecond.click();
+  await review.getByRole("button", { name: "Send message 3 of 3" }).click();
+  await expect(review).toHaveCount(0);
+  expect(sends).toEqual([
+    { body: "Edited first message." },
+    { body: "Third in original order." },
+    { body: "Second in original order." },
+  ]);
+  expect(attempts).toHaveLength(5);
+});
+
+test("Switching Inbox conversations discards the sequence and expiry blocks the next send", async ({ page, baseURL }) => {
+  await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
+  const { sends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2026-11-09T12:01:00Z");
+  let releaseSend!: () => void;
+  const sendGate = new Promise<void>((resolve) => { releaseSend = resolve; });
+  await page.route("**/api/v1/conversations/number/messages", async (route) => {
+    if (route.request().method() === "POST") await sendGate;
+    return route.fallback();
+  });
+  const contact = page.getByRole("button", { name: /Support line contact/ });
+  const review = page.getByRole("region", { name: "Quick reply sequence" });
+  const sendFirst = review.getByRole("button", { name: "Send message 1 of 3" });
+  const openSequence = async () => {
+    await page.getByRole("button", { name: "Quick replies", exact: true }).click();
+    await page.getByRole("button", { name: /Welcome sequence/ }).click();
+    await expect(sendFirst).toBeVisible();
+  };
+  await page.goto(`/inbox?number=${number.id}`);
+  await contact.click();
+  await openSequence();
+  await review.getByRole("textbox", { name: "Message 1", exact: true }).fill("Original conversation send.");
+  const sendRequested = page.waitForRequest((request) =>
+    request.method() === "POST" && new URL(request.url()).pathname.endsWith("/number/messages"));
+  try {
+    await sendFirst.click();
+    await sendRequested;
+    await page.getByRole("button", { name: /Resolved contact/ }).click();
+    await expect(review).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
+  } finally {
+    releaseSend();
+  }
+  await expect.poll(() => sends).toEqual([{ body: "Original conversation send." }]);
+  await contact.click();
+  await openSequence();
+  await expect(review.getByRole("textbox", { name: "Message 1", exact: true })).toHaveValue("First in saved order.");
+  await page.clock.fastForward(60_000);
+  await expect(page.getByText("24-hour WhatsApp reply window expired.")).toBeVisible();
+  await expect(sendFirst).toBeDisabled();
+  expect(sends).toHaveLength(1);
+});
+
 test("WhatsApp reply window expires without losing the draft and reopens on new inbound", async ({ page, baseURL }) => {
   await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
   const { openedConvo, sends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2026-11-09T12:01:00Z");
@@ -665,6 +768,7 @@ test("Report this opens an editable diagnostic draft and submits only on demand"
   await expect(report).toHaveCount(0);
   await page.getByRole("button", { name: "Health check" }).click();
   await expect(page.getByText("Meta health is currently unavailable for this number.")).toBeVisible();
+  await expect(page.getByText("Check business verification separately in Meta Business Settings.")).toBeVisible();
   await expect(report).toHaveAttribute("href", `/dashboard/support?numberHealthReport=${number.id}`);
   await report.click();
 

@@ -125,7 +125,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - Inbox operators can choose and send a Meta-published form in the selected WhatsApp conversation. Agent access is limited to assigned conversations, and the send uses that conversation's number and reply window.
 - Mark all as read confirms the action and marks unread inbound messages for the chosen inbox number or across the inbox. The API applies number ownership and Agent assignment and leaves future snoozed chats out of the update.
 - Mark as unread closes the open chat and restores its team unread badge using the latest inbound message. The action requires access to that conversation. Thread detail shows the latest 200 messages in chronological order.
-- Inbox operators can find a saved text reply by typing a slash shortcut or searching the Quick replies picker. Selecting a reply inserts it into the composer. Business Admins and Team Leads can search and edit saved replies under Messaging → Quick replies.
+- Inbox operators can find a saved text reply by typing a slash shortcut or searching the Quick replies picker. A single reply inserts into the composer. A sequence opens an editable preview and advances one message at a time after an API confirmation. Business Admins and Team Leads can create, search and reorder up to five text messages per shortcut under Messaging → Quick replies.
 
 ### Customer Portal Navigation
 
