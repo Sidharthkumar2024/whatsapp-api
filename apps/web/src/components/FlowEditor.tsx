@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FlaskConical, Save } from "lucide-react";
 import {
   ReactFlow,
   Controls,
@@ -74,6 +75,8 @@ interface FlowEditorProps {
   nodeTypes: NodeTypeMeta[];
   onSave: (nodes: NexaNode[], edges: NexaEdge[]) => Promise<void>;
   onTest: (triggerText: string, definition: FlowDefinition) => Promise<FlowPreview>;
+  publishAction?: (dirty: boolean) => ReactNode;
+  isPublished?: boolean;
 }
 
 interface AiAgentOption {
@@ -142,14 +145,15 @@ function NexaNodeCard({
 }) {
   return (
     <div
-      className={`min-w-[180px] rounded-lg border-2 bg-white shadow-sm transition-all ${
-        selected ? "border-emerald-500 shadow-md" : "border-slate-200"
+      className={`min-w-[180px] rounded-[14px] border-2 shadow-sm transition-colors ${
+        selected ? "border-[#0b8560]" : "border-[#d8dfdc]"
+      } ${data.isEntry ? "bg-[#edf8f2]" : "bg-white"
       }`}
     >
       <Handle
         type="target"
-        position={Position.Top}
-        className="!h-3 !w-3 !bg-slate-400"
+        position={Position.Left}
+        className="!h-3 !w-3 !bg-[#879e94]"
       />
       <div className="border-b border-slate-100 px-3 py-1.5">
         <div className="flex items-center justify-between gap-2">
@@ -175,9 +179,9 @@ function NexaNodeCard({
       </div>
       <Handle
         type="source"
-        position={Position.Bottom}
+        position={Position.Right}
         isConnectable={data.type !== "END" && data.type !== "LINK_BOT"}
-        className="!h-3 !w-3 !bg-slate-400"
+        className="!h-3 !w-3 !bg-[#0b8560]"
       />
     </div>
   );
@@ -351,6 +355,8 @@ export function FlowEditor({
   nodeTypes: availableNodeTypes,
   onSave,
   onTest,
+  publishAction,
+  isPublished = false,
 }: FlowEditorProps) {
   const [nexaNodes, setNexaNodes] = useState<NexaNode[]>(initialNodes);
   const [rfNodes, setRfNodes] = useState<RFNode[]>(() => toRFNodes(initialNodes));
@@ -776,7 +782,7 @@ export function FlowEditor({
   return (
     <div className="grid gap-3 xl:h-[calc(100vh-180px)] xl:grid-cols-[11rem_minmax(0,1fr)_18rem]">
       {/* Left palette */}
-      <div aria-label="Bot actions" className="max-h-56 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 xl:max-h-none">
+      <div aria-label="Bot actions" className="max-h-56 space-y-3 overflow-y-auto rounded-[14px] border border-[#e3e8e6] bg-white p-3 xl:max-h-none">
         <div>
           <h2 className="mb-2 text-sm font-semibold text-slate-900">Bot actions</h2>
           {addingAfterId && (
@@ -792,7 +798,7 @@ export function FlowEditor({
             placeholder="Find an action"
             value={paletteQuery}
             onChange={(event) => setPaletteQuery(event.target.value)}
-            className="mb-2 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+            className="nx-workspace-field mb-2 w-full"
           />
           <div className="space-y-1">
             {visibleNodeTypes.map((nt) => (
@@ -822,8 +828,8 @@ export function FlowEditor({
         </div>
         <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] text-slate-600">
           Drag a node from here onto the canvas to add it (or click it). Drag a
-          placed node to reposition it, and drag from the bottom dot of one node
-          onto the top dot of another to connect them.
+          placed node to reposition it, and drag from the right dot of one node
+          onto the left dot of another to connect them.
         </div>
       </div>
 
@@ -832,7 +838,7 @@ export function FlowEditor({
         ref={canvasRef}
         role="region"
         aria-label="Chatbot canvas"
-        className="relative min-h-[34rem] overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+        className="relative min-h-[34rem] overflow-hidden rounded-[14px] border border-[#e3e8e6] bg-[#f6f8f7]"
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes("application/reactflow")) return;
           e.preventDefault();
@@ -865,14 +871,14 @@ export function FlowEditor({
           nodeTypes={nodeTypes}
           fitView
         >
-          <Background gap={20} size={1} />
-          <MiniMap pannable zoomable className="!bg-white" />
-          <Controls />
+          <Background gap={20} size={1} color="#c6d0cb" />
+          <MiniMap pannable zoomable className="hidden !bg-white sm:block" />
+          <Controls position="bottom-center" orientation="horizontal" className="overflow-hidden rounded-full border border-[#e3e8e6] bg-white" />
         </ReactFlow>
-        <div className="absolute left-3 right-3 top-3 flex flex-wrap items-center justify-end gap-2">
+        <div className="absolute inset-x-0 top-0 flex flex-wrap items-center justify-end gap-2 border-b border-[#e3e8e6] bg-white/95 px-3 py-2">
           {dirty && (
             <span role="status" className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">
-              Unsaved changes
+              {isPublished ? "Saving updates the published flow" : "Unsaved changes"}
             </span>
           )}
           {saveError && (
@@ -882,23 +888,25 @@ export function FlowEditor({
           )}
           <button
             type="button"
+            aria-label="Test chatbot"
             disabled={!configValid || rfNodes.length === 0}
             onClick={() => {
               setPreview(null);
               previewDialogRef.current?.showModal();
             }}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-slate-50 disabled:opacity-50"
+            className="nx-workspace-button"
           >
-            Test chatbot
+            <FlaskConical aria-hidden="true" className="h-4 w-4" /> Test
           </button>
           <button
             type="button"
             onClick={handleSave}
             disabled={saving || !dirty || !configValid}
-            className="rounded-md bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            className="nx-workspace-button"
           >
-            {saving ? "Saving…" : "Save flow"}
+            <Save aria-hidden="true" className="h-4 w-4" /> {saving ? "Saving…" : isPublished ? "Save changes" : "Save draft"}
           </button>
+          {publishAction?.(dirty || saving)}
         </div>
         <dialog
           ref={previewDialogRef}
@@ -949,7 +957,7 @@ export function FlowEditor({
       </div>
 
       {/* Right config panel */}
-      <div className="max-h-[32rem] overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 xl:max-h-none">
+      <div className="max-h-[32rem] overflow-y-auto rounded-[14px] border border-[#e3e8e6] bg-white p-3 xl:max-h-none">
         {selectedNode ? (
           <div className="space-y-3">
             <div>

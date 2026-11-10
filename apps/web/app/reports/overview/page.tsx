@@ -25,7 +25,7 @@ const TILES: { key: keyof Overview; label: string; hint: string }[] = [
 ];
 
 export default function ReportsOverviewPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
   const [data, setData] = useState<Overview | null>(null);
   const [err, setErr] = useState<string | null>(null);
 

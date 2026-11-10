@@ -106,6 +106,8 @@ interface AppNavSection {
 
 const BUSINESS_ROLES: RoleName[] = ["BUSINESS_ADMIN", "TEAM_LEAD"];
 const INBOX_ROLES: RoleName[] = ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"];
+const WORKSPACE_SIDEBAR_ACTION = "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[#9bb8ac] hover:bg-[#20382e] hover:text-white";
+const WORKSPACE_TOPBAR_ACTION = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#dce6e1] bg-white text-[#456458] transition hover:bg-[#edf6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b8560]";
 const ALL_DASHBOARD_ROLES: RoleName[] = [
   "SUPER_ADMIN",
   "WHITE_LABEL_ADMIN",
@@ -1057,11 +1059,13 @@ export function NavItem({
   item,
   active,
   collapsed,
+  workspace,
   onNavigate,
 }: {
   item: AppNavItem;
   active: boolean;
   collapsed?: boolean;
+  workspace?: boolean;
   onNavigate?: () => void;
 }) {
   const { t } = useI18n();
@@ -1071,14 +1075,20 @@ export function NavItem({
     <Link
       href={platformAppHref(item.href)}
       title={collapsed ? label : undefined}
+      aria-label={collapsed ? label : undefined}
       aria-current={active ? "page" : undefined}
       data-nav-href={item.href}
       data-nav-active={active ? "true" : "false"}
       onClick={onNavigate}
       className={cn(
-        "group flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-all duration-150",
-        collapsed && "justify-center px-0",
-        active
+        "group flex items-center font-medium",
+        workspace ? "h-8 gap-2.5 rounded-[10px] text-[13px] transition-colors" : "h-10 gap-3 rounded-xl text-sm transition-all duration-150",
+        collapsed ? "justify-center" : "px-3",
+        workspace
+          ? active
+            ? "bg-[#244438] text-[#e1f8ed]"
+            : "text-[#b8cbc2] hover:bg-[#20382e] hover:text-white"
+          : active
           ? "bg-[#eaf8f1] text-[#126248] shadow-[inset_3px_0_0_#168362]"
           : "text-[#687789] hover:bg-[#f5f8fc] hover:text-[#182333]",
       )}
@@ -1086,7 +1096,9 @@ export function NavItem({
       <Icon
         className={cn(
           "h-4 w-4 flex-none",
-          active
+          workspace
+            ? active ? "text-[#98e2bf]" : "text-[#8fa99d] group-hover:text-[#c6ecdb]"
+            : active
             ? "text-[#126248]"
             : "text-[#8090a2] group-hover:text-[#1769e0]",
         )}
@@ -1102,6 +1114,7 @@ function NavigationGroup({
   activeHref,
   defaultOpen,
   idPrefix,
+  workspace,
   onNavigate,
 }: {
   section: AppNavSection;
@@ -1109,6 +1122,7 @@ function NavigationGroup({
   activeHref: string | null;
   defaultOpen: boolean;
   idPrefix: string;
+  workspace?: boolean;
   onNavigate?: () => void;
 }) {
   const { t } = useI18n();
@@ -1127,7 +1141,7 @@ function NavigationGroup({
     <section
       className={cn(
         "rounded-xl border transition-colors",
-        sectionActive
+        workspace ? "border-transparent" : sectionActive
           ? "border-[#d8e5f5] bg-[#f8fbff]"
           : "border-transparent bg-transparent",
       )}
@@ -1138,32 +1152,38 @@ function NavigationGroup({
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          "flex min-h-10 w-full items-center justify-between rounded-xl px-3 py-2 text-left transition",
-          open ? "text-[#182333]" : "text-[#687789] hover:bg-[#f4f7fb]",
+          "flex w-full items-center justify-between px-3 text-left",
+          workspace
+            ? "min-h-7 rounded-[10px] text-[#8aa69a] transition-colors hover:bg-[#20382e] hover:text-[#c9e2d5]"
+            : cn("min-h-10 rounded-xl py-2 transition", open ? "text-[#182333]" : "text-[#687789] hover:bg-[#f4f7fb]"),
         )}
       >
-        <span className="text-[11px] font-bold uppercase tracking-[0.12em]">
+        <span className={workspace ? "text-[10px] font-semibold uppercase tracking-[0.11em]" : "text-[11px] font-bold uppercase tracking-[0.12em]"}>
           {sectionLabel}
         </span>
         <span className="flex items-center gap-2">
-          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#edf2f7] px-1.5 py-0.5 text-[10px] font-bold text-[#718096]">
-            {section.items.length}
-          </span>
+          {!workspace && (
+            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#edf2f7] px-1.5 py-0.5 text-[10px] font-bold text-[#718096]">
+              {section.items.length}
+            </span>
+          )}
           <ChevronDown
             className={cn(
-              "h-4 w-4 text-[#8090a2] transition-transform duration-200",
-              open && "rotate-180 text-[#1769e0]",
+              "transition-transform duration-200",
+              workspace ? "h-3.5 w-3.5" : "h-4 w-4 text-[#8090a2]",
+              open && (workspace ? "rotate-180" : "rotate-180 text-[#1769e0]"),
             )}
           />
         </span>
       </button>
       {open && (
-        <div id={panelId} className="space-y-1 px-1.5 pb-1.5">
+        <div id={panelId} className={workspace ? "space-y-0.5" : "space-y-1 px-1.5 pb-1.5"}>
           {section.items.map((item) => (
             <NavItem
               key={item.href}
               item={item}
               active={item.href === activeHref}
+              workspace={workspace}
               onNavigate={onNavigate}
             />
           ))}
@@ -1188,27 +1208,30 @@ export function Sidebar({
   user: AuthUserPublic;
   signOut: () => void;
 }) {
+  const workspace = BUSINESS_ROLES.includes(user.role);
   return (
     <aside
       className={cn(
-        "hidden border-r border-[#e3eaf2] bg-white md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col",
-        collapsed ? "md:w-20" : "md:w-72",
+        "hidden border-r md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:flex-col",
+        workspace ? "border-[#25382f] bg-[#101f1a]" : "border-[#e3eaf2] bg-white",
+        workspace ? collapsed ? "md:w-16" : "md:w-[228px]" : collapsed ? "md:w-20" : "md:w-72",
       )}
     >
       <div
         className={cn(
-          "flex h-16 items-center border-b border-[#e3eaf2] px-4",
+          "flex shrink-0 items-center border-b px-4",
+          workspace ? "h-14 border-[#25382f] bg-[#11221d]" : "h-16 border-[#e3eaf2]",
           collapsed ? "justify-center" : "justify-between gap-3",
         )}
       >
         <Link href={platformAppHref("/dashboard")} aria-label={`${PRODUCT_NAME} dashboard`} className="flex min-w-0 items-center gap-3">
-          <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
+          <Image src="/brand/nexadly-mark.png" alt="" width={workspace ? 30 : 36} height={workspace ? 30 : 36} className="flex-none" />
           {!collapsed && (
             <span className="flex min-w-0 flex-col leading-tight">
-              <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[#182333]">
+              <span className={cn("truncate text-[15px] font-extrabold tracking-[-0.03em]", workspace ? "text-[#f0f8f3]" : "text-[#182333]")}>
                 {PRODUCT_NAME}
               </span>
-              <span className="nx-mono truncate text-[8px] font-semibold text-[#8090a2]">
+              <span className={cn("truncate font-semibold", workspace ? "text-[10px] text-[#9bb8ac]" : "nx-mono text-[8px] text-[#8090a2]")}>
                 {user.role === "SUPER_ADMIN"
                   ? `Super Admin · ${COMPANY_BRAND}`
                   : `by ${COMPANY_BRAND}`}
@@ -1221,7 +1244,7 @@ export function Sidebar({
             type="button"
             onClick={onToggleCollapsed}
             aria-label="Collapse sidebar"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"
+            className={workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -1233,13 +1256,13 @@ export function Sidebar({
           type="button"
           onClick={onToggleCollapsed}
           aria-label="Expand sidebar"
-          className="mx-auto mt-3 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"
+          className={cn("mx-auto mt-3", workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]")}
         >
           <ChevronRight className="h-4 w-4" />
         </button>
       )}
 
-      <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Workspace navigation"} className="nx-scroll flex-1 space-y-2 overflow-y-auto px-3 py-4">
+      <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Workspace navigation"} className={cn("nx-scroll flex-1 overflow-y-auto", workspace ? "space-y-2 px-2 py-3" : "space-y-2 px-3 py-4")}>
         {sections.map((section, sectionIndex) => {
           if (collapsed) {
             return (
@@ -1250,6 +1273,7 @@ export function Sidebar({
                     item={item}
                     active={item.href === activeHref}
                     collapsed
+                    workspace={workspace}
                   />
                 ))}
               </div>
@@ -1261,8 +1285,9 @@ export function Sidebar({
               section={section}
               sectionIndex={sectionIndex}
               activeHref={activeHref}
-              defaultOpen={sectionIndex < 2}
+              defaultOpen={workspace || sectionIndex < 2}
               idPrefix="desktop-nav"
+              workspace={workspace}
             />
           );
         })}
@@ -1288,8 +1313,8 @@ export function Sidebar({
         </div>
       )}
 
-      <div className="border-t border-[#e3eaf2] p-3">
-        <SidebarUserCard collapsed={collapsed} user={user} signOut={signOut} />
+      <div className={cn("border-t", workspace ? "border-[#25382f] p-2.5" : "border-[#e3eaf2] p-3")}>
+        <SidebarUserCard collapsed={collapsed} user={user} signOut={signOut} workspace={workspace} />
       </div>
     </aside>
   );
@@ -1299,10 +1324,12 @@ function SidebarUserCard({
   collapsed,
   user,
   signOut,
+  workspace,
 }: {
   collapsed: boolean;
   user: AuthUserPublic;
   signOut: () => void;
+  workspace: boolean;
 }) {
   if (collapsed) {
     return (
@@ -1310,7 +1337,7 @@ function SidebarUserCard({
         type="button"
         onClick={signOut}
         title="Log out"
-        className="flex h-10 w-full items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"
+        className={workspace ? `mx-auto ${WORKSPACE_SIDEBAR_ACTION}` : "flex h-10 w-full items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
       >
         <LogOut className="h-4 w-4" />
       </button>
@@ -1318,22 +1345,22 @@ function SidebarUserCard({
   }
 
   return (
-    <div className="rounded-2xl border border-[#e3eaf2] bg-[#f8fafc] p-3">
+    <div className={cn("border", workspace ? "rounded-[10px] border-[#2c4438] bg-[#172c24] p-2.5" : "rounded-2xl border-[#e3eaf2] bg-[#f8fafc] p-3")}>
       <div className="flex items-center gap-3">
-        <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#5c52d6] text-sm font-black text-white shadow-sm">
+        <span className={cn("inline-flex shrink-0 items-center justify-center text-sm font-black text-white", workspace ? "h-8 w-8 rounded-[10px] bg-[#0b8560]" : "h-9 w-9 rounded-xl bg-[#5c52d6] shadow-sm")}>
           {user.name.slice(0, 1).toUpperCase()}
         </span>
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-[#182333]">
+          <div className={cn("truncate text-sm font-semibold", workspace ? "text-[#eff9f2]" : "text-[#182333]")}>
             {user.name}
           </div>
-          <div className="truncate text-xs text-[#7b8998]">{user.email}</div>
+          <div className={cn("truncate text-xs", workspace ? "text-[#9bb8ac]" : "text-[#7b8998]")}>{user.email}</div>
         </div>
       </div>
       <button
         type="button"
         onClick={signOut}
-        className="mt-3 inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-[#dfe7ef] bg-white text-xs font-semibold text-[#687789] hover:border-[#c9d8e8] hover:text-[#1769e0]"
+        className={cn("inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg border text-xs font-semibold", workspace ? "mt-2 border-[#385346] text-[#c1d7cc] hover:bg-[#244438] hover:text-white" : "mt-3 border-[#dfe7ef] bg-white text-[#687789] hover:border-[#c9d8e8] hover:text-[#1769e0]")}
       >
         <LogOut className="h-3.5 w-3.5" />
         Log out
@@ -1368,6 +1395,11 @@ export function MobileDrawer({
   languageLocked?: boolean;
 }) {
   const { t } = useI18n();
+  const workspace = BUSINESS_ROLES.includes(user.role);
+  const preferenceRow = cn(
+    "mb-3 flex items-center justify-between gap-3 rounded-[10px] border px-3 py-2",
+    workspace ? "border-[#2c4438] bg-[#172c24] text-[#c1d7cc]" : "border-[#e3eaf2] bg-[#f8fafc] text-[#536273]",
+  );
   return (
     <div
       className={cn(
@@ -1388,48 +1420,50 @@ export function MobileDrawer({
       />
       <aside
         className={cn(
-          "absolute left-0 top-0 flex h-full w-[min(88vw,22rem)] flex-col bg-white text-[#182333] shadow-2xl transition-transform duration-200",
+          "absolute left-0 top-0 flex h-full flex-col shadow-2xl transition-transform duration-200",
+          workspace ? "w-[min(88vw,286px)] bg-[#101f1a] text-[#eff9f2]" : "w-[min(88vw,22rem)] bg-white text-[#182333]",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-[#e3eaf2] px-4">
+        <div className={cn("flex shrink-0 items-center justify-between border-b px-4", workspace ? "h-14 border-[#25382f] bg-[#11221d]" : "h-16 border-[#e3eaf2]")}>
           <Link
             href={platformAppHref("/dashboard")}
             onClick={onClose}
             className="flex items-center gap-3"
           >
-            <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} />
+            <Image src="/brand/nexadly-mark.png" alt="" width={workspace ? 30 : 36} height={workspace ? 30 : 36} />
             <span className="flex flex-col leading-tight">
-              <span className="text-sm font-black text-[#182333]">{PRODUCT_NAME}</span>
-              <span className="text-xs text-[#526274]">by {COMPANY_BRAND}</span>
+              <span className={cn("text-sm font-black", workspace ? "text-[#eff9f2]" : "text-[#182333]")}>{PRODUCT_NAME}</span>
+              <span className={workspace ? "text-[10px] text-[#9bb8ac]" : "text-xs text-[#526274]"}>by {COMPANY_BRAND}</span>
             </span>
           </Link>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close menu"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"
+            className={workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Workspace navigation"} className="flex-1 space-y-2 overflow-y-auto px-3 py-4">
+        <nav aria-label={user.role === "SUPER_ADMIN" ? "Super Admin navigation" : "Workspace navigation"} className={cn("flex-1 space-y-2 overflow-y-auto", workspace ? "px-2 py-3" : "px-3 py-4")}>
           {sections.map((section, sectionIndex) => (
             <NavigationGroup
               key={section.label ?? sectionIndex}
               section={section}
               sectionIndex={sectionIndex}
               activeHref={activeHref}
-              defaultOpen={sectionIndex === 0}
+              defaultOpen={workspace || sectionIndex === 0}
               idPrefix="mobile-nav"
+              workspace={workspace}
               onNavigate={onClose}
             />
           ))}
         </nav>
 
-        <div className="border-t border-[#e3eaf2] p-4">
-          <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-[#e3eaf2] bg-[#f8fafc] px-3 py-2 text-[#536273]">
+        <div className={cn("border-t p-4", workspace ? "border-[#25382f]" : "border-[#e3eaf2]")}>
+          <div className={preferenceRow}>
             <span className="text-xs font-semibold">Currency</span>
             <CurrencySwitcher
               value={currencySettings?.setting.currencyCode ?? "INR"}
@@ -1439,7 +1473,7 @@ export function MobileDrawer({
               className="max-w-[9rem]"
             />
           </div>
-          <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-[#e3eaf2] bg-[#f8fafc] px-3 py-2 text-[#536273]">
+          <div className={preferenceRow}>
             <span className="text-xs font-semibold">
               {t("common.language")}
             </span>
@@ -1449,9 +1483,9 @@ export function MobileDrawer({
               className="max-w-[9rem]"
             />
           </div>
-          <div className="mb-3 text-xs text-[#7b8998]">
+          <div className={cn("mb-3 text-xs", workspace ? "text-[#9bb8ac]" : "text-[#7b8998]")}>
             Signed in as{" "}
-            <span className="font-semibold text-[#182333]">{user.name}</span>
+            <span className={cn("font-semibold", workspace ? "text-[#eff9f2]" : "text-[#182333]")}>{user.name}</span>
           </div>
           <button
             type="button"
@@ -1459,7 +1493,7 @@ export function MobileDrawer({
               onClose();
               signOut();
             }}
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#5c52d6] text-sm font-semibold text-white hover:bg-[#6d62e4]"
+            className={workspace ? "nx-workspace-button nx-workspace-button-primary w-full" : "inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#5c52d6] text-sm font-semibold text-white hover:bg-[#6d62e4]"}
           >
             <LogOut className="h-4 w-4" />
             Log out
@@ -1496,6 +1530,7 @@ export function Topbar({
   walletCredits?: number | null;
 }) {
   const { t } = useI18n();
+  const workspace = BUSINESS_ROLES.includes(user.role);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchDialog = useRef<HTMLDialogElement>(null);
@@ -1536,24 +1571,26 @@ export function Topbar({
   };
 
   return (
-    <header className="sticky top-0 z-20 border-b border-[#e4e4eb] bg-white/88 backdrop-blur-xl">
-      <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
+    <header className={cn("sticky top-0 z-20 border-b", workspace ? "h-14 border-[#dce6e1] bg-white" : "border-[#e4e4eb] bg-white/88 backdrop-blur-xl")}>
+      <div className={cn("flex items-center", workspace ? "h-full gap-2 px-4 sm:px-5" : "h-16 gap-3 px-4 sm:px-6 lg:px-8")}>
         <button
           type="button"
           onClick={onOpenMenu}
           aria-label="Open menu"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#454550] shadow-sm hover:bg-[#f4f4f8] md:hidden"
+          className={cn("md:hidden", workspace ? WORKSPACE_TOPBAR_ACTION : "inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#454550] shadow-sm hover:bg-[#f4f4f8]")}
         >
           <Menu className="h-5 w-5" />
         </button>
 
         <div className="min-w-0 flex-1">
-          <div className="nx-display truncate text-lg text-[#17171f] sm:text-xl">
+          <div className={workspace ? "truncate text-sm font-semibold text-[#17372a]" : "nx-display truncate text-lg text-[#17171f] sm:text-xl"}>
             {title}
           </div>
-          <div className="hidden text-[11px] capitalize text-[#8b8b97] sm:block">
-            {user.role.replaceAll("_", " ").toLowerCase()}
-          </div>
+          {!workspace && (
+            <div className="hidden text-[11px] capitalize text-[#8b8b97] sm:block">
+              {user.role.replaceAll("_", " ").toLowerCase()}
+            </div>
+          )}
         </div>
 
         <button
@@ -1563,9 +1600,12 @@ export function Topbar({
           aria-haspopup="dialog"
           aria-expanded={searchOpen}
           aria-keyshortcuts="Control+K Meta+K"
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-[#e4e4eb] bg-[#f8f8fb] text-left text-sm text-[#626572] transition hover:border-[#cbc9ec] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6] lg:w-auto lg:min-w-[15rem] lg:justify-start lg:px-3"
+          className={cn(
+            "gap-2 text-left text-sm lg:w-auto lg:justify-start lg:px-3",
+            workspace ? `${WORKSPACE_TOPBAR_ACTION} lg:min-w-[12.5rem]` : "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-[#f8f8fb] text-[#626572] transition hover:border-[#cbc9ec] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6] lg:min-w-[15rem]",
+          )}
         >
-          <Search className="h-4 w-4 text-[#9696a3]" />
+          <Search className={cn("h-4 w-4", workspace ? "text-[#648478]" : "text-[#9696a3]")} />
           <span className="hidden flex-1 lg:inline">Search pages</span>
           <kbd className="hidden rounded-md border border-[#dedee7] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#626572] lg:inline">
             Ctrl / ⌘ K
@@ -1577,7 +1617,7 @@ export function Topbar({
             href={platformAppHref("/notifications")}
             aria-label="Notifications"
             title="Notifications"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#626572] transition hover:border-[#cbc9ec] hover:bg-[#f8f8fb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6]"
+            className={workspace ? WORKSPACE_TOPBAR_ACTION : "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#626572] transition hover:border-[#cbc9ec] hover:bg-[#f8f8fb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6]"}
           >
             <Bell aria-hidden="true" className="h-4 w-4" />
           </Link>
@@ -1618,7 +1658,7 @@ export function Topbar({
           className="hidden w-[5.75rem] md:inline-flex"
         />
 
-        <UserMenu user={user} signOut={signOut} />
+        <UserMenu user={user} signOut={signOut} workspace={workspace} />
       </div>
 
       <dialog
@@ -1626,11 +1666,11 @@ export function Topbar({
         onClose={resetSearch}
         onClick={(event) => { if (event.target === event.currentTarget) closeSearch(); }}
         aria-label="Search pages and tools"
-        className="fixed inset-x-0 top-[10dvh] bottom-auto mx-auto w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-2xl border border-[#e4e4eb] bg-white shadow-2xl backdrop:bg-[#111827]/45 backdrop:backdrop-blur-sm"
+        className={cn("fixed inset-x-0 top-[10dvh] bottom-auto mx-auto w-[calc(100%-2rem)] max-w-xl overflow-hidden border bg-white shadow-2xl backdrop:bg-[#111827]/45 backdrop:backdrop-blur-sm", workspace ? "rounded-[10px] border-[#dce6e1]" : "rounded-2xl border-[#e4e4eb]")}
       >
         <div>
             <div className="flex items-center gap-3 border-b border-[#e8edf3] px-5 py-4">
-              <Search className="h-5 w-5 text-[#5c52d6]" />
+              <Search className={cn("h-5 w-5", workspace ? "text-[#0b8560]" : "text-[#5c52d6]")} />
               <input
                 autoFocus
                 value={searchQuery}
@@ -1656,9 +1696,9 @@ export function Topbar({
                     key={item.href}
                     href={platformAppHref(item.href)}
                     onClick={closeSearch}
-                    className="group flex items-center gap-3 rounded-2xl px-3 py-3 hover:bg-[#f5f8fc]"
+                    className={cn("group flex items-center gap-3 px-3", workspace ? "rounded-[10px] py-2 hover:bg-[#edf6f1]" : "rounded-2xl py-3 hover:bg-[#f5f8fc]")}
                   >
-                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#f0efff] text-[#5c52d6] group-hover:bg-[#e4e1ff]">
+                    <span className={cn("inline-flex items-center justify-center", workspace ? "h-8 w-8 rounded-[10px] bg-[#e9f5ef] text-[#0b8560]" : "h-10 w-10 rounded-xl bg-[#f0efff] text-[#5c52d6] group-hover:bg-[#e4e1ff]")}>
                       <Icon className="h-4 w-4" />
                     </span>
                     <span className="min-w-0 flex-1">
@@ -1691,9 +1731,11 @@ export function Topbar({
 export function UserMenu({
   user,
   signOut,
+  workspace,
 }: {
   user: AuthUserPublic;
   signOut: () => void;
+  workspace?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -1703,13 +1745,18 @@ export function UserMenu({
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-label="Open profile menu"
-        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#5c5c68] shadow-sm hover:bg-[#f4f4f8]"
+        aria-expanded={open}
+        className={workspace ? WORKSPACE_TOPBAR_ACTION : "inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#5c5c68] shadow-sm hover:bg-[#f4f4f8]"}
       >
-        <UserCircle className="h-5 w-5" />
+        {workspace ? (
+          <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded-full bg-[#e3f3eb] text-xs font-bold text-[#126248]">
+            {user.name.slice(0, 1).toUpperCase()}
+          </span>
+        ) : <UserCircle className="h-5 w-5" />}
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-[#e4e4eb] bg-white p-2 shadow-[0_24px_70px_rgba(18,18,26,.16)]">
+        <div className={cn("absolute right-0 mt-2 w-64 border bg-white p-2 shadow-[0_24px_70px_rgba(18,18,26,.16)]", workspace ? "rounded-[10px] border-[#dce6e1]" : "rounded-2xl border-[#e4e4eb]")}>
           <div className="px-3 py-2">
             <div className="truncate text-sm font-semibold text-slate-950">
               {user.name}
@@ -1788,6 +1835,7 @@ export function AppShell({
   children: ReactNode;
 }) {
   const { t, configureLanguages } = useI18n();
+  const workspace = BUSINESS_ROLES.includes(user.role);
   const pathname = usePathname() ?? "/";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1949,7 +1997,7 @@ export function AppShell({
 
   return (
     <div
-      className="min-h-screen bg-[#f7f7fa]"
+      className={cn("min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]")}
       data-active-href={activeHref ?? ""}
     >
       <ImpersonationBanner />
@@ -1979,7 +2027,7 @@ export function AppShell({
       <div
         className={cn(
           "min-h-screen",
-          sidebarCollapsed ? "md:pl-20" : "md:pl-72",
+          workspace ? sidebarCollapsed ? "md:pl-16" : "md:pl-[228px]" : sidebarCollapsed ? "md:pl-20" : "md:pl-72",
         )}
       >
         <Topbar
@@ -1997,8 +2045,8 @@ export function AppShell({
         />
         <main
           className={cn(
-            "ag-content px-4 pb-28 pt-6 sm:px-6 lg:px-8 md:pb-10",
-            "mx-auto max-w-7xl",
+            "ag-content mx-auto px-4 pb-28",
+            workspace ? "pt-4 sm:px-5 md:pb-6 lg:px-6" : "max-w-7xl pt-6 sm:px-6 md:pb-10 lg:px-8",
           )}
         >
           <GlobalAnnouncement />

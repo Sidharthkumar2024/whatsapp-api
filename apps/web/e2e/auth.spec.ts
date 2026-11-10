@@ -188,7 +188,7 @@ test("Agent mode opens the authenticated Agent inbox", async ({ page, baseURL })
   const { logins } = await mockAuth(page, baseURL!, "AGENT");
   await page.goto("/login");
   const mode = page.getByRole("group", { name: "Sign-in mode" });
-  await expect(mode.getByRole("button", { name: "Workspace" })).toHaveAttribute("aria-pressed", "true");
+  await expect(mode.getByRole("button", { name: "Account owner" })).toHaveAttribute("aria-pressed", "true");
   const agent = mode.getByRole("button", { name: "Agent" });
   await agent.press("Enter");
   await expect(agent).toHaveAttribute("aria-pressed", "true");
@@ -200,7 +200,7 @@ test("Agent mode opens the authenticated Agent inbox", async ({ page, baseURL })
   expect(logins).toEqual([{ email: "person@example.test", password: "demo-password" }]);
 });
 
-test("Workspace sign-in keeps the chosen plan when opening Subscription", async ({ page, baseURL }) => {
+test("Account owner sign-in keeps the chosen plan when opening Subscription", async ({ page, baseURL }) => {
   const { logins } = await mockAuth(page, baseURL!, "BUSINESS_ADMIN");
   await page.goto("/login?billing=1&plan=PRO");
   await page.getByLabel("Email", { exact: true }).fill("person@example.test");

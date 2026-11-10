@@ -1180,7 +1180,7 @@ export default function CreateTemplatePage() {
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                className="nx-workspace-button"
               >
                 ← Back
               </button>
@@ -1188,7 +1188,7 @@ export default function CreateTemplatePage() {
                 type="button"
                 onClick={() => void submit()}
                 disabled={busy}
-                className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary"
               >
                 {busy ? "Saving…" : "Save draft"}
               </button>
@@ -1305,14 +1305,14 @@ function Step1({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            className="nx-workspace-button"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onContinue}
-            className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700"
+            className="nx-workspace-button nx-workspace-button-primary"
           >
             Continue
           </button>

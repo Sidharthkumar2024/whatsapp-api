@@ -46,24 +46,38 @@ export function useInbox<T>({
   const [error, setError] = useState<string | null>(null);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const socketRef = useRef<Socket | null>(null);
+  const pendingRequest = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
+    pendingRequest.current?.abort();
+    const request = new AbortController();
+    pendingRequest.current = request;
     setLoading(true);
     try {
-      const list = await api.get<T[]>(endpoint);
+      const list = await api.get<T[]>(endpoint, { signal: request.signal });
+      if (request.signal.aborted) return;
       setData(list);
       setError(null);
     } catch (e) {
+      if (request.signal.aborted) return;
       setError(e instanceof ApiClientError ? e.message : "Failed to load");
     } finally {
-      setLoading(false);
+      if (pendingRequest.current === request) {
+        pendingRequest.current = null;
+        setLoading(false);
+      }
     }
   }, [endpoint, enabled]);
 
   // Initial fetch + manual triggers (re-runs when endpoint changes).
   useEffect(() => {
-    if (enabled) void refresh();
+    if (!enabled) return;
+    void refresh();
+    return () => {
+      pendingRequest.current?.abort();
+      pendingRequest.current = null;
+    };
   }, [refresh, enabled]);
 
   // WS subscription. Connects with the current access token; the server
@@ -129,5 +143,5 @@ export function useInbox<T>({
     return () => clearInterval(id);
   }, [refresh, enabled, realtimeConnected]);
 
-  return { data, loading, error, refresh, realtimeConnected };
+  return { data, loading: enabled && loading, error, refresh, realtimeConnected };
 }

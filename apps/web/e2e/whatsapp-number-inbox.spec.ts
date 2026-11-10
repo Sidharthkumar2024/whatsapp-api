@@ -318,6 +318,50 @@ test("Unread uses the number-scoped list, combines with search and clears after 
   expect(queries.every((query) => query.get("wabaNumberId") === number.id && query.get("includePrimaryFallback") === "true")).toBe(true);
 });
 
+test("Inbox keeps the latest server filter when an older request is delayed", async ({ page, baseURL }) => {
+  const { queries } = await mockInbox(page, baseURL!);
+  let releaseOpen = () => {};
+  const openResponse = new Promise<void>((resolve) => { releaseOpen = resolve; });
+  let canceledOpen = false;
+  page.on("requestfailed", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/conversations" && url.searchParams.get("isActive") === "true") {
+      canceledOpen = true;
+    }
+  });
+  await page.route((url) => url.pathname === "/api/v1/conversations" && url.searchParams.has("isActive"), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const open = new URL(route.request().url()).searchParams.get("isActive") === "true";
+    if (open) await openResponse;
+    await route.fulfill({
+      headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin },
+      json: { success: true, data: [conversation(open ? "open" : "done", open ? "Open customer" : "Done customer")] },
+    }).catch((error) => { if (!open) throw error; });
+  });
+
+  try {
+    await page.goto(`/inbox?number=${number.id}`);
+    await expect(page.getByRole("button", { name: /Support line contact/ })).toBeVisible();
+    const assignments = page.getByRole("group", { name: "Assignment filters" });
+    await assignments.getByRole("button", { name: "Assigned", exact: true }).click();
+    await expect.poll(() => queries.at(-1)?.get("assignment")).toBe("assigned");
+    const statuses = page.getByRole("group", { name: "Status filters" });
+    const openRequest = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).searchParams.get("isActive") === "true");
+    await statuses.getByRole("button", { name: "Open", exact: true }).click();
+    const openQuery = new URL((await openRequest).url()).searchParams;
+    expect(openQuery.get("assignment")).toBe("assigned");
+    expect(openQuery.get("wabaNumberId")).toBe(number.id);
+
+    await statuses.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(page.getByRole("button", { name: /Done customer/ })).toBeVisible();
+    await expect.poll(() => canceledOpen).toBe(true);
+    releaseOpen();
+    await expect(page.getByRole("button", { name: /Open customer/ })).toHaveCount(0);
+  } finally {
+    releaseOpen();
+  }
+});
+
 test("WhatsApp reply window expires without losing the draft and reopens on new inbound", async ({ page, baseURL }) => {
   await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
   const { openedConvo, sends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2026-11-09T12:01:00Z");

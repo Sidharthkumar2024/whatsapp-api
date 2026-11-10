@@ -137,6 +137,32 @@ button:disabled {
   .nx-surface {
     @apply rounded-[18px] border border-[#e4e4eb] bg-white shadow-[0_1px_2px_rgba(18,18,26,.03)];
   }
+
+  .nx-workspace-button {
+    @apply inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-[#e3e8e6] bg-[#f6f8f7] px-2.5 text-sm font-medium text-[#0f1f1a] transition-colors hover:bg-[#eaf0ed] disabled:opacity-50;
+  }
+
+  .nx-workspace-button-primary {
+    @apply border-[#0b8560] bg-[#0b8560] text-white hover:border-[#0b7454] hover:bg-[#0b7454];
+  }
+
+  .nx-workspace-field {
+    @apply min-h-9 min-w-0 rounded-[10px] border border-[#d8dfdc] bg-white px-3 text-sm text-[#0f1f1a] placeholder:text-[#60716a] focus:border-[#0b8560];
+  }
+
+  .nx-workspace-button:focus-visible,
+  .nx-workspace-field:focus-visible {
+    outline: 2px solid #0b8560;
+    outline-offset: 2px;
+  }
+
+  .nx-workspace-tabs {
+    @apply flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-[12px] bg-[#edf1ef] p-1;
+  }
+
+  .nx-workspace-tab {
+    @apply inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium text-[#4a5c54] transition-colors hover:text-[#0f1f1a] aria-pressed:bg-white aria-pressed:text-[#0f1f1a] aria-pressed:shadow-sm aria-selected:bg-white aria-selected:text-[#0f1f1a] aria-selected:shadow-sm;
+  }
 }
 
 .nx-scroll {

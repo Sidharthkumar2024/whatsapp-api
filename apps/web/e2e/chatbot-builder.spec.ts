@@ -14,6 +14,7 @@ interface Definition {
 
 async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<void>) {
   const origin = new URL(baseURL).origin;
+  let isPublished = false;
   let definition: Definition = {
     nodes: [
       { id: "start", type: "START", config: { _editor: { position: { x: 120, y: 90 }, note: "Existing editor metadata" } } },
@@ -54,13 +55,20 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
         ]);
       case "/api/v1/flows/builder-fixture":
         if (request.method() === "PATCH") {
-          definition = request.postDataJSON().definition;
-          saves.push(definition);
-          if (saves.length === 1) await holdFirstSave;
+          const body = request.postDataJSON();
+          if (body.isPublished === false) {
+            return route.fulfill({ headers, status: 503, json: { success: false, error: { code: "SERVICE_UNAVAILABLE", message: "Unpublish failed. Try again." } } });
+          }
+          if (body.isPublished === true) isPublished = true;
+          if (body.definition) {
+            definition = body.definition;
+            saves.push(definition);
+            if (saves.length === 1) await holdFirstSave;
+          }
         }
         return success({
           id: "builder-fixture", name: "Support bot", description: null, isActive: false,
-          isPublished: false, timeoutMinutes: 5, fallbackMessage: null, trigger: "keyword",
+          isPublished, timeoutMinutes: 5, fallbackMessage: null, trigger: "keyword",
           triggerKeywords: ["support"], definition,
         });
       case "/api/v1/flows/builder-fixture/test-run": {
@@ -104,7 +112,7 @@ test("canvas drop, movement, and wiring survive save and reload", async ({ page,
   const start = canvas.getByTestId("rf__node-start");
   const reply = canvas.getByTestId("rf__node-reply");
   await expect(reply).toBeVisible();
-  await expect(canvas.getByRole("button", { name: "Save flow" })).toBeDisabled();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
 
   const initialPosition = await reply.evaluate((node) => node.style.transform);
   const replyCenter = await centerOf(reply);
@@ -126,8 +134,10 @@ test("canvas drop, movement, and wiring survive save and reload", async ({ page,
   await nextStep.selectOption({ label: await nextStep.getByRole("option", { name: /^END · / }).innerText() });
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(2);
 
-  await canvas.getByRole("button", { name: "Save flow" }).click();
-  await expect(canvas.getByRole("button", { name: "Save flow" })).toBeDisabled();
+  await expect(canvas.getByRole("button", { name: "Publish", exact: true })).toBeDisabled();
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  await expect(canvas.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
   expect(saves).toHaveLength(1);
   const saved = saves[0];
   const end = saved.nodes.find((node) => node.type === "END")!;
@@ -141,6 +151,17 @@ test("canvas drop, movement, and wiring survive save and reload", async ({ page,
   expect(await reply.evaluate((node) => node.style.transform)).toBe(movedPosition);
   await reply.getByText("Welcome").click();
   await expect(nextStep).toHaveValue(end.id);
+});
+
+test("published edits are labeled and a failed unpublish keeps the canvas open", async ({ page, baseURL }) => {
+  await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  await canvas.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(canvas.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  await canvas.getByRole("button", { name: "Unpublish", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Unpublish failed. Try again." })).toBeVisible();
+  await expect(canvas.getByTestId("rf__node-reply")).toBeVisible();
 });
 
 test("click-to-add connects the next step and a save keeps newer edits dirty", async ({ page, baseURL }) => {
@@ -172,7 +193,7 @@ test("click-to-add connects the next step and a save keeps newer edits dirty", a
   expect(tests[0].definition.edges).toEqual([{ from: "start", to: draftMessage?.id }]);
   await preview.getByRole("button", { name: "Close" }).click();
 
-  const save = canvas.getByRole("button", { name: "Save flow" });
+  const save = canvas.getByRole("button", { name: "Save draft" });
   try {
     await save.click();
     await expect.poll(() => saves.length).toBe(1);

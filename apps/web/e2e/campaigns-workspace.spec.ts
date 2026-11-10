@@ -110,12 +110,19 @@ test("the legacy Broadcast route shares Campaigns reporting and starts filtered"
   await mockMarketing(page, baseURL!);
   await page.goto("/broadcast");
   await expect(page.getByRole("heading", { name: "Campaigns", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "New campaign" })).toHaveAttribute("href", "/broadcast/create");
   const type = page.getByLabel("Campaign type");
   await expect(type).toHaveValue("broadcast");
   await expect(page.getByText("Appointment offer", { exact: true })).toBeVisible();
   await expect(page.getByText("Salon review", { exact: true })).toBeHidden();
   await type.selectOption("all");
   await expect(page.getByText("Salon review", { exact: true })).toBeVisible();
+  const statuses = page.getByRole("group", { name: "Campaign status" });
+  await statuses.getByRole("button", { name: "Completed" }).click();
+  await expect(statuses.getByRole("button", { name: "Completed" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Appointment offer", { exact: true })).toBeHidden();
+  await expect(page.getByText("Salon review", { exact: true })).toBeVisible();
+  await statuses.getByRole("button", { name: "All", exact: true }).click();
   await page.getByRole("searchbox", { name: "Search campaigns" }).fill("nonmatching");
   await expect(page.getByText("No campaigns match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
@@ -129,11 +136,13 @@ test("Team Lead can read saved templates and starter previews without forbidden 
   await expect(page.getByLabel(/^Body \(required/)).toHaveAttribute("readonly");
   await expect(page.getByRole("button", { name: "Save draft" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Sync from Meta|Predict approval|Delete template/ })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Create Template", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "New template", exact: true })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Browse ready templates" }).click();
+  await page.getByRole("button", { name: "Library", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Message preview" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Use this template" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to templates" }).click();
+  await expect(page.getByLabel(/^Body \(required/)).toHaveValue(savedTemplate.bodyText);
   await expect(page.getByRole("link", { name: "Flows", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "WhatsApp forms", exact: true })).toHaveCount(0);
   for (const path of ["/flows", "/whatsapp-forms"]) {
@@ -148,8 +157,8 @@ test("Team Lead can read saved templates and starter previews without forbidden 
 test("template library combines industry and format filters before opening a draft", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
   await page.goto("/templates");
-  await page.getByRole("button", { name: "Browse ready templates" }).click();
-  const library = page.getByRole("region", { name: "Template starter library" });
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  const library = page.getByRole("region", { name: "Template library" });
   await library.getByLabel("Industry").selectOption({ label: "Clinic" });
   await library.getByLabel("Format").selectOption({ label: "Text only" });
   await expect(library.getByText("No starters match your filters.")).toBeVisible();
@@ -231,8 +240,13 @@ test("stopping a recurring broadcast stops future runs and keeps results from co
   const thirdRun = page.getByRole("row").filter({ hasText: "Run 3 of 4" });
   const fourthRun = page.getByRole("row").filter({ hasText: "Run 4 of 4" });
   const stopSeries = thirdRun.getByRole("button", { name: "Stop future runs" });
+  const delivered = page.locator("dl[aria-label='Campaign totals'] div").filter({ hasText: "Delivered" }).locator("dd");
+  await expect(delivered).toHaveText("9");
+  await page.getByLabel("More campaign statuses").selectOption("SKIPPED");
   await expect(secondRun).toContainText("SKIPPED");
   await expect(secondRun).toContainText("Send window elapsed");
+  await expect(thirdRun).toHaveCount(0);
+  await page.getByRole("group", { name: "Campaign status" }).getByRole("button", { name: "All", exact: true }).click();
   await expect(thirdRun).toContainText("Asia/Kolkata");
   await expect(thirdRun.getByRole("button", { name: /Send now/i })).toHaveCount(0);
   page.once("dialog", (dialog) => dialog.dismiss());

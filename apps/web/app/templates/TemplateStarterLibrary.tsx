@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { ArrowLeft, Search } from "lucide-react";
 import { STARTER_INDUSTRIES, STARTER_LANGUAGES, TEMPLATE_STARTERS } from "./templateStarters";
 
-export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boolean }) {
+export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTemplate: boolean; onBack: () => void }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [language, setLanguage] = useState("");
@@ -22,49 +23,48 @@ export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boo
   const selected = results.find(({ id }) => id === selectedId) ?? results[0];
 
   return (
-    <section id="template-starter-library" aria-labelledby="template-starter-heading" className="mb-6 rounded-xl border border-[#dce8d3] bg-[#f5f8ef] p-4 sm:p-5">
-      <h2 id="template-starter-heading" className="font-semibold text-slate-950">Template starter library</h2>
-      <p className="mt-1 text-sm text-slate-600">
-        {canUseTemplate
-          ? "Preview an example, then customize it in the builder before saving a draft or submitting it to Meta."
-          : "Browse and preview examples by industry, category, format, and language."}
-      </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_repeat(4,auto)]">
-        <label className="min-w-0 text-xs font-semibold text-slate-700 sm:col-span-2 xl:col-span-1">
-          Search starters
-          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Try order, appointment, or Diwali"
-            className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm" />
+    <section aria-labelledby="template-starter-heading" className="mb-6">
+      <header className="flex items-start gap-3">
+        <button type="button" aria-label="Back to templates" onClick={onBack} className="nx-workspace-button w-8 px-0">
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <div>
+          <h1 id="template-starter-heading" className="text-2xl font-bold tracking-tight text-[#0f1f1a]">Template library</h1>
+          <p className="mt-1 text-sm text-[#536760]">{TEMPLATE_STARTERS.length} ready templates you can preview by industry, category, format, and language.</p>
+        </div>
+      </header>
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        <label className="relative min-w-44 flex-1">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[#60716a]" />
+          <input type="search" aria-label="Search templates" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search templates"
+            className="nx-workspace-field w-full pl-8" />
         </label>
-        <label className="text-xs font-semibold text-slate-700">
-          Industry
+        <label>
+          <span className="sr-only">Industry</span>
           <select value={industry} onChange={(event) => setIndustry(event.target.value)}
-            className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
+            className="nx-workspace-field max-w-full">
             <option value="">All industries</option>
             {Object.entries(STARTER_INDUSTRIES).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
           </select>
         </label>
-        <label className="text-xs font-semibold text-slate-700">
-          Category
-          <select value={category} onChange={(event) => setCategory(event.target.value)}
-            className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
-            <option value="">All categories</option>
-            <option value="UTILITY">Utility</option>
-            <option value="MARKETING">Marketing</option>
-          </select>
-        </label>
-        <label className="text-xs font-semibold text-slate-700">
-          Format
+        <div role="group" aria-label="Category" className="nx-workspace-tabs max-w-full">
+          {[{ value: "", label: "All" }, { value: "UTILITY", label: "Utility" }, { value: "MARKETING", label: "Marketing" }].map(({ value, label }) => (
+            <button type="button" key={value} aria-pressed={category === value} onClick={() => setCategory(value)} className="nx-workspace-tab">{label}</button>
+          ))}
+        </div>
+        <label>
+          <span className="sr-only">Format</span>
           <select value={format} onChange={(event) => setFormat(event.target.value)}
-            className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
+            className="nx-workspace-field max-w-full">
             <option value="">Any format</option>
             <option value="text">Text only</option>
             <option value="replies">With reply buttons</option>
           </select>
         </label>
-        <label className="text-xs font-semibold text-slate-700">
-          Language
+        <label>
+          <span className="sr-only">Language</span>
           <select value={language} onChange={(event) => setLanguage(event.target.value)}
-            className="mt-1 block min-h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
+            className="nx-workspace-field max-w-full">
             <option value="">All languages</option>
             {Object.entries(STARTER_LANGUAGES).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
           </select>
@@ -74,25 +74,28 @@ export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boo
         {results.length ? `${results.length} ${results.length === 1 ? "starter" : "starters"}` : "No starters match your filters."}
       </p>
       {selected ? (
-        <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <ul className="grid content-start gap-2 sm:grid-cols-2">
+        <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,0.55fr)]">
+          <ul className="grid content-start gap-3 sm:grid-cols-2">
             {results.map((starter) => (
               <li key={starter.id}>
                 <button
                   type="button"
                   aria-pressed={starter.id === selected.id}
                   onClick={() => setSelectedId(starter.id)}
-                  className="h-full w-full rounded-lg border border-slate-200 bg-white px-3 py-3 text-start hover:border-[#80937b] aria-pressed:border-[#80937b] aria-pressed:bg-[#eaf3e0]"
+                  className="h-full w-full rounded-[14px] border border-[#e3e8e6] bg-white p-3 text-start hover:border-[#6ba590] aria-pressed:border-[#0b8560] aria-pressed:bg-[#eff8f4]"
                 >
-                  <span className="block text-sm font-semibold text-slate-950">{starter.title}</span>
-                  <span className="mt-1 block text-xs text-slate-600">
-                    {starter.category === "UTILITY" ? "Utility" : "Marketing"} · {STARTER_LANGUAGES[starter.language]} · {STARTER_INDUSTRIES[starter.industry]}
+                  <span className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[#536760]">
+                    {[starter.category === "UTILITY" ? "Utility" : "Marketing", STARTER_LANGUAGES[starter.language], starter.quickReplies?.length ? "Reply buttons" : "Text"].map((badge) => (
+                      <span key={badge} className="rounded-full bg-[#edf1ef] px-2 py-0.5">{badge}</span>
+                    ))}
                   </span>
+                  <span className="mt-2 block text-sm font-semibold text-[#0f1f1a]">{starter.title}</span>
+                  <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-[#536760]">{starter.body}</span>
                 </button>
               </li>
             ))}
           </ul>
-          <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
+          <div className="min-w-0 self-start rounded-2xl border border-[#e3e8e6] bg-white p-4">
             <h3 className="text-sm font-semibold text-slate-950">Message preview</h3>
             <div className="mt-3 rounded-lg bg-[#e9efe7] p-3">
               <div className="rounded-lg bg-white p-3 shadow-sm">
@@ -106,7 +109,7 @@ export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boo
               ))}
             </div>
             {canUseTemplate && <Link href={`/templates/create?starter=${encodeURIComponent(selected.id)}`}
-              className="mt-3 inline-flex min-h-10 items-center rounded-md bg-[#34571b] px-3 text-sm font-semibold text-white hover:bg-[#274313]">
+              className="nx-workspace-button nx-workspace-button-primary mt-3">
               Use this template
             </Link>}
           </div>
@@ -119,7 +122,7 @@ export function TemplateStarterLibrary({ canUseTemplate }: { canUseTemplate: boo
           setIndustry("");
           setFormat("");
         }}
-          className="mt-3 min-h-9 text-sm font-semibold text-[#34571b] underline underline-offset-4">
+          className="nx-workspace-button mt-3">
           Clear filters
         </button>
       )}

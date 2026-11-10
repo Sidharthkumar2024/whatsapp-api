@@ -3,8 +3,8 @@
 // WhatsApp Forms — a Google-Form-style builder with a grouped component palette
 // and a live WhatsApp-chat preview. Publishing maps to a Meta WhatsApp Flow.
 
-import { useEffect, useState } from "react";
-import { GripVertical } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, FileCode2, GripVertical, LayoutTemplate, Plus, Send, Trash2 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -144,6 +144,14 @@ function formStatusLabel(form: Form) {
   return form.metaFlowId ? "Linked to Meta" : "Draft";
 }
 
+function FormStatus({ form }: { form: Form }) {
+  return (
+    <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-medium ${form.status === "PUBLISHED" ? "bg-emerald-50 text-emerald-800" : "bg-[#eef2f0] text-slate-600"}`}>
+      {formStatusLabel(form)}
+    </span>
+  );
+}
+
 export default function WhatsAppFormsPage() {
   const { user, features, loading, signOut } = useAuth({
     required: true,
@@ -158,7 +166,7 @@ export default function WhatsAppFormsPage() {
   const [flowJson, setFlowJson] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ questionId: string; overId: string | null } | null>(null);
   const [moveNotice, setMoveNotice] = useState("");
-  const [view, setView] = useState<"builder" | "responses">("builder");
+  const [editorTab, setEditorTab] = useState<"build" | "json" | "responses">("build");
   const [sendFor, setSendFor] = useState<Form | null>(null);
   const editorLocked = Boolean(editing && !canEditForm(editing));
 
@@ -174,6 +182,14 @@ export default function WhatsAppFormsPage() {
     if (user) void refresh();
   }, [user]);
 
+  function openEditor(form: Form) {
+    setEditing(form);
+    setEditorTab("build");
+    setFlowJson(null);
+    setDrag(null);
+    setMoveNotice("");
+  }
+
   async function createForm(starter: FormStarter) {
     if (busy) return;
     setErr(null);
@@ -186,7 +202,7 @@ export default function WhatsAppFormsPage() {
         questions: starter.questions,
       });
       setShowStarters(false);
-      setEditing(f);
+      openEditor(f);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to create form.");
@@ -206,7 +222,7 @@ export default function WhatsAppFormsPage() {
         questions: form.questions,
       });
       setShowStarters(false);
-      setEditing(copy);
+      openEditor(copy);
       setOk("Draft copy created. Existing responses stay on the original form.");
       await refresh();
     } catch (e) {
@@ -317,17 +333,15 @@ export default function WhatsAppFormsPage() {
   async function sendTest(form: Form, phoneNumber: string) {
     setErr(null);
     setOk(null);
-    try {
-      await api.post(`/api/v1/whatsapp-forms/${form.id}/send`, { phoneNumber });
-      setOk(`Form sent to ${phoneNumber}.`);
-      setSendFor(null);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to send the form.");
-    }
+    await api.post(`/api/v1/whatsapp-forms/${form.id}/send`, { phoneNumber });
+    setOk(`Form sent to ${phoneNumber}.`);
+    setSendFor(null);
   }
 
   async function viewFlowJson() {
     if (!editing || busy) return;
+    setEditorTab("json");
+    setFlowJson(null);
     setErr(null);
     setBusy(true);
     try {
@@ -362,53 +376,32 @@ export default function WhatsAppFormsPage() {
 
       {!editing ? (
         <>
-          <header className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row">
+          <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold text-slate-950">WhatsApp Forms</h1>
+              <h1 className="text-xl font-semibold text-slate-950">WhatsApp Forms</h1>
               <p className="max-w-2xl text-sm text-slate-500">
-                Build interactive forms (like Google Forms) that customers fill out inside WhatsApp.
+                Create interactive forms for customers to fill out in WhatsApp.
               </p>
             </div>
-            {view === "builder" && (
-              <button
-                type="button"
-                aria-expanded={showStarters}
-                aria-controls="whatsapp-form-starters"
-                onClick={() => setShowStarters(!showStarters)}
-                disabled={busy}
-                className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
-              >
-                New form
-              </button>
-            )}
+            <button
+              type="button"
+              aria-expanded={showStarters}
+              aria-controls="whatsapp-form-starters"
+              onClick={() => setShowStarters(!showStarters)}
+              disabled={busy}
+              className="nx-workspace-button nx-workspace-button-primary shrink-0"
+            >
+              <Plus size={15} aria-hidden="true" />
+              New form
+            </button>
           </header>
 
-          <div className="mb-5 flex gap-1 border-b border-slate-200">
-            {(["builder", "responses"] as const).map((v) => (
-              <button
-                key={v}
-                onClick={() => {
-                  setView(v);
-                  if (v === "responses") setShowStarters(false);
-                }}
-                disabled={busy}
-                className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium capitalize ${
-                  view === v
-                    ? "border-emerald-600 text-emerald-700"
-                    : "border-transparent text-slate-500 hover:text-slate-700"
-                }`}
-              >
-                {v === "builder" ? "Builder" : "Responses"}
-              </button>
-            ))}
-          </div>
-
-          {view === "builder" && showStarters && (
+          {showStarters && (
             <section
               id="whatsapp-form-starters"
               aria-labelledby="whatsapp-form-starters-title"
               aria-busy={busy}
-              className="mb-6 rounded-lg border border-slate-200 bg-white p-4 sm:p-5"
+              className="mb-4 rounded-2xl border border-[#e3e8e6] bg-white p-4"
             >
               <h2 id="whatsapp-form-starters-title" className="font-semibold text-slate-900">
                 Start a new draft
@@ -421,7 +414,7 @@ export default function WhatsAppFormsPage() {
                       type="button"
                       onClick={() => void createForm(starter)}
                       disabled={busy}
-                      className="h-full w-full rounded-lg border border-slate-200 px-4 py-3 text-start hover:border-emerald-500 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+                      className="h-full w-full rounded-[10px] border border-[#e3e8e6] px-3 py-2.5 text-start hover:border-[#0b8560] hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
                     >
                       <span className="block text-sm font-semibold text-slate-900">{starter.label}</span>
                       <span className="mt-1 block text-sm text-slate-600">{starter.summary}</span>
@@ -432,111 +425,142 @@ export default function WhatsAppFormsPage() {
             </section>
           )}
 
-          {view === "builder" ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {forms.map((f) => (
-                <div key={f.id} className="rounded-lg border border-slate-200 bg-white p-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-medium text-slate-900">{f.name}</h3>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        f.status === "PUBLISHED" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"
-                      }`}
-                    >
-                      {formStatusLabel(f)}
-                    </span>
+                <article key={f.id} className="rounded-2xl border border-[#e3e8e6] bg-white p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-emerald-50 text-[#0b8560]">
+                        <ClipboardList size={16} aria-hidden="true" />
+                      </span>
+                      <h2 className="min-w-0 break-words text-sm font-semibold text-slate-900">{f.name}</h2>
+                    </div>
+                    <FormStatus form={f} />
                   </div>
-                  <p className="mt-1 text-sm text-slate-500">{f.questions.length} fields</p>
+                  <p className="mt-2 text-sm text-slate-500">{f.questions.length} {f.questions.length === 1 ? "field" : "fields"}</p>
                   {f.status === "PUBLISHED" && !f.metaFlowId && (
                     <p className="mt-2 rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-700">
                       Published locally — connect the WhatsApp Business API to send.
                     </p>
                   )}
-                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
-                    <button onClick={() => setEditing(f)} disabled={busy} className="text-emerald-700 hover:underline disabled:opacity-60">
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => openEditor(f)} disabled={busy} className="nx-workspace-button">
                       {canEditForm(f) ? "Edit" : "View"}
                     </button>
                     {!canEditForm(f) && (
-                      <button onClick={() => void duplicateForm(f)} disabled={busy} className="text-emerald-700 hover:underline disabled:opacity-60">
+                      <button type="button" onClick={() => void duplicateForm(f)} disabled={busy} className="nx-workspace-button">
+                        <Copy size={14} aria-hidden="true" />
                         Duplicate to edit
                       </button>
                     )}
                     {f.status === "PUBLISHED" && f.metaFlowId && (
-                      <button onClick={() => setSendFor(f)} className="text-slate-700 hover:underline">
+                      <button type="button" onClick={() => setSendFor(f)} disabled={busy} className="nx-workspace-button">
+                        <Send size={14} aria-hidden="true" />
                         Send test
                       </button>
                     )}
                     {canEditForm(f) && (
-                      <button onClick={() => remove(f.id)} className="text-red-600 hover:underline">
+                      <button type="button" onClick={() => void remove(f.id)} disabled={busy} className="nx-workspace-button !text-red-700">
+                        <Trash2 size={14} aria-hidden="true" />
                         Delete
                       </button>
                     )}
                   </div>
-                </div>
+                </article>
               ))}
               {forms.length === 0 && (
-                <div className="col-span-full rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
+                <div className="col-span-full rounded-2xl border border-dashed border-[#e3e8e6] bg-white p-8 text-center text-sm text-slate-500">
                   No forms yet. Create one to collect structured replies inside WhatsApp.
                 </div>
               )}
-            </div>
-          ) : (
-            <ResponsesPanel forms={forms} />
-          )}
+          </div>
         </>
       ) : (
         <div>
-          <div className="mb-4 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-            <button
-              onClick={() => {
-                setEditing(null);
-                setDrag(null);
-                setMoveNotice("");
-              }}
-              disabled={busy}
-              className="text-sm text-slate-500 hover:underline disabled:opacity-60"
-            >
-              ← All forms
-            </button>
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <header className="mb-4 flex flex-col items-start justify-between gap-3 min-[700px]:flex-row min-[700px]:items-center">
+            <h1 className="sr-only">Form editor</h1>
+            <div className="flex w-full min-w-0 items-center gap-2 min-[700px]:w-auto">
               <button
-                onClick={viewFlowJson}
+                type="button"
+                aria-label="All forms"
+                title="All forms"
+                onClick={() => {
+                  setEditing(null);
+                  setDrag(null);
+                  setMoveNotice("");
+                }}
                 disabled={busy}
-                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="nx-workspace-button size-8 shrink-0 !px-0"
               >
-                Flow JSON
+                <ArrowLeft size={16} aria-hidden="true" />
               </button>
+              <input
+                aria-label="Form title"
+                value={editing.name}
+                onChange={(e) => patchForm({ name: e.target.value })}
+                placeholder="Form title"
+                disabled={editorLocked || busy}
+                readOnly={editorTab !== "build"}
+                className="nx-workspace-field min-w-0 flex-1 !min-h-8 font-semibold sm:max-w-80"
+              />
+              <FormStatus form={editing} />
+            </div>
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               {editorLocked ? (
                 <button
+                  type="button"
                   onClick={() => void duplicateForm(editing)}
                   disabled={busy}
-                  className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+                  className="nx-workspace-button nx-workspace-button-primary shrink-0"
                 >
+                  <Copy size={14} aria-hidden="true" />
                   Duplicate to edit
                 </button>
               ) : (
                 <>
                   <button
-                    onClick={() => save(false)}
+                    type="button"
+                    onClick={() => void save(false)}
                     disabled={busy}
-                    className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                    className="nx-workspace-button shrink-0"
                   >
                     Save draft
                   </button>
                   <button
-                    onClick={() => save(true)}
+                    type="button"
+                    onClick={() => void save(true)}
                     disabled={busy}
-                    className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+                    className="nx-workspace-button nx-workspace-button-primary shrink-0"
                   >
                     Publish
                   </button>
                 </>
               )}
             </div>
+          </header>
+
+          <div role="group" aria-label="Form editor view" className="nx-workspace-tabs mb-4 !inline-flex max-w-full">
+            {([
+              { id: "build", label: "Build", icon: LayoutTemplate },
+              { id: "json", label: "Flow JSON", icon: FileCode2 },
+              { id: "responses", label: "Responses", icon: ClipboardList },
+            ] as const).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={editorTab === id}
+                onClick={() => id === "json" ? void viewFlowJson() : setEditorTab(id)}
+                disabled={busy}
+                className="nx-workspace-tab focus-visible:outline-2 focus-visible:outline-[#0b8560] disabled:opacity-60"
+              >
+                <Icon size={14} aria-hidden="true" />
+                {label}
+              </button>
+            ))}
           </div>
 
           {editorLocked && (
-            <div className="mb-4 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-600">
+            <div className="mb-4 rounded-2xl border border-[#e3e8e6] bg-white p-3 text-sm text-slate-600">
               {editing.status === "PUBLISHING" && editing.metaFlowId ? (
                 <p>Meta did not confirm publication. Check Flow ID {editing.metaFlowId} in WhatsApp Manager. Duplicate this form to edit a draft.</p>
               ) : editing.status === "PUBLISHING" ? (
@@ -547,22 +571,36 @@ export default function WhatsAppFormsPage() {
             </div>
           )}
 
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr),340px]">
+          {editorTab === "json" && (
+            <section aria-label="Meta WhatsApp Flow JSON" aria-busy={busy} className="rounded-2xl border border-[#e3e8e6] bg-white p-4">
+              <h2 className="text-sm font-semibold text-slate-950">Meta WhatsApp Flow JSON</h2>
+              <p className="mb-3 mt-1 text-sm text-slate-500">
+                {editorLocked ? "Generated from the saved form." : "Generated from your current draft. Previewing does not save or publish it."}
+              </p>
+              {flowJson !== null ? (
+                <pre className="max-h-[60vh] overflow-auto rounded-[10px] bg-slate-900 p-3 text-xs leading-relaxed text-slate-100">{flowJson}</pre>
+              ) : busy ? (
+                <p role="status" className="text-sm text-slate-500">Generating preview…</p>
+              ) : (
+                <button type="button" onClick={() => void viewFlowJson()} className="nx-workspace-button">Retry preview</button>
+              )}
+            </section>
+          )}
+          {editorTab === "responses" && (
+            <ResponsesPanel key={editing.id} form={forms.find((form) => form.id === editing.id) ?? editing} />
+          )}
+          {editorTab === "build" && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr),320px]">
             {/* builder column */}
             <fieldset disabled={editorLocked || busy} className="min-w-0">
               <p role="status" className="sr-only">{moveNotice}</p>
-              <div className="mb-4 rounded-lg border border-slate-200 border-t-4 border-t-emerald-600 bg-white p-5">
+              <div className="mb-4 rounded-2xl border border-[#e3e8e6] bg-white p-4">
+                <label htmlFor="form-description" className="block text-sm font-semibold text-slate-950">Description</label>
                 <input
-                  value={editing.name}
-                  onChange={(e) => patchForm({ name: e.target.value })}
-                  placeholder="Form title"
-                  className="block w-full border-0 border-b border-transparent px-0 text-xl font-semibold text-slate-900 focus:border-slate-300 focus:outline-none focus:ring-0"
-                />
-                <input
+                  id="form-description"
                   value={editing.description ?? ""}
                   onChange={(e) => patchForm({ description: e.target.value })}
                   placeholder="Form description (optional)"
-                  className="mt-2 block w-full border-0 border-b border-transparent px-0 text-sm text-slate-500 focus:border-slate-300 focus:outline-none focus:ring-0"
+                  className="nx-workspace-field mt-2 block w-full"
                 />
               </div>
 
@@ -589,8 +627,8 @@ export default function WhatsAppFormsPage() {
                     }
                     setDrag(null);
                   }}
-                  className={`mb-3 rounded-lg border bg-white p-4 ${
-                    drag?.overId === q.id ? "border-emerald-500 ring-2 ring-emerald-100" : "border-slate-200"
+                  className={`mb-4 rounded-2xl border bg-white p-4 ${
+                    drag?.overId === q.id ? "border-[#0b8560] ring-2 ring-emerald-100" : "border-[#e3e8e6]"
                   }`}
                 >
                   <div className="flex flex-col gap-3 sm:flex-row">
@@ -616,13 +654,13 @@ export default function WhatsAppFormsPage() {
                       onChange={(e) => patchQuestion(i, { label: e.target.value })}
                       aria-label={`Field ${i + 1} label`}
                       placeholder={DISPLAY.includes(q.type) ? "Caption text" : `Question ${i + 1}`}
-                      className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="nx-workspace-field min-w-0 flex-1"
                     />
                     <select
                       value={q.type}
                       onChange={(e) => changeType(i, e.target.value as QType)}
                       aria-label={`Field ${i + 1} type`}
-                      className="w-full shrink-0 rounded-md border border-slate-300 px-2 py-2 text-sm sm:w-40"
+                      className="nx-workspace-field w-full shrink-0 sm:w-40"
                     >
                       {TYPE_GROUPS.map((g) => (
                         <optgroup key={g.label} label={g.label}>
@@ -642,38 +680,43 @@ export default function WhatsAppFormsPage() {
                         <div key={oi} className="flex items-center gap-2">
                           <span className="text-slate-400">•</span>
                           <input
+                            aria-label={`Option ${oi + 1} for field ${i + 1}`}
                             value={opt}
                             onChange={(e) =>
                               patchQuestion(i, {
                                 options: (q.options ?? []).map((o, idx) => (idx === oi ? e.target.value : o)),
                               })
                             }
-                            className="flex-1 rounded-md border border-slate-200 px-2 py-1 text-sm"
+                            className="nx-workspace-field min-w-0 flex-1"
                           />
                           <button
+                            type="button"
+                            aria-label={`Remove option ${oi + 1} from field ${i + 1}`}
                             onClick={() =>
                               patchQuestion(i, { options: (q.options ?? []).filter((_, idx) => idx !== oi) })
                             }
-                            className="text-xs text-red-600 hover:underline"
+                            className="nx-workspace-button size-8 shrink-0 !px-0 !text-red-700"
                           >
-                            ✕
+                            <Trash2 size={14} aria-hidden="true" />
                           </button>
                         </div>
                       ))}
                       <button
+                        type="button"
                         onClick={() =>
                           patchQuestion(i, {
                             options: [...(q.options ?? []), `Option ${(q.options?.length ?? 0) + 1}`],
                           })
                         }
-                        className="text-xs font-medium text-emerald-700 hover:underline"
+                        className="nx-workspace-button"
                       >
-                        + Add option
+                        <Plus size={14} aria-hidden="true" />
+                        Add option
                       </button>
                     </div>
                   )}
 
-                  <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
                     {DISPLAY.includes(q.type) ? (
                       <span className="text-slate-400">Display text — not collected</span>
                     ) : (
@@ -682,29 +725,32 @@ export default function WhatsAppFormsPage() {
                           type="checkbox"
                           checked={q.required}
                           onChange={(e) => patchQuestion(i, { required: e.target.checked })}
-                          className="rounded border-slate-300"
+                          className="rounded border-slate-300 accent-[#0b8560]"
                         />
                         Required
                       </label>
                     )}
                     <div className="flex items-center gap-3">
                       <button
+                        type="button"
                         onClick={() => moveQuestion(q.id, editing.questions[i - 1]?.id)}
                         disabled={i === 0}
                         aria-label={`Move ${q.label.trim() || `field ${i + 1}`} up`}
-                        className="min-h-8 min-w-8 rounded-md border border-slate-200 font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-30"
+                        className="nx-workspace-button size-8 !px-0"
                       >
-                        ↑
+                        <ArrowUp size={14} aria-hidden="true" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => moveQuestion(q.id, editing.questions[i + 1]?.id)}
                         disabled={i === editing.questions.length - 1}
                         aria-label={`Move ${q.label.trim() || `field ${i + 1}`} down`}
-                        className="min-h-8 min-w-8 rounded-md border border-slate-200 font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-30"
+                        className="nx-workspace-button size-8 !px-0"
                       >
-                        ↓
+                        <ArrowDown size={14} aria-hidden="true" />
                       </button>
-                      <button onClick={() => removeQuestion(i)} className="text-red-600 hover:underline">
+                      <button type="button" onClick={() => removeQuestion(i)} className="nx-workspace-button !text-red-700">
+                        <Trash2 size={14} aria-hidden="true" />
                         Delete
                       </button>
                     </div>
@@ -713,8 +759,8 @@ export default function WhatsAppFormsPage() {
               ))}
 
               {/* grouped component palette */}
-              <div className="rounded-lg border border-dashed border-slate-300 bg-white p-3">
-                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Add a field</p>
+              <div className="rounded-2xl border border-dashed border-[#d5dfda] bg-white p-4">
+                <p className="mb-2 text-sm font-semibold text-slate-950">Add a field</p>
                 <div className="space-y-3">
                   {TYPE_GROUPS.map((g) => (
                     <div key={g.label}>
@@ -723,10 +769,12 @@ export default function WhatsAppFormsPage() {
                         {g.types.map((t) => (
                           <button
                             key={t}
+                            type="button"
                             onClick={() => addQuestion(t)}
-                            className="rounded-md border border-slate-200 px-3 py-1.5 text-xs text-slate-700 hover:border-emerald-400 hover:bg-emerald-50"
+                            className="nx-workspace-button"
                           >
-                            + {TYPE_LABELS[t]}
+                            <Plus size={14} aria-hidden="true" />
+                            {TYPE_LABELS[t]}
                           </button>
                         ))}
                       </div>
@@ -738,9 +786,9 @@ export default function WhatsAppFormsPage() {
 
             {/* live WhatsApp preview */}
             <section aria-label="WhatsApp form preview">
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">● Live preview</p>
-              <div className="overflow-hidden rounded-xl border border-slate-300 shadow-sm lg:sticky lg:top-4">
-                <div className="flex items-center gap-2 bg-emerald-600 px-3 py-2 text-white">
+              <p className="mb-2 text-sm font-semibold text-slate-950">Live preview</p>
+              <div className="overflow-hidden rounded-2xl border border-[#e3e8e6] lg:sticky lg:top-4">
+                <div className="flex items-center gap-2 bg-[#0b8560] px-3 py-2 text-white">
                   <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-sm font-bold">
                     W
                   </div>
@@ -762,16 +810,16 @@ export default function WhatsAppFormsPage() {
                         {editing.questions.map((q) => (
                           <PreviewField key={q.id} q={q} />
                         ))}
-                        <button className="mt-1 w-full rounded-md bg-emerald-600 py-1.5 text-xs font-semibold text-white">
+                        <span className="mt-1 block rounded-[10px] bg-[#0b8560] py-2 text-center text-xs font-semibold text-white">
                           Submit
-                        </button>
+                        </span>
                       </div>
                     )}
                   </div>
                 </div>
               </div>
             </section>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -783,59 +831,22 @@ export default function WhatsAppFormsPage() {
         />
       )}
 
-      {flowJson !== null && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setFlowJson(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="whatsapp-form-json-title"
-            className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-lg bg-white p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <h3 id="whatsapp-form-json-title" className="font-medium text-slate-900">Meta WhatsApp Flow JSON</h3>
-              <button onClick={() => setFlowJson(null)} className="text-sm text-slate-500 hover:underline">
-                Close
-              </button>
-            </div>
-            <p className="mb-2 text-xs text-slate-500">
-              {editorLocked ? "Generated from the saved form." : "Generated from your current draft. Previewing does not save or publish it."}
-            </p>
-            <pre className="overflow-auto rounded bg-slate-900 p-3 text-xs leading-relaxed text-slate-100">
-              {flowJson}
-            </pre>
-          </div>
-        </div>
-      )}
     </DashboardShell>
   );
 }
 
-// Responses tab: pick a form, view its submissions in a per-question table.
-function ResponsesPanel({ forms }: { forms: Form[] }) {
-  const [formId, setFormId] = useState<string>("");
+function ResponsesPanel({ form }: { form: Form }) {
   const [data, setData] = useState<FormResponsePage | null>(null);
   const [page, setPage] = useState(1);
   const [loadErr, setLoadErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  const selected = forms.find((f) => f.id === formId);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Default to the first form once forms load.
-    if (!formId && forms.length) setFormId(forms[0].id);
-  }, [forms, formId]);
-
-  useEffect(() => {
-    if (!formId) return;
     let cancelled = false;
     setLoading(true);
     setLoadErr(null);
     api
-      .get<FormResponsePage>(`/api/v1/whatsapp-forms/${formId}/responses?page=${page}&pageSize=25`)
+      .get<FormResponsePage>(`/api/v1/whatsapp-forms/${form.id}/responses?page=${page}&pageSize=25`)
       .then((d) => {
         if (!cancelled) setData(d);
       })
@@ -848,57 +859,34 @@ function ResponsesPanel({ forms }: { forms: Form[] }) {
     return () => {
       cancelled = true;
     };
-  }, [formId, page]);
+  }, [form.id, page]);
 
   function renderValue(v: AnswerValue | undefined): string {
     if (!v) return "—";
     return Array.isArray(v.value) ? v.value.join(", ") : v.value;
   }
 
-  if (forms.length === 0) {
-    return (
-      <div className="rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
-        Create and publish a form first, then send it to collect responses.
-      </div>
-    );
-  }
-
-  const questions = selected?.questions ?? [];
+  const questions = form.questions.filter((q) => q.type !== "CAPTION");
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
-    <div>
-      <div className="mb-4 flex items-center gap-3">
-        <select
-          value={formId}
-          onChange={(e) => {
-            setPage(1);
-            setFormId(e.target.value);
-          }}
-          className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-        >
-          {forms.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </select>
+    <section aria-label="Form responses" aria-busy={loading} className="rounded-2xl border border-[#e3e8e6] bg-white p-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-slate-950">Responses</h2>
         {data && <span className="text-sm text-slate-500">{data.total} responses</span>}
       </div>
 
       {loadErr && (
-        <div className="mb-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{loadErr}</div>
+        <div role="alert" className="mb-3 rounded-[10px] border border-red-200 bg-red-50 p-3 text-sm text-red-700">{loadErr}</div>
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-[10px] border border-[#e3e8e6] bg-white">
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
               <th className="px-3 py-2 font-medium">Contact</th>
               <th className="px-3 py-2 font-medium">Submitted</th>
-              {questions
-                .filter((q) => q.type !== "CAPTION")
-                .map((q) => (
+              {questions.map((q) => (
                   <th key={q.id} className="px-3 py-2 font-medium">
                     {q.label || q.type}
                   </th>
@@ -926,9 +914,7 @@ function ResponsesPanel({ forms }: { forms: Form[] }) {
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-400">awaiting</span>
                     )}
                   </td>
-                  {questions
-                    .filter((q) => q.type !== "CAPTION")
-                    .map((q) => (
+                  {questions.map((q) => (
                       <td key={q.id} className="px-3 py-2">
                         {renderValue(r.answers[q.id])}
                       </td>
@@ -938,7 +924,7 @@ function ResponsesPanel({ forms }: { forms: Form[] }) {
             ) : (
               <tr>
                 <td colSpan={questions.length + 2} className="px-3 py-6 text-center text-slate-400">
-                  No responses yet.
+                  {loadErr ? "Responses are unavailable." : "No responses yet."}
                 </td>
               </tr>
             )}
@@ -949,9 +935,10 @@ function ResponsesPanel({ forms }: { forms: Form[] }) {
       {data && totalPages > 1 && (
         <div className="mt-3 flex items-center justify-end gap-2 text-sm">
           <button
+            type="button"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1}
-            className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
+            disabled={loading || page <= 1}
+            className="nx-workspace-button"
           >
             Prev
           </button>
@@ -959,15 +946,16 @@ function ResponsesPanel({ forms }: { forms: Form[] }) {
             {page} / {totalPages}
           </span>
           <button
+            type="button"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            disabled={page >= totalPages}
-            className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
+            disabled={loading || page >= totalPages}
+            className="nx-workspace-button"
           >
             Next
           </button>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -979,32 +967,61 @@ function SendTestModal({
 }: {
   form: Form;
   onClose: () => void;
-  onSend: (phone: string) => void;
+  onSend: (phone: string) => Promise<void>;
 }) {
   const [phone, setPhone] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const sendInFlight = useRef(false);
+  const phoneNumber = phone.trim();
+  const validPhone = /^\+?\d{7,15}$/.test(phoneNumber);
+
+  function close() {
+    if (!sendInFlight.current) onClose();
+  }
+
+  async function send() {
+    if (sendInFlight.current || !validPhone) return;
+    sendInFlight.current = true;
+    setSending(true);
+    setError(null);
+    try {
+      await onSend(phoneNumber);
+    } catch (e) {
+      setError(e instanceof ApiClientError ? e.message : "Unable to send the form.");
+    } finally {
+      sendInFlight.current = false;
+      setSending(false);
+    }
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h3 className="mb-1 font-medium text-slate-900">Send “{form.name}”</h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={close}>
+      <div role="dialog" aria-modal="true" aria-labelledby="send-test-title" className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <h3 id="send-test-title" className="mb-1 font-medium text-slate-900">Send “{form.name}”</h3>
         <p className="mb-3 text-xs text-slate-500">
           Enter a WhatsApp number (with country code) to send this form as an interactive message.
         </p>
         <input
+          aria-label="WhatsApp number"
+          disabled={sending}
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           placeholder="+15551234567"
-          className="mb-4 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          className="nx-workspace-field mb-4 block w-full"
         />
+        {error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}
         <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
+          <button type="button" onClick={close} disabled={sending} className="nx-workspace-button">
             Cancel
           </button>
           <button
-            onClick={() => onSend(phone.trim())}
-            disabled={!/^\+?\d{7,15}$/.test(phone.trim())}
-            className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            type="button"
+            onClick={() => void send()}
+            disabled={sending || !validPhone}
+            className="nx-workspace-button nx-workspace-button-primary"
           >
-            Send
+            {sending ? "Sending…" : "Send"}
           </button>
         </div>
       </div>

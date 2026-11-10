@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
+import { ArrowLeft, Rocket, Settings2 } from "lucide-react";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
@@ -58,7 +59,6 @@ const FLOW_TRIGGERS = [
 export default function FlowEditPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
-  const router = useRouter();
   const { user, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN"],
@@ -66,6 +66,7 @@ export default function FlowEditPage() {
   const [flow, setFlow] = useState<FlowDetail | null>(null);
   const [nodeTypes, setNodeTypes] = useState<NodeTypeMeta[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [timeoutMinutes, setTimeoutMinutes] = useState(5);
   const [fallbackMessage, setFallbackMessage] = useState("");
   const [isPublished, setIsPublished] = useState(false);
@@ -123,6 +124,7 @@ export default function FlowEditPage() {
     if (!flow) return;
     setSavingSettings(true);
     setNotice(null);
+    setActionError(null);
     try {
       const triggerKeywords = trigger === "scheduled_date" ? [] : keywords.split(",").map((k) => k.trim()).filter(Boolean);
       await api.patch(`/api/v1/flows/${flow.id}`, {
@@ -134,7 +136,7 @@ export default function FlowEditPage() {
       setFlow((current) => current ? { ...current, trigger, triggerKeywords } : current);
       setNotice("Settings saved.");
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Save failed");
+      setActionError(e instanceof ApiClientError ? e.message : "Save failed");
     } finally {
       setSavingSettings(false);
     }
@@ -145,12 +147,13 @@ export default function FlowEditPage() {
     const next = !isPublished;
     setChangingStatus(true);
     setNotice(null);
+    setActionError(null);
     try {
       await api.patch(`/api/v1/flows/${flow.id}`, { isPublished: next });
       setIsPublished(next);
       setNotice(next ? "Published." : "Moved back to draft.");
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Publish failed");
+      setActionError(e instanceof ApiClientError ? e.message : "Publish failed");
     } finally {
       setChangingStatus(false);
     }
@@ -160,12 +163,13 @@ export default function FlowEditPage() {
     const isActive = !flow.isActive;
     setChangingStatus(true);
     setNotice(null);
+    setActionError(null);
     try {
       await api.patch(`/api/v1/flows/${flow.id}`, { isActive });
       setFlow((current) => current ? { ...current, isActive } : current);
       setNotice(isActive ? "Flow activated." : "Flow paused.");
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to update flow activation.");
+      setActionError(e instanceof ApiClientError ? e.message : "Unable to update flow activation.");
     } finally {
       setChangingStatus(false);
     }
@@ -176,13 +180,14 @@ export default function FlowEditPage() {
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <Link href="/flows" className="text-xs text-slate-500 hover:underline">
-            ← Flows
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link href="/flows" aria-label="Back to flows" className="nx-workspace-button w-8 px-0">
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
           </Link>
-          <div className="mt-0.5 flex items-center gap-2">
-            <h1 className="text-xl font-semibold">{flow.name}</h1>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+            <h1 className="break-words text-xl font-bold text-[#0f1f1a]">{flow.name}</h1>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                 isPublished
@@ -190,50 +195,38 @@ export default function FlowEditPage() {
                   : "bg-amber-100 text-amber-800"
               }`}
             >
-              {isPublished ? "PUBLISHED" : "DRAFT"}
+              {isPublished ? "Published" : "Draft"}
             </span>
-          </div>
-          <p className="text-xs text-slate-500">
+            </div>
+            <p className="text-xs text-[#536760]">
             Trigger: <b>{flow.trigger}</b>
             {flow.triggerKeywords.length > 0 &&
               ` · keywords: ${flow.triggerKeywords.join(", ")}`}
             {flow.isActive ? " · active" : " · paused"}
-          </p>
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => void togglePublish()}
-            disabled={changingStatus}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-              isPublished
-                ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                : "bg-emerald-600 text-white hover:bg-emerald-700"
-            }`}
-          >
-            {isPublished ? "Unpublish" : "Publish"}
+        {flow.trigger === "scheduled_date" && (
+          <button type="button" onClick={() => void toggleActive()} disabled={changingStatus} className="nx-workspace-button">
+            {flow.isActive ? "Pause flow" : "Activate flow"}
           </button>
-          {flow.trigger === "scheduled_date" ? (
-            <button type="button" onClick={() => void toggleActive()} disabled={changingStatus}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 disabled:opacity-50">
-              {flow.isActive ? "Pause flow" : "Activate flow"}
-            </button>
-          ) : null}
-          <button
-            onClick={() => router.push(`/flows`)}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
-          >
-            Done
-          </button>
-        </div>
+        )}
       </header>
 
       {notice && (
-        <div className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
+        <div role="status" className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
           {notice}
         </div>
       )}
+      {actionError && (
+        <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>
+      )}
 
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-3">
+      <details className="mb-3">
+        <summary className="nx-workspace-button w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+          <Settings2 aria-hidden="true" className="h-4 w-4" /> Trigger settings
+        </summary>
+        <div className="mt-2 flex flex-wrap items-end gap-3 rounded-[14px] border border-[#e3e8e6] bg-white p-3">
         <label className="text-xs font-medium text-slate-600">
           Trigger
           <select
@@ -308,11 +301,12 @@ export default function FlowEditPage() {
         <button
           onClick={() => void saveSettings()}
           disabled={savingSettings}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+          className="nx-workspace-button nx-workspace-button-primary"
         >
           {savingSettings ? "Saving…" : "Save settings"}
         </button>
-      </div>
+        </div>
+      </details>
 
       <FlowSchedulePanel key={flow.id} flowId={flow.id} configured={flow.trigger === "scheduled_date"}
         enabled={flow.trigger === "scheduled_date" && isPublished && flow.isActive} />
@@ -322,7 +316,19 @@ export default function FlowEditPage() {
         initialNodes={initialNodes}
         initialEdges={initialEdges}
         nodeTypes={nodeTypes}
+        isPublished={isPublished}
         onSave={handleSave}
+        publishAction={(draftPending) => (
+          <button
+            type="button"
+            onClick={() => void togglePublish()}
+            disabled={changingStatus || (!isPublished && draftPending)}
+            title={!isPublished && draftPending ? "Save the draft before publishing" : undefined}
+            className={`nx-workspace-button ${isPublished ? "" : "nx-workspace-button-primary"}`}
+          >
+            <Rocket aria-hidden="true" className="h-4 w-4" /> {isPublished ? "Unpublish" : "Publish"}
+          </button>
+        )}
         onTest={(triggerText, definition) => api.post<FlowPreview>(
           `/api/v1/flows/${flow.id}/test-run`,
           { triggerText, definition },

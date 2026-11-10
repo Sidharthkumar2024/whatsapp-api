@@ -41,7 +41,7 @@ function fmtSeconds(s: number | null): string {
 }
 
 export default function ReportsAgentsPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
   const [days, setDays] = useState(7);
   const [data, setData] = useState<Summary | null>(null);
   const [err, setErr] = useState<string | null>(null);

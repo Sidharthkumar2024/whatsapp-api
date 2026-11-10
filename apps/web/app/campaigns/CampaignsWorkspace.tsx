@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { CalendarClock, CheckCheck, Eye, Megaphone, Plus, Search, Send } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
-import { NxPageHeader } from "../../src/components/ui/Nexa";
 
 interface Campaign {
   id: string;
@@ -41,6 +41,20 @@ interface Campaign {
 function displayCampaignStatus(campaign: Campaign) {
   return campaign.recurrence?.skippedAt ? "SKIPPED" : campaign.status;
 }
+
+const STATUS_TABS = [
+  { value: "", label: "All" },
+  { value: "RUNNING", label: "Active" },
+  { value: "SCHEDULED", label: "Scheduled" },
+  { value: "COMPLETED", label: "Completed" },
+  { value: "DRAFT", label: "Drafts" },
+];
+
+const EXTRA_STATUSES = [
+  { value: "PAUSED", label: "Paused" },
+  { value: "FAILED", label: "Failed" },
+  { value: "SKIPPED", label: "Skipped" },
+];
 
 const EXPERIMENT_METRICS = [
   { key: "DELIVERY_RATE", label: "Delivery rate" },
@@ -121,12 +135,23 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
   const [search, setSearch] = useState("");
   const [campaignAction, setCampaignAction] = useState<{ id: string; kind: "send" | "stop" } | null>(null);
   const query = search.trim().toLowerCase();
-  const visibleCampaigns = campaigns.filter((campaign) =>
-    (view === "all" || campaign.type === "BROADCAST") &&
+  const campaignsByType = view === "broadcast" ? campaigns.filter((campaign) => campaign.type === "BROADCAST") : campaigns;
+  const visibleCampaigns = campaignsByType.filter((campaign) =>
     (!status || displayCampaignStatus(campaign) === status) &&
     (!query || campaign.name.toLowerCase().includes(query) || campaign.template?.name.toLowerCase().includes(query)),
   );
-
+  const totals = campaignsByType.reduce((summary, campaign) => ({
+    sent: summary.sent + campaign.sentCount,
+    delivered: summary.delivered + campaign.deliveredCount,
+    read: summary.read + campaign.readCount,
+    scheduled: summary.scheduled + Number(campaign.status === "SCHEDULED"),
+  }), { sent: 0, delivered: 0, read: 0, scheduled: 0 });
+  const metrics = [
+    { label: "Messages sent", value: totals.sent, icon: Send },
+    { label: "Delivered", value: totals.delivered, icon: CheckCheck },
+    { label: "Read", value: totals.read, icon: Eye },
+    { label: "Scheduled", value: totals.scheduled, icon: CalendarClock },
+  ];
 
   // Retarget dialog state (Phase 2a).
   const [retargetFor, setRetargetFor] = useState<Campaign | null>(null);
@@ -322,27 +347,31 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <NxPageHeader
-        kicker="WhatsApp · Marketing"
-        title={t("campaigns.title")}
-        subtitle="Send one WhatsApp template to a selected audience and review the results."
-        actions={
-          <>
-            <Link
-              href="/dashboard/templates"
-              className="inline-flex h-10 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
-            >
-              Manage templates
-            </Link>
-            <Link
-              href="/broadcast/create"
-              className="inline-flex h-10 items-center rounded-xl bg-[#5c52d6] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4e45c4]"
-            >
-              Create broadcast
-            </Link>
-          </>
-        }
-      />
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-950">{t("campaigns.title")}</h1>
+          <p className="mt-1 text-sm text-slate-600">Send WhatsApp broadcasts, schedule campaigns, and track delivery.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/dashboard/templates" className="nx-workspace-button">Manage templates</Link>
+          <Link href="/broadcast/create" className="nx-workspace-button nx-workspace-button-primary">
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            New campaign
+          </Link>
+        </div>
+      </header>
+
+      <dl aria-label="Campaign totals" className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {metrics.map(({ label, value, icon: Icon }) => (
+          <div key={label} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+            <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+              <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-700" />
+              {label}
+            </dt>
+            <dd className="mt-1 text-xl font-semibold tabular-nums text-slate-950">{busy ? "—" : value.toLocaleString()}</dd>
+          </div>
+        ))}
+      </dl>
 
       {err && (
         <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -356,125 +385,81 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
         </div>
       )}
 
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-        <label className="min-w-36 text-xs font-semibold text-slate-700">
-          Campaign type
-          <select value={view} onChange={(event) => setView(event.target.value === "broadcast" ? "broadcast" : "all")} className="nx-input mt-1">
+      <section aria-label="Campaign list" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-slate-200 p-3">
+          <div role="group" aria-label="Campaign status" className="nx-workspace-tabs max-w-full">
+            {STATUS_TABS.map(({ value, label }) => (
+              <button key={label} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className="nx-workspace-tab px-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700 sm:px-2.5 sm:text-sm">
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="relative min-w-40 flex-1">
+            <span className="sr-only">Search campaigns</span>
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+            <input type="search" className="nx-workspace-field w-full pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search campaigns" />
+          </label>
+          <select aria-label="Campaign type" value={view} onChange={(event) => setView(event.target.value === "broadcast" ? "broadcast" : "all")} className="nx-workspace-field">
             <option value="all">All campaigns</option>
             <option value="broadcast">Broadcasts</option>
           </select>
-        </label>
-        <label className="min-w-36 text-xs font-semibold text-slate-700">
-          Status
-          <select value={status} onChange={(event) => setStatus(event.target.value)} className="nx-input mt-1">
-            <option value="">All statuses</option>
-            {["DRAFT", "SCHEDULED", "RUNNING", "PAUSED", "COMPLETED", "FAILED", "SKIPPED"].map((value) => (
-              <option key={value} value={value}>{value[0] + value.slice(1).toLowerCase()}</option>
-            ))}
+          <select aria-label="More campaign statuses" value={EXTRA_STATUSES.some(({ value }) => value === status) ? status : ""} onChange={(event) => setStatus(event.target.value)} className="nx-workspace-field">
+            <option value="">More statuses</option>
+            {EXTRA_STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
-        </label>
-        <label className="min-w-40 flex-1 text-xs font-semibold text-slate-700">
-          Search campaigns
-          <input type="search" className="nx-input mt-1" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Campaign or template name" />
-        </label>
-        <button type="button" disabled={busy} onClick={() => void refresh()} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Refresh</button>
-        <Link href="/dashboard/workflow-builder" className="px-2 py-2 text-sm font-semibold text-[#5c52d6] hover:underline">Drip sequences</Link>
-      </div>
+          <button type="button" disabled={busy} onClick={() => void refresh()} className="nx-workspace-button">Refresh</button>
+          <Link href="/dashboard/workflow-builder" className="nx-workspace-button">Drip sequences</Link>
+        </div>
 
-      {busy ? (
-        <div role="status" className="rounded-2xl border border-slate-100 bg-white px-6 py-16 text-center shadow-soft">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#dedcff] border-t-[#5c52d6]" />
-          <p className="mt-3 text-sm font-medium text-slate-600">
-            Loading campaigns…
-          </p>
-        </div>
-      ) : campaigns.length === 0 && !err ? (
-        <div className="overflow-hidden rounded-3xl border border-[#e5e2ff] bg-white shadow-soft">
-          <div className="grid gap-8 px-6 py-10 md:grid-cols-[1fr_auto] md:items-center md:px-10">
-            <div>
-              <span className="inline-flex rounded-full bg-[#eeecff] px-3 py-1 text-xs font-bold text-[#5c52d6]">
-                Ready for your first broadcast
-              </span>
-              <h2 className="mt-4 text-2xl font-bold tracking-tight text-slate-950">
-                Create your first WhatsApp broadcast
-              </h2>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
-                Choose a contact group or add a list of numbers, preview an approved template, and save a draft, queue it, or schedule it.
-              </p>
-              <div className="mt-6 flex flex-wrap gap-3">
-                <Link
-                  href="/broadcast/create"
-                  className="inline-flex h-10 items-center rounded-xl bg-[#5c52d6] px-4 text-sm font-semibold text-white transition hover:bg-[#4e45c4]"
-                >
-                  Create first broadcast
-                </Link>
-                <Link
-                  href="/dashboard/templates"
-                  className="inline-flex h-10 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-                >
-                  Create a template
-                </Link>
-              </div>
+        {busy ? (
+          <div role="status" className="px-6 py-16 text-center">
+            <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-emerald-100 border-t-emerald-700" />
+            <p className="mt-3 text-sm text-slate-600">Loading campaigns…</p>
+          </div>
+        ) : visibleCampaigns.length === 0 ? (
+          !err && (
+            <div className="px-5 py-14 text-center text-sm text-slate-600">
+              <Megaphone aria-hidden="true" className="mx-auto mb-3 h-7 w-7 text-emerald-700" />
+              {campaigns.length === 0 ? (
+                <>
+                  <h2 className="font-semibold text-slate-950">No campaigns yet</h2>
+                  <p className="mt-1">Choose an audience and approved template to send or schedule your first campaign.</p>
+                  <Link href="/broadcast/create" className="nx-workspace-button nx-workspace-button-primary mt-4">Create first broadcast</Link>
+                </>
+              ) : (
+                <>
+                  <p>No campaigns match these filters.</p>
+                  <button type="button" onClick={() => { setView("all"); setStatus(""); setSearch(""); }} className="nx-workspace-button mt-4">Clear filters</button>
+                </>
+              )}
             </div>
-            <div className="hidden h-32 w-32 items-center justify-center rounded-[2rem] bg-gradient-to-br from-[#eeecff] to-[#e8f5ff] text-5xl md:flex">
-              📣
-            </div>
-          </div>
-          <div className="grid border-t border-slate-100 bg-slate-50/70 sm:grid-cols-3">
-            {[
-              "Select audience",
-              "Choose approved template",
-              "Send or schedule",
-            ].map((step, index) => (
-              <div
-                key={step}
-                className="flex items-center gap-3 border-b border-slate-100 px-5 py-4 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0"
-              >
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white text-xs font-bold text-[#5c52d6] shadow-sm">
-                  {index + 1}
-                </span>
-                <span className="text-xs font-semibold text-slate-600">
-                  {step}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : visibleCampaigns.length === 0 ? (
-        err ? null : (
-          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-600">
-            <p>No campaigns match these filters.</p>
-            <button type="button" onClick={() => { setView("all"); setStatus(""); setSearch(""); }} className="mt-3 font-semibold text-[#5c52d6] hover:underline">
-              Clear filters
-            </button>
-          </div>
-        )
-      ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-100 bg-white shadow-soft">
-          <table className="min-w-[760px] w-full text-sm">
-            <thead className="bg-slate-50/70 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          )
+        ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="border-b border-slate-200 bg-[#f8faf9] text-left text-xs font-semibold text-slate-600">
               <tr>
-                <th className="px-4 py-3">{t("campaigns.colName")}</th>
-                <th className="px-4 py-3">{t("campaigns.colTemplate")}</th>
-                <th className="px-4 py-3">{t("campaigns.colStatus")}</th>
-                <th className="px-4 py-3 text-right">
+                <th scope="col" className="px-3 py-2.5">{t("campaigns.colName")}</th>
+                <th scope="col" className="px-3 py-2.5">{t("campaigns.colTemplate")}</th>
+                <th scope="col" className="px-3 py-2.5">{t("campaigns.colStatus")}</th>
+                <th scope="col" className="px-3 py-2.5 text-right">
                   {t("campaigns.colSentTotal")}
                 </th>
-                <th className="px-4 py-3 text-right">
+                <th scope="col" className="px-3 py-2.5 text-right">
                   {t("campaigns.colDelivered")}
                 </th>
-                <th className="px-4 py-3 text-right">
+                <th scope="col" className="px-3 py-2.5 text-right">
                   {t("campaigns.colRead")}
                 </th>
-                <th className="px-4 py-3 text-right">Failed</th>
-                <th className="px-4 py-3">Timing</th>
-                <th className="px-4 py-3"></th>
+                <th scope="col" className="px-3 py-2.5 text-right">Failed</th>
+                <th scope="col" className="px-3 py-2.5">Timing</th>
+                <th scope="col" className="px-3 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visibleCampaigns.map((c) => (
-                <tr key={c.id}>
-                  <td className="px-4 py-3 font-medium">
+                <tr key={c.id} className="hover:bg-[#f8faf9]">
+                  <td className="px-3 py-2.5 font-medium">
                     <div className="flex flex-wrap items-center gap-2">
                       <span>{c.name}</span>
                       {c.recurrence && (
@@ -494,22 +479,22 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       ) : null}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-3 py-2.5 text-slate-600">
                     {c.template.name}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-2.5">
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">
                       {displayCampaignStatus(c)}
                     </span>
                     {c.recurrence?.skippedAt && <span className="mt-1 block text-xs text-slate-600">Send window elapsed</span>}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-3 py-2.5 text-right tabular-nums">
                     {c.sentCount} / {c.totalContacts || (c.status === "DRAFT" || c.status === "SCHEDULED" ? "—" : 0)}
                   </td>
-                  <td className="px-4 py-3 text-right">{c.deliveredCount}</td>
-                  <td className="px-4 py-3 text-right">{c.readCount}</td>
-                  <td className="px-4 py-3 text-right">{c.failedCount ?? 0}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-slate-500">
+                  <td className="px-3 py-2.5 text-right tabular-nums">{c.deliveredCount}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{c.readCount}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{c.failedCount ?? 0}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-slate-500">
                     {c.recurrence && c.scheduledFor ? (
                       <>
                         <span className="block text-xs font-medium text-slate-700">
@@ -524,14 +509,14 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       <><span className="block text-xs font-medium text-slate-700">Scheduled</span><time dateTime={c.scheduledFor}>{new Date(c.scheduledFor).toLocaleString()}</time></>
                     ) : <time dateTime={c.createdAt}>{new Date(c.createdAt).toLocaleDateString()}</time>}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-3 py-2.5 text-right">
                     <div className="flex flex-wrap justify-end gap-2">
                       {!c.recurrence && (c.status === "DRAFT" || c.status === "SCHEDULED" || c.status === "PAUSED") && (
                         <button
                           type="button"
                           disabled={campaignAction !== null}
                           onClick={() => void send(c)}
-                          className="rounded-md border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50"
+                          className="nx-workspace-button text-xs"
                         >
                           {campaignAction?.id === c.id && campaignAction.kind === "send" ? "Queuing…"
                             : c.status === "PAUSED" ? "Resume now" : t("campaigns.sendNow")}
@@ -542,7 +527,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                           type="button"
                           disabled={campaignAction !== null}
                           onClick={() => void stopSchedule(c)}
-                          className="rounded-md border border-amber-300 px-3 py-1 text-xs text-amber-900 hover:bg-amber-50"
+                          className="nx-workspace-button border-amber-200 bg-amber-50 text-xs text-amber-900 hover:bg-amber-100"
                         >
                           {campaignAction?.id === c.id && campaignAction.kind === "stop" ? "Stopping…" : c.recurrence ? "Stop future runs" : "Stop schedule"}
                         </button>
@@ -555,7 +540,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                               setRetargetStates(["not_read"]);
                               setNotice(null);
                             }}
-                            className="rounded-md border border-indigo-300 bg-indigo-50 px-3 py-1 text-xs text-indigo-700 hover:bg-indigo-100"
+                            className="nx-workspace-button text-xs"
                           >
                             Retarget
                           </button>
@@ -563,7 +548,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       {c.abTestGroupId ? (
                         <button
                           onClick={() => void loadExperiment(c)}
-                          className="rounded-md border border-violet-300 bg-violet-50 px-3 py-1 text-xs font-medium text-violet-700 hover:bg-violet-100"
+                          className="nx-workspace-button text-xs"
                         >
                           Analyse A/B
                         </button>
@@ -575,7 +560,8 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
             </tbody>
           </table>
         </div>
-      )}
+        )}
+      </section>
 
       {retargetFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">

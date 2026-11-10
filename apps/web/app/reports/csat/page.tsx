@@ -32,7 +32,7 @@ const RANGES = [
 ];
 
 export default function ReportsCsatPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
   const [days, setDays] = useState(7);
   const [data, setData] = useState<Report | null>(null);
   const [err, setErr] = useState<string | null>(null);

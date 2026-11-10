@@ -9,6 +9,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { LayoutTemplate, MoreHorizontal, Plus, RefreshCw, Search, Sparkles } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -117,6 +118,7 @@ export default function TemplatesPage() {
     useState<(typeof TYPE_FILTERS)[number]>("ALL");
   const [search, setSearch] = useState("");
   const [starterLibraryOpen, setStarterLibraryOpen] = useState(false);
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -195,6 +197,7 @@ export default function TemplatesPage() {
   }, [user]);
 
   function selectTemplate(template: Template | null) {
+    setQuickCreateOpen(false);
     setSelectedId(template?.id ?? null);
     setPrediction(null);
     if (!template) {
@@ -217,6 +220,7 @@ export default function TemplatesPage() {
 
   function newTemplate() {
     selectTemplate(null);
+    setQuickCreateOpen(true);
     setNotice(null);
     setErr(null);
   }
@@ -289,6 +293,7 @@ export default function TemplatesPage() {
   }
 
   function applyVariant(v: AiVariant) {
+    if (!selected) setQuickCreateOpen(true);
     setDraft((d) => ({
       ...d,
       headerText: v.headerText ?? "",
@@ -380,11 +385,19 @@ export default function TemplatesPage() {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
 
+  if (starterLibraryOpen) {
+    return (
+      <DashboardShell user={user} features={features} signOut={signOut}>
+        <TemplateStarterLibrary canUseTemplate={canManageTemplates} onBack={() => setStarterLibraryOpen(false)} />
+      </DashboardShell>
+    );
+  }
+
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-2xl font-bold tracking-tight text-[#0f1f1a]">
             WhatsApp Templates
           </h1>
           <p className="mt-1 text-sm text-slate-600">
@@ -394,58 +407,54 @@ export default function TemplatesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            aria-expanded={starterLibraryOpen}
-            aria-controls="template-starter-library"
-            onClick={() => setStarterLibraryOpen((open) => !open)}
-            className="rounded-md border border-[#80937b] bg-[#f5f8ef] px-3 py-1.5 text-sm font-medium text-[#34571b] hover:bg-[#eaf3e0]"
-          >
-            {starterLibraryOpen ? "Close starter library" : "Browse ready templates"}
+          <button type="button" onClick={() => setStarterLibraryOpen(true)} className="nx-workspace-button">
+            <LayoutTemplate className="h-4 w-4" aria-hidden="true" /> Library
           </button>
           {canManageTemplates && (
             <>
               <button
                 type="button"
-                onClick={() => {
-                  setAiInput(emptyAiInput());
-                  setAiVariants(null);
-                  setAiOpen(true);
-                }}
-                className="rounded-md border border-violet-600 bg-violet-50 px-3 py-1.5 text-sm font-medium text-violet-800 hover:bg-violet-100"
-              >
-                ✦ Generate with AI
-              </button>
-              <button
-                type="button"
-                onClick={newTemplate}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-              >
-                + Quick create
-              </button>
-              <button
-                type="button"
                 onClick={() => void syncTemplates()}
                 disabled={busy}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                className="nx-workspace-button"
               >
-                ⟳ Sync from Meta
+                <RefreshCw className="h-4 w-4" aria-hidden="true" /> Sync from Meta
               </button>
               <Link
                 href="/templates/create"
-                className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700"
+                className="nx-workspace-button nx-workspace-button-primary"
               >
-                Create Template
+                <Plus className="h-4 w-4" aria-hidden="true" /> New template
               </Link>
+              <details className="group relative">
+                <summary aria-label="More template actions" className="nx-workspace-button w-8 cursor-pointer list-none px-0 [&::-webkit-details-marker]:hidden">
+                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                </summary>
+                <div className="absolute right-0 z-10 mt-1 grid min-w-44 gap-1 rounded-[10px] border border-[#e3e8e6] bg-white p-1 shadow-lg">
+                  <button type="button" onClick={(event) => {
+                    event.currentTarget.closest("details")?.removeAttribute("open");
+                    newTemplate();
+                  }} className="nx-workspace-button justify-start border-transparent bg-white">
+                    <Plus className="h-4 w-4" aria-hidden="true" /> Quick create
+                  </button>
+                  <button type="button" onClick={(event) => {
+                    event.currentTarget.closest("details")?.removeAttribute("open");
+                    setAiInput(emptyAiInput());
+                    setAiVariants(null);
+                    setAiOpen(true);
+                  }} className="nx-workspace-button justify-start border-transparent bg-white">
+                    <Sparkles className="h-4 w-4" aria-hidden="true" /> Generate with AI
+                  </button>
+                </div>
+              </details>
             </>
           )}
         </div>
       </header>
 
-      {starterLibraryOpen && <TemplateStarterLibrary canUseTemplate={canManageTemplates} />}
-
       {(err || notice) && (
         <div
+          role={err ? "alert" : "status"}
           className={`mb-4 rounded-md px-3 py-2 text-sm ${
             err
               ? "border border-red-200 bg-red-50 text-red-700"
@@ -456,74 +465,66 @@ export default function TemplatesPage() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[320px,1fr]">
+      <div className={(selected || quickCreateOpen) ? "grid gap-4 lg:grid-cols-[320px,1fr]" : undefined}>
         {/* List */}
-        <aside className="rounded-md border border-slate-200 bg-white shadow-sm">
-          <div className="space-y-2 border-b border-slate-100 p-3">
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name or body…"
-              className="w-full rounded border border-slate-200 px-2 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                Category
+        <aside className="rounded-2xl border border-[#e3e8e6] bg-white">
+          <div className="flex flex-wrap gap-2 border-b border-[#e3e8e6] p-4">
+            <label className="relative min-w-36 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[#60716a]" aria-hidden="true" />
+              <input type="search" aria-label="Search templates" value={search} onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by name" className="nx-workspace-field w-full pl-8" />
+            </label>
+            <label className="min-w-[7.5rem] flex-1">
+              <span className="sr-only">Status</span>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as (typeof STATUS_FILTERS)[number])} className="nx-workspace-field w-full">
+                {STATUS_FILTERS.map((status) => <option key={status} value={status}>{status === "ALL" ? "All statuses" : status[0] + status.slice(1).toLowerCase()}</option>)}
+              </select>
+            </label>
+            <label className="min-w-[7.5rem] flex-1">
+                <span className="sr-only">Category</span>
                 <select
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value as (typeof CATEGORY_FILTERS)[number])}
-                  className="mt-0.5 w-full rounded border border-slate-200 px-1.5 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field w-full"
                 >
                   {CATEGORY_FILTERS.map((c) => (
                     <option key={c} value={c}>
-                      {c === "ALL" ? "All categories" : c}
+                      {c === "ALL" ? "All categories" : c[0] + c.slice(1).toLowerCase()}
                     </option>
                   ))}
                 </select>
               </label>
-              <label className="block text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                Template Type
+              <label className="min-w-[7.5rem] flex-1">
+                <span className="sr-only">Template Type</span>
                 <select
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value as (typeof TYPE_FILTERS)[number])}
-                  className="mt-0.5 w-full rounded border border-slate-200 px-1.5 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field w-full"
                 >
                   {TYPE_FILTERS.map((t) => (
                     <option key={t} value={t}>
-                      {t === "ALL" ? "All types" : t.replace("_", " ")}
+                      {t === "ALL" ? "All formats" : t.replace("_", " ")}
                     </option>
                   ))}
                 </select>
               </label>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {STATUS_FILTERS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setStatusFilter(s)}
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
-                    statusFilter === s
-                      ? "bg-slate-900 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
           </div>
           <ul className="max-h-[65vh] divide-y divide-slate-100 overflow-y-auto">
             {visibleTemplates.length === 0 && (
-              <li className="px-3 py-6 text-center text-xs text-slate-400">
-                No templates yet. Click &quot;New template&quot; to create one,
-                or use AI to draft variants.
+              <li className="grid justify-items-center gap-2 px-4 py-14 text-center text-sm text-[#536760]">
+                <LayoutTemplate aria-hidden="true" className="mb-1 h-9 w-9 rounded-[10px] bg-[#edf6f1] p-2 text-[#0b7454]" />
+                <p className="font-semibold text-[#0f1f1a]">{templates.length ? "No templates match your filters" : "No templates yet"}</p>
+                {!templates.length && <>
+                  <p>Start with an order or booking confirmation.</p>
+                  <button type="button" onClick={() => setStarterLibraryOpen(true)} className="nx-workspace-button mt-1">Browse ready templates</button>
+                </>}
               </li>
             )}
             {visibleTemplates.map((t) => (
               <li key={t.id}>
                 <button
                   type="button"
+                  aria-pressed={selectedId === t.id}
                   onClick={() => { if (t.id !== selectedId) selectTemplate(t); }}
                   className={`flex w-full flex-col items-start gap-1 px-3 py-2 text-left text-sm transition ${
                     selectedId === t.id
@@ -555,7 +556,7 @@ export default function TemplatesPage() {
         </aside>
 
         {/* Form */}
-        <section className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+        {(selected || quickCreateOpen) && <section className="rounded-2xl border border-[#e3e8e6] bg-white p-4">
           {(selected || canManageTemplates) ? <form onSubmit={save} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="block text-xs font-medium text-slate-700">
@@ -706,7 +707,7 @@ export default function TemplatesPage() {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+                  className="nx-workspace-button nx-workspace-button-primary"
                 >
                   Save draft
                 </button>
@@ -715,9 +716,9 @@ export default function TemplatesPage() {
                 type="button"
                 onClick={() => void runPredict()}
                 disabled={busy || !draft.bodyText.trim()}
-                className="rounded-md border border-violet-600 px-3 py-1.5 text-sm font-medium text-violet-800 hover:bg-violet-50 disabled:opacity-50"
+                className="nx-workspace-button"
               >
-                ✦ Predict approval
+                <Sparkles className="h-4 w-4" aria-hidden="true" /> Predict approval
               </button>
             </div>}
           </form> : <p className="text-sm text-slate-600">Select a workspace template to view it here.</p>}
@@ -759,7 +760,7 @@ export default function TemplatesPage() {
                     type="button"
                     onClick={() => void submitToMeta(selected.id)}
                     disabled={busy || hasUnsavedText || hasUnsavedExamples}
-                    className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="nx-workspace-button nx-workspace-button-primary"
                   >
                     Submit to Meta for approval
                   </button>
@@ -775,7 +776,7 @@ export default function TemplatesPage() {
               </div>}
             </div>
           )}
-        </section>
+        </section>}
       </div>
 
       {/* AI Generate Drawer */}

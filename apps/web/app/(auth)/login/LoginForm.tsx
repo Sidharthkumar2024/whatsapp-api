@@ -164,7 +164,7 @@ export function LoginForm({
               signInMode === mode ? "bg-white text-[#2e4b1d] shadow-sm" : "text-[#526053] hover:bg-white/60"
             }`}
           >
-            {mode === "workspace" ? "Workspace" : "Agent"}
+            {mode === "workspace" ? "Account owner" : "Agent"}
           </button>
         ))}
       </div>
