@@ -164,6 +164,38 @@ for the current order: portal acceptance and remaining workflow triggers,
 Android and iOS device acceptance, then the Shopify Admin app. Keep tests that
 use local fixtures separate from live Meta, Shopify and payment evidence.
 
+### MeAPI gap batch (planned 2026-11-12) — see [docs/MEAPI_GAP_PLAN_2026-11-12.md](docs/MEAPI_GAP_PLAN_2026-11-12.md)
+
+Match capabilities, never MeAPI's copy, branding or design. Each task needs its
+feature-plan section (schema, routes + RBAC, jobs/idempotency, edge cases,
+tests) before Codex starts. Order: T-182, T-179, T-178 → T-167, T-168, T-169 →
+T-170, T-177, T-180 → T-171–T-174 → T-175, T-176 → rest.
+
+**Batch 1 (T-182, T-179, T-178) is Codex-ready:** full plan in
+[docs/plans/MEAPI_BATCH1_PLAN.md](docs/plans/MEAPI_BATCH1_PLAN.md). One PR each, in that order.
+
+- **T-167 — Appointment availability engine** — P1, L. Per-number weekly hours with split ranges, slot length, capacity, buffer, min notice, horizon, slot hold, time zone, block time/holidays, walk-in, Day/Week views. Acceptance: no double-booking under concurrent holds (test), tenant + number scoped.
+- **T-168 — Flow step: Book appointment** — P1, M. Depends on T-167. Offer free slots, hold, confirm, reschedule/cancel branches.
+- **T-169 — Auto reminders module** — P1, L. Rules, 10 recipes, quiet hours, per-contact daily cap, skip-if-late, test mode, log, reports, cost estimate; sends via `assertCanSend()`, respects opt-out; idempotent per (rule, contact, occurrence).
+- **T-170 — Sales pipeline v2** — P1, L. Multiple pipelines, configurable stages (colour, win %), required lost reason, custom deal fields, filters, List/Reports, create deal from inbox. Migration from `LeadStatus` enum must be lossless.
+- **T-171 — Flow nodes: audio, sticker, location, contact card, ask for location** — P1, M.
+- **T-172 — Flow nodes: logic/data/team batch** — P1, L (two PRs). Validated question, set variable, tag remove, update contact, go to step, sticky A/B, weighted randomizer, hours check, note, notify, chat status, move deal stage, team assign, HTTP mapping + error path, Sheets row.
+- **T-173 — Flow editor tools** — P2, M. Undo/redo, copy/paste, auto-layout, Check button, per-node stats.
+- **T-174 — Flow triggers + loop caps** — P1, M. Contact date field, no-reply, payment failed, Woo events; caps on steps/repeats/jumps per run.
+- **T-175 — Per-number management page** — P1, L (split). Overview/Profile/QR/Connection/Settings/Move tabs, quality history, read-receipt + typing policy, PIN, Flows key, CAPI dataset.
+- **T-176 — Custom roles + privacy controls** — P1, L. Per-module permissions, visibility scope, phone masking + export block, agent signature, session rules, per-agent number access. Security review required.
+- **T-177 — Campaign gaps** — P1, M. CSV column→variable mapping, rule audience, monthly/yearly/end-date recurrence, tier warning, show-in-inbox, Skipped tab, 3-day replies.
+- **T-178 — Developer webhooks v2** — P0, M. `timestamp.body` HMAC + delivery-id, ~21 h retries, status/echo/opt-in/opt-out/reminder events, key bound to number, WINDOW_CLOSED 409, 120/min default. Keep old signature header during a deprecation window.
+- **T-179 — Opt-in capture** — P0, M. Contact opt-in source/date, widget consent, wa.me opt-in marker → opt-in flow, QR colour/size/PNG, per-number QR.
+- **T-180 — Quick replies v2** — P1, M. Rich types, number scope, per-reply send mode, CSV import/export.
+- **T-181 — AI governance** — P1, M. Monthly + per-conversation caps with handoff, named providers, usage by bot/provider, key activity log, tenant keys in bot runtime.
+- **T-182 — Inbox polish** — P1, S. Pending status, 2 h bot pause, inbox auto-assign switch.
+- **T-183 — Templates + commerce** — P2, M. Limited-time offer, catalog/MPM templates, clone to language, Packed/Delivered with customer notification.
+- **T-184 — WhatsApp Flows import + starters** — P2, S.
+- **T-185 — Passkeys, trusted devices, referral** — P2, M. Security review required.
+- **T-186 — Integrations: Sheets per-row send, webhook → template, Razorpay link webhook** — P1, M.
+- **T-187 — Public site: cost calculator, industries, compare, landing refresh** — P2, M. Original copy and design only.
+
 ### T-080 — Automation-first Compliance Firewall ✅ shipped (2026-05-30)
 
 - **Priority**: P0
