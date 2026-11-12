@@ -1900,3 +1900,38 @@ Format:
     remove them under Security.
   - Not covered: partner custom domains (add them to `WEBAUTHN_ORIGINS`),
     and real-device testing (needs a browser and an authenticator).
+
+## ADR-082 — Incoming webhook → WhatsApp template
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-186)
+- **Context**: Businesses use Zapier, Make, Pabbly or n8n and want any of
+  their apps to send a WhatsApp template. NexaFlow only had outgoing
+  webhooks for these tools.
+- **Decision**:
+  - **Setup** (`/api/v1/incoming-webhooks`, feature `integrations` +
+    `INTEGRATION_MANAGE`, audited): an `Integration` with provider
+    `INCOMING_WEBHOOK`, one approved template (not a limited-time offer),
+    and dot paths into the JSON for the phone, optional name, each template
+    variable (count must match), and an optional unique id. Max 25.
+  - **Token.** Random, shown once; only its SHA-256 hash (and last 4
+    characters) is stored. Sent as `X-Webhook-Token` or
+    `Authorization: Bearer`; a token in the URL is refused (URLs end up in
+    logs). Compared in constant time. Unknown webhook and wrong token get
+    the same 401. A new token replaces the old one at once.
+  - **Delivery** (`POST /webhooks/integrations/incoming/:id`, under the
+    existing integration-webhook rate limit): reads the values, then sends
+    through `sendTemplateToPhone`, so opt-out, compliance, wallet and
+    throttle checks apply and the debit happens after WhatsApp accepts.
+    `Idempotency-Key` (or the mapped id) is kept 24 h in Redis so a repeat
+    is not sent again; a failed send releases it so the tool can retry.
+    Clear status codes for tools: 401 / 403 off / 422 missing data / 409
+    template unavailable / the send error's own status.
+  - **Log.** `IncomingWebhookEvent` keeps the last 200 deliveries per
+    webhook with outcome, masked phone and reason; shown on the page.
+- **Consequences**:
+  - Additive migration `20261113090000_incoming_webhooks`.
+  - Deliveries can create a new contact for an unknown number (as the
+    public API does); getting the customer's opt-in is the business's job.
+  - Not built: Google Sheets "send per new row" (needs Google sign-in and
+    polling) and Razorpay payment-link flow branches (need live keys).

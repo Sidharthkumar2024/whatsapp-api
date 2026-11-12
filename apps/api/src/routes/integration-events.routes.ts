@@ -17,6 +17,8 @@
 
 import { Router, Request, Response } from "express";
 import { shopifyDomain } from "../lib/shopifyDomain";
+import { handleIncomingDelivery } from "../services/incomingWebhook.service";
+import { sendTemplateToPhone } from "../services/templateSend.service";
 import {
   handleShiprocketTrackingEvent,
   handleShopifyEvent,
@@ -164,5 +166,29 @@ router.post(
     }
   },
 );
+
+// Incoming webhook → WhatsApp template (ADR-082). The token is the
+// authentication; it must come in a header, never the URL (logs keep URLs).
+router.post("/incoming/:integrationId", async (req: Request, res: Response) => {
+  try {
+    if (typeof req.query.token === "string") {
+      res.status(400).json({ success: false, error: { code: "TOKEN_IN_URL", message: "Send the token in the X-Webhook-Token header, not the URL." } });
+      return;
+    }
+    const auth = req.get("authorization");
+    const token = req.get("x-webhook-token") ?? (auth?.startsWith("Bearer ") ? auth.slice(7) : null);
+    const result = await handleIncomingDelivery({
+      integrationId: req.params.integrationId,
+      token,
+      idempotencyKey: req.get("idempotency-key") ?? null,
+      payload: req.body ?? {},
+      send: (input) => sendTemplateToPhone({ ...input, contactSource: "INCOMING_WEBHOOK" }),
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error("[integration-events] incoming webhook failed", err instanceof Error ? err.message : err);
+    res.status(503).json({ success: false, error: { code: "UNAVAILABLE", message: "Try again shortly." } });
+  }
+});
 
 export default router;

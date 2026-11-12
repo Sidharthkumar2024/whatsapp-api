@@ -360,6 +360,10 @@ export default function IntegrationsPage() {
           <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
             Connect your store, spreadsheets, calendars and automation tools. Manage each connection and its sync history here.
           </p>
+          <p className="mt-2 text-sm">
+            <Link href="/incoming-webhooks" className="font-semibold text-emerald-800 underline">Incoming webhooks</Link>
+            <span className="text-[var(--nx-muted)]"> — send a WhatsApp template when Zapier, Make, Pabbly or any tool calls a link.</span>
+          </p>
         </div>
       </header>
 

@@ -4867,6 +4867,24 @@ enum IntegrationProvider {
   HUBSPOT
   ZOHO_CRM
   CUSTOM_WEBHOOK
+  /// Incoming webhook → WhatsApp template (ADR-082). Zapier, Make, Pabbly, n8n…
+  INCOMING_WEBHOOK
+}
+
+/// One delivery to an incoming webhook (ADR-082). The last 200 per webhook are kept.
+model IncomingWebhookEvent {
+  id            String   @id @default(cuid())
+  tenantId      String
+  integrationId String
+  ok            Boolean
+  outcome       String // sent | duplicate | invalid_payload | opted_out | not_sent
+  phone         String? // masked
+  messageId     String?
+  detail        String?
+  createdAt     DateTime @default(now())
+
+  @@index([integrationId, createdAt])
+  @@index([tenantId, createdAt])
 }
 
 enum IntegrationStatus {
