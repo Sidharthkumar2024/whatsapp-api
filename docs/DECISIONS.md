@@ -1227,3 +1227,40 @@ Format:
   still shows the platform logo and footer on partner domains, and partner
   SMTP is not built. `allowedDevOrigins: ["127.0.0.1"]` in `next.config.js`
   (dev only) lets a custom domain be tried locally.
+
+## ADR-064 — White-labelled sign-in shell and the partner's own SMTP
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: On a partner's custom domain the sign-in pages still showed our
+  logo, footer and tab title. Partners also want email to come from their own
+  mail server.
+- **Decision**:
+  1. **Sign-in shell.** `usePartnerPortal` makes one `portal-status` lookup
+     per page load. On a partner domain `AuthExperienceShell` shows the
+     partner's logo (dark logo on the dark panel) or name, the partner's name
+     and Terms/Privacy links in the footer, and a tab title ending in the
+     partner's name. Until the lookup answers, the logo and footer spots stay
+     empty, so a partner domain never flashes our brand. Platform hosts are
+     unchanged.
+  2. **Partner SMTP** (`PartnerSmtpConfig`, one per partner). Emails for the
+     partner and the customers it sold go through the partner's server when
+     it is enabled and verified. Any failure falls back to the normal platform
+     path and is recorded on the config (`lastError`, `lastFailedAt`).
+     Safety rules:
+     - Only ports 25/465/587/2525.
+     - The host must resolve to public addresses only (`ssrfGuard`). We connect
+       to the vetted IP with TLS `servername` set to the real host, so DNS
+       rebinding can't redirect it.
+     - `requireTLS` on non-SSL ports.
+     - The password is encrypted with `tokenCrypto`, shown only as its last 4
+       characters, and removed from stored errors.
+     - Enabling requires a test that succeeded after the last change to host,
+       port, security, username, password or from-address. Tests have a
+       20-second cooldown.
+     - Settings changes are audited. The routes sit behind
+       `BRANDING_MANAGE`, the partner owner capability.
+- **Consequences**: Additive migration `20261112070000_partner_smtp`.
+  `DELETE /partner/whitelabel/smtp` must be registered before the older
+  `DELETE /:field` route (covered by a test).
+  Still to do: on a partner domain, sign-up still creates a DIRECT platform
+  customer rather than a trial under that partner.

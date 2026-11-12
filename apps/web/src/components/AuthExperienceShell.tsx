@@ -18,6 +18,15 @@ import {
   type PublicPortalContent,
 } from "../lib/portalExperience";
 import { PublicBrandLockup } from "./marketing/PublicBrandLockup";
+import { safeHttpUrl, usePartnerPortal, type PartnerPortalBrand } from "../hooks/usePartnerPortal";
+
+/** The partner's logo, or its name, on its own custom domain. */
+function PartnerLockup({ brand, dark = false }: { brand: PartnerPortalBrand; dark?: boolean }) {
+  const logo = safeHttpUrl(dark ? brand.logoDarkUrl ?? brand.logoUrl : brand.logoUrl);
+  return logo
+    ? <img src={logo} alt={brand.name} className="h-10 w-auto max-w-[220px] object-contain" />
+    : <span className={`text-lg font-extrabold tracking-tight ${dark ? "text-white" : "text-[#17271b]"}`}>{brand.name}</span>;
+}
 
 const outcomes = [
   { icon: MessageCircle, label: "Shared WhatsApp inbox" },
@@ -59,14 +68,43 @@ export function AuthExperienceShell({ children, homeHref }: { children: ReactNod
   }, [slug]);
 
   const content = portalContentOrFallback(publishedContent, FALLBACK);
+  // On a partner's custom domain everything platform-branded is swapped for the
+  // partner's. Until the lookup answers, the logo spot stays empty so a partner
+  // domain never flashes our brand.
+  const portal = usePartnerPortal();
+  const partner = portal?.found ? portal.brand : null;
+  const lockup = (dark?: boolean) =>
+    portal === null ? <span className="block h-10 w-40" aria-hidden="true" />
+      : partner ? <PartnerLockup brand={partner} dark={dark} />
+      : <PublicBrandLockup dark={dark} />;
+  const brandLabel = partner?.name ?? PUBLIC_BRAND;
+  useEffect(() => {
+    // "Log in · <platform>" → "Log in · <partner>" on a partner's domain. Next
+    // may set the title after this runs, so re-apply whenever it changes.
+    if (!partner) return;
+    const suffix = ` · ${partner.name}`;
+    const apply = () => {
+      if (!document.title.endsWith(suffix)) document.title = `${document.title.split(" · ")[0]}${suffix}`;
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(document.head, { subtree: true, childList: true, characterData: true });
+    return () => observer.disconnect();
+  }, [partner, pathname]);
+  const partnerPrivacy = safeHttpUrl(partner?.privacyUrl);
+  const partnerTerms = safeHttpUrl(partner?.termsUrl);
 
   return (
     <div className="min-h-full bg-[#f7f9f3]">
       <div className="mx-auto grid min-h-svh max-w-[1680px] lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <aside className="relative isolate hidden flex-col overflow-hidden bg-[#17271b] bg-[radial-gradient(ellipse_at_top_right,#3a522a,transparent_65%)] px-10 py-9 text-white lg:flex xl:px-16">
-          <Link href={homeHref} className="relative inline-flex self-start rounded-xl" aria-label={`${PUBLIC_BRAND} home`}>
-            <PublicBrandLockup dark />
-          </Link>
+          {partner ? (
+            <span className="relative inline-flex self-start">{lockup(true)}</span>
+          ) : (
+            <Link href={homeHref} className="relative inline-flex self-start rounded-xl" aria-label={`${brandLabel} home`}>
+              {lockup(true)}
+            </Link>
+          )}
 
           <div className="relative my-auto max-w-xl py-14">
             <span className="inline-flex rounded-full border border-[#93b879]/45 bg-[#a9d38b]/10 px-3 py-1.5 text-xs font-bold text-[#d5ebbd]">
@@ -101,15 +139,29 @@ export function AuthExperienceShell({ children, homeHref }: { children: ReactNod
 
         <main className="flex justify-center px-4 py-7 sm:items-center sm:p-8 lg:p-12">
           <div className="w-full max-w-[480px]">
-            <Link href={homeHref} className="mb-6 inline-flex rounded-xl lg:hidden" aria-label={`${PUBLIC_BRAND} home`}>
-              <PublicBrandLockup />
-            </Link>
+            {partner ? (
+              <span className="mb-6 inline-flex lg:hidden">{lockup()}</span>
+            ) : (
+              <Link href={homeHref} className="mb-6 inline-flex rounded-xl lg:hidden" aria-label={`${brandLabel} home`}>
+                {lockup()}
+              </Link>
+            )}
             <div className="nx-auth-card rounded-[1.5rem] border border-[#e0e7d9] bg-white p-5 shadow-[0_18px_50px_rgba(43,64,34,.08)] sm:p-8">
               {children}
             </div>
             <footer className="mt-5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs leading-5 text-[#55664f]">
-              <span>{LEGAL_OPERATOR}</span>
-              <a href="/privacy-policy" className="font-semibold underline underline-offset-4">Privacy Policy</a>
+              {partner ? (
+                <>
+                  <span>{partner.name}</span>
+                  {partnerTerms && <a href={partnerTerms} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">Terms</a>}
+                  {partnerPrivacy && <a href={partnerPrivacy} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">Privacy Policy</a>}
+                </>
+              ) : portal === null ? null : (
+                <>
+                  <span>{LEGAL_OPERATOR}</span>
+                  <a href="/privacy-policy" className="font-semibold underline underline-offset-4">Privacy Policy</a>
+                </>
+              )}
             </footer>
           </div>
         </main>

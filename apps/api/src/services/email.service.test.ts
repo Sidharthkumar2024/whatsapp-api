@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildPasswordResetEmail, buildVerifyEmailEmail, buildWelcomeEmail, sendEmail } from "./email.service";
 
-const mocks = vi.hoisted(() => ({ getActiveSmtpCreds: vi.fn(), sendMail: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  getActiveSmtpCreds: vi.fn(), sendMail: vi.fn(),
+  activePartnerSmtpFor: vi.fn(), sendViaPartnerSmtp: vi.fn(), recordPartnerSmtpFailure: vi.fn(),
+}));
 vi.mock("nodemailer", () => ({ default: { createTransport: () => ({ sendMail: mocks.sendMail }) } }));
 vi.mock("./smtpConfig.service", () => ({ getActiveSmtpCreds: mocks.getActiveSmtpCreds }));
+vi.mock("./emailDomain.service", () => ({ getVerifiedTenantSender: vi.fn().mockResolvedValue(null) }));
+vi.mock("./partnerSmtp.service", () => ({
+  activePartnerSmtpFor: mocks.activePartnerSmtpFor,
+  sendViaPartnerSmtp: mocks.sendViaPartnerSmtp,
+  recordPartnerSmtpFailure: mocks.recordPartnerSmtpFailure,
+}));
 
 const otp = { to: "user@example.test", subject: "Two-factor code", text: "One-time code: 921084", authentication: true };
 
@@ -11,6 +20,9 @@ beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
   mocks.getActiveSmtpCreds.mockReset().mockResolvedValue(null);
   mocks.sendMail.mockReset();
+  mocks.activePartnerSmtpFor.mockReset().mockResolvedValue(null);
+  mocks.sendViaPartnerSmtp.mockReset();
+  mocks.recordPartnerSmtpFailure.mockReset();
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -52,6 +64,34 @@ describe("authentication email delivery", () => {
     await expect(sendEmail(otp)).rejects.toThrow("Authentication email transport is unavailable.");
     expect(log).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("partner SMTP", () => {
+  const partner = {
+    partnerTenantId: "p1", host: "smtp.partner.test", port: 587, secure: false,
+    user: "u", pass: "partner-secret", fromEmail: "hi@partner.test", fromName: "Partner",
+  };
+  const platform = { host: "smtp.example.test", port: 587, secure: false, user: "f", pass: "f", fromName: "NexaFlow", fromEmail: "auth@example.test" };
+
+  it("sends a customer's email through its partner's server", async () => {
+    mocks.activePartnerSmtpFor.mockResolvedValue(partner);
+    mocks.getActiveSmtpCreds.mockResolvedValue(platform);
+    await sendEmail({ ...otp, tenantId: "customer-1" });
+    expect(mocks.activePartnerSmtpFor).toHaveBeenCalledWith("customer-1");
+    expect(mocks.sendViaPartnerSmtp).toHaveBeenCalledWith(partner, expect.objectContaining({ to: otp.to, text: otp.text }));
+    expect(mocks.sendMail).not.toHaveBeenCalled();
+  });
+
+  it("falls back to platform delivery and records the failure without the password", async () => {
+    mocks.activePartnerSmtpFor.mockResolvedValue(partner);
+    mocks.sendViaPartnerSmtp.mockRejectedValue(new Error("535 auth failed"));
+    mocks.getActiveSmtpCreds.mockResolvedValue(platform);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await sendEmail({ ...otp, tenantId: "customer-1" });
+    expect(mocks.recordPartnerSmtpFailure).toHaveBeenCalledWith("p1", expect.any(Error), "partner-secret");
+    expect(mocks.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: otp.text }));
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("partner-secret");
   });
 });
 

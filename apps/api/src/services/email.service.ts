@@ -208,6 +208,30 @@ export async function sendEmail(payload: EmailPayload): Promise<void> {
     }
   }
 
+  // A partner's own SMTP, when verified and enabled, sends mail for the partner
+  // and the customers it sold. On failure the platform path below takes over
+  // so the email still goes out, and the partner sees the error in settings.
+  if (payload.tenantId) {
+    let partnerSmtp: import("./partnerSmtp.service").PartnerSmtpCreds | null = null;
+    try {
+      const svc = await import("./partnerSmtp.service");
+      partnerSmtp = await svc.activePartnerSmtpFor(payload.tenantId);
+      if (partnerSmtp) {
+        await svc.sendViaPartnerSmtp(partnerSmtp, {
+          to: payload.to, subject: payload.subject, text: payload.text, html: payload.html,
+          attachments: payload.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
+        });
+        return;
+      }
+    } catch (err) {
+      if (partnerSmtp) {
+        const svc = await import("./partnerSmtp.service");
+        await svc.recordPartnerSmtpFailure(partnerSmtp.partnerTenantId, err, partnerSmtp.pass);
+      }
+      console.warn("[email] partner SMTP failed; using platform delivery");
+    }
+  }
+
   // SuperAdmin platform SMTP, when configured + enabled, takes precedence over
   // the env/provider path (covers 2FA email OTP and all platform mail).
   try {

@@ -20,6 +20,7 @@ import {
   verifyAndPersistEmailDomain,
 } from "../services/emailDomain.service";
 import { prisma } from "@nexaflow/db";
+import { deletePartnerSmtp, getPartnerSmtp, savePartnerSmtp, testPartnerSmtp } from "../services/partnerSmtp.service";
 
 const router = Router();
 
@@ -187,6 +188,18 @@ router.post("/reset", async (req: RequestWithAuth, res, next) => {
   }
 });
 
+// Registered before DELETE /:field, which would otherwise catch "/smtp".
+// DELETE /api/v1/partner/whitelabel/smtp — back to platform email.
+router.delete("/smtp", async (req: RequestWithAuth, res, next) => {
+  try {
+    await deletePartnerSmtp(req.tenantId!);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "DELETE", resource: "PartnerSmtpConfig", resourceId: req.tenantId!, ...extractRequestMeta(req) });
+    res.json({ success: true, data: null });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /**
  * DELETE /api/v1/partner/whitelabel/:field
  *
@@ -294,6 +307,58 @@ router.put("/profile", async (req: RequestWithAuth, res, next) => {
     next(err);
   }
 });
+
+// ===========================================================================
+// Partner's own SMTP server (emails for the partner and its customers)
+// ===========================================================================
+
+const smtpSchema = z.object({
+  host: z.string().trim().toLowerCase().min(3).max(253).regex(/^[a-z0-9.-]+$/, "Enter a host name like smtp.yourdomain.com."),
+  port: z.number().int(),
+  secure: z.boolean(),
+  username: z.string().trim().min(1).max(200),
+  password: z.string().max(500).optional(),
+  fromEmail: z.string().trim().email().max(160),
+  fromName: z.string().trim().min(1).max(80),
+  enabled: z.boolean(),
+}).strict();
+
+// GET /api/v1/partner/whitelabel/smtp
+router.get("/smtp", async (req: RequestWithAuth, res, next) => {
+  try {
+    res.json({ success: true, data: await getPartnerSmtp(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/v1/partner/whitelabel/smtp
+router.put("/smtp", async (req: RequestWithAuth, res, next) => {
+  try {
+    const body = smtpSchema.parse(req.body);
+    const { config, changed } = await savePartnerSmtp(req.tenantId!, body, req.userId!);
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "PartnerSmtpConfig", resourceId: req.tenantId!,
+      newValues: { host: config.host, port: config.port, username: config.username, fromEmail: config.fromEmail, enabled: config.enabled, passwordChanged: !!body.password?.trim(), needsTest: changed },
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: config });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/v1/partner/whitelabel/smtp/test  { to }
+router.post("/smtp/test", async (req: RequestWithAuth, res, next) => {
+  try {
+    const { to } = z.object({ to: z.string().trim().email().max(160) }).strict().parse(req.body);
+    const result = await testPartnerSmtp(req.tenantId!, to);
+    res.json({ success: true, data: { ...result, config: await getPartnerSmtp(req.tenantId!) } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 
 // ===========================================================================
 // T-041: Custom email sender domain

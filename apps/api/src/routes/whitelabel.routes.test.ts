@@ -5,11 +5,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ZodError } from "zod";
 import router from "./whitelabel.routes";
 
-const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), update: vi.fn(), upsert: vi.fn(), audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), update: vi.fn(), upsert: vi.fn(), audit: vi.fn(), deleteSmtp: vi.fn() }));
 
 vi.mock("@nexaflow/db", () => ({ prisma: { branding: mocks } }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
+}));
+vi.mock("../services/partnerSmtp.service", () => ({
+  deletePartnerSmtp: mocks.deleteSmtp, getPartnerSmtp: vi.fn(), savePartnerSmtp: vi.fn(), testPartnerSmtp: vi.fn(),
 }));
 vi.mock("../services/audit.service", () => ({ logAudit: mocks.audit, extractRequestMeta: () => ({}) }));
 
@@ -105,5 +108,26 @@ describe("White Label branding reset", () => {
     expect(mocks.update).toHaveBeenCalledWith({
       where: { tenantId: existing.tenantId }, data: { primaryColor: defaults.primaryColor },
     });
+  });
+});
+
+describe("White Label partner SMTP and profile", () => {
+  const url = (path: string) => resetUrl.replace(/\/reset$/, path);
+
+  it("removes SMTP settings instead of treating 'smtp' as a branding field", async () => {
+    const response = await fetch(url("/smtp"), { method: "DELETE", headers: { "x-test-partner-role": "OWNER" } });
+    expect(response.status).toBe(200);
+    expect(mocks.deleteSmtp).toHaveBeenCalledWith(existing.tenantId);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects non-http links and clears fields sent as empty strings", async () => {
+    const put = (body: object) => fetch(url("/profile"), {
+      method: "PUT", headers: { "content-type": "application/json", "x-test-partner-role": "OWNER" }, body: JSON.stringify(body),
+    });
+    expect((await put({ termsUrl: "javascript:alert(1)" })).status).toBe(400);
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect((await put({ brandName: "Acme Chat", privacyUrl: "" })).status).toBe(200);
+    expect(mocks.upsert.mock.calls[0][0].update).toEqual({ brandName: "Acme Chat", privacyUrl: null });
   });
 });

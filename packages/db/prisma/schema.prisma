@@ -264,6 +264,7 @@ model Tenant {
   flowRuns                        FlowRun[]
   providerRoutes                  ProviderRoute[]
   branding                        Branding?
+  partnerSmtpConfig               PartnerSmtpConfig?    @relation("PartnerSmtpConfig")
   demoTenant                      DemoTenant?
   createdDemos                    DemoTenant[]                     @relation("DemoCreatedBy")
   supportTickets                  SupportTicket[]
@@ -1040,6 +1041,36 @@ model Domain {
 // Optional registrar automation owned by a white-label partner. Tokens are
 // envelope-encrypted by the API; only presence and connection health are ever
 // returned. Manual DNS instructions remain available when this is absent.
+// A partner's own SMTP server. Emails for the partner and its customers go
+// through it when enabled. The password is envelope-encrypted and never
+// returned. It can only be enabled after a test send succeeded with the
+// current settings.
+model PartnerSmtpConfig {
+  id              String @id @default(cuid())
+  partnerTenantId String @unique
+  partnerTenant   Tenant @relation("PartnerSmtpConfig", fields: [partnerTenantId], references: [id], onDelete: Cascade)
+
+  host           String
+  port           Int     @default(587)
+  secure         Boolean @default(false)
+  username       String
+  passwordCipher String?
+  passwordLast4  String?
+  fromEmail      String
+  fromName       String
+  enabled        Boolean @default(false)
+
+  /// Set by a successful test; cleared whenever a connection setting changes.
+  verifiedAt   DateTime?
+  lastTestedAt DateTime?
+  lastError    String?
+  lastFailedAt DateTime?
+  updatedById  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model WhiteLabelInfrastructureConfig {
   id              String @id @default(cuid())
   partnerTenantId String @unique
