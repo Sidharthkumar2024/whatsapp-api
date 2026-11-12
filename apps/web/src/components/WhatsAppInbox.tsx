@@ -114,6 +114,8 @@ interface QuickReply {
   title: string;
   body: string;
   additionalMessages?: string[];
+  steps?: Array<{ type: string }> | null;
+  mode?: "EDIT" | "SEND";
 }
 
 type InboxSelection = { id: string; unread: boolean };
@@ -785,8 +787,29 @@ export function WhatsAppInbox({
     ? reply.shortcut.toLowerCase().startsWith(shortcutQuery)
     : [reply.shortcut, reply.title, reply.body, ...(reply.additionalMessages ?? [])].some((text) => text.toLowerCase().includes(quickReplyQuery))) ?? [];
 
+  // Replies with photos, buttons, lists and so on, or set to "send as is",
+  // are sent by the server in order. Plain text ones go to the composer.
+  async function sendQuickReplyNow(reply: QuickReply, conversationId: string) {
+    setQuickReplyPickerId(null);
+    if (QUICK_REPLY_COMMAND.test(draft.trim())) setDraft("");
+    try {
+      const r = await api.post<{ sent: number; total: number; error: string | null }>(`/api/v1/canned-replies/${reply.id}/send`, { conversationId });
+      if (r.error && currentConversationId.current === conversationId) {
+        setErr(`${reply.shortcut}: sent ${r.sent} of ${r.total} messages. ${r.error}`);
+      }
+    } catch (cause) {
+      if (currentConversationId.current === conversationId) setErr(cause instanceof Error ? cause.message : "Could not send the quick reply.");
+    } finally {
+      void loadThread(conversationId, undefined, true);
+    }
+  }
+
   function insertQuickReply(reply: QuickReply) {
     if (!selection || currentSelection.current !== selection || sendingText.current || freeFormWindowExpired()) return;
+    if (reply.mode === "SEND" || reply.steps?.some((step) => step.type !== "text")) {
+      void sendQuickReplyNow(reply, selection.id);
+      return;
+    }
     if (reply.additionalMessages?.length) {
       const messages = [reply.body, ...reply.additionalMessages].map((text) => renderQuickReply(text, quickReplyContext));
       setSequence({ selection, title: reply.title, messages, next: 0 });
@@ -812,7 +835,7 @@ export function WhatsAppInbox({
     const controller = new AbortController();
     setQuickReplies(null);
     setQuickReplyError(null);
-    void api.get<QuickReply[]>("/api/v1/canned-replies", { signal: controller.signal }).then(
+    void api.get<QuickReply[]>(`/api/v1/canned-replies${numberId ? `?wabaNumberId=${encodeURIComponent(numberId)}` : ""}`, { signal: controller.signal }).then(
       (items) => {
         if (!controller.signal.aborted) setQuickReplies(items);
       },

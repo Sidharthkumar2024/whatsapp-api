@@ -3242,6 +3242,14 @@ model CannedReply {
   title              String
   body               String
   additionalMessages String[] @default([])
+  /// Up to 5 messages sent in order: text, image, video, document, audio,
+  /// buttons, list, contact, location. body/additionalMessages mirror the
+  /// text steps for older screens and search.
+  steps              Json?
+  /// EDIT = put the first text in the composer to edit; SEND = send all steps as is.
+  mode               String   @default("EDIT")
+  /// WhatsApp numbers this reply shows on. Empty = every number.
+  wabaNumberIds      String[] @default([])
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

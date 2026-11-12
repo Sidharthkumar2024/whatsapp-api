@@ -1496,3 +1496,42 @@ Format:
   - Not built yet: a "show in inbox" toggle, a Skipped-recipients tab,
     "forever" repeats, and per-recipient values in A/B tests (A/B keeps one
     shared value per variant).
+
+## ADR-071 — Quick replies v2: rich messages, send mode, number scope, CSV
+
+- **Status**: Accepted (2026-11-13) — MeAPI gap task T-180
+- **Decision**:
+  - **Steps.** `CannedReply.steps` holds up to 5 messages sent in order:
+    text, image, video, document, audio, reply buttons (1–3), list (1–10
+    rows), contact card or location. Media links must be https.
+  - **Old fields stay in step.** `body` and `additionalMessages` mirror the
+    text steps, so older screens and search keep working. Replies without
+    steps are read as text steps.
+  - **Mode and scope.** `mode` is EDIT (first text goes to the composer) or
+    SEND (sent as is). `wabaNumberIds` limits a reply to some numbers; empty
+    means all.
+  - **Sending.** `POST /canned-replies/:id/send` sends the steps
+    server-side:
+    - only in a chat the agent may reply in (`conversationAssignmentScope`);
+    - only on a number the reply is set for;
+    - with `{{name}}`, `{{first_name}}`, `{{phone}}` and `{{agent_name}}`
+      filled in;
+    - it stops at the first failure and reports how many went out.
+  - **Same checks as a typed reply.** Text and media use
+    `sendConversationReply`. Buttons, lists and contact cards use the new
+    `sendConversationInteractive`, with the same checks as a typed reply:
+    opt-out, the 24-hour window, compliance, wallet, throttle, and a ledger
+    debit only after the provider accepts.
+  - **Inbox.** The picker sends a reply through this route when it has
+    non-text steps or is set to SEND; plain text replies go to the composer
+    as before.
+  - **CSV.** One row per message. Export guards against spreadsheet
+    formulas; import undoes that guard. Import checks every line first and
+    saves nothing while any line has a problem. Rows with the same shortcut
+    become one reply; "replace same shortcut" is optional.
+- **Consequences**:
+  - Additive migration `20261112110000_quick_replies_v2`.
+  - The page was rebuilt in English only; the old translated strings are no
+    longer used.
+  - Not built: file upload or a media library for media steps (a link is
+    required), and "ask for location".

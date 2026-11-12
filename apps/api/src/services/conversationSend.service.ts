@@ -5,6 +5,9 @@ import {
   sendWhatsAppMedia,
   sendWhatsAppLocation,
   sendWhatsAppReaction,
+  sendWhatsAppButtons,
+  sendWhatsAppList,
+  sendWhatsAppContacts,
 } from "./whatsapp.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
@@ -392,5 +395,62 @@ export async function sendConversationLocation(input: SendConversationLocationIn
     },
   });
 
+  return { message, metaMessageId, conversation };
+}
+
+export type ConversationInteractive =
+  | { kind: "buttons"; body: string; buttons: string[]; header?: string; footer?: string }
+  | { kind: "list"; body: string; buttonLabel: string; rows: Array<{ title: string; description?: string }>; header?: string; footer?: string }
+  | { kind: "contact"; name: string; phone: string };
+
+/** Pure: the text kept in the inbox for an interactive message. */
+export function interactiveTranscript(m: ConversationInteractive): string {
+  if (m.kind === "buttons") return `${m.body}\n${m.buttons.map((b) => `[${b}]`).join(" ")}`;
+  if (m.kind === "list") return `${m.body}\n${m.rows.map((r) => `• ${r.title}`).join("\n")}`;
+  return `👤 ${m.name} · ${m.phone}`;
+}
+
+/**
+ * Send a reply-button message, a list menu or a contact card on a WhatsApp
+ * conversation, with the same checks as a text reply: not opted out, inside
+ * the 24-hour window, compliance on the text, affordable, throttled, debited
+ * on the ledger after the provider accepts it, and stored in the thread.
+ */
+export async function sendConversationInteractive(input: {
+  tenantId: string; conversationId: string; actorUserId?: string; message: ConversationInteractive;
+}) {
+  const { tenantId, conversationId, message: m } = input;
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, tenantId },
+    include: { contact: { select: { id: true, phoneNumber: true, optedOut: true } } },
+  });
+  if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+  if (conversation.contact.optedOut) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
+  if (conversation.channel !== ConversationChannel.WHATSAPP) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Buttons, lists and contact cards are only supported on WhatsApp.");
+  }
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
+  const content = interactiveTranscript(m);
+  await enforceCompliance({
+    tenantId, userId: input.actorUserId, scope: ComplianceScope.REPLY, refId: conversation.id, content, heuristicsOnly: true,
+  });
+
+  const config = await getReplySender(tenantId, conversation.wabaNumberId);
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
+  await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
+
+  const base = { ...billing, tenantId, phoneNumberId: config.phoneNumberId, accessToken: config.accessToken, to: conversation.contact.phoneNumber.replace(/^\+/, "") };
+  const metaMessageId = m.kind === "buttons"
+    ? await sendWhatsAppButtons({ ...base, body: m.body, header: m.header, footer: m.footer, buttons: m.buttons.map((title, i) => ({ id: `qr_${i + 1}`, title })) })
+    : m.kind === "list"
+      ? await sendWhatsAppList({ ...base, body: m.body, header: m.header, footer: m.footer, buttonLabel: m.buttonLabel, rows: m.rows.map((r, i) => ({ id: `qr_row_${i + 1}`, ...r })) })
+      : await sendWhatsAppContacts({ ...base, contacts: [{ name: m.name, phone: m.phone }] });
+  await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  await debitMessage(tenantId, metaMessageId, { ...billing, actorUserId: input.actorUserId, reason: `Conversation reply ${conversation.id}` });
+  const message = await prisma.message.create({
+    data: { conversationId: conversation.id, direction: MessageDirection.OUTBOUND, status: MessageStatus.SENT, content, metaMessageId },
+  });
   return { message, metaMessageId, conversation };
 }
