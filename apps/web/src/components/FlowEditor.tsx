@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FlaskConical, Save, Search } from "lucide-react";
+import { BarChart3, ClipboardPaste, Copy, FlaskConical, LayoutGrid, ListChecks, Redo2, Save, Search, Undo2 } from "lucide-react";
 import {
   ReactFlow,
   Controls,
@@ -25,6 +25,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { api } from "../lib/api";
 import { removeNodeRoutingReferences, switchBranchHandle, switchNextHandle, syncNodeRoutingFromEdges } from "../lib/flowRouting";
+import { checkFlow, tidyLayout, type FlowProblem } from "../lib/flowTools";
 
 /**
  * Visual editor for NexaFlow Flows.
@@ -87,7 +88,29 @@ interface FlowEditorProps {
   onSave: (nodes: NexaNode[], edges: NexaEdge[]) => Promise<void>;
   onTest: (triggerText: string, definition: FlowDefinition, replies?: PreviewReply[]) => Promise<FlowPreview>;
   publishAction?: (dirty: boolean, getDefinition: () => FlowDefinition) => ReactNode;
+  /** Per-step session counts from the analytics API, shown when Stats is on. */
+  stepStats?: Record<string, { reached: number; stopped: number }>;
 }
+
+interface EditorSnapshot {
+  nexa: NexaNode[];
+  nodes: RFNode[];
+  edges: RFEdge[];
+}
+
+function snapshotKey(snap: EditorSnapshot): string {
+  return JSON.stringify([
+    snap.nexa.map((n) => {
+      const config = { ...n.config };
+      delete config._editor;
+      return [n.id, n.type, n.isEntry ?? false, config, n.next ?? null, n.branches ?? null];
+    }),
+    snap.nodes.map((n) => [n.id, Math.round(n.position.x), Math.round(n.position.y)]),
+    snap.edges.map((e) => [e.source, e.target, e.sourceHandle ?? null]),
+  ]);
+}
+
+const HISTORY_LIMIT = 50;
 
 interface AiAgentOption {
   id: string;
@@ -225,7 +248,7 @@ function NexaNodeCard({
   selected,
 }: {
   id: string;
-  data: { label: string; type: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[] };
+  data: { label: string; type: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[]; stats?: { reached: number; stopped: number } };
   selected: boolean;
 }) {
   const updateNodeInternals = useUpdateNodeInternals();
@@ -264,6 +287,12 @@ function NexaNodeCard({
       </div>
       <div className="px-3 py-2 text-xs">
         <div className="font-medium text-slate-900">{data.label}</div>
+        {data.stats && (
+          <div className="mt-1 flex gap-1 text-[10px]" aria-label={`${data.stats.reached} sessions reached this step, ${data.stats.stopped} stopped here`}>
+            <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800">{data.stats.reached} reached</span>
+            {data.stats.stopped > 0 && <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">{data.stats.stopped} stopped</span>}
+          </div>
+        )}
         {data.subtitle && (
           <div className="mt-1 line-clamp-2 text-slate-500">{data.subtitle}</div>
         )}
@@ -506,6 +535,7 @@ export function FlowEditor({
   onSave,
   onTest,
   publishAction,
+  stepStats,
 }: FlowEditorProps) {
   const [nexaNodes, setNexaNodes] = useState<NexaNode[]>(initialNodes);
   const [rfNodes, setRfNodes] = useState<RFNode[]>(() => toRFNodes(initialNodes));
@@ -538,6 +568,14 @@ export function FlowEditor({
   const [flowOptions, setFlowOptions] = useState<Array<{ id: string; name: string }>>([]);
   const nodeCounter = useRef(initialNodes.length);
   const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
+  const history = useRef<{ list: EditorSnapshot[]; index: number }>({ list: [], index: -1 });
+  const restoringHistory = useRef(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const clipboard = useRef<NexaNode | null>(null);
+  const [hasClipboard, setHasClipboard] = useState(false);
+  const [problems, setProblems] = useState<FlowProblem[] | null>(null);
+  const checkDialogRef = useRef<HTMLDialogElement>(null);
+  const [showStats, setShowStats] = useState(false);
 
   const selectedNode = useMemo(
     () => nexaNodes.find((n) => n.id === selectedId) ?? null,
@@ -616,6 +654,125 @@ export function FlowEditor({
     setConfigDraft(JSON.stringify(cleanConfig, null, 2));
     setConfigValid(true);
   }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Undo/redo: record a snapshot shortly after the graph settles (drags included).
+  useEffect(() => {
+    if (restoringHistory.current) {
+      restoringHistory.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      const snap: EditorSnapshot = {
+        nexa: nexaNodes,
+        nodes: rfNodes.map((node) => ({ ...node, selected: false, dragging: false })),
+        edges: rfEdges.map((edge) => ({ ...edge, selected: false })),
+      };
+      const h = history.current;
+      const current = h.list[h.index];
+      if (current && snapshotKey(current) === snapshotKey(snap)) return;
+      h.list = [...h.list.slice(0, h.index + 1), snap].slice(-HISTORY_LIMIT);
+      h.index = h.list.length - 1;
+      setHistoryVersion((v) => v + 1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [nexaNodes, rfNodes, rfEdges]);
+
+  const canUndo = historyVersion >= 0 && history.current.index > 0;
+  const canRedo = historyVersion >= 0 && history.current.index < history.current.list.length - 1;
+
+  const applySnapshot = useCallback((snap: EditorSnapshot) => {
+    restoringHistory.current = true;
+    setNexaNodes(snap.nexa);
+    setRfNodes(snap.nodes);
+    setRfEdges(snap.edges);
+    setSelectedId(null);
+    setAddingAfterId(null);
+    setHistoryVersion((v) => v + 1);
+    markDirty();
+  }, [markDirty]);
+
+  const undo = useCallback(() => {
+    const h = history.current;
+    if (h.index <= 0) return;
+    h.index -= 1;
+    applySnapshot(h.list[h.index]);
+  }, [applySnapshot]);
+
+  const redo = useCallback(() => {
+    const h = history.current;
+    if (h.index >= h.list.length - 1) return;
+    h.index += 1;
+    applySnapshot(h.list[h.index]);
+  }, [applySnapshot]);
+
+  const copySelected = useCallback(() => {
+    const node = nexaNodes.find((n) => n.id === selectedId);
+    if (!node || node.type === "START") return;
+    clipboard.current = JSON.parse(JSON.stringify(node)) as NexaNode;
+    setHasClipboard(true);
+  }, [nexaNodes, selectedId]);
+
+  const pasteClipboard = useCallback(() => {
+    const source = clipboard.current;
+    if (!source || !availableNodeTypes.some((t) => t.type === source.type)) return;
+    nodeCounter.current += 1;
+    const newId = `n_${nodeCounter.current}_${Date.now().toString(36)}`;
+    const original = rfNodes.find((n) => n.id === source.id);
+    const position = placeNode(original ? { x: original.position.x + 40, y: original.position.y + 40 } : { x: 120, y: 120 }, rfNodes);
+    const config = JSON.parse(JSON.stringify(source.config)) as Record<string, unknown>;
+    config._editor = { position };
+    // A pasted step starts unconnected; outputs are wired again by the user.
+    const copy: NexaNode = { id: newId, type: source.type, config };
+    setNexaNodes((p) => [...p, copy]);
+    setRfNodes((p) => [
+      ...p.map((node) => (node.selected ? { ...node, selected: false } : node)),
+      { id: newId, type: "nexa", position, selected: true,
+        data: { label: newId, type: copy.type, subtitle: makeSubtitle(copy), outputs: branchOutputs(copy) } },
+    ]);
+    setSelectedId(newId);
+    markDirty();
+  }, [availableNodeTypes, markDirty, rfNodes]);
+
+  const tidyUp = useCallback(() => {
+    const positions = tidyLayout(nexaNodes, fromRFEdges(rfEdges));
+    setRfNodes((nodes) => nodes.map((node) => (positions[node.id] ? { ...node, position: positions[node.id] } : node)));
+    markDirty();
+    setTimeout(() => void rfInstance?.fitView({ duration: 200 }), 50);
+  }, [markDirty, nexaNodes, rfEdges, rfInstance]);
+
+  const runCheck = useCallback(() => {
+    const definitionNodes = syncNodeRoutingFromEdges(fromRFNodes(rfNodes, nexaNodes), fromRFEdges(rfEdges));
+    setProblems(checkFlow(definitionNodes, fromRFEdges(rfEdges)));
+    checkDialogRef.current?.showModal();
+  }, [nexaNodes, rfEdges, rfNodes]);
+
+  // Keyboard shortcuts on the canvas: Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z (or Ctrl+Y), Ctrl/Cmd+C, Ctrl/Cmd+V.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.closest("input, textarea, select, [contenteditable=true]") || target.closest("dialog"))) return;
+      if (!canvasRef.current?.contains(target) && target !== document.body) return;
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) { event.preventDefault(); undo(); }
+      else if ((key === "z" && event.shiftKey) || key === "y") { event.preventDefault(); redo(); }
+      else if (key === "c") { copySelected(); }
+      else if (key === "v") { event.preventDefault(); pasteClipboard(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [copySelected, pasteClipboard, redo, undo]);
+
+  // Show per-step session counts on the cards while Stats is on.
+  useEffect(() => {
+    setRfNodes((nodes) => nodes.map((node) => {
+      const stats = showStats ? stepStats?.[node.id] ?? { reached: 0, stopped: 0 } : undefined;
+      const current = (node.data as { stats?: unknown }).stats;
+      if (JSON.stringify(current) === JSON.stringify(stats)) return node;
+      return { ...node, data: { ...node.data, stats } };
+    }));
+  }, [showStats, stepStats]);
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     setRfNodes((nodes) => applyNodeChanges(changes, nodes));
@@ -1107,6 +1264,31 @@ export function FlowEditor({
               {saveError}
             </span>
           )}
+          <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo} className="nx-workspace-button px-2">
+            <Undo2 aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo} className="nx-workspace-button px-2">
+            <Redo2 aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button type="button" aria-label="Copy step" title="Copy the selected step (Ctrl+C)" disabled={!selectedNode || selectedNode.type === "START"} onClick={copySelected} className="nx-workspace-button px-2">
+            <Copy aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button type="button" aria-label="Paste step" title="Paste (Ctrl+V)" disabled={!hasClipboard} onClick={pasteClipboard} className="nx-workspace-button px-2">
+            <ClipboardPaste aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button type="button" aria-label="Tidy up" title="Tidy up (auto-layout)" disabled={rfNodes.length === 0} onClick={tidyUp} className="nx-workspace-button px-2">
+            <LayoutGrid aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={runCheck} disabled={rfNodes.length === 0} className="nx-workspace-button">
+            <ListChecks aria-hidden="true" className="h-4 w-4" /> Check
+          </button>
+          {stepStats && (
+            <button type="button" aria-pressed={showStats} onClick={() => setShowStats((v) => !v)}
+              title="Sessions per step, from the latest 1,000 sessions"
+              className={`nx-workspace-button ${showStats ? "ring-2 ring-emerald-500" : ""}`}>
+              <BarChart3 aria-hidden="true" className="h-4 w-4" /> Stats
+            </button>
+          )}
           <button
             type="button"
             aria-label="Find a step"
@@ -1143,6 +1325,45 @@ export function FlowEditor({
           </button>
           {publishAction?.(dirty || saving, getDefinition)}
         </div>
+        <dialog
+          ref={checkDialogRef}
+          aria-labelledby="chatbot-check-title"
+          className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="chatbot-check-title" className="font-semibold">Check chatbot</h2>
+            <button type="button" onClick={() => checkDialogRef.current?.close()} className="nx-workspace-button">Close</button>
+          </div>
+          {problems && problems.length === 0 && (
+            <p role="status" className="mt-3 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">No problems found. Every step is set up and reachable.</p>
+          )}
+          {problems && problems.length > 0 && (
+            <>
+              <p className="mt-2 text-xs text-slate-600">
+                {problems.filter((p) => p.severity === "error").length} to fix · {problems.filter((p) => p.severity === "warning").length} to review
+              </p>
+              <ul className="mt-3 space-y-1">
+                {problems.map((problem, index) => (
+                  <li key={index} className="flex items-start justify-between gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm">
+                    <span>
+                      <span className={`me-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${problem.severity === "error" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>
+                        {problem.severity === "error" ? "Fix" : "Review"}
+                      </span>
+                      {problem.message}
+                      {problem.nodeId && <span className="ms-1 text-xs text-slate-500">({problem.nodeId})</span>}
+                    </span>
+                    {problem.nodeId && (
+                      <button type="button" className="shrink-0 text-xs font-semibold text-emerald-800 underline"
+                        onClick={() => { checkDialogRef.current?.close(); focusCanvasStep(problem.nodeId!); }}>
+                        Show
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </dialog>
         <dialog
           ref={findStepDialogRef}
           aria-labelledby="chatbot-find-step-title"

@@ -24,6 +24,8 @@ export interface FlowAnalyticsSummary {
   avgDurationSec: number;
   dailyInteractions: Array<{ date: string; count: number }>;
   mostReachedSteps: Array<{ step: string; count: number }>;
+  /** Per step id: sessions that reached it, and sessions that stopped there without completing. */
+  stepStats: Record<string, { reached: number; stopped: number }>;
 }
 
 export function summarizeFlowRuns(runs: FlowRunForSummary[]): FlowAnalyticsSummary {
@@ -36,6 +38,7 @@ export function summarizeFlowRuns(runs: FlowRunForSummary[]): FlowAnalyticsSumma
   let durationCount = 0;
   const byDay = new Map<string, number>();
   const bySteps = new Map<string, number>();
+  const stepStats: Record<string, { reached: number; stopped: number }> = {};
 
   for (const run of runs) {
     if (run.status === "COMPLETED") completed += 1;
@@ -54,10 +57,17 @@ export function summarizeFlowRuns(runs: FlowRunForSummary[]): FlowAnalyticsSumma
 
     try {
       const trail = JSON.parse(run.trail) as Array<{ type?: string; nodeId?: string }>;
+      const seen = new Set<string>();
       for (const step of trail) {
         const key = step.type || step.nodeId || "unknown";
         bySteps.set(key, (bySteps.get(key) ?? 0) + 1);
+        if (step.nodeId && !seen.has(step.nodeId)) {
+          seen.add(step.nodeId);
+          (stepStats[step.nodeId] ??= { reached: 0, stopped: 0 }).reached += 1;
+        }
       }
+      const last = trail.at(-1)?.nodeId;
+      if (last && run.status !== "COMPLETED" && stepStats[last]) stepStats[last].stopped += 1;
     } catch {
       // malformed trail — skip, don't fail the whole summary
     }
@@ -82,5 +92,6 @@ export function summarizeFlowRuns(runs: FlowRunForSummary[]): FlowAnalyticsSumma
     avgDurationSec: durationCount ? Math.round(durationSum / durationCount) : 0,
     dailyInteractions,
     mostReachedSteps,
+    stepStats,
   };
 }

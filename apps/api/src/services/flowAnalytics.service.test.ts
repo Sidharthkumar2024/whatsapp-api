@@ -68,3 +68,18 @@ describe("summarizeFlowRuns", () => {
     expect(r.mostReachedSteps).toEqual([]);
   });
 });
+
+describe("stepStats", () => {
+  it("counts each session once per step and where unfinished sessions stopped", () => {
+    const d = (s: string) => new Date(s);
+    const r = summarizeFlowRuns([
+      { status: "COMPLETED", contactId: "a", startedAt: d("2026-11-01T00:00:00Z"), completedAt: d("2026-11-01T00:01:00Z"),
+        trail: JSON.stringify([{ nodeId: "q", type: "ASK_QUESTION" }, { nodeId: "q", type: "ASK_QUESTION" }, { nodeId: "m" }]) },
+      { status: "WAITING", contactId: "b", startedAt: d("2026-11-01T00:00:00Z"), completedAt: null,
+        trail: JSON.stringify([{ nodeId: "q" }]) },
+      { status: "FAILED", contactId: "c", startedAt: d("2026-11-01T00:00:00Z"), completedAt: null,
+        trail: JSON.stringify([{ nodeId: "q" }, { nodeId: "m" }]) },
+    ]);
+    expect(r.stepStats).toEqual({ q: { reached: 3, stopped: 1 }, m: { reached: 2, stopped: 1 } });
+  });
+});

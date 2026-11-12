@@ -64,6 +64,7 @@ export default function FlowEditPage() {
   });
   const [flow, setFlow] = useState<FlowDetail | null>(null);
   const [nodeTypes, setNodeTypes] = useState<NodeTypeMeta[]>([]);
+  const [stepStats, setStepStats] = useState<Record<string, { reached: number; stopped: number }> | undefined>();
   const [err, setErr] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [timeoutMinutes, setTimeoutMinutes] = useState(5);
@@ -96,6 +97,10 @@ export default function FlowEditPage() {
         setSettings(f.draft ?? f);
       })
       .catch((e) => setErr(e instanceof ApiClientError ? e.message : "Load failed"));
+    // Stats are optional: the builder works without them.
+    api.get<{ summary?: { stepStats?: Record<string, { reached: number; stopped: number }> }; stepStats?: Record<string, { reached: number; stopped: number }> }>(`/api/v1/flows/${id}/analytics`)
+      .then((a) => setStepStats(a.summary?.stepStats ?? a.stepStats))
+      .catch(() => setStepStats(undefined));
   }, [user, id]);
 
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
@@ -369,6 +374,7 @@ export default function FlowEditPage() {
         initialNodes={initialNodes}
         initialEdges={initialEdges}
         nodeTypes={nodeTypes}
+        stepStats={stepStats}
         onSave={handleSave}
         publishAction={(draftPending, getDefinition) => {
           const unsaved = draftPending || settingsDirty || savingSettings || changingStatus;
