@@ -97,7 +97,7 @@ interface FetchOpts extends RequestInit {
   json?: unknown;
 }
 
-async function request<T>(path: string, opts: FetchOpts = {}): Promise<T> {
+async function request<T>(path: string, opts: FetchOpts = {}, retried = false): Promise<T> {
   const headers = new Headers(opts.headers ?? {});
   if (opts.json !== undefined) {
     headers.set("Content-Type", "application/json");
@@ -117,6 +117,12 @@ async function request<T>(path: string, opts: FetchOpts = {}): Promise<T> {
   const parsed = text ? (JSON.parse(text) as ApiResponse<T>) : null;
 
   const hasData = parsed !== null && Object.prototype.hasOwnProperty.call(parsed, "data");
+  // An access token can expire between the freshness check and the server.
+  // Renew it once with the refresh token and replay the request.
+  if (res.status === 401 && parsed?.error?.code === "TOKEN_EXPIRED" && opts.auth !== false && !retried &&
+      !isPlatformSessionOrigin() && await refreshLocalAccessToken()) {
+    return request<T>(path, opts, true);
+  }
   if (!res.ok || !parsed?.success || !hasData) {
     const code = parsed?.error?.code ?? "UNKNOWN";
     const message = parsed?.error?.message ?? `Request failed (${res.status})`;
@@ -150,9 +156,56 @@ function accessTokenIsFresh(token: string): boolean {
   }
 }
 
+/** Seconds left on a JWT, or null when it cannot be read. */
+function secondsLeft(token: string): number | null {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp } = JSON.parse(window.atob(payload)) as { exp?: number };
+    return typeof exp === "number" ? exp - Date.now() / 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+let localRefreshRequest: Promise<string | null> | undefined;
+
+/**
+ * Renew the access token with the stored refresh token (origins without the
+ * platform cookie session, such as white-label domains and local development).
+ * The server rotates refresh tokens, so concurrent callers share one request,
+ * and a failure after another tab already rotated the pair reuses that tab's
+ * tokens. Returns the new access token or null.
+ */
+export async function refreshLocalAccessToken(): Promise<string | null> {
+  const refreshToken = tokenStore.getRefresh();
+  if (!refreshToken) return null;
+  localRefreshRequest ??= fetch(`${API_BASE}/api/v1/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refreshToken }),
+    cache: "no-store",
+  }).then(async (res) => {
+    const body = (await res.json().catch(() => null)) as ApiResponse<AuthTokens> | null;
+    if (res.ok && body?.success && body.data?.accessToken && body.data.refreshToken) {
+      // Another tab may have rotated the pair while this request was in flight.
+      if (tokenStore.getRefresh() === refreshToken) tokenStore.set(body.data);
+      return tokenStore.getAccess();
+    }
+    const latest = tokenStore.getRefresh();
+    return latest && latest !== refreshToken ? tokenStore.getAccess() : null;
+  }).catch(() => null).finally(() => { localRefreshRequest = undefined; });
+  return localRefreshRequest;
+}
+
 export async function getBrowserAccessToken(force = false): Promise<string | null> {
   const local = tokenStore.getAccess();
-  if (!isPlatformSessionOrigin()) return local;
+  if (!isPlatformSessionOrigin()) {
+    if (!local) return null;
+    const left = secondsLeft(local);
+    // Renew shortly before expiry; tokens without a refresh token (support sessions) are left as they are.
+    if ((force || (left !== null && left < 30)) && tokenStore.getRefresh()) return (await refreshLocalAccessToken()) ?? local;
+    return local;
+  }
   if (!force && local && accessTokenIsFresh(local)) return local;
   browserAccessRequest ??= api.post<{ accessToken: string }>("/api/v1/auth/platform-session/access", {}, {
     auth: false, credentials: "include", cache: "no-store",
