@@ -1035,3 +1035,21 @@ Format:
   break-glass API until a separate privileged-access policy removes or further
   gates it. Horizontal replicas share the Redis grant and atomic Lua consume
   boundary.
+
+## ADR-057 — General API rate limit is per user for signed-in requests
+
+- **Context**: `/api/*` allowed 300 requests per 15 minutes per IP. One page
+  load makes about 10 calls and opening a chat makes 2, so a single busy agent
+  could exhaust it, and everyone in an office behind one address shared the
+  same small budget. A 429 on `auth/me` signed the user out.
+- **Decision**:
+  - The limiter key is `user:<id>` only when the access token's signature
+    verifies (expired or forged tokens stay anonymous). Impersonation counts
+    against the real actor (`actorUserId`).
+  - Signed-in budget: `API_USER_RATE_LIMIT_MAX` (default 1500 / 15 min).
+    Anonymous budget stays per IP: `API_RATE_LIMIT_MAX` (default 300).
+  - Login, booking, webchat and integration limiters are unchanged.
+- **Consequences**: Signed-in traffic no longer consumes the per-IP bucket, so
+  anonymous abuse limits stay tight. The token is verified once more per request
+  (HMAC, cached on the request). A revoked platform session still gets a
+  per-user bucket until its token expires; authentication then rejects it.

@@ -94,6 +94,7 @@ import customAttributesRoutes from "./routes/custom-attributes.routes";
 import macrosRoutes from "./routes/macros.routes";
 import automationRulesRoutes from "./routes/automation-rules.routes";
 import businessHoursRoutes from "./routes/business-hours.routes";
+import { apiRateLimitKey, apiRateLimitMax } from "./middleware/apiRateLimit";
 import inboxAutoReplyRoutes from "./routes/inbox-auto-reply.routes";
 import qrCodesRoutes from "./routes/qr-codes.routes";
 import contactGroupsRoutes from "./routes/contact-groups.routes";
@@ -284,6 +285,8 @@ const APP_MODE = parseAppMode(process.env.APP_MODE);
 const START_HTTP = APP_MODE === "api" || APP_MODE === "all";
 const START_WORKERS = APP_MODE === "worker" || APP_MODE === "all";
 const API_RATE_LIMIT_MAX = Number(process.env.API_RATE_LIMIT_MAX ?? 300);
+// Signed-in users get their own budget (see middleware/apiRateLimit.ts).
+const API_USER_RATE_LIMIT_MAX = Number(process.env.API_USER_RATE_LIMIT_MAX ?? 1500);
 const PUBLIC_BOOKING_RATE_LIMIT_MAX = Number(
   process.env.PUBLIC_BOOKING_RATE_LIMIT_MAX ?? 20,
 );
@@ -387,7 +390,8 @@ app.use(
 const apiLimiter = redisRateLimit({
   name: "api",
   windowMs: 15 * 60 * 1000,
-  max: API_RATE_LIMIT_MAX,
+  key: apiRateLimitKey,
+  max: apiRateLimitMax({ perUser: API_USER_RATE_LIMIT_MAX, perIp: API_RATE_LIMIT_MAX }),
 });
 app.use("/api/", apiLimiter);
 

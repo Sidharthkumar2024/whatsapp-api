@@ -33,7 +33,7 @@ export interface RequestWithAuth extends Request {
   platformSessionId?: string;
 }
 
-function extractToken(req: Request): string | null {
+export function extractToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (!header) return null;
   const [scheme, token] = header.split(" ");
