@@ -192,6 +192,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/dashboard", label: "Dashboard" },
       { href: "/tenants", label: "Customers" },
       { href: "/partner-overview", label: "Partners" },
+      { href: "/partner-health", label: "Partner health" },
       { href: "/partner-tiers", label: "Partner tiers" },
       { href: "/partner-applications", label: "Partner applications" },
     ],

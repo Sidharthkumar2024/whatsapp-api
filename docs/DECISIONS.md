@@ -1298,3 +1298,33 @@ Format:
 - **Consequences**: Additive migration `20261112080000_partner_signup_plan`.
   Partners choose the trial plan on Partner plan → "Sign-ups on your domain".
   Still to do: Google sign-up for partner domains.
+
+## ADR-066 — Super Admin partner health board
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: The partner features from ADR-060 to ADR-065 put each partner's
+  state on separate pages (tier fee, live paid customers, trials, domain
+  sleep, SMTP, wallet). MeAPI's own admin panel is not visible to us; the
+  login we had is a customer account. So the Super Admin work is driven by
+  the controls these features need, not by copying screens.
+- **Decision**: `GET /api/v1/admin/partner-health` (platform READ) returns one
+  row per WHITE_LABEL partner. It is built from one grouped SQL count over
+  child subscriptions (live paid: ACTIVE, not a trial, period not ended;
+  open trials: trial not ended) plus batched lookups for wallets, SMTP
+  configs, LIVE domains and referred customers, never one query per partner.
+  A pure `attentionReasons` rule lists what needs a look:
+  - the partner is not active;
+  - its domain is asleep or sleeps within 14 days;
+  - its fee is overdue;
+  - its SMTP's last event was a failure;
+  - all its trial slots are taken;
+  - its wallet is empty while it has customers.
+
+  The page at `/partner-health` sorts partners by those reasons. It can
+  record a fee payment through the existing tier-fee endpoint, and offers
+  one new action, `POST /:partnerId/domain-countdown` (TENANT_MUTATE,
+  audited). That action wakes the partner's domains and starts a fresh 60-day
+  countdown; the hourly job sleeps them again only if there is still no live
+  paid customer at the end.
+- **Consequences**: No schema change. The board has no pagination; it is
+  capped at 2,000 partners.
