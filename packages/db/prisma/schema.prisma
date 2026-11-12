@@ -327,6 +327,9 @@ model Tenant {
   noLivePaidSince       DateTime?
   domainSleepWarnedAt   DateTime?
   domainAsleepSince     DateTime?
+  /// Plan a sign-up on this partner's custom domain starts its trial on.
+  /// Null = the cheapest plan whose partner level is FULL.
+  partnerSignupPlanId   String?
   partnerAccountCharges PartnerAccountCharge[] @relation("PartnerAccountCharges")
 
   @@index([parentTenantId])

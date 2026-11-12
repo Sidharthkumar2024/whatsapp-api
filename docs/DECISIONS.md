@@ -1264,3 +1264,37 @@ Format:
   `DELETE /:field` route (covered by a test).
   Still to do: on a partner domain, sign-up still creates a DIRECT platform
   customer rather than a trial under that partner.
+
+## ADR-065 — Sign-ups on a partner's domain become that partner's trials
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: A sign-up on a partner's custom domain created a DIRECT platform
+  customer, so the partner lost that customer to the platform.
+- **Decision**:
+  1. `/auth/signup` resolves the request `Origin` to a partner through its
+     LIVE domain. When one is found, `provisionPartnerTrialWorkspace` creates
+     a BUSINESS workspace with `parentTenantId` set to that partner, in one
+     serializable transaction:
+     - The plan is the partner's chosen `partnerSignupPlanId`, else the
+       cheapest paid plan at FULL level (a plan with no level counts as FULL).
+     - The trial uses the tier's capped trial fields
+       (`trialSubscriptionFields`).
+     - Provider ownership follows the partner's model.
+     - The owner is created as `PENDING_EMAIL_VERIFICATION`.
+     - The partner's owners are emailed about the new trial.
+     - Referral codes are ignored there, because the domain's partner already
+       owns the customer.
+  2. Sign-ups are open only when the partner is ACTIVE, its domain is awake,
+     it has a tier, and it has a free trial slot (`partnerSignupsOpen`). The
+     public portal status reports the same value, so a closed site says so
+     before anyone fills in the form. A slot filling up mid-request returns
+     "Sign-ups are full right now".
+  3. The verification email goes out in the partner's brand name, with a link
+     to the partner's domain. It goes through the partner's SMTP when that is
+     set up. "Resend verification" does the same, but only for an account
+     that belongs to that partner.
+  4. The Google sign-up button is hidden on partner domains for now, because
+     that flow can only create direct accounts.
+- **Consequences**: Additive migration `20261112080000_partner_signup_plan`.
+  Partners choose the trial plan on Partner plan → "Sign-ups on your domain".
+  Still to do: Google sign-up for partner domains.

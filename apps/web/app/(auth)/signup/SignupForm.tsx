@@ -8,6 +8,7 @@ import { consumeGoogleSignupIntent, getGoogleSignupAvailability, googleSignupBil
 import { useI18n } from "../../../src/i18n/I18nProvider";
 import { GoogleAuthIcon } from "../GoogleAuthIcon";
 import { PasswordInput } from "../PasswordInput";
+import { usePartnerPortal } from "../../../src/hooks/usePartnerPortal";
 
 // A partner's referral link is /signup?ref=CODE. The code is kept for 30 days
 // so the visitor still counts if they come back later to finish signing up.
@@ -68,7 +69,11 @@ export function SignupForm({
     ? recoveredIntent ?? requestedIntent : requestedIntent;
   const signInHref = billingIntentHref(loginPath, billingIntent);
   const googleIntent = googleSignupBillingIntent(billingIntent);
-  const googleSignupHref = googleLoginOrigin
+  // On a partner's domain sign-ups become that partner's trials, which the
+  // Google flow can't do yet, so only the email form is offered there.
+  const portal = usePartnerPortal();
+  const onPartnerSite = portal === null || portal.found;
+  const googleSignupHref = googleLoginOrigin && !onPartnerSite
     ? new URL(billingIntentHref("/login/google-signup", googleIntent), googleLoginOrigin).href : null;
 
   useEffect(() => { setReferralCode(readReferral()); }, []);
@@ -104,7 +109,7 @@ export function SignupForm({
           billingIntent.billing && billingIntent.plan
             ? billingIntent.plan
             : undefined,
-        referralCode,
+        referralCode: portal?.found ? undefined : referralCode,
       });
       setDone(message);
     } catch (err) {

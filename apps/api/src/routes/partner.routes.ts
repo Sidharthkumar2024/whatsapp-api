@@ -90,6 +90,7 @@ import {
   trialSubscriptionFields,
 } from "../services/partnerProgram.service";
 import { getReferralOverview } from "../services/partnerReferral.service";
+import { signupPlanFor } from "../services/partnerSignup.service";
 import { signupWebOrigin } from "../lib/webOrigins";
 
 const router = Router();
@@ -910,6 +911,36 @@ router.post("/program/pay-tier-fee", requirePartnerCapability(PartnerCapabilitie
       newValues: result, ...extractRequestMeta(req),
     });
     res.json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Which plan sign-ups on the partner's domain start their trial on.
+router.get("/program/signup-plan", requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    const [row, effective, plans] = await Promise.all([
+      prisma.tenant.findUnique({ where: { id: partner.id }, select: { partnerSignupPlanId: true } }),
+      signupPlanFor(partner.id),
+      prisma.plan.findMany({ orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }], select: { id: true, displayName: true, partnerLevel: true } }),
+    ]);
+    res.json({ success: true, data: { chosenPlanId: row?.partnerSignupPlanId ?? null, effectivePlanId: effective?.id ?? null, plans } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/program/signup-plan", requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    const { planId } = z.object({ planId: z.string().min(1).max(40).nullable() }).strict().parse(req.body);
+    if (planId && !(await prisma.plan.findUnique({ where: { id: planId }, select: { id: true } }))) {
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan not found.");
+    }
+    await prisma.tenant.update({ where: { id: partner.id }, data: { partnerSignupPlanId: planId } });
+    await logAudit({ tenantId: partner.id, userId: req.userId!, action: "UPDATE", resource: "PartnerSignupPlan", resourceId: partner.id, newValues: { planId }, ...extractRequestMeta(req) });
+    res.json({ success: true, data: { chosenPlanId: planId } });
   } catch (err) {
     next(err);
   }

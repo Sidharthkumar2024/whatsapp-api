@@ -1,0 +1,1 @@
+ALTER TABLE "Tenant" ADD COLUMN IF NOT EXISTS "partnerSignupPlanId" TEXT;

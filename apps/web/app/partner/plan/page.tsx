@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { SignupPlanPicker } from "../../../src/components/partner/SignupPlanPicker";
 
 interface Tier {
   name: string; description: string | null; feePaise: number; termMonths: number; whiteLabel: boolean;
@@ -160,6 +161,8 @@ export default function PartnerPlanPage() {
               New customers start with a {tier.trialDays}-day trial; activate them from <Link href="/partner/customers" className="font-semibold text-emerald-700 underline">Customers</Link>.
             </p>
           )}
+
+          <SignupPlanPicker trialDays={tier.trialDays} />
 
           {referrals?.eligible && referrals.link && (
             <section aria-labelledby="referrals-heading" className="rounded-lg border border-slate-200 bg-white p-4">

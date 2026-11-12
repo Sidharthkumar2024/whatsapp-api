@@ -42,7 +42,8 @@ import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
 import { captureException } from "../lib/observability";
 import { normalizeRequestedPlanName, provisionDirectWorkspace } from "../services/directSignup.service";
 import { attachReferral } from "../services/partnerReferral.service";
-import { asleepPartnerForOrigin, pausedMessage } from "../services/partnerDomainSleep.service";
+import { asleepPartnerForOrigin, partnerForOrigin, pausedMessage } from "../services/partnerDomainSleep.service";
+import { buildPartnerVerifyEmail, provisionPartnerTrialWorkspace, SIGNUPS_CLOSED } from "../services/partnerSignup.service";
 
 const router = Router();
 
@@ -167,6 +168,7 @@ function invalidPasswordResetLink(): ApiError {
 async function sendFreshVerificationEmail(
   user: { id: string; email: string; tenantId: string | null },
   requestedPlan?: PlanName | null,
+  partnerSite?: { origin: string; brandName: string },
 ): Promise<void> {
   const { raw, hash } = authService.generateUrlSafeToken();
   await prisma.emailVerificationToken.create({
@@ -182,8 +184,11 @@ async function sendFreshVerificationEmail(
     params.set("billing", "1");
     params.set("plan", requestedPlan);
   }
-  const verifyUrl = `${signupWebOrigin()}/verify-email?${params}`;
-  const email = buildVerifyEmailEmail(user.email, verifyUrl);
+  // A sign-up on a partner's domain verifies on that domain, in its name.
+  const verifyUrl = `${partnerSite?.origin ?? signupWebOrigin()}/verify-email?${params}`;
+  const email = partnerSite
+    ? { ...buildPartnerVerifyEmail(user.email, verifyUrl, partnerSite.brandName), tenantId: user.tenantId ?? undefined }
+    : buildVerifyEmailEmail(user.email, verifyUrl);
   try {
     await sendEmail({ ...email, authentication: true });
   } catch (err) {
@@ -233,7 +238,31 @@ router.post(
       const { email, password, name, companyName, selectedPlanName, referralCode } =
         parseBody(signupSchema, req.body);
       if (await asleepPartnerForOrigin(req.get("origin"))) {
-        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Sign-ups are closed on this site for now.");
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, SIGNUPS_CLOSED);
+      }
+
+      // On a partner's custom domain the business becomes that partner's
+      // trial customer, not a direct customer of the platform.
+      const sitePartner = await partnerForOrigin(req.get("origin"));
+      if (sitePartner) {
+        const origin = new URL(req.get("origin")!).origin;
+        const site = { origin, brandName: sitePartner.branding?.brandName || sitePartner.name };
+        const result = await provisionPartnerTrialWorkspace({
+          partner: sitePartner, email, name, companyName,
+          passwordHash: await authService.hashPassword(password),
+          meta: extractRequestMeta(req),
+        });
+        await sendFreshVerificationEmail(result.user, null, site);
+        res.status(result.kind === "created" ? 201 : 200).json({
+          success: true,
+          data: {
+            user: toPublicUser(result.user),
+            message: result.kind === "created"
+              ? "Your free trial is ready. Check your email to verify your address before signing in."
+              : "Account already exists but is not verified. We sent a fresh verification link.",
+          },
+        });
+        return;
       }
 
       const passwordHash = await authService.hashPassword(password);
@@ -297,7 +326,14 @@ router.post(
       });
 
       if (user?.status === UserStatus.PENDING_EMAIL_VERIFICATION) {
-        await sendFreshVerificationEmail(user, await recoverSignupPlanIntent(user));
+        const sitePartner = await partnerForOrigin(req.get("origin"));
+        const ownTenant = sitePartner && user.tenantId
+          ? await prisma.tenant.findFirst({ where: { id: user.tenantId, parentTenantId: sitePartner.id }, select: { id: true } })
+          : null;
+        const partnerSite = sitePartner && ownTenant
+          ? { origin: new URL(req.get("origin")!).origin, brandName: sitePartner.branding?.brandName || sitePartner.name }
+          : undefined;
+        await sendFreshVerificationEmail(user, partnerSite ? null : await recoverSignupPlanIntent(user), partnerSite);
         if (user.tenantId) {
           await logAudit({
             tenantId: user.tenantId,

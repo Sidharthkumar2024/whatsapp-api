@@ -59,7 +59,7 @@ export function livePaidCustomerWhere(partnerTenantId: string, now: Date): Prism
   };
 }
 
-async function notifyOwners(partnerTenantId: string, subject: string, text: string) {
+export async function notifyPartnerOwners(partnerTenantId: string, subject: string, text: string) {
   const owners = await prisma.user.findMany({
     where: { tenantId: partnerTenantId, role: "WHITE_LABEL_ADMIN", status: "ACTIVE", OR: [{ partnerRole: "OWNER" }, { partnerRole: null }] },
     select: { email: true },
@@ -112,12 +112,12 @@ export async function evaluatePartnerDomainSleep(now = new Date()) {
     if (updated.count === 0 || d.event === "none") continue;
     if (d.event === "warn") {
       counts.warned++;
-      await notifyOwners(p.id, "Your custom domain will pause soon",
+      await notifyPartnerOwners(p.id, "Your custom domain will pause soon",
         `You have no live paid customer. On ${day(d.sleepsAt!)} your custom domain will show a "service paused" page and stop taking sign-ups.\n\n` +
         "Your customers' numbers, chatbots and campaigns keep running. Activate one paid customer before then to keep the domain open.");
     } else if (d.event === "sleep") {
       counts.slept++;
-      await notifyOwners(p.id, "Your custom domain is paused",
+      await notifyPartnerOwners(p.id, "Your custom domain is paused",
         `After ${SLEEP_AFTER_DAYS} days with no live paid customer, your custom domain now shows a "service paused" page.\n\n` +
         "Your customers' numbers, chatbots and campaigns keep running. Activate a paid customer and the domain opens again at once.");
     } else {
@@ -186,7 +186,8 @@ export async function portalStatusForHost(rawHost: string | null | undefined) {
   return {
     found: true as const,
     asleep,
-    signupsOpen: !asleep && partner.status === "ACTIVE",
+    // Lazy: partnerSignup imports this module.
+    signupsOpen: await (await import("./partnerSignup.service")).partnerSignupsOpen(partner),
     brand: {
       name: b?.brandName || partner.name,
       logoUrl: b?.logoUrl ?? null, logoDarkUrl: b?.logoDarkUrl ?? null, faviconUrl: b?.faviconUrl ?? null,
@@ -233,4 +234,14 @@ export async function getPartnerDomainSleepStatus(partnerTenantId: string, now =
     asleepSince: p.domainAsleepSince,
     sleepsAt: p.domainAsleepSince ? null : d.sleepsAt,
   };
+}
+
+/** The partner behind the browser's Origin when it is one of its LIVE custom domains. */
+export async function partnerForOrigin(origin: string | null | undefined) {
+  if (!origin) return null;
+  try {
+    return await partnerForHost(new URL(origin).host);
+  } catch {
+    return null;
+  }
 }

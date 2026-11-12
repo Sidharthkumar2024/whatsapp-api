@@ -214,6 +214,15 @@ export async function trialSubscriptionFields(tx: Tx, partnerTenantId: string, n
   return { isTrial: true, trialEndsAt, currentPeriodStart: now, currentPeriodEnd: trialEndsAt };
 }
 
+/** How many more trials the partner can open right now (0 when it has no tier). */
+export async function trialSlotsLeft(partnerTenantId: string, now = new Date()): Promise<number> {
+  const partner = await partnerWithTier(prisma, partnerTenantId);
+  const tier = partner?.partnerTier;
+  if (!partner || !tier) return 0;
+  const c = await counts(prisma, partner, tier.termMonths, now);
+  return Math.max(0, tier.maxTrials - c.activeTrials);
+}
+
 /** Trials past their end date become EXPIRED. Run by the background job. */
 export async function expirePartnerTrials(now = new Date()): Promise<number> {
   const result = await prisma.subscription.updateMany({
