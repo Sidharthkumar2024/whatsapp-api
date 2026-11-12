@@ -540,6 +540,18 @@ export function WhatsAppInbox({
     }
   }
 
+  // Deep link: /dashboard/inbox?contact=<id> opens that customer's latest chat
+  // once the list has loaded (used by "Open chat" on a deal).
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (deepLinked.current || convos.length === 0) return;
+    const contactId = new URLSearchParams(window.location.search).get("contact");
+    if (!contactId) { deepLinked.current = true; return; }
+    const match = convos.find((c) => c.contact.id === contactId);
+    deepLinked.current = true;
+    if (match) setSelection({ id: match.id, unread: (match.unreadCount ?? 0) > 0 });
+  }, [convos]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return convos.filter((c) => (
@@ -594,6 +606,19 @@ export function WhatsAppInbox({
       if (currentConversationId.current === conversationId) {
         setErr(cause instanceof Error ? cause.message : "Could not update chatbot status.");
       }
+    } finally {
+      setChatbotUpdateId((current) => current === conversationId ? null : current);
+    }
+  }
+
+  const [dealNotice, setDealNotice] = useState<{ conversationId: string; text: string } | null>(null);
+  async function createDealFromChat(conversationId: string, contact: { id: string; name: string }) {
+    setChatbotUpdateId(conversationId);
+    try {
+      await api.post("/api/v1/deals", { title: contact.name || "New deal", contactId: contact.id });
+      setDealNotice({ conversationId, text: "Deal created in your sales pipeline." });
+    } catch (cause) {
+      setDealNotice({ conversationId, text: cause instanceof Error ? cause.message : "Could not create the deal." });
     } finally {
       setChatbotUpdateId((current) => current === conversationId ? null : current);
     }
@@ -1984,6 +2009,19 @@ export function WhatsAppInbox({
                   className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]">
                   {thread.pendingSince ? "Pending · mark open" : "Mark pending"}
                 </button>
+              )}
+              {thread?.id === selectedId && thread && (
+                <button type="button" disabled={chatbotUpdateId === thread.id}
+                  title="Add this customer to your sales pipeline"
+                  onClick={() => void createDealFromChat(thread.id, thread.contact)}
+                  className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]">
+                  Create deal
+                </button>
+              )}
+              {thread && dealNotice?.conversationId === thread.id && (
+                <p role="status" className="text-xs text-[#54656f] dark:text-[#8696a0]">
+                  {dealNotice.text} <a href="/pipelines" className="font-semibold underline">Open pipeline</a>
+                </p>
               )}
             </div>
             {showFormPicker && (forms !== null || !formError) && (

@@ -366,6 +366,9 @@ const moveDealStageHandler: NodeHandler = {
     // Lazy import: flowTrigger.service imports the engine, which imports this module.
     const { dispatchLeadStageChange } = await import("./flowTrigger.service");
     dispatchLeadStageChange(updated, lead.status);
+    // Keep the pipeline board in step with the chatbot's status change.
+    const { syncStageFromStatus } = await import("../pipeline.service");
+    await syncStageFromStatus(updated.tenantId, updated.id, updated.status).catch(() => undefined);
     return { nextNodeId: node.next ?? null, vars: { leadId: updated.id, leadStatus: updated.status }, trail: { from: lead.status, to: status } };
   },
 };

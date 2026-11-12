@@ -1412,3 +1412,50 @@ Format:
   `20261112090000_inbox_optin_webhooks_v2` (columns plus `WebhookEvent`
   values). Not in this batch: API keys bound to a number, rate-limit
   headers, a documented WINDOW_CLOSED error, and the message.echo event.
+
+## ADR-069 — Sales pipeline v2 (several pipelines, own stages, deal fields, reports)
+
+- **Status**: Accepted (2026-11-12) — MeAPI gap task T-170
+- **Decision**:
+  - **Tables:** `Pipeline`, `PipelineStage` (name, colour, win %, kind
+    OPEN/WON/LOST, mapped `LeadStatus`), `DealField` (TEXT/NUMBER/DATE/
+    DROPDOWN) and `LeadActivity` (deal timeline).
+  - **Deals stay Lead rows.** New columns: `pipelineId`, `stageId`,
+    `stageEnteredAt`, `expectedCloseAt`, `lostReason`, `dealTags` and
+    `dealFields`.
+  - **Old code keeps working:**
+    - each stage maps to a `LeadStatus`, and moving a deal keeps `Lead.status`
+      in step;
+    - the old `/leads` status path and the chatbot "move deal stage" step
+      call `syncStageFromStatus`, so the board follows them too.
+  - **Default pipeline:**
+    - every tenant gets a "Sales" pipeline (six stages) on first use, created
+      under a per-tenant advisory lock;
+    - leads without a stage are placed into it by status.
+  - **Stage rules:**
+    - open stages first, then exactly one Won and one Lost, last;
+    - a stage with deals can't be removed or switch kind;
+    - the default pipeline, or one with deals, can't be deleted.
+  - **Moving a deal** (`moveDeal`) is one transaction:
+    - Lost requires a reason;
+    - Won and Lost stamp the close dates;
+    - moving out of them reopens the deal;
+    - every move writes the timeline and fires `lead_stage_changed` with the
+      stage and pipeline names.
+  - **Reports** (pure `pipelineReport`): open value, weighted value (by stage
+    win %), win rate, won value, average days to win, value and time in each
+    stage (from the timeline), deals per owner, and why deals were lost, for
+    30/90/365 days.
+  - **Who can do what:**
+    - reading needs CONTACT_READ, deal edits LEAD_UPDATE, and pipeline
+      settings and deleting deals TEAM_MANAGE;
+    - agents only see and change deals they own, and can't change the owner.
+  - **Inbox:** "Create deal" adds the customer to the default pipeline's
+    first stage. `/dashboard/inbox?contact=<id>` opens that customer's chat
+    (used by a deal's "Open chat").
+- **Consequences**:
+  - Additive migration `20261112100000_sales_pipeline_v2`.
+  - The old `/leads` page still works on statuses; the menu now points to
+    `/pipelines`.
+  - Not built: cancelling reminders/drips when a deal changes stage, and
+    drag-to-reorder cards inside a stage.

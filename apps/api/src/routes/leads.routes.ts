@@ -12,6 +12,7 @@ import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { dispatchFlowTriggers, dispatchLeadStageChange } from "../services/flow/flowTrigger.service";
 import { requireFeature } from "../services/features.service";
+import { syncStageFromStatus } from "../services/pipeline.service";
 import { recommendLeadFollowUp } from "../services/ai.service";
 import { sendLeadFollowUp } from "../services/leadFollowUp.service";
 
@@ -474,7 +475,10 @@ router.patch("/:id", requirePermission(Permissions.LEAD_UPDATE), async (req: Req
       ...extractRequestMeta(req),
     });
 
-    if (body.status !== undefined) dispatchLeadStageChange(updated, existing.status);
+    if (body.status !== undefined) {
+      dispatchLeadStageChange(updated, existing.status);
+      await syncStageFromStatus(req.tenantId!, updated.id, updated.status);
+    }
     res.json({ success: true, data: updated });
   } catch (err) {
     next(err);

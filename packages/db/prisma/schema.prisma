@@ -265,6 +265,7 @@ model Tenant {
   providerRoutes                  ProviderRoute[]
   branding                        Branding?
   partnerSmtpConfig               PartnerSmtpConfig?    @relation("PartnerSmtpConfig")
+  pipelines                       Pipeline[]
   demoTenant                      DemoTenant?
   createdDemos                    DemoTenant[]                     @relation("DemoCreatedBy")
   supportTickets                  SupportTicket[]
@@ -1641,13 +1642,96 @@ model Lead {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  // Sales pipeline v2. Status above stays in step with the stage (each stage
+  // maps to a LeadStatus) so older reports, chatbots and triggers keep working.
+  pipelineId      String?
+  pipeline        Pipeline?      @relation(fields: [pipelineId], references: [id], onDelete: SetNull)
+  stageId         String?
+  stage           PipelineStage? @relation(fields: [stageId], references: [id], onDelete: SetNull)
+  stageEnteredAt  DateTime?
+  expectedCloseAt DateTime?
+  lostReason      String?
+  dealTags        String[]       @default([])
+  /// Values for the tenant's DealField definitions, keyed by DealField.key.
+  dealFields      Json?
+  activities      LeadActivity[]
+
   @@unique([tenantId, metaLeadId])
   @@index([tenantId])
   @@index([contactId])
+  @@index([tenantId, pipelineId, stageId])
   @@index([status])
   @@index([assigneeId])
   @@index([followUpStatus])
   @@index([followUpDueAt])
+}
+
+/// A sales pipeline. Every tenant gets a default "Sales" pipeline on first use.
+model Pipeline {
+  id        String          @id @default(cuid())
+  tenantId  String
+  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  isDefault Boolean         @default(false)
+  sortOrder Int             @default(0)
+  stages    PipelineStage[]
+  leads     Lead[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([tenantId])
+}
+
+/// A pipeline column. kind OPEN | WON | LOST; exactly one WON and one LOST per
+/// pipeline, always last. status is the LeadStatus a deal gets in this stage.
+model PipelineStage {
+  id         String     @id @default(cuid())
+  tenantId   String
+  pipelineId String
+  pipeline   Pipeline   @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  name       String
+  color      String     @default("#64748b")
+  winPercent Int        @default(0)
+  kind       String     @default("OPEN")
+  status     LeadStatus @default(NEW)
+  sortOrder  Int        @default(0)
+  leads      Lead[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@index([tenantId, pipelineId])
+}
+
+/// Custom fields on deals: TEXT | NUMBER | DATE | DROPDOWN.
+model DealField {
+  id        String   @id @default(cuid())
+  tenantId  String
+  key       String
+  label     String
+  type      String   @default("TEXT")
+  options   String[] @default([])
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, key])
+}
+
+/// Deal timeline: created, stage moves, won/lost/reopened, owner changes, notes.
+model LeadActivity {
+  id          String   @id @default(cuid())
+  tenantId    String
+  leadId      String
+  lead        Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  kind        String
+  fromStageId String?
+  toStageId   String?
+  note        String?
+  /// user | automation | api
+  actorType   String   @default("user")
+  actorUserId String?
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, leadId, createdAt])
 }
 
 // ============================================================================

@@ -144,7 +144,7 @@ const BUSINESS_NAV_GROUPS = [
       { href: "/dashboard/contacts", label: "Contacts" },
       { href: "/contact-groups", label: "Contact groups" },
       { href: "/segments", label: "Segments" },
-      { href: "/leads", label: "Lead pipeline" },
+      { href: "/pipelines", label: "Sales pipeline" },
       { href: "/appointments", label: "Appointments" },
     ],
   },
@@ -580,8 +580,8 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
     label: "More",
     items: [
       {
-        href: "/leads",
-        label: "Lead pipeline",
+        href: "/pipelines",
+        label: "Sales pipeline",
         icon: KanbanSquare,
         roles: BUSINESS_ROLES,
       },
