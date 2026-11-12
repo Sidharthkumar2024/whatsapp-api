@@ -300,9 +300,12 @@ model Tenant {
   whatsappNotificationPreferences WhatsAppNotificationPreference[]
   whatsappNotificationDeliveries  WhatsAppNotificationDelivery[]
 
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  inboxAutoReply InboxAutoReply?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  inboxAutoReply  InboxAutoReply?
+  bookingSettings BookingSettings?
+  bookingBlocks   BookingBlock[]
+  bookingHolds    BookingHold[]
 
   @@index([parentTenantId])
   @@index([status])
@@ -3025,6 +3028,64 @@ model Service {
 
   @@index([tenantId])
   @@index([isActive])
+}
+
+/// Appointments → Availability. When a tenant has no row, bookings are not
+/// limited (the behaviour before availability existed).
+model BookingSettings {
+  id                 String   @id @default(cuid())
+  tenantId           String   @unique
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Customers can book themselves (WhatsApp chatbot step, public page).
+  selfBookingEnabled Boolean  @default(true)
+  timezone           String   @default("Asia/Kolkata")
+  /// 7 entries, Sunday first: { open: boolean, ranges: [{ start: "HH:MM", end: "HH:MM" }] }
+  weekly             Json     @default("[]")
+  slotMinutes        Int      @default(30)
+  /// Customers at the same time per slot.
+  capacity           Int      @default(1)
+  /// Free minutes kept after each appointment.
+  bufferMinutes      Int      @default(0)
+  /// Earliest booking, in minutes from now.
+  minNoticeMinutes   Int      @default(60)
+  /// How many days ahead customers can book.
+  horizonDays        Int      @default(30)
+  /// How long a time chosen in a chat is held while the customer confirms.
+  holdMinutes        Int      @default(10)
+  defaultServiceId   String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// Appointments → Block time: a holiday or busy period nobody can book.
+model BookingBlock {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  startsAt    DateTime
+  endsAt      DateTime
+  reason      String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, startsAt])
+}
+
+/// A time a customer picked in a chat, held until they confirm or it expires.
+model BookingHold {
+  id              String   @id @default(cuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  serviceId       String?
+  contactId       String?
+  flowRunId       String?
+  startsAt        DateTime
+  durationMinutes Int
+  expiresAt       DateTime
+  createdAt       DateTime @default(now())
+
+  @@index([tenantId, startsAt])
+  @@index([tenantId, expiresAt])
 }
 
 enum AppointmentStatus {

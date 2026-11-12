@@ -1053,3 +1053,24 @@ Format:
   anonymous abuse limits stay tight. The token is verified once more per request
   (HMAC, cached on the request). A revoked platform session still gets a
   per-user bucket until its token expires; authentication then rejects it.
+
+## ADR-058 — Appointment availability is enforced under a per-tenant booking lock
+
+- **Context**: Appointments had no availability rules or double-booking check;
+  any time could be booked by the admin page, the public booking page or API.
+- **Decision**:
+  - `BookingSettings` (one per tenant) holds weekly hours with up to four
+    ranges a day, slot length, capacity per slot, buffer, minimum notice,
+    booking horizon, hold length, time zone and whether customers may book
+    themselves. `BookingBlock` stores blocked time; `BookingHold` stores a
+    time picked in a chat until it is confirmed or expires.
+  - Every booking path (admin create, reschedule or re-open, public page, and
+    holds) checks the slot with the pure engine in `bookingSlots.ts` inside a
+    transaction holding `pg_advisory_xact_lock(hashtextextended('booking:'||tenant))`.
+    Pending, confirmed and completed bookings plus unexpired holds count.
+  - A tenant without saved availability keeps the old unlimited behaviour, and
+    the Appointments page warns about it.
+  - Availability is per tenant for now; per-number availability is a later step.
+  - Walk-ins need a name and phone so the contact can receive messages.
+- **Consequences**: Additive migration `20261112010000_booking_availability`.
+  Bookings in one tenant are serialized briefly; other tenants are unaffected.

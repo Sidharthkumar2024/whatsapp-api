@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import {
+  AvailabilityDialog, BlockTimeDialog, NewAppointmentDialog, WeekView, type Availability, type BlockedTime,
+} from "../../src/components/AppointmentTools";
 
 type Status = "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW";
 
@@ -70,9 +73,14 @@ export default function AppointmentsPage() {
   const [items, setItems] = useState<Appointment[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [err, setErr] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"upcoming" | "today" | "all">(
+  const [filter, setFilter] = useState<"upcoming" | "today" | "week" | "all">(
     "upcoming",
   );
+  const [dialog, setDialog] = useState<"availability" | "block" | "new" | null>(null);
+  const [services, setServices] = useState<Array<{ id: string; name: string; durationMinutes: number; isActive: boolean }>>([]);
+  const [availability, setAvailability] = useState<Availability | null>(null);
+  const [blocks, setBlocks] = useState<BlockedTime[]>([]);
+  const weekStart = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }, []);
   const [busyId, setBusyId] = useState<string | null>(null);
   const grouped = useMemo(() => groupByDate(items), [items]);
 
@@ -83,6 +91,10 @@ export default function AppointmentsPage() {
       const now = new Date();
       if (filter === "upcoming") {
         qs += `&from=${now.toISOString()}`;
+      } else if (filter === "week") {
+        const end = new Date(weekStart.getTime() + 7 * 86_400_000);
+        qs += `&from=${weekStart.toISOString()}&to=${end.toISOString()}`;
+        setBlocks(await api.get<BlockedTime[]>(`/api/v1/appointments/blocks?from=${weekStart.toISOString()}&to=${end.toISOString()}`).catch(() => []));
       } else if (filter === "today") {
         const start = new Date(now);
         start.setHours(0, 0, 0, 0);
@@ -95,7 +107,13 @@ export default function AppointmentsPage() {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Load failed");
     }
-  }, [filter]);
+  }, [filter, weekStart]);
+
+  useEffect(() => {
+    if (!user) return;
+    void api.get<typeof services>("/api/v1/services").then(setServices).catch(() => setServices([]));
+    void api.get<Availability>("/api/v1/appointments/availability").then(setAvailability).catch(() => setAvailability(null));
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
@@ -178,8 +196,12 @@ export default function AppointmentsPage() {
             All bookings from your public page and admin creations.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setDialog("availability")} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Availability</button>
+        <button type="button" onClick={() => setDialog("block")} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Block time</button>
+        <button type="button" onClick={() => setDialog("new")} className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700">New appointment</button>
         <div className="inline-flex rounded-md border border-slate-200 bg-white text-xs">
-          {(["upcoming", "today", "all"] as const).map((f) => (
+          {(["upcoming", "today", "week", "all"] as const).map((f) => (
             <button
               key={f}
               type="button"
@@ -190,11 +212,27 @@ export default function AppointmentsPage() {
                   : "text-slate-600 hover:bg-slate-50"
               }`}
             >
-              {f === "upcoming" ? "Upcoming" : f === "today" ? "Today" : "All"}
+              {f === "upcoming" ? "Upcoming" : f === "today" ? "Today" : f === "week" ? "Week" : "All"}
             </button>
           ))}
         </div>
+        </div>
       </header>
+
+      {availability && !availability.configured && (
+        <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          Availability is not set, so any time can be booked and double bookings are possible.{" "}
+          <button type="button" className="font-semibold underline" onClick={() => setDialog("availability")}>Set availability</button>
+        </p>
+      )}
+      <AvailabilityDialog open={dialog === "availability"} onClose={() => setDialog(null)} services={services}
+        onSaved={(a) => setAvailability(a)} />
+      <BlockTimeDialog open={dialog === "block"} onClose={() => setDialog(null)} timezone={availability?.timezone ?? "your time zone"}
+        onSaved={() => void refresh()} />
+      <NewAppointmentDialog open={dialog === "new"} onClose={() => setDialog(null)} services={services}
+        defaultServiceId={availability?.defaultServiceId ?? null} onSaved={() => void refresh()} />
+
+      {filter === "week" && <div className="mb-6"><WeekView start={weekStart} appointments={items} blocks={blocks} /></div>}
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -202,7 +240,7 @@ export default function AppointmentsPage() {
         </div>
       )}
 
-      {grouped.length === 0 && !err && (
+      {filter !== "week" && grouped.length === 0 && !err && (
         <div className="rounded-lg border border-dashed border-slate-200 p-10 text-center text-sm text-slate-500">
           No appointments in this view. Share your public booking link from the{" "}
           <a className="text-emerald-700 hover:underline" href="/services">
@@ -213,7 +251,7 @@ export default function AppointmentsPage() {
       )}
 
       <div className="space-y-6">
-        {grouped.map(([day, apps]) => (
+        {filter !== "week" && grouped.map(([day, apps]) => (
           <section key={day}>
             <h2 className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">
               {day}
