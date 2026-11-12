@@ -1074,3 +1074,24 @@ Format:
   - Walk-ins need a name and phone so the contact can receive messages.
 - **Consequences**: Additive migration `20261112010000_booking_availability`.
   Bookings in one tenant are serialized briefly; other tenants are unaffected.
+
+## ADR-059 — Auto reminders claim each occurrence before sending
+
+- **Context**: Reminders (appointment, date field, monthly by tag, no reply,
+  repeat while tagged) must go out at most once per occurrence, even with more
+  than one worker, and must respect opt-out, billing and quiet hours.
+- **Decision**:
+  - `ReminderRule` holds the kind, a validated config and the template.
+    `ReminderSettings` holds quiet hours, per-contact daily cap, skip-if-late
+    and test mode. `ReminderDelivery` logs every occurrence with a unique
+    `(ruleId, occurrenceKey)`.
+  - The scan inserts the delivery row first (`createMany … skipDuplicates`);
+    only the worker that inserted it sends. Skips (late, opted out, stop tag,
+    daily limit) are logged with a reason.
+  - Sends reuse the chatbot SEND_TEMPLATE step, so opt-out, the sending number,
+    throttling and wallet debits are the same as for bots.
+  - No-reply occurrences are keyed on the customer's last inbound message, so
+    our own reminder cannot restart the timer.
+- **Consequences**: Additive migration `20261112020000_auto_reminders`. Scans
+  run every 5 minutes in worker mode. Not yet built: API events (abandoned cart),
+  the "Already paid" UTR button, and a Meta cost estimate per rule.

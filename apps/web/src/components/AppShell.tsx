@@ -154,6 +154,7 @@ const BUSINESS_NAV_GROUPS = [
       { href: "/flows", label: "Flows" },
       { href: "/dashboard/workflow-builder", label: "Drip sequences" },
       { href: "/settings/auto-replies", label: "Welcome & away" },
+      { href: "/auto-reminders", label: "Auto reminders" },
       { href: "/settings/business-hours", label: "Business hours" },
       { href: "/whatsapp-forms", label: "WhatsApp forms" },
       { href: "/settings/custom-attributes", label: "Form fields" },
@@ -632,6 +633,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "Business Hours",
         icon: Calendar,
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
+      },
+      {
+        href: "/auto-reminders",
+        label: "Auto reminders",
+        icon: Calendar,
+        roles: ["BUSINESS_ADMIN"],
+        feature: "flows",
       },
       {
         href: "/settings/auto-replies",

@@ -300,12 +300,14 @@ model Tenant {
   whatsappNotificationPreferences WhatsAppNotificationPreference[]
   whatsappNotificationDeliveries  WhatsAppNotificationDelivery[]
 
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-  inboxAutoReply  InboxAutoReply?
-  bookingSettings BookingSettings?
-  bookingBlocks   BookingBlock[]
-  bookingHolds    BookingHold[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  inboxAutoReply   InboxAutoReply?
+  bookingSettings  BookingSettings?
+  bookingBlocks    BookingBlock[]
+  bookingHolds     BookingHold[]
+  reminderSettings ReminderSettings?
+  reminderRules    ReminderRule[]
 
   @@index([parentTenantId])
   @@index([status])
@@ -3086,6 +3088,71 @@ model BookingHold {
 
   @@index([tenantId, startsAt])
   @@index([tenantId, expiresAt])
+}
+
+/// Automation → Auto reminders: workspace-wide sending rules.
+model ReminderSettings {
+  id                  String   @id @default(cuid())
+  tenantId            String   @unique
+  tenant              Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enabled             Boolean  @default(true)
+  timezone            String   @default("Asia/Kolkata")
+  /// Quiet hours: reminders only go out between these local times.
+  sendFrom            String   @default("09:00")
+  sendUntil           String   @default("21:00")
+  /// 0 = no limit.
+  maxPerContactPerDay Int      @default(2)
+  /// A reminder later than this after its due time is skipped. 0 = never skip.
+  skipIfLateMinutes   Int      @default(360)
+  /// Every reminder goes to testNumber instead of the customer.
+  testMode            Boolean  @default(false)
+  testNumber          String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+/// One auto reminder rule, usually created from a recipe.
+model ReminderRule {
+  id           String             @id @default(cuid())
+  tenantId     String
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name         String
+  /// appointment | date_field | monthly_tag | no_reply | tag_repeat
+  kind         String
+  recipe       String?
+  enabled      Boolean            @default(true)
+  /// Kind-specific settings, validated by the API (offsets, field, tag, time…).
+  config       Json               @default("{}")
+  templateName String
+  languageCode String             @default("en")
+  /// Body variables; may use {{name}}, {{first_name}}, {{date}}, {{time}}, {{service}}.
+  bodyParams   String[]           @default([])
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  deliveries   ReminderDelivery[]
+
+  @@index([tenantId, enabled])
+}
+
+/// One reminder occurrence for one contact: sent, skipped (with reason) or failed.
+/// occurrenceKey makes each occurrence happen at most once.
+model ReminderDelivery {
+  id            String       @id @default(cuid())
+  tenantId      String
+  ruleId        String
+  rule          ReminderRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  contactId     String?
+  occurrenceKey String
+  dueAt         DateTime
+  /// SENT | SKIPPED | FAILED | SEEN (tag first noticed; not a message)
+  status        String
+  reason        String?
+  testMode      Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+
+  @@unique([ruleId, occurrenceKey])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, contactId, createdAt])
 }
 
 enum AppointmentStatus {
