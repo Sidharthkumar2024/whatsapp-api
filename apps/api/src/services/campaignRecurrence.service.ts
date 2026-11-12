@@ -8,10 +8,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const RECURRING_CAMPAIGN_GRACE_MS = 60 * 60 * 1000;
 export const CAMPAIGN_RECURRENCE_PREFIX = "recurring:v1:";
 
+export const MAX_RECURRING_RUNS = 24;
+
 const recurrenceConfig = z.object({
-  frequency: z.enum(["DAILY", "WEEKLY"]),
-  totalRuns: z.number().int().min(2).max(12),
+  frequency: z.enum(["DAILY", "WEEKLY", "MONTHLY", "YEARLY"]),
+  totalRuns: z.number().int().min(2).max(MAX_RECURRING_RUNS),
   timeZone: z.string().trim().min(1).max(80).regex(/^[A-Za-z][A-Za-z0-9+_.\/-]*$/),
+  /** Optional last day (YYYY-MM-DD, local). Runs after it are dropped; totalRuns still caps. */
+  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export const campaignRecurrenceSchema = recurrenceConfig.strict();
@@ -90,11 +94,26 @@ export function recurringCampaignDates(first: Date, config: RecurrenceConfig): D
     return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) + instant % 1000;
   };
   const firstWallTime = wallTime(first.getTime());
-  const interval = config.frequency === "DAILY" ? DAY_MS : 7 * DAY_MS;
+  const base = new Date(firstWallTime);
+  // Wall-clock time of run n. Months and years keep the day of the month,
+  // clamped to shorter months (31 Jan → 28/29 Feb → 31 Mar).
+  const wallTarget = (index: number) => {
+    if (config.frequency === "DAILY" || config.frequency === "WEEKLY") {
+      return firstWallTime + (config.frequency === "DAILY" ? DAY_MS : 7 * DAY_MS) * index;
+    }
+    const months = config.frequency === "MONTHLY" ? index : 12 * index;
+    const y = base.getUTCFullYear();
+    const m = base.getUTCMonth() + months;
+    const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return Date.UTC(y, m, Math.min(base.getUTCDate(), lastDay), base.getUTCHours(), base.getUTCMinutes(), base.getUTCSeconds(), base.getUTCMilliseconds());
+  };
+  const untilWall = config.until ? Date.parse(`${config.until}T23:59:59.999Z`) : null;
 
-  return Array.from({ length: config.totalRuns }, (_, index) => {
+  const runs = Array.from({ length: config.totalRuns }, (_, index) => index)
+    .filter((index) => index === 0 || untilWall === null || wallTarget(index) <= untilWall);
+  return runs.map((index) => {
     if (index === 0) return first;
-    const target = firstWallTime + interval * index;
+    const target = wallTarget(index);
     // Offsets on both sides of a DST transition let us distinguish a missing
     // time from a repeated time. Choose the earlier instant for repeats.
     const probes = [target - DAY_MS, target, target + DAY_MS];

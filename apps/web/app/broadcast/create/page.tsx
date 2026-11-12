@@ -43,8 +43,56 @@ const CAMPAIGNS_PATH = "/dashboard/campaigns";
 const MAX_RECIPIENTS = 100_000;
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const MIN_REPEAT_RUNS = 2;
-const MAX_REPEAT_RUNS = 12;
-const REPEAT_FREQUENCIES = { DAILY: "Daily", WEEKLY: "Weekly" } as const;
+const MAX_REPEAT_RUNS = 24;
+const REPEAT_FREQUENCIES = { DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly", YEARLY: "Yearly" } as const;
+const MAX_PERSONAL_ROWS = 20_000;
+
+// Where a template value comes from. Contact tokens are filled per person by
+// the server; "{{csv:Column}}" is turned into per-number values on submit.
+const VALUE_SOURCES = [
+  { key: "fixed", label: "Same text for everyone" },
+  { key: "{{contact.first_name}}", label: "Contact's first name" },
+  { key: "{{contact.name}}", label: "Contact's full name" },
+  { key: "{{contact.phone}}", label: "Contact's phone number" },
+  { key: "field", label: "Contact field…" },
+] as const;
+const sourceOf = (v: string | undefined) => {
+  const value = (v ?? "").trim();
+  if (value.startsWith("{{csv:")) return "csv";
+  if (value.startsWith("{{contact.field:")) return "field";
+  return VALUE_SOURCES.some((s) => s.key === value) ? value : "fixed";
+};
+const tokenLabel = (v: string) => {
+  const csv = v.match(/^\{\{csv:(.+)\}\}$/);
+  if (csv) return `[${csv[1]}]`;
+  const field = v.match(/^\{\{contact\.field:(.+)\}\}$/);
+  if (field) return `[${field[1]}]`;
+  return VALUE_SOURCES.find((s) => s.key === v) ? `[${VALUE_SOURCES.find((s) => s.key === v)!.label.replace("Contact's ", "")}]` : v;
+};
+
+/** Minimal CSV reader: commas or semicolons, double-quoted cells. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const cells: string[] = [];
+    let cur = "";
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quoted) {
+        if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+        else if (ch === '"') quoted = false;
+        else cur += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === "," || ch === ";") { cells.push(cur.trim()); cur = ""; }
+      else cur += ch;
+    }
+    cells.push(cur.trim());
+    rows.push(cells);
+  }
+  return rows;
+}
 type RepeatFrequency = keyof typeof REPEAT_FREQUENCIES;
 
 interface ContactGroup {
@@ -87,14 +135,26 @@ function formatScheduleTime(date: Date) {
   });
 }
 
-function repeatDates(firstLocalTime: string, frequency: RepeatFrequency, totalRuns: number) {
-  const calendarTime = new Date(`${firstLocalTime}Z`);
-  const stepDays = frequency === "DAILY" ? 1 : 7;
-  return Array.from({ length: totalRuns }, () => {
-    const runTime = parseLocalScheduleTime(calendarTime.toISOString().slice(0, 16));
-    calendarTime.setUTCDate(calendarTime.getUTCDate() + stepDays);
-    return runTime;
-  });
+function repeatDates(firstLocalTime: string, frequency: RepeatFrequency, totalRuns: number, until?: string) {
+  const first = new Date(`${firstLocalTime}Z`);
+  const out: Array<Date | null> = [];
+  for (let i = 0; i < totalRuns; i++) {
+    const t = new Date(first);
+    if (frequency === "DAILY") t.setUTCDate(t.getUTCDate() + i);
+    else if (frequency === "WEEKLY") t.setUTCDate(t.getUTCDate() + 7 * i);
+    else {
+      // Keep the day of the month, clamped to shorter months.
+      const months = frequency === "MONTHLY" ? i : 12 * i;
+      const target = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + months, 1, first.getUTCHours(), first.getUTCMinutes()));
+      const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+      target.setUTCDate(Math.min(first.getUTCDate(), lastDay));
+      t.setTime(target.getTime());
+    }
+    const local = t.toISOString().slice(0, 16);
+    if (i > 0 && until && local.slice(0, 10) > until) break;
+    out.push(parseLocalScheduleTime(local));
+  }
+  return out;
 }
 
 function templateVariables(template: TemplateLite | null): number[] {
@@ -106,31 +166,51 @@ function MessagePreviewBody({ body, values }: { body: string; values: string[] }
     {body.split(/(\{\{\s*\d+\s*\}\})/).map((part, index) => {
       const variable = part.match(/^\{\{\s*(\d+)\s*\}\}$/);
       if (!variable) return part;
-      return values[Number(variable[1]) - 1]?.trim() || <mark key={index} className="rounded bg-amber-100 px-1 text-amber-800">{part}</mark>;
+      const value = values[Number(variable[1]) - 1]?.trim();
+      return value ? tokenLabel(value) : <mark key={index} className="rounded bg-amber-100 px-1 text-amber-800">{part}</mark>;
     })}
   </div>;
 }
 
-function TemplateVariableFields({ variables, values, onChange }: { variables: number[]; values: string[]; onChange: (values: string[]) => void }) {
+function TemplateVariableFields({ variables, values, onChange, csvColumns = [] }: {
+  variables: number[]; values: string[]; onChange: (values: string[]) => void; csvColumns?: string[];
+}) {
   if (variables.length === 0) return null;
+  const set = (number: number, value: string) => {
+    const next = [...values];
+    next[number - 1] = value;
+    onChange(next);
+  };
   return (
-    <div className="mt-3 space-y-2">
-      <p className="text-xs text-slate-600">Set the actual message values. These apply to every recipient in this variant.</p>
-      {variables.map((number) => (
-        <label key={number} className="block text-xs font-medium text-slate-700">
-          {`Message value {{${number}}}`}
-          <input
-            value={values[number - 1] ?? ""}
-            maxLength={1024}
-            onChange={(event) => {
-              const next = [...values];
-              next[number - 1] = event.target.value;
-              onChange(next);
-            }}
-            className="nx-input mt-1 min-h-11"
-          />
-        </label>
-      ))}
+    <div className="mt-3 space-y-3">
+      <p className="text-xs text-slate-600">Fill each value with the same text for everyone, or per person from their contact details{csvColumns.length ? " or your uploaded file" : ""}.</p>
+      {variables.map((number) => {
+        const value = values[number - 1] ?? "";
+        const source = sourceOf(value);
+        return (
+          <div key={number} className="rounded-lg border border-slate-200 p-2">
+            <label className="block text-xs font-medium text-slate-700">
+              {`Value {{${number}}} comes from`}
+              <select value={source === "csv" ? value : source} className="nx-input mt-1 min-h-10"
+                onChange={(e) => {
+                  const pick = e.target.value;
+                  set(number, pick === "fixed" ? "" : pick === "field" ? "{{contact.field:}}" : pick);
+                }}>
+                {VALUE_SOURCES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                {csvColumns.map((c) => <option key={c} value={`{{csv:${c}}}`}>Column “{c}” in your file</option>)}
+              </select>
+            </label>
+            {source === "fixed" && (
+              <input value={value} maxLength={1024} placeholder="Text everyone gets" onChange={(e) => set(number, e.target.value)} className="nx-input mt-2 min-h-10" aria-label={`Text for {{${number}}}`} />
+            )}
+            {source === "field" && (
+              <input value={value.replace(/^\{\{contact\.field:|\}\}$/g, "")} maxLength={64} placeholder="Field key, e.g. city"
+                onChange={(e) => set(number, `{{contact.field:${e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "")}}}`)}
+                className="nx-input mt-2 min-h-10" aria-label={`Contact field for {{${number}}}`} />
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -146,7 +226,7 @@ export default function CreateBroadcastPage() {
   const [name, setName] = useState("");
   const [rawNumbers, setRawNumbers] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
-  const [audienceMode, setAudienceMode] = useState<"group" | "numbers">("group");
+  const [audienceMode, setAudienceMode] = useState<"group" | "filter" | "numbers">("group");
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [groupId, setGroupId] = useState("");
   const [groupState, setGroupState] = useState<"loading" | "ready" | "error">("loading");
@@ -168,6 +248,17 @@ export default function CreateBroadcastPage() {
   const [repeat, setRepeat] = useState(false);
   const [frequency, setFrequency] = useState<RepeatFrequency>("WEEKLY");
   const [repeatRuns, setRepeatRuns] = useState("");
+  const [repeatEnd, setRepeatEnd] = useState<"runs" | "date">("runs");
+  const [repeatUntil, setRepeatUntil] = useState("");
+  // Filtered audience (re-checked at every send).
+  const [filterTags, setFilterTags] = useState("");
+  const [filterTagMode, setFilterTagMode] = useState<"any" | "all">("any");
+  const [filterActiveDays, setFilterActiveDays] = useState("");
+  const [filterQuietDays, setFilterQuietDays] = useState("");
+  const [reach, setReach] = useState<{ count: number; excluded: number } | null>(null);
+  const [dailyLimit, setDailyLimit] = useState<number | null>(null);
+  // Multi-column CSV: header row, the phone column and the rows.
+  const [csv, setCsv] = useState<{ headers: string[]; phoneCol: number; rows: string[][] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -208,20 +299,46 @@ export default function CreateBroadcastPage() {
     const controller = new AbortController();
     void loadTemplates(controller.signal);
     void loadGroups(controller.signal);
-    void api.get<{ recurrenceEnabled: boolean }>("/api/v1/campaigns/capabilities", {
+    void api.get<{ recurrenceEnabled: boolean; dailyLimit?: number | null }>("/api/v1/campaigns/capabilities", {
       signal: controller.signal,
       cache: "no-store",
-    }).then(({ recurrenceEnabled }) => {
+    }).then(({ recurrenceEnabled, dailyLimit: limit }) => {
       if (!controller.signal.aborted) setRecurrenceEnabledFor(recurrenceEnabled === true ? userId : null);
+      if (!controller.signal.aborted) setDailyLimit(limit ?? null);
     }).catch(() => {
       if (!controller.signal.aborted) setRecurrenceEnabledFor(null);
     });
     return () => controller.abort();
   }, [loadGroups, loadTemplates, userId]);
 
-  const { numbers, invalid, duplicates } = useMemo(() => parseNumbers(rawNumbers), [rawNumbers]);
+  const { numbers, invalid, duplicates } = useMemo(
+    () => parseNumbers(csv ? csv.rows.map((r) => r[csv.phoneCol] ?? "").join("\n") : rawNumbers),
+    [rawNumbers, csv],
+  );
   const selectedGroup = groups.find((group) => group.id === groupId);
-  const audienceSize = audienceMode === "numbers" ? numbers.length : (selectedGroup?.memberCount ?? 0);
+  const filterSpec = useMemo(() => {
+    const tags = filterTags.split(",").map((t) => t.trim()).filter(Boolean);
+    const spec: Record<string, unknown> = {};
+    if (tags.length) spec[filterTagMode === "all" ? "tagsAll" : "tagsAny"] = tags;
+    if (Number(filterActiveDays) > 0) spec.interactedWithinDays = Math.floor(Number(filterActiveDays));
+    if (Number(filterQuietDays) > 0) spec.inactiveSinceDays = Math.floor(Number(filterQuietDays));
+    return spec;
+  }, [filterTags, filterTagMode, filterActiveDays, filterQuietDays]);
+  const audienceSize = audienceMode === "numbers" ? numbers.length
+    : audienceMode === "filter" ? (reach?.count ?? 0)
+    : (reach?.count ?? selectedGroup?.memberCount ?? 0);
+  // Live reach for group and filter audiences (opt-outs already left out).
+  useEffect(() => {
+    if (audienceMode === "numbers" || (audienceMode === "group" && !groupId)) { setReach(null); return; }
+    const controller = new AbortController();
+    const t = setTimeout(() => {
+      const audience = audienceMode === "group" ? { groupIds: [groupId] } : { filterSpec };
+      api.post<{ count: number; excluded: number }>("/api/v1/campaigns/audience-preview", { audience }, { signal: controller.signal })
+        .then((r) => { if (!controller.signal.aborted) setReach(r); })
+        .catch(() => { if (!controller.signal.aborted) setReach(null); });
+    }, 400);
+    return () => { clearTimeout(t); controller.abort(); };
+  }, [audienceMode, groupId, filterSpec]);
   const selectedTemplate = useMemo(
     () => templates.find((t) => t.id === templateId) ?? null,
     [templates, templateId],
@@ -234,15 +351,23 @@ export default function CreateBroadcastPage() {
     previewVariant === "B" && abEnabled ? selectedTemplateB : selectedTemplate;
   const variablesA = templateVariables(selectedTemplate);
   const variablesB = templateVariables(selectedTemplateB);
-  const valuesAComplete = variablesA.every((number, index) => number === index + 1 && valuesA[number - 1]?.trim());
-  const valuesBComplete = variablesB.every((number, index) => number === index + 1 && valuesB[number - 1]?.trim());
+  const valueReady = (v: string | undefined, allowCsv: boolean) => {
+    const t = v?.trim() ?? "";
+    return Boolean(t) && t !== "{{contact.field:}}" && (allowCsv || !t.startsWith("{{csv:"));
+  };
+  const valuesAComplete = variablesA.every((number, index) => number === index + 1 && valueReady(valuesA[number - 1], !abEnabled));
+  const valuesBComplete = variablesB.every((number, index) => number === index + 1 && valueReady(valuesB[number - 1], false));
   const scheduleDate = parseLocalScheduleTime(scheduleAt);
   const scheduleValid = scheduleDate !== null && scheduleDate.getTime() > Date.now();
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const isRecurring = sendMode === "schedule" && repeat;
-  const totalRuns = Number(repeatRuns);
-  const repeatRunsValid = Number.isInteger(totalRuns) && totalRuns >= MIN_REPEAT_RUNS && totalRuns <= MAX_REPEAT_RUNS;
-  const scheduledRuns = isRecurring && scheduleValid && repeatRunsValid ? repeatDates(scheduleAt, frequency, totalRuns) : [];
+  const runsCap = repeatEnd === "date" ? MAX_REPEAT_RUNS : Number(repeatRuns);
+  const untilValid = repeatEnd !== "date" || (/^\d{4}-\d{2}-\d{2}$/.test(repeatUntil) && repeatUntil > scheduleAt.slice(0, 10));
+  const capValid = Number.isInteger(runsCap) && runsCap >= MIN_REPEAT_RUNS && runsCap <= MAX_REPEAT_RUNS;
+  const scheduledRuns = isRecurring && scheduleValid && capValid && untilValid
+    ? repeatDates(scheduleAt, frequency, runsCap, repeatEnd === "date" ? repeatUntil : undefined) : [];
+  const totalRuns = scheduledRuns.length;
+  const repeatRunsValid = capValid && untilValid && totalRuns >= MIN_REPEAT_RUNS;
   const hasSkippedRunTime = scheduledRuns.includes(null);
   const nextAudienceCheck = audienceMode === "group"
     ? "Current group membership and recipient eligibility are checked before each run."
@@ -254,17 +379,23 @@ export default function CreateBroadcastPage() {
     if (!file) return;
     setFileError(null);
     if (file.size > MAX_UPLOAD_BYTES) {
-      setFileError("Choose a one-column CSV under 4 MB.");
+      setFileError("Choose a CSV under 4 MB.");
       return;
     }
     setFileLoading(true);
     try {
       const contents = await file.text();
-      if (contents.split(/\r?\n/).some((line) => line.includes(",") || line.includes(";"))) {
-        setFileError("Upload a CSV with one phone-number column. For multiple columns, copy the phone numbers and paste them below.");
-        return;
+      const rows = parseCsv(contents);
+      if (rows.length && rows.some((r) => r.length > 1)) {
+        // Several columns: first row is the header; guess the phone column.
+        const headers = rows[0].map((h, i) => h || `Column ${i + 1}`);
+        const guess = headers.findIndex((h) => /phone|mobile|whatsapp|number/i.test(h));
+        setCsv({ headers, phoneCol: guess >= 0 ? guess : 0, rows: rows.slice(1) });
+        setRawNumbers("");
+      } else {
+        setCsv(null);
+        setRawNumbers(contents);
       }
-      setRawNumbers(contents);
       setFileName(file.name);
     } catch {
       setFileError("The file could not be read. Try again or paste the numbers.");
@@ -273,8 +404,12 @@ export default function CreateBroadcastPage() {
     }
   }
 
+
+  const csvColumns = csv && audienceMode === "numbers" && !abEnabled ? csv.headers.filter((_, i) => i !== csv.phoneCol) : [];
+  const usesCsvValues = valuesA.some((v) => v?.startsWith("{{csv:"));
   const audienceValid = audienceMode === "numbers"
-    ? !fileLoading && numbers.length > 0 && numbers.length <= MAX_RECIPIENTS
+    ? !fileLoading && numbers.length > 0 && numbers.length <= MAX_RECIPIENTS && (!usesCsvValues || numbers.length <= MAX_PERSONAL_ROWS)
+    : audienceMode === "filter" ? Object.keys(filterSpec).length > 0 && (reach?.count ?? 0) > 0
     : groupState === "ready" && audienceSize > 0;
   const stepValid = [
     name.trim().length > 0 && (sendMode !== "schedule" || scheduleValid) && (!isRecurring || (recurrenceEnabled && repeatRunsValid && !hasSkippedRunTime)),
@@ -310,7 +445,22 @@ export default function CreateBroadcastPage() {
     setErr(null);
     let draftCreated = false;
     try {
-      const audience = audienceMode === "group" ? { groupIds: [groupId] } : { numbers };
+      const audience: Record<string, unknown> = audienceMode === "group" ? { groupIds: [groupId] }
+        : audienceMode === "filter" ? { filterSpec } : { numbers };
+      // Values taken from CSV columns become per-number values; the shared
+      // value at that position is a "-" placeholder.
+      let bodyParamsA = variablesA.map((number) => valuesA[number - 1].trim());
+      if (csv && audienceMode === "numbers" && bodyParamsA.some((v) => v.startsWith("{{csv:"))) {
+        const colIndex = (v: string) => csv.headers.indexOf(v.slice(6, -2));
+        const recipientParams: Record<string, string[]> = {};
+        for (const row of csv.rows) {
+          const digits = (row[csv.phoneCol] ?? "").replace(/\D/g, "");
+          if (digits.length < 7) continue;
+          recipientParams[digits] = bodyParamsA.map((v) => (v.startsWith("{{csv:") ? (row[colIndex(v)] ?? "").slice(0, 1024) : ""));
+        }
+        audience.recipientParams = recipientParams;
+        bodyParamsA = bodyParamsA.map((v) => (v.startsWith("{{csv:") ? "-" : v));
+      }
       let dispatchPath: string;
       if (abEnabled) {
         const experiment = await api.post<{ variants: Array<{ id: string }> }>("/api/v1/campaigns/experiments", {
@@ -332,9 +482,9 @@ export default function CreateBroadcastPage() {
           name: name.trim(),
           type: "BROADCAST",
           templateId,
-          audience: { ...audience, bodyParams: variablesA.map((number) => valuesA[number - 1].trim()) },
+          audience: { ...audience, bodyParams: bodyParamsA },
           scheduledFor,
-          ...(isRecurring ? { recurrence: { frequency, totalRuns, timeZone } } : {}),
+          ...(isRecurring ? { recurrence: { frequency, totalRuns: repeatEnd === "date" ? MAX_REPEAT_RUNS : totalRuns, timeZone, ...(repeatEnd === "date" ? { until: repeatUntil } : {}) } } : {}),
         });
         draftCreated = true;
         dispatchPath = `/api/v1/campaigns/${created.id}/send`;
@@ -457,11 +607,23 @@ export default function CreateBroadcastPage() {
                         <div className="grid gap-3 sm:grid-cols-2">
                           <label className="block text-sm font-medium text-slate-700">
                             Repeat frequency
-                            <select value={frequency} onChange={(event) => setFrequency(event.target.value === "DAILY" ? "DAILY" : "WEEKLY")} className="nx-input mt-1 min-h-11">
-                              <option value="DAILY">Daily</option>
-                              <option value="WEEKLY">Weekly</option>
+                            <select value={frequency} onChange={(event) => setFrequency(event.target.value as RepeatFrequency)} className="nx-input mt-1 min-h-11">
+                              {Object.entries(REPEAT_FREQUENCIES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                             </select>
                           </label>
+                          <label className="block text-sm font-medium text-slate-700">
+                            Stop
+                            <select value={repeatEnd} onChange={(e) => setRepeatEnd(e.target.value === "date" ? "date" : "runs")} className="nx-input mt-1 min-h-11">
+                              <option value="runs">After a number of runs</option>
+                              <option value="date">On a date</option>
+                            </select>
+                          </label>
+                          {repeatEnd === "date" ? (
+                            <label className="block text-sm font-medium text-slate-700">
+                              Last date
+                              <input type="date" value={repeatUntil} min={scheduleAt.slice(0, 10)} onChange={(e) => setRepeatUntil(e.target.value)} className="nx-input mt-1 min-h-11" />
+                            </label>
+                          ) : (
                           <label className="block text-sm font-medium text-slate-700">
                             Total runs
                             <input
@@ -477,10 +639,19 @@ export default function CreateBroadcastPage() {
                               className="nx-input mt-1 min-h-11"
                             />
                           </label>
+                          )}
                         </div>
                         <p id="broadcast-repeat-hint" className="text-xs text-slate-600">
-                          Choose {MIN_REPEAT_RUNS}–{MAX_REPEAT_RUNS} runs, including the first send. Each run counts toward your campaign allowance.
+                          Up to {MAX_REPEAT_RUNS} runs, including the first send. Each run counts toward your campaign allowance.
                         </p>
+                        {scheduledRuns.length > 0 && (
+                          <p className="text-xs text-slate-600">
+                            {totalRuns} runs. Next: {scheduledRuns.slice(0, 5).filter(Boolean).map((d) => d!.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })).join(" · ")}{totalRuns > 5 ? " …" : ""}
+                          </p>
+                        )}
+                        {repeatEnd === "date" && repeatUntil && totalRuns < MIN_REPEAT_RUNS && (
+                          <p role="alert" className="text-xs text-rose-700">This end date leaves fewer than two sends.</p>
+                        )}
                         {hasSkippedRunTime && (
                           <p role="alert" className="text-xs text-rose-700">
                             A run lands at a time skipped by daylight saving. Choose a different time.
@@ -506,11 +677,46 @@ export default function CreateBroadcastPage() {
                     Saved contact group
                   </label>
                   <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                    <input type="radio" name="broadcast-audience" checked={audienceMode === "filter"} onChange={() => setAudienceMode("filter")} className="accent-[#5c52d6]" />
+                    Filtered contacts
+                  </label>
+                  <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
                     <input type="radio" name="broadcast-audience" checked={audienceMode === "numbers"} onChange={() => setAudienceMode("numbers")} className="accent-[#5c52d6]" />
                     Paste numbers or upload CSV
                   </label>
                 </fieldset>
-                {audienceMode === "group" ? (
+                {audienceMode !== "numbers" && reach && (
+                  <p role="status" className="rounded-md bg-slate-50 p-2 text-sm text-slate-700">
+                    <strong>{reach.count.toLocaleString()}</strong> {reach.count === 1 ? "person" : "people"} will get this{reach.excluded > 0 ? ` · ${reach.excluded.toLocaleString()} left out (opted out or not on WhatsApp)` : ""}
+                  </p>
+                )}
+                {dailyLimit !== null && audienceSize > dailyLimit && (
+                  <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
+                    Your number can start about {dailyLimit.toLocaleString()} new conversations a day, and this audience is {audienceSize.toLocaleString()}. Meta may stop the rest — split the send or schedule it over several days.
+                  </p>
+                )}
+                {audienceMode === "filter" ? (
+                  <div className="space-y-3 rounded-lg border border-slate-200 p-3">
+                    <p className="text-xs text-slate-600">Contacts are matched again before every send, so a repeating broadcast always reaches the current list.</p>
+                    <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+                      <label className="block text-sm font-medium text-slate-700">Tags (comma)
+                        <input value={filterTags} onChange={(e) => setFilterTags(e.target.value)} placeholder="vip, mumbai" className="nx-input mt-1 min-h-10" />
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700">Match
+                        <select value={filterTagMode} onChange={(e) => setFilterTagMode(e.target.value === "all" ? "all" : "any")} className="nx-input mt-1 min-h-10">
+                          <option value="any">Any of these tags</option><option value="all">All of these tags</option>
+                        </select>
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700">Chatted in the last … days
+                        <input type="number" min={1} max={3650} value={filterActiveDays} onChange={(e) => setFilterActiveDays(e.target.value)} className="nx-input mt-1 min-h-10" />
+                      </label>
+                      <label className="block text-sm font-medium text-slate-700">Quiet for at least … days
+                        <input type="number" min={1} max={3650} value={filterQuietDays} onChange={(e) => setFilterQuietDays(e.target.value)} className="nx-input mt-1 min-h-10" />
+                      </label>
+                    </div>
+                    {Object.keys(filterSpec).length === 0 && <p className="text-xs text-slate-500">Add at least one rule.</p>}
+                  </div>
+                ) : audienceMode === "group" ? (
                   <div>
                     {groupState === "loading" ? <p role="status" className="text-sm text-slate-600">Loading contact groups…</p>
                       : groupState === "error" ? <p role="alert" className="text-sm text-red-700">Contact groups could not be loaded. <button type="button" onClick={() => void loadGroups()} className="underline">Try again</button></p>
@@ -534,13 +740,25 @@ export default function CreateBroadcastPage() {
                     </label>
                     <p id="broadcast-numbers-hint" className="text-xs text-slate-600">Include the country code. Separate numbers with a new line or comma.</p>
                     <label className="block text-sm font-semibold text-slate-700">
-                      Upload one-column CSV
+                      Upload CSV (one column of numbers, or columns with a header row)
                       <input type="file" accept=".csv,text/csv,text/plain" onChange={(event) => void onFile(event)} disabled={fileLoading}
                         className="mt-1 block max-w-full text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[#eeecff] file:px-3 file:py-2 file:font-semibold file:text-[#4236a5]" />
                     </label>
                     {fileLoading && <p role="status" className="text-sm text-slate-600">Reading file…</p>}
                     {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
-                    {fileName && <p className="text-xs text-slate-600">Loaded {fileName}</p>}
+                    {fileName && <p className="text-xs text-slate-600">Loaded {fileName}{csv ? ` · ${csv.rows.length.toLocaleString()} rows, ${csv.headers.length} columns` : ""}</p>}
+                    {csv && (
+                      <div className="rounded-lg border border-slate-200 p-3 text-sm">
+                        <label className="block font-medium text-slate-700">Phone number column
+                          <select value={csv.phoneCol} onChange={(e) => setCsv({ ...csv, phoneCol: Number(e.target.value) })} className="nx-input mt-1 min-h-10">
+                            {csv.headers.map((h, i) => <option key={i} value={i}>{h}</option>)}
+                          </select>
+                        </label>
+                        <p className="mt-2 text-xs text-slate-600">Other columns ({csv.headers.filter((_, i) => i !== csv.phoneCol).join(", ") || "none"}) can fill template values on the Message step.</p>
+                        <button type="button" onClick={() => { setCsv(null); setFileName(null); }} className="mt-2 text-xs font-semibold text-slate-700 underline">Remove file</button>
+                      </div>
+                    )}
+                    {usesCsvValues && numbers.length > MAX_PERSONAL_ROWS && <p role="alert" className="text-sm text-red-700">Personal values from a file work for up to {MAX_PERSONAL_ROWS.toLocaleString()} rows.</p>}
                     <p role="status" className="text-sm font-medium text-slate-700">
                       {numbers.length.toLocaleString()} unique {numbers.length === 1 ? "number" : "numbers"}
                       {duplicates > 0 && ` · ${duplicates.toLocaleString()} ${duplicates === 1 ? "duplicate" : "duplicates"} removed`}
@@ -569,7 +787,7 @@ export default function CreateBroadcastPage() {
                           {templates.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.language} · {template.category}</option>)}
                         </select>
                       </label>
-                      <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} />
+                      <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} csvColumns={csvColumns} />
                 {isRecurring ? (
                   <p className="text-xs text-slate-600">Recurring broadcasts use one template. A/B experiments are available for one-time broadcasts.</p>
                 ) : (
@@ -668,7 +886,7 @@ export default function CreateBroadcastPage() {
               <>
                 <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2">
                   <div><dt className="text-xs font-semibold text-slate-600">Broadcast</dt><dd className="mt-1 break-words text-slate-900">{name.trim()}</dd></div>
-                  <div><dt className="text-xs font-semibold text-slate-600">Audience</dt><dd className="mt-1 break-words text-slate-900">{audienceMode === "group" ? selectedGroup?.name : `${audienceSize.toLocaleString()} unique numbers`}</dd></div>
+                  <div><dt className="text-xs font-semibold text-slate-600">Audience</dt><dd className="mt-1 break-words text-slate-900">{audienceMode === "group" ? selectedGroup?.name : audienceMode === "filter" ? `Filtered contacts · ${audienceSize.toLocaleString()} now` : `${audienceSize.toLocaleString()} unique numbers`}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-600">Template{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplate?.name}</dd></div>
                   <div>
                     <dt className="text-xs font-semibold text-slate-600">{isRecurring ? "First run" : "Timing"}</dt>
@@ -677,7 +895,7 @@ export default function CreateBroadcastPage() {
                       {isRecurring && <span className="block text-xs text-slate-600">{timeZone}</span>}
                     </dd>
                   </div>
-                  {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{REPEAT_FREQUENCIES[frequency]} at the same local time · {totalRuns} total runs</dd></div>}
+                  {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{REPEAT_FREQUENCIES[frequency]} at the same local time · {totalRuns} total runs{repeatEnd === "date" ? ` until ${repeatUntil}` : ""}</dd></div>}
                   {abEnabled && <div><dt className="text-xs font-semibold text-slate-600">Template B and split</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplateB?.name} · {allocationA}% A / {100 - allocationA}% B</dd></div>}
                 </dl>
                 {isRecurring && (

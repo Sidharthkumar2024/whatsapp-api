@@ -36,6 +36,7 @@ import {
   stopCampaignSchedule,
 } from "../services/campaign.service";
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
+import { countAudience, tierDailyLimit } from "../services/campaignPersonalize";
 import { requireFeature } from "../services/features.service";
 import { campaignReportCsv, findCampaignReport, getCampaignDeliverySummary, listCampaignReportAttempts } from "../services/campaignReport.service";
 import {
@@ -71,6 +72,18 @@ const audienceSchema = z.object({
   allowDuplicates: z.boolean().optional(),
   labels: z.array(z.string()).optional(),
   bodyParams: bodyParamsSchema,
+  // Filtered audience: re-checked at every send, so repeats stay live.
+  filterSpec: z.object({
+    tagsAny: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
+    tagsAll: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
+    inactiveSinceDays: z.number().int().min(1).max(3650).optional(),
+    interactedWithinDays: z.number().int().min(1).max(3650).optional(),
+    hasEmail: z.boolean().optional(),
+  }).strict().optional(),
+  // Per-recipient values from an uploaded CSV, keyed by phone digits.
+  recipientParams: z.record(z.string().regex(/^[0-9]{6,16}$/), z.array(z.string().max(1024)).max(20))
+    .refine((r) => Object.keys(r).length <= 20_000, "Upload at most 20,000 rows with personal values.")
+    .optional(),
 });
 
 const createSchema = z.object({
@@ -122,9 +135,36 @@ router.get(
 router.get(
   "/capabilities",
   requirePermission(Permissions.CAMPAIGN_CREATE, Permissions.CAMPAIGN_SEND),
-  (_req, res) => {
+  async (_req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json({ success: true, data: { recurrenceEnabled: recurrenceEnabled() } });
+    // The limit is advisory (a wizard warning); never fail capabilities over it.
+    const tenant = await Promise.resolve()
+      .then(() => prisma.tenant.findUnique({ where: { id: (_req as RequestWithAuth).tenantId! }, select: { wabaMessagingLimitTier: true } }))
+      .catch(() => null);
+    res.json({
+      success: true,
+      data: {
+        recurrenceEnabled: recurrenceEnabled(),
+        messagingLimitTier: tenant?.wabaMessagingLimitTier ?? null,
+        dailyLimit: tierDailyLimit(tenant?.wabaMessagingLimitTier),
+      },
+    });
+  },
+);
+
+// POST /campaigns/audience-preview — how many people a selection reaches now
+// (opted-out and non-WhatsApp contacts are already left out).
+router.post(
+  "/audience-preview",
+  requirePermission(Permissions.CAMPAIGN_CREATE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { audience } = z.object({ audience: audienceSchema.omit({ numbers: true, recipientParams: true }) }).parse(req.body);
+      const reached = await countAudience(req.tenantId!, audience);
+      res.json({ success: true, data: reached });
+    } catch (err) {
+      next(err);
+    }
   },
 );
 
@@ -236,9 +276,13 @@ router.post(
         targetContacts: JSON.stringify(audience),
       };
       const actor = { userId: req.userId!, ...extractRequestMeta(req) };
+      const recurrenceDates = body.recurrence && scheduledFor ? recurringCampaignDates(scheduledFor, body.recurrence) : [];
+      if (body.recurrence && recurrenceDates.length < 2) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The end date leaves fewer than two sends. Pick a later end date.");
+      }
       const campaign = body.recurrence && scheduledFor
         ? await createRecurringCampaign(
-            campaignInput, recurringCampaignDates(scheduledFor, body.recurrence), body.recurrence, actor,
+            campaignInput, recurrenceDates, { ...body.recurrence, totalRuns: recurrenceDates.length }, actor,
           )
         : await prisma.campaign.create({ data: { ...campaignInput, status, totalContacts, scheduledFor } });
       if (!body.recurrence) {

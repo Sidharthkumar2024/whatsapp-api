@@ -97,7 +97,18 @@ export async function findCampaignReport(tenantId: string, campaignId: string) {
     },
   });
   if (!campaign) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
-  return campaign;
+  // People who wrote back within 3 days of their campaign message.
+  const rows = await Promise.resolve().then(() => prisma.$queryRaw<Array<{ replied: number }>>(Prisma.sql`
+    SELECT COUNT(DISTINCT o."conversationId")::int AS replied
+    FROM "Message" o
+    JOIN "Conversation" c ON c."id" = o."conversationId"
+    WHERE o."campaignId" = ${campaign.id} AND c."tenantId" = ${tenantId} AND o."direction" = 'OUTBOUND'
+      AND EXISTS (
+        SELECT 1 FROM "Message" i
+        WHERE i."conversationId" = o."conversationId" AND i."direction" = 'INBOUND'
+          AND i."createdAt" > o."createdAt" AND i."createdAt" <= o."createdAt" + interval '3 days'
+      )`)).catch(() => [{ replied: 0 }]);
+  return { ...campaign, repliedWithin3Days: rows[0]?.replied ?? 0 };
 }
 
 function reportWhere(tenantId: string, campaignId: string, filters: ReportFilters): Prisma.MessageWhereInput {

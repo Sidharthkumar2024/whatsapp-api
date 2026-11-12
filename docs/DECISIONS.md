@@ -1459,3 +1459,40 @@ Format:
     `/pipelines`.
   - Not built: cancelling reminders/drips when a deal changes stage, and
     drag-to-reorder cards inside a stage.
+
+## ADR-070 — Campaign gaps: personal values, filtered audiences, longer repeats, limit warning
+
+- **Status**: Accepted (2026-11-12) — MeAPI gap task T-177 (partial)
+- **Decision**:
+  - **Personal values.** A template value can be fixed text, or a contact
+    token: `{{contact.name}}`, `{{contact.first_name}}`, `{{contact.phone}}`
+    or `{{contact.field:<key>}}`.
+    - A multi-column CSV can fill values per number:
+      `audience.recipientParams[<digits>]`, up to 20,000 rows. A CSV value
+      wins at its position.
+    - Values are worked out per recipient by the pure `personalizeParams` in
+      both the first-send loop and the retry loop. Names and fields are
+      loaded only when a campaign uses them.
+    - Empty results become "-", because Meta rejects blank parameters; a
+      missing name becomes "there".
+  - **Filtered audience.** `audience.filterSpec` takes tags (any or all),
+    "chatted in the last N days", "quiet for N days" and has-email. It is
+    strictly validated, so it can't target opted-out contacts. It goes
+    through the existing clamped `specToWhere` and is re-checked at every
+    send, so repeats stay live.
+  - **Live audience count.** `POST /campaigns/audience-preview` returns how
+    many people a selection reaches now and how many it leaves out (opted
+    out or not on WhatsApp).
+  - **Repeats.** Monthly and yearly repeats keep the day of the month,
+    clamped to shorter months. "Stop on a date" (`until`) is available. Up to
+    24 runs, still created ahead of time as before.
+  - **Daily-limit warning.** `/campaigns/capabilities` returns the number's
+    messaging tier as a daily limit. The wizard warns when the audience is
+    bigger than it.
+  - **Report.** The campaign report counts conversations that replied within
+    3 days of their campaign message.
+- **Consequences**:
+  - No schema change; the audience JSON just gains fields.
+  - Not built yet: a "show in inbox" toggle, a Skipped-recipients tab,
+    "forever" repeats, and per-recipient values in A/B tests (A/B keeps one
+    shared value per variant).

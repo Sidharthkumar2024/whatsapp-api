@@ -18,6 +18,7 @@ interface CampaignReport {
     deliveredCount: number;
     readCount: number;
     failedCount: number;
+    repliedWithin3Days?: number;
     template: { name: string };
   };
   rows: {
@@ -114,10 +115,10 @@ export default function CampaignReportPage() {
         </header>
         {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
         {campaign && (
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {[
               ["Audience", campaign.totalContacts], ["Sent", campaign.sentCount],
-              ["Delivered", campaign.deliveredCount], ["Read", campaign.readCount], ["Failed", campaign.failedCount],
+              ["Delivered", campaign.deliveredCount], ["Read", campaign.readCount], ["Replied in 3 days", campaign.repliedWithin3Days ?? 0], ["Failed", campaign.failedCount],
             ].map(([label, value]) => (
               <div key={label} className="rounded-lg border border-slate-200 bg-white p-3">
                 <dt className="text-xs font-medium text-slate-600">{label}</dt>

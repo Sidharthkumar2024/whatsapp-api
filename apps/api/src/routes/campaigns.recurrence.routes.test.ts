@@ -100,7 +100,7 @@ describe("recurring campaign opt-in", () => {
     vi.stubEnv("CAMPAIGN_RECURRENCE_ENABLED", "");
     const capabilities = await fetch(`${url}/capabilities`, { headers: ownerHeaders });
     expect(capabilities.headers.get("Cache-Control")).toBe("no-store");
-    expect(await capabilities.json()).toEqual({ success: true, data: { recurrenceEnabled: false } });
+    expect(await capabilities.json()).toEqual({ success: true, data: { recurrenceEnabled: false, messagingLimitTier: null, dailyLimit: null } });
     expect((await create(new Date(Date.now() + 60_000).toISOString())).status).toBe(403);
     expect(mocks.templateFind).not.toHaveBeenCalled();
     expect(mocks.createRecurring).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ describe("recurring campaign opt-in", () => {
   it("passes only the authenticated tenant, normalized request and selected dates into series creation", async () => {
     vi.stubEnv("CAMPAIGN_RECURRENCE_ENABLED", "true");
     const capabilities = await fetch(`${url}/capabilities`, { headers: ownerHeaders });
-    expect(await capabilities.json()).toEqual({ success: true, data: { recurrenceEnabled: true } });
+    expect(await capabilities.json()).toEqual({ success: true, data: { recurrenceEnabled: true, messagingLimitTier: null, dailyLimit: null } });
     const first = new Date(Date.now() + 60_000);
     const { encodeCampaignRecurrence } = await import("../services/campaignRecurrence.service");
     const recurrence = {

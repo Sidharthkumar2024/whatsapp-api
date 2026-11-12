@@ -44,11 +44,26 @@ describe("finite recurring broadcast schedules", () => {
     ]);
   });
 
-  it("accepts only bounded daily or weekly series", () => {
+  it("accepts bounded daily, weekly, monthly or yearly series", () => {
     expect(campaignRecurrenceSchema.safeParse(config).success).toBe(true);
-    expect(campaignRecurrenceSchema.safeParse({ ...config, frequency: "MONTHLY" }).success).toBe(false);
+    expect(campaignRecurrenceSchema.safeParse({ ...config, frequency: "MONTHLY" }).success).toBe(true);
+    expect(campaignRecurrenceSchema.safeParse({ ...config, frequency: "YEARLY", until: "2030-01-31" }).success).toBe(true);
+    expect(campaignRecurrenceSchema.safeParse({ ...config, frequency: "HOURLY" }).success).toBe(false);
     expect(campaignRecurrenceSchema.safeParse({ ...config, totalRuns: 1 }).success).toBe(false);
-    expect(campaignRecurrenceSchema.safeParse({ ...config, totalRuns: 13 }).success).toBe(false);
+    expect(campaignRecurrenceSchema.safeParse({ ...config, totalRuns: 25 }).success).toBe(false);
+    expect(campaignRecurrenceSchema.safeParse({ ...config, until: "31/01/2030" }).success).toBe(false);
+  });
+
+  it("keeps the day of the month for monthly runs, clamping short months, and stops at the end date", () => {
+    const first = new Date("2027-01-31T04:30:00.000Z"); // 10:00 in Kolkata
+    const monthly = recurringCampaignDates(first, { frequency: "MONTHLY", totalRuns: 4, timeZone: "Asia/Kolkata" });
+    expect(monthly.map((d) => d.toISOString())).toEqual([
+      "2027-01-31T04:30:00.000Z", "2027-02-28T04:30:00.000Z", "2027-03-31T04:30:00.000Z", "2027-04-30T04:30:00.000Z",
+    ]);
+    const capped = recurringCampaignDates(first, { frequency: "MONTHLY", totalRuns: 24, timeZone: "Asia/Kolkata", until: "2027-03-31" });
+    expect(capped).toHaveLength(3);
+    const yearly = recurringCampaignDates(new Date("2028-02-29T04:30:00.000Z"), { frequency: "YEARLY", totalRuns: 2, timeZone: "Asia/Kolkata" });
+    expect(yearly[1].toISOString()).toBe("2029-02-28T04:30:00.000Z");
   });
 
   it("preserves ordinary campaigns and attributes the stop marker to every run of its own series", () => {

@@ -39,6 +39,7 @@ import {
   complianceStopMessage,
   runComplianceCheck,
 } from "./compliance.service";
+import { loadRecipientDetails, needsPersonalization, personalizeParams } from "./campaignPersonalize";
 import {
   getCampaignQueue,
   getQueueConnection,
@@ -54,7 +55,9 @@ export interface CampaignAudience {
   groupIds?: string[]; // saved ContactGroups to broadcast to
   filterSpec?: SegmentFilterSpec;
   numbers?: string[]; // broadcast: raw recipient numbers (CSV upload)
-  bodyParams?: string[]; // Fixed Meta template body values for the audience.
+  bodyParams?: string[]; // Meta template body values: fixed text or {{contact.*}} tokens.
+  /** Per-recipient values from an uploaded CSV, keyed by phone digits. */
+  recipientParams?: Record<string, string[]>;
   optedOut?: false;
 }
 
@@ -565,7 +568,12 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
   let sent = 0;
   let failed = 0;
   let paused = false;
+  // Per-recipient values (contact fields / CSV columns), loaded only when used.
+  const personal = needsPersonalization(audience);
+  const details = personal ? await loadRecipientDetails(campaign.tenantId, contacts.map((c) => c.id)) : null;
   for (const contact of contacts) {
+    const params = personal ? personalizeParams(audience, details!.get(contact.id) ?? contact) : audience.bodyParams;
+    const body = personal ? renderCampaignTemplateBody(campaign.template.bodyText, params) : renderedBody;
     let acceptedMessageId: string | undefined;
     try {
       // Throttle gate: respects per-second/provider smoothing. If the per-second
@@ -613,7 +621,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
         to: contact.phoneNumber.replace(/^\+/, ""),
         templateName: campaign.template.name,
         languageCode: campaign.template.language ?? "en_US",
-        bodyParams: audience.bodyParams,
+        bodyParams: params,
         deliveryFee,
       });
       acceptedMessageId = metaMessageId;
@@ -625,7 +633,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
           : `Campaign ${campaign.id}`,
       });
       await recordCampaignMessage(campaign, contact.id, {
-        content: renderedBody,
+        content: body,
         status: MessageStatus.SENT,
         metaMessageId,
       });
@@ -637,7 +645,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
       const reason =
         err instanceof Error ? err.message.slice(0, 500) : "send failed";
       await recordCampaignMessage(campaign, contact.id, {
-        content: renderedBody,
+        content: body,
         status: MessageStatus.FAILED,
         metaMessageId: acceptedMessageId,
         failureReason: reason,
@@ -757,7 +765,11 @@ export async function retryCampaign(campaignId: string): Promise<void> {
   const renderedBody = renderCampaignTemplateBody(campaign.template.bodyText, audience.bodyParams);
   let recovered = 0;
 
+  const personal = needsPersonalization(audience);
+  const details = personal ? await loadRecipientDetails(campaign.tenantId, recipients.map((c) => c.id)) : null;
   for (const contact of recipients) {
+    const params = personal ? personalizeParams(audience, details!.get(contact.id) ?? contact) : audience.bodyParams;
+    const body = personal ? renderCampaignTemplateBody(campaign.template.bodyText, params) : renderedBody;
     let acceptedMessageId: string | undefined;
     let gate = await canSendNow(campaign.tenantId, throttleOpts);
     if (!gate.allowed && gate.retryAfterMs) {
@@ -784,7 +796,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
         to: contact.phoneNumber.replace(/^\+/, ""),
         templateName: campaign.template.name,
         languageCode: campaign.template.language ?? "en_US",
-        bodyParams: audience.bodyParams,
+        bodyParams: params,
         deliveryFee,
       });
       acceptedMessageId = metaMessageId;
@@ -794,7 +806,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
         reason: `Campaign ${campaign.id} retry`,
       });
       await recordCampaignMessage(campaign, contact.id, {
-        content: renderedBody,
+        content: body,
         status: MessageStatus.SENT,
         metaMessageId,
       });
@@ -803,7 +815,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       const reason =
         err instanceof Error ? err.message.slice(0, 500) : "retry failed";
       await recordCampaignMessage(campaign, contact.id, {
-        content: renderedBody,
+        content: body,
         status: MessageStatus.FAILED,
         metaMessageId: acceptedMessageId,
         failureReason: reason,
