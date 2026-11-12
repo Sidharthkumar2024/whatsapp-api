@@ -2,6 +2,11 @@ import express, { type NextFunction, type Request, type Response } from "express
 import type { Server } from "node:http";
 import { UserRole } from "@nexaflow/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+// auth.service reads JWT secrets at import time; do not depend on another test file setting them.
+vi.hoisted(() => {
+  process.env.JWT_SECRET ??= "test-only-jwt-secret";
+  process.env.JWT_REFRESH_SECRET ??= "test-only-jwt-refresh-secret";
+});
 import { errorHandler } from "../middleware/errorHandler";
 import router from "./whatsapp-forms.routes";
 

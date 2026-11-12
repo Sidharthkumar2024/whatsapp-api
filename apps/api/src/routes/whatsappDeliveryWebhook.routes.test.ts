@@ -3,6 +3,11 @@ import type { Server } from "node:http";
 import { MessageDirection, MessageStatus } from "@nexaflow/shared";
 import express from "express";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+// auth.service reads JWT secrets at import time; do not depend on another test file setting them.
+vi.hoisted(() => {
+  process.env.JWT_SECRET ??= "test-only-jwt-secret";
+  process.env.JWT_REFRESH_SECRET ??= "test-only-jwt-refresh-secret";
+});
 import { webhookRouter } from "./whatsapp.routes";
 
 const secret = "fixture-whatsapp-app-secret";
