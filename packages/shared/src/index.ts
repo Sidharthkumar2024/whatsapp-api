@@ -174,6 +174,7 @@ export enum WalletTransactionType {
   AUTO_RECHARGE = "AUTO_RECHARGE",
   /** Yearly wholesale price of a partner's customer account. */
   PARTNER_ACCOUNT_FEE = "PARTNER_ACCOUNT_FEE",
+  PARTNER_TIER_FEE = "PARTNER_TIER_FEE",
 }
 
 export enum WalletTransactionDirection {

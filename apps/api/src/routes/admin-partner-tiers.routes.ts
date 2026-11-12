@@ -12,7 +12,7 @@ import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { PlatformCapabilities, requirePlatformCapability, requireRole } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
-import { assignPartnerTier, listPartnerTiers, updatePartnerTier } from "../services/partnerProgram.service";
+import { assignPartnerTier, listPartnerTiers, setTierFeePaidUntil, updatePartnerTier } from "../services/partnerProgram.service";
 
 const router = Router();
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
@@ -43,7 +43,7 @@ router.get("/", async (_req, res: Response, next: NextFunction) => {
       listPartnerTiers(),
       prisma.tenant.findMany({
         where: { type: "WHITE_LABEL" }, orderBy: { name: "asc" }, take: 500,
-        select: { id: true, name: true, status: true, partnerTierId: true, partnerTierSince: true },
+        select: { id: true, name: true, status: true, partnerTierId: true, partnerTierSince: true, partnerTierPaidUntil: true },
       }),
       prisma.plan.findMany({ orderBy: { priceInPaisa: "asc" }, select: { id: true, name: true, displayName: true, partnerLevel: true } }),
     ]);
@@ -71,6 +71,22 @@ router.put("/partners/:partnerId/tier", finance, async (req: RequestWithAuth, re
     const updated = await assignPartnerTier(req.params.partnerId, tierId);
     await logAudit({ tenantId: updated.id, userId: req.userId!, action: "UPDATE", resource: "PartnerTierAssignment", resourceId: updated.id, newValues: updated, ...extractRequestMeta(req) });
     res.json({ success: true, data: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Record a tier fee paid outside the wallet (bank transfer) or waived. The
+// date means the end of that day in India, where partners are billed.
+router.put("/partners/:partnerId/tier-fee", finance, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { paidUntil } = z.object({ paidUntil: z.string().date().nullable() }).strict().parse(req.body);
+    const result = await setTierFeePaidUntil(req.params.partnerId, paidUntil ? new Date(`${paidUntil}T23:59:59.999+05:30`) : null);
+    await logAudit({
+      tenantId: req.params.partnerId, userId: req.userId!, action: "UPDATE", resource: "PartnerTierFee", resourceId: req.params.partnerId,
+      oldValues: { paidUntil: result.before }, newValues: { paidUntil: result.paidUntil, source: "super_admin" }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: { paidUntil: result.paidUntil } });
   } catch (err) {
     next(err);
   }

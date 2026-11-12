@@ -14,7 +14,7 @@ interface Tier {
   referralPercent: number; referralMonths: number; volumeDiscounts: Array<{ minPaidCustomers: number; percent: number }>;
   conditions: string | null; isActive: boolean; _count: { partners: number };
 }
-interface Partner { id: string; name: string; status: string; partnerTierId: string | null; partnerTierSince: string | null }
+interface Partner { id: string; name: string; status: string; partnerTierId: string | null; partnerTierSince: string | null; partnerTierPaidUntil: string | null }
 interface PlanRow { id: string; name: string; displayName: string; partnerLevel: string | null }
 interface Data { tiers: Tier[]; partners: Partner[]; plans: PlanRow[] }
 
@@ -68,6 +68,19 @@ export default function PartnerTiersPage() {
       await load();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to assign the tier.");
+    }
+  }
+
+  async function setFeePaidUntil(partner: Partner, value: string) {
+    const label = value ? `paid until ${value}` : "not paid";
+    if (!window.confirm(`Mark ${partner.name}'s tier fee as ${label}? Use this for bank transfers or waivers.`)) return;
+    setErr(null);
+    try {
+      await api.put(`/api/v1/admin/partner-tiers/partners/${partner.id}/tier-fee`, { paidUntil: value || null });
+      setNotice(`${partner.name}: tier fee ${label}.`);
+      await load();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to update the tier fee.");
     }
   }
 
@@ -140,8 +153,8 @@ export default function PartnerTiersPage() {
           <section>
             <h2 className="mb-2 text-lg font-semibold">Partners</h2>
             <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-              <table className="w-full min-w-[560px] text-sm">
-                <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="px-3 py-2">Partner</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Tier</th><th className="px-3 py-2">Since</th></tr></thead>
+              <table className="w-full min-w-[720px] text-sm">
+                <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="px-3 py-2">Partner</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Tier</th><th className="px-3 py-2">Since</th><th className="px-3 py-2">Tier fee paid until</th></tr></thead>
                 <tbody>
                   {data.partners.map((p) => (
                     <tr key={p.id} className="border-t border-slate-100">
@@ -154,6 +167,14 @@ export default function PartnerTiersPage() {
                         </select>
                       </td>
                       <td className="px-3 py-2">{p.partnerTierSince ? new Date(p.partnerTierSince).toLocaleDateString("en-IN") : "—"}</td>
+                      <td className="px-3 py-2">
+                        {(data.tiers.find((t) => t.id === p.partnerTierId)?.feePaise ?? 0) > 0 ? (
+                          <input type="date" aria-label={`Tier fee paid until for ${p.name}`} defaultValue={p.partnerTierPaidUntil?.slice(0, 10) ?? ""}
+                            key={p.partnerTierPaidUntil ?? "none"}
+                            onBlur={(e) => { if (e.target.value !== (p.partnerTierPaidUntil?.slice(0, 10) ?? "")) void setFeePaidUntil(p, e.target.value); }}
+                            className="rounded-md border border-slate-300 px-2 py-1 text-sm" />
+                        ) : <span className="text-slate-400">No fee</span>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

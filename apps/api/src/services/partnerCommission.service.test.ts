@@ -94,6 +94,25 @@ describe("accruePartnerCommission", () => {
     currency: "INR",
   };
 
+  const referred = (referredAt: Date) => ({
+    parentTenantId: null,
+    parentTenant: null,
+    referredAt,
+    referredByPartner: { id: "ref-partner", type: "WHITE_LABEL", partnerTier: { referralPercent: 20, referralMonths: 12 } },
+  });
+
+  it("pays the referring partner's tier share inside the referral period", async () => {
+    mocks.tenantFindUnique.mockResolvedValue(referred(new Date("2026-01-01T00:00:00Z")));
+    const result = await accruePartnerCommission({ ...args, paidAt: new Date("2026-06-01T00:00:00Z") });
+    expect(result).toMatchObject({ eligible: true, accrued: true, partnerTenantId: "ref-partner", commissionPercent: 20, commissionAmount: 10000 });
+  });
+
+  it("pays nothing on a referral once the period has ended", async () => {
+    mocks.tenantFindUnique.mockResolvedValue(referred(new Date("2026-01-01T00:00:00Z")));
+    expect(await accruePartnerCommission({ ...args, paidAt: new Date("2027-01-01T00:00:00Z") })).toMatchObject({ eligible: false });
+    expect(mocks.commissionCreate).not.toHaveBeenCalled();
+  });
+
   it("accrues for a white-label parent with a rate", async () => {
     mocks.tenantFindUnique.mockResolvedValue({
       parentTenantId: "partner-1",

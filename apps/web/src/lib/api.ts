@@ -301,6 +301,8 @@ export async function signup(payload: {
   name: string;
   companyName: string;
   selectedPlanName?: string;
+  /** Partner referral code from /signup?ref=CODE. */
+  referralCode?: string;
 }): Promise<{
   user: AuthUserPublic;
   selectedPlan?: {

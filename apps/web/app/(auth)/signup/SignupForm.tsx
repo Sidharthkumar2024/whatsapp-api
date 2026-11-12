@@ -9,6 +9,26 @@ import { useI18n } from "../../../src/i18n/I18nProvider";
 import { GoogleAuthIcon } from "../GoogleAuthIcon";
 import { PasswordInput } from "../PasswordInput";
 
+// A partner's referral link is /signup?ref=CODE. The code is kept for 30 days
+// so the visitor still counts if they come back later to finish signing up.
+const REF_KEY = "nx_referral";
+const REF_DAYS = 30;
+
+function readReferral(): string | undefined {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase();
+    if (fromUrl && /^[A-Z0-9]{8}$/.test(fromUrl)) {
+      window.localStorage.setItem(REF_KEY, JSON.stringify({ code: fromUrl, at: Date.now() }));
+      return fromUrl;
+    }
+    const saved = JSON.parse(window.localStorage.getItem(REF_KEY) ?? "null") as { code?: string; at?: number } | null;
+    if (saved?.code && saved.at && Date.now() - saved.at < REF_DAYS * 86_400_000) return saved.code;
+  } catch {
+    // Storage blocked: the link still works for this visit only.
+  }
+  return undefined;
+}
+
 const GOOGLE_SIGNUP_ERRORS: Record<string, string> = {
   google_signup_unavailable: "Google signup is currently unavailable.",
   google_disabled: "Google signup is currently unavailable.",
@@ -41,6 +61,7 @@ export function SignupForm({
   const [busy, setBusy] = useState(false);
   const [googleLoginOrigin, setGoogleLoginOrigin] = useState<string | null>(null);
   const [recoveredIntent, setRecoveredIntent] = useState<BillingIntent | null>(null);
+  const [referralCode, setReferralCode] = useState<string | undefined>(undefined);
   const googleError = googleErrorCode && Object.prototype.hasOwnProperty.call(GOOGLE_SIGNUP_ERRORS, googleErrorCode)
     ? GOOGLE_SIGNUP_ERRORS[googleErrorCode] : null;
   const billingIntent = googleError && !requestedIntent.billing && !requestedIntent.plan
@@ -49,6 +70,8 @@ export function SignupForm({
   const googleIntent = googleSignupBillingIntent(billingIntent);
   const googleSignupHref = googleLoginOrigin
     ? new URL(billingIntentHref("/login/google-signup", googleIntent), googleLoginOrigin).href : null;
+
+  useEffect(() => { setReferralCode(readReferral()); }, []);
 
   useEffect(() => {
     if (googleError) {
@@ -81,6 +104,7 @@ export function SignupForm({
           billingIntent.billing && billingIntent.plan
             ? billingIntent.plan
             : undefined,
+        referralCode,
       });
       setDone(message);
     } catch (err) {

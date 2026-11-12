@@ -312,10 +312,20 @@ model Tenant {
   partnerTierId         String?
   partnerTier           PartnerTier?           @relation("TenantPartnerTier", fields: [partnerTierId], references: [id], onDelete: SetNull)
   partnerTierSince      DateTime?
+  /// Tier fee is paid up to this date (null = never paid). Paid tiers can't activate customers once it passes.
+  partnerTierPaidUntil  DateTime?
+  /// Partner's public referral code for /register?ref=CODE.
+  referralCode          String?                @unique
+  /// Direct customer that signed up through a partner's referral link.
+  referredByPartnerId   String?
+  referredByPartner     Tenant?                @relation("TenantReferredBy", fields: [referredByPartnerId], references: [id], onDelete: SetNull)
+  referredCustomers     Tenant[]               @relation("TenantReferredBy")
+  referredAt            DateTime?
   partnerAccountCharges PartnerAccountCharge[] @relation("PartnerAccountCharges")
 
   @@index([parentTenantId])
   @@index([status])
+  @@index([referredByPartnerId])
 }
 
 // Multi-number inbox (DoubleTick-style): a tenant can run several WABA
@@ -2216,6 +2226,8 @@ enum WalletTransactionType {
   AUTO_RECHARGE
   /// Yearly wholesale price of a partner's customer account (PartnerAccountCharge).
   PARTNER_ACCOUNT_FEE
+  /// Partner's own tier fee for one term.
+  PARTNER_TIER_FEE
 }
 
 enum WalletTransactionDirection {

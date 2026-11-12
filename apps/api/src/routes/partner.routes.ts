@@ -86,9 +86,11 @@ import {
 } from "../services/partnerCoupon.service";
 
 import {
-  activateCustomerAccount, getPartnerProgramStatus, listPartnerCharges, planChangeForTierPartner, renewCustomerAccount,
+  activateCustomerAccount, getPartnerProgramStatus, listPartnerCharges, payTierFee, planChangeForTierPartner, renewCustomerAccount,
   trialSubscriptionFields,
 } from "../services/partnerProgram.service";
+import { getReferralOverview } from "../services/partnerReferral.service";
+import { signupWebOrigin } from "../lib/webOrigins";
 
 const router = Router();
 
@@ -894,6 +896,30 @@ router.get("/account-charges", requirePartnerCapability(PartnerCapabilities.FINA
   try {
     const partner = await assertPartnerTenant(req.tenantId!);
     res.json({ success: true, data: await listPartnerCharges(partner.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/program/pay-tier-fee", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    const result = await payTierFee(partner.id, req.userId);
+    await logAudit({
+      tenantId: partner.id, userId: req.userId!, action: "UPDATE", resource: "PartnerTierFee", resourceId: partner.id,
+      newValues: result, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Referral link and the customers who signed up through it.
+router.get("/referrals", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    res.json({ success: true, data: await getReferralOverview(partner.id, signupWebOrigin()) });
   } catch (err) {
     next(err);
   }

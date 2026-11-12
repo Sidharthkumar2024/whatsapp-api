@@ -88,8 +88,74 @@ async function counts(db: Tx | typeof prisma, partner: { id: string; partnerTier
 async function partnerWithTier(db: Tx | typeof prisma, partnerTenantId: string) {
   return db.tenant.findFirst({
     where: { id: partnerTenantId, type: "WHITE_LABEL" },
-    select: { id: true, partnerTierSince: true, partnerTier: true },
+    select: { id: true, partnerTierSince: true, partnerTierPaidUntil: true, partnerTier: true },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Tier fee
+// ---------------------------------------------------------------------------
+
+const FEE_PAY_WINDOW_DAYS = 30;
+/** A newly assigned paid tier can be used this long before the first fee is required. */
+export const FEE_GRACE_DAYS = 7;
+
+/** Pure: whether the partner's own tier fee is due, and whether it can be paid now. */
+export function tierFeeStatus(tier: { feePaise: number; termMonths: number } | null, paidUntil: Date | null, now: Date, tierSince: Date | null = null) {
+  const feePaise = tier?.feePaise ?? 0;
+  if (!tier || feePaise <= 0) return { feePaise: 0, paidUntil, dueBy: null as Date | null, overdue: false, canPay: false, nextPaidUntil: null as Date | null };
+  const dueBy = paidUntil ?? new Date((tierSince ?? now).getTime() + FEE_GRACE_DAYS * 86_400_000);
+  const overdue = dueBy <= now;
+  const paidAhead = !!paidUntil && paidUntil > now;
+  const canPay = !paidAhead || paidUntil!.getTime() - now.getTime() <= FEE_PAY_WINDOW_DAYS * 86_400_000;
+  const start = paidAhead ? paidUntil! : now;
+  return { feePaise, paidUntil, dueBy, overdue, canPay, nextPaidUntil: addMonths(start, tier.termMonths) };
+}
+
+const FEE_DUE_MESSAGE = "Your partner tier fee is due. Pay it from Partner plan to activate or renew customers.";
+
+function assertTierFeePaid(partner: { partnerTierPaidUntil: Date | null; partnerTierSince: Date | null; partnerTier: { feePaise: number; termMonths: number } | null }, now: Date) {
+  if (tierFeeStatus(partner.partnerTier, partner.partnerTierPaidUntil, now, partner.partnerTierSince).overdue) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, FEE_DUE_MESSAGE);
+  }
+}
+
+/**
+ * Pays one term of the partner's tier fee from its PARTNER_CREDIT wallet.
+ * Allowed when overdue or in the last 30 days; the new term starts where the
+ * paid one ends, so paying early never loses days. Serializable, so two
+ * clicks can't both pay.
+ */
+export async function payTierFee(partnerTenantId: string, actorUserId?: string, now = new Date()) {
+  return serializable(async (tx) => {
+    const partner = await partnerWithTier(tx, partnerTenantId);
+    if (!partner?.partnerTier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
+    const status = tierFeeStatus(partner.partnerTier, partner.partnerTierPaidUntil, now, partner.partnerTierSince);
+    if (status.feePaise <= 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your tier has no fee.");
+    if (!status.canPay) throw new ApiError(ErrorCodes.CONFLICT, 409, "Your tier fee is already paid. You can renew in the last 30 days.");
+    const { transaction } = await applyWalletEntryInTransaction(tx, {
+      tenantId: partner.id,
+      walletType: WalletType.PARTNER_CREDIT,
+      actorUserId: actorUserId ?? null,
+      type: WalletTransactionType.PARTNER_TIER_FEE,
+      direction: WalletTransactionDirection.DEBIT,
+      amountCredits: status.feePaise,
+      reason: `${partner.partnerTier.name} fee until ${status.nextPaidUntil!.toISOString().slice(0, 10)}`,
+      referenceType: "partner_tier_fee",
+      referenceId: partner.id,
+      metadata: { tierId: partner.partnerTier.id, paidFrom: (partner.partnerTierPaidUntil && partner.partnerTierPaidUntil > now ? partner.partnerTierPaidUntil : now).toISOString(), paidUntil: status.nextPaidUntil!.toISOString() },
+    });
+    await tx.tenant.update({ where: { id: partner.id }, data: { partnerTierPaidUntil: status.nextPaidUntil } });
+    return { paidUntil: status.nextPaidUntil!, chargedPaise: status.feePaise, walletTransactionId: transaction.id };
+  });
+}
+
+/** Super Admin: record a fee paid outside the wallet (bank transfer, waiver). */
+export async function setTierFeePaidUntil(partnerTenantId: string, paidUntil: Date | null) {
+  const partner = await prisma.tenant.findFirst({ where: { id: partnerTenantId, type: "WHITE_LABEL" }, select: { id: true, partnerTierPaidUntil: true } });
+  if (!partner) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Partner not found.");
+  await prisma.tenant.update({ where: { id: partner.id }, data: { partnerTierPaidUntil: paidUntil } });
+  return { before: partner.partnerTierPaidUntil, paidUntil };
 }
 
 export async function getPartnerProgramStatus(partnerTenantId: string, now = new Date()) {
@@ -111,6 +177,7 @@ export async function getPartnerProgramStatus(partnerTenantId: string, now = new
   return {
     tier,
     wallet,
+    tierFee: tierFeeStatus(tier, partner.partnerTierPaidUntil, now, partner.partnerTierSince),
     paidCustomers: c.paidCustomers,
     activeTrials: c.activeTrials,
     trialsLeft: Math.max(0, tier.maxTrials - c.activeTrials),
@@ -208,6 +275,7 @@ export async function activateCustomerAccount(partnerTenantId: string, customerT
     const partner = await partnerWithTier(tx, partnerTenantId);
     const tier = partner?.partnerTier;
     if (!partner || !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet. Ask NexaFlow to assign one.");
+    assertTierFeePaid(partner, now);
     const { subscription } = await loadCustomer(tx, partner.id, customerTenantId);
     if (!subscription) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a plan for this customer first.");
     if (subscription.status === SubscriptionStatus.ACTIVE && !subscription.isTrial) {
@@ -237,6 +305,7 @@ export async function renewCustomerAccount(partnerTenantId: string, customerTena
     const partner = await partnerWithTier(tx, partnerTenantId);
     const tier = partner?.partnerTier;
     if (!partner || !tier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Your account has no partner tier yet.");
+    assertTierFeePaid(partner, now);
     const { subscription } = await loadCustomer(tx, partner.id, customerTenantId);
     if (!subscription || subscription.isTrial) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Only paid customers can be renewed; activate trials instead.");
     if (subscription.currentPeriodEnd.getTime() - now.getTime() > RENEW_WINDOW_DAYS * 86_400_000) {

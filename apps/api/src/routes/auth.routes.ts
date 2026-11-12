@@ -41,6 +41,7 @@ import { recordLoginFailureSignal } from "../services/securitySignal.service";
 import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
 import { captureException } from "../lib/observability";
 import { normalizeRequestedPlanName, provisionDirectWorkspace } from "../services/directSignup.service";
+import { attachReferral } from "../services/partnerReferral.service";
 
 const router = Router();
 
@@ -61,6 +62,7 @@ const signupSchema = z.object({
   name: z.string().min(1, "Name is required").max(120),
   companyName: z.string().min(1, "Company name is required").max(120),
   selectedPlanName: z.string().trim().min(1).max(80).optional(),
+  referralCode: z.string().trim().max(16).optional(),
 });
 
 const refreshSchema = z.object({
@@ -227,7 +229,7 @@ router.post(
   "/signup",
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { email, password, name, companyName, selectedPlanName } =
+      const { email, password, name, companyName, selectedPlanName, referralCode } =
         parseBody(signupSchema, req.body);
 
       const passwordHash = await authService.hashPassword(password);
@@ -249,6 +251,10 @@ router.post(
         return;
       }
       const { user, freePlan, requestedPlan } = signup;
+      // Best effort: a bad or stale referral code never blocks a signup.
+      if (referralCode && user.tenantId) {
+        await attachReferral(user.tenantId, referralCode).catch((err) => captureException(err, { area: "referral" }));
+      }
 
       await sendFreshVerificationEmail(user, normalizeRequestedPlanName(requestedPlan?.name));
 

@@ -15,6 +15,7 @@
 
 import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { referralShare } from "./partnerReferral.service";
 
 export interface CommissionComputation {
   eligible: boolean;
@@ -43,6 +44,8 @@ export async function accruePartnerCommission(args: {
   sourceId: string;
   amount: number; // smallest currency unit
   currency: string;
+  /** When the customer paid; defaults to now. */
+  paidAt?: Date;
 }): Promise<CommissionComputation & { accrued: boolean }> {
   const customer = await prisma.tenant.findUnique({
     where: { id: args.customerTenantId },
@@ -51,15 +54,29 @@ export async function accruePartnerCommission(args: {
       parentTenant: {
         select: { id: true, type: true, partnerCommissionPercent: true },
       },
+      referredAt: true,
+      referredByPartner: {
+        select: { id: true, type: true, partnerTier: { select: { referralPercent: true, referralMonths: true } } },
+      },
     },
   });
-  const partner = customer?.parentTenant;
-  if (
-    !partner ||
-    partner.type !== "WHITE_LABEL" ||
-    !partner.partnerCommissionPercent ||
-    partner.partnerCommissionPercent <= 0
-  ) {
+  // A partner-owned customer earns its parent's commission; a direct customer
+  // that came through a referral link earns the referring partner's tier share
+  // for the referral period.
+  let partner: { id: string; partnerCommissionPercent: number } | null = null;
+  const parent = customer?.parentTenant;
+  if (parent && parent.type === "WHITE_LABEL" && (parent.partnerCommissionPercent ?? 0) > 0) {
+    partner = { id: parent.id, partnerCommissionPercent: parent.partnerCommissionPercent! };
+  } else if (!customer?.parentTenantId && customer?.referredByPartner?.type === "WHITE_LABEL") {
+    const share = referralShare({
+      referredAt: customer.referredAt,
+      paidAt: args.paidAt ?? new Date(),
+      referralPercent: customer.referredByPartner.partnerTier?.referralPercent,
+      referralMonths: customer.referredByPartner.partnerTier?.referralMonths,
+    });
+    if (share > 0) partner = { id: customer.referredByPartner.id, partnerCommissionPercent: share };
+  }
+  if (!partner) {
     return { eligible: false, accrued: false };
   }
 

@@ -20,9 +20,15 @@ interface Status {
   wallet: { balanceCredits: number; creditLimit: number; billingMode: string } | null;
   paidCustomers?: number; activeTrials?: number; trialsLeft?: number; freeAccountsUsed?: number; freeAccountsLeft?: number;
   renewalsDueIn30Days?: number; prices?: { BASIC: Quote; FULL: Quote };
+  tierFee?: { feePaise: number; paidUntil: string | null; dueBy: string | null; overdue: boolean; canPay: boolean; nextPaidUntil: string | null };
+}
+interface Referrals {
+  eligible: boolean; code: string | null; link: string | null; referralPercent: number; referralMonths: number;
+  customers: Array<{ id: string; name: string; status: string; referredAt: string | null; earningUntil: string | null; earning: boolean; commissionEarned: number }>;
 }
 interface Charge { id: string; kind: string; level: string; chargedPaise: number; listPricePaise: number; discountPercent: number; free: boolean; periodEnd: string; createdAt: string; customerTenantId: string }
 
+const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—");
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 export default function PartnerPlanPage() {
@@ -30,12 +36,35 @@ export default function PartnerPlanPage() {
   const [status, setStatus] = useState<Status | null>(null);
   const [charges, setCharges] = useState<Charge[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [referrals, setReferrals] = useState<Referrals | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const loadStatus = () =>
+    api.get<Status>("/api/v1/partner/program").then(setStatus).catch((e) => setErr(e instanceof ApiClientError ? e.message : "Unable to load your partner plan."));
 
   useEffect(() => {
     if (!user) return;
-    api.get<Status>("/api/v1/partner/program").then(setStatus).catch((e) => setErr(e instanceof ApiClientError ? e.message : "Unable to load your partner plan."));
+    void loadStatus();
     api.get<Charge[]>("/api/v1/partner/account-charges").then(setCharges).catch(() => setCharges([]));
+    api.get<Referrals>("/api/v1/partner/referrals").then(setReferrals).catch(() => setReferrals(null));
   }, [user]);
+
+  async function payFee() {
+    const fee = status?.tierFee;
+    if (!fee || !window.confirm(`Pay ${rupees(fee.feePaise)} from your partner wallet? Your tier will be paid until ${day(fee.nextPaidUntil)}.`)) return;
+    setErr(null); setNotice(null); setPaying(true);
+    try {
+      const res = await api.post<{ paidUntil: string }>("/api/v1/partner/program/pay-tier-fee", {});
+      setNotice(`Tier fee paid. Next due ${day(res.paidUntil)}.`);
+      await loadStatus();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to pay the tier fee.");
+    } finally {
+      setPaying(false);
+    }
+  }
 
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
   const tier = status?.tier;
@@ -47,11 +76,31 @@ export default function PartnerPlanPage() {
         <p className="text-sm text-slate-500">Your partner tier, what each customer account costs, and what you have used.</p>
       </header>
       {err && <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
+      {notice && <p role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       {status && !tier && (
         <p className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">No partner tier is assigned yet. Customers you create are not charged per account until NexaFlow assigns your tier.</p>
       )}
       {tier && status && (
         <div className="space-y-6">
+          {status.tierFee && status.tierFee.feePaise > 0 && (
+            <section aria-labelledby="tier-fee-heading" className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 ${status.tierFee.overdue ? "border-red-200 bg-red-50" : "border-slate-200 bg-white"}`}>
+              <div>
+                <h2 id="tier-fee-heading" className="text-sm font-semibold text-slate-900">Tier fee · {rupees(status.tierFee.feePaise)} per {tier.termMonths} months</h2>
+                <p className={`text-sm ${status.tierFee.overdue ? "font-medium text-red-700" : "text-slate-600"}`}>
+                  {status.tierFee.overdue
+                    ? "Overdue. Activating and renewing customers is paused until it's paid."
+                    : status.tierFee.paidUntil
+                      ? `Paid until ${day(status.tierFee.paidUntil)}.`
+                      : `First payment due by ${day(status.tierFee.dueBy)}. After that, activating and renewing customers pauses until it's paid.`}
+                </p>
+              </div>
+              {status.tierFee.canPay && (
+                <button type="button" disabled={paying} onClick={() => void payFee()} className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                  {paying ? "Paying…" : `Pay ${rupees(status.tierFee.feePaise)} from wallet`}
+                </button>
+              )}
+            </section>
+          )}
           <section className="grid gap-4 md:grid-cols-3">
             <div className="rounded-lg border border-slate-200 bg-white p-4 md:col-span-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">{tier.whiteLabel ? "White-label" : "NexaFlow brand"}</p>
@@ -97,6 +146,42 @@ export default function PartnerPlanPage() {
               {status.prices.FULL.discountPercent > 0 ? `, including your ${status.prices.FULL.discountPercent}% volume discount` : ""}.
               New customers start with a {tier.trialDays}-day trial; activate them from <Link href="/partner/customers" className="font-semibold text-emerald-700 underline">Customers</Link>.
             </p>
+          )}
+
+          {referrals?.eligible && referrals.link && (
+            <section aria-labelledby="referrals-heading" className="rounded-lg border border-slate-200 bg-white p-4">
+              <h2 id="referrals-heading" className="text-base font-semibold text-slate-900">Your referral link</h2>
+              <p className="text-sm text-slate-600">
+                Businesses that sign up through this link earn you {referrals.referralPercent}% of every recharge for {referrals.referralMonths} months. Commission shows under Commissions.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <code className="max-w-full break-all rounded-md bg-slate-100 px-2 py-1.5 text-sm text-slate-800">{referrals.link}</code>
+                <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700"
+                  onClick={() => { void navigator.clipboard?.writeText(referrals.link!); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>
+                  {copied ? "Copied" : "Copy link"}
+                </button>
+                <a className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700"
+                  href={`https://wa.me/?text=${encodeURIComponent(`Try WhatsApp for your business: ${referrals.link}`)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
+              </div>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[520px] text-sm">
+                  <thead className="text-left text-xs text-slate-500">
+                    <tr><th className="py-1.5 pr-3">Business</th><th className="py-1.5 pr-3">Signed up</th><th className="py-1.5 pr-3">Earning until</th><th className="py-1.5">Earned</th></tr>
+                  </thead>
+                  <tbody>
+                    {referrals.customers.length === 0 && <tr><td colSpan={4} className="py-4 text-center text-slate-500">No sign-ups through your link yet.</td></tr>}
+                    {referrals.customers.map((c) => (
+                      <tr key={c.id} className="border-t border-slate-100">
+                        <td className="py-1.5 pr-3">{c.name}</td>
+                        <td className="py-1.5 pr-3">{day(c.referredAt)}</td>
+                        <td className={`py-1.5 pr-3 ${c.earning ? "" : "text-slate-400"}`}>{c.earning ? day(c.earningUntil) : "Ended"}</td>
+                        <td className="py-1.5">{rupees(c.commissionEarned)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           )}
 
           <section>

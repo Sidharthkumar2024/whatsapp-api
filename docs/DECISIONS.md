@@ -1152,3 +1152,39 @@ Format:
   `PartnerApplication` is platform data with no `tenantId`; only Super Admin
   routes read it. Still to build: referral links, tier fee charging, the 60-day
   domain sleep rule and partner branding extras.
+
+## ADR-062 — Partner referral links and the partner tier fee
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: Referral partners earn a share of what the businesses they bring
+  in pay, for a limited time. Paid tiers carry a fee per term. Both were set in
+  `PartnerTier` (ADR-060) but nothing used them.
+- **Decision**:
+  1. **Referrals.** A partner whose tier has `referralPercent > 0` gets an
+     8-character `Tenant.referralCode` (no look-alike letters), created on first
+     view with a guarded `updateMany` so concurrent first visits agree on one code.
+     The link is `<signup origin>/signup?ref=CODE`. The signup page keeps the
+     code for 30 days. After a workspace is created, `attachReferral` tags it
+     (`referredByPartnerId`, `referredAt`), best effort, so a bad code never
+     blocks a signup. Only an untagged DIRECT/BUSINESS workspace with no parent
+     partner can be tagged, and only by an ACTIVE partner with a share. The
+     partner can't change who referred a customer afterwards.
+     `accruePartnerCommission` keeps the parent-partner path first. For a
+     direct customer it applies the referring partner's *current* tier share
+     while `paidAt` falls inside `referredAt + referralMonths`. The percent is
+     stored on the commission row, and idempotency stays on
+     `(sourceType, sourceId)`.
+  2. **Tier fee.** `Tenant.partnerTierPaidUntil` holds how far the fee is paid.
+     A new paid tier has a 7-day grace period from `partnerTierSince`. After
+     that, an unpaid fee blocks activating or renewing customers; trials,
+     existing accounts and everything else keep working. The partner pays from
+     the PARTNER_CREDIT wallet (new ledger type `PARTNER_TIER_FEE`, serializable
+     transaction). Payment is allowed when overdue or in the last 30 days, and
+     the new term starts from the paid-until date so paying early loses nothing.
+     Super Admins can set the paid-until date for bank transfers or waivers.
+     The date means the end of that day in India. Both actions are audited.
+- **Consequences**: Additive migration `20261112050000_partner_referrals_tier_fee`
+  (four Tenant columns, a unique index, an FK with ON DELETE SET NULL, one enum
+  value). Google sign-up does not carry the referral code yet. Referral
+  commissions accrue only on wallet recharges, the same events as partner
+  commissions.
