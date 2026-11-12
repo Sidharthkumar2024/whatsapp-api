@@ -7,6 +7,8 @@ import type {
   SendFlowArgs,
   SendListArgs,
   SendLocationArgs,
+  SendStickerArgs,
+  SendContactsArgs,
   SendReactionArgs,
   SendMediaArgs,
   SendMpmArgs,
@@ -494,6 +496,52 @@ export async function sendWhatsAppLocation(
         : Promise.reject(
             new Error("This WhatsApp provider does not support sending a location."),
           ),
+  });
+  return result.providerMessageId;
+}
+
+/** Send a WebP sticker. Providers without sendSticker reject with a clear error. */
+export async function sendWhatsAppSticker(
+  args: SendStickerArgs & ProviderSelector,
+): Promise<string> {
+  const result = await routedSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
+    kind: WhatsAppSendKind.TEXT,
+    send: (provider) =>
+      provider.sendSticker
+        ? provider.sendSticker({
+            phoneNumberId: args.phoneNumberId,
+            accessToken: args.accessToken,
+            to: args.to,
+            link: args.link,
+          })
+        : Promise.reject(new Error("This WhatsApp provider does not support stickers.")),
+  });
+  return result.providerMessageId;
+}
+
+/** Share phone contacts. Providers without sendContacts reject with a clear error. */
+export async function sendWhatsAppContacts(
+  args: SendContactsArgs & ProviderSelector,
+): Promise<string> {
+  const result = await routedSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
+    kind: WhatsAppSendKind.TEXT,
+    send: (provider) =>
+      provider.sendContacts
+        ? provider.sendContacts({
+            phoneNumberId: args.phoneNumberId,
+            accessToken: args.accessToken,
+            to: args.to,
+            contacts: args.contacts,
+          })
+        : Promise.reject(new Error("This WhatsApp provider does not support contact cards.")),
   });
   return result.providerMessageId;
 }

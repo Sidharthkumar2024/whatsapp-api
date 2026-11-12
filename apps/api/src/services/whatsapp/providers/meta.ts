@@ -11,6 +11,8 @@ import type {
   SendMediaArgs,
   SendLocationArgs,
   SendReactionArgs,
+  SendStickerArgs,
+  SendContactsArgs,
   SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
@@ -145,6 +147,38 @@ export const metaProvider: WhatsAppProvider = {
       to: args.to,
       type: "location",
       location,
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendSticker(args: SendStickerArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "sticker",
+      sticker: { link: args.link },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendContacts(args: SendContactsArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const contacts = args.contacts.map((c) => {
+      const [first, ...rest] = c.name.trim().split(/\s+/);
+      const card: Record<string, unknown> = {
+        name: { formatted_name: c.name.trim(), first_name: first, ...(rest.length ? { last_name: rest.join(" ") } : {}) },
+        phones: [{ phone: c.phone, type: "CELL", wa_id: c.phone.replace(/\D/g, "") }],
+      };
+      if (c.email) card.emails = [{ email: c.email, type: "WORK" }];
+      if (c.organization) card.org = { company: c.organization };
+      return card;
+    });
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      to: args.to,
+      type: "contacts",
+      contacts,
     });
     return { providerMessageId: unwrapMessageId(res) };
   },

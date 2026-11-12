@@ -11,6 +11,9 @@ import {
   sendWhatsAppCatalog,
   sendWhatsAppMpm,
   sendWhatsAppOrderDetails,
+  sendWhatsAppLocation,
+  sendWhatsAppSticker,
+  sendWhatsAppContacts,
 } from "../whatsapp.service";
 import type {
   WhatsAppMediaKind,
@@ -35,25 +38,12 @@ import { aiFlowNodeHandlers, evaluateSwitch } from "./aiNodes";
 import { parseFlowResponseJson, requestFlowUrl } from "./flowHttp";
 import { sendFormMessage } from "../whatsappFormSend.service";
 import { waitsForButtonReply } from "./buttonReply";
+import { interpolate } from "./interpolate";
+import { actionFlowNodeHandlers, previewActionNode } from "./actionNodes";
 
 // ----------------------------------------------------------------------------
 // Variable interpolation helper — replaces {{var.path}} in strings.
 // ----------------------------------------------------------------------------
-
-function interpolate(template: string, vars: Record<string, unknown>): string {
-  return template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, path) => {
-    const parts = (path as string).split(".");
-    let cur: unknown = vars;
-    for (const p of parts) {
-      if (cur && typeof cur === "object" && p in (cur as Record<string, unknown>)) {
-        cur = (cur as Record<string, unknown>)[p];
-      } else {
-        return "";
-      }
-    }
-    return cur === null || cur === undefined ? "" : String(cur);
-  });
-}
 
 function getConfig<T>(node: FlowNode, key: string, fallback?: T): T {
   const v = node.config?.[key];
@@ -702,6 +692,72 @@ function makeMediaHandler(
 const imageHandler = makeMediaHandler("IMAGE", "image", "Send image");
 const videoHandler = makeMediaHandler("VIDEO", "video", "Send video");
 const documentHandler = makeMediaHandler("DOCUMENT", "document", "Send document");
+const audioHandler = makeMediaHandler("AUDIO", "audio", "Send audio");
+
+// STICKER — a WebP sticker by public URL.
+const stickerHandler: NodeHandler = {
+  type: "STICKER",
+  label: "Send sticker",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const link = interpolate(getConfig<string>(node, "mediaUrl", ""), ctx.vars).trim();
+    if (!link) throw new FlowRuntimeError("STICKER node missing 'mediaUrl' config", node.id);
+    return sendContentNode(node, ctx, {
+      nodeType: "STICKER",
+      logContent: "[sticker]",
+      trail: { sticker: true },
+      send: (sender) => sendWhatsAppSticker({ ...sender, link }),
+    });
+  },
+};
+
+// LOCATION — a map pin with an optional name and address.
+const locationHandler: NodeHandler = {
+  type: "LOCATION",
+  label: "Send location",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const latitude = Number(getConfig<unknown>(node, "latitude", NaN));
+    const longitude = Number(getConfig<unknown>(node, "longitude", NaN));
+    if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+      throw new FlowRuntimeError("LOCATION node needs a valid latitude and longitude", node.id);
+    }
+    const name = interpolate(getConfig<string>(node, "name", ""), ctx.vars).trim() || undefined;
+    const address = interpolate(getConfig<string>(node, "address", ""), ctx.vars).trim() || undefined;
+    return sendContentNode(node, ctx, {
+      nodeType: "LOCATION",
+      logContent: `[location] ${name ?? `${latitude},${longitude}`}`,
+      trail: { location: true },
+      send: (sender) => sendWhatsAppLocation({ ...sender, latitude, longitude, name, address }),
+    });
+  },
+};
+
+// CONTACT_CARD — share up to five phone contacts.
+const contactCardHandler: NodeHandler = {
+  type: "CONTACT_CARD",
+  label: "Send contact card",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const raw = getConfig<unknown[]>(node, "contacts", []);
+    const contacts = (Array.isArray(raw) ? raw : []).slice(0, 5).flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const c = item as Record<string, unknown>;
+      const name = interpolate(String(c.name ?? ""), ctx.vars).trim();
+      const phone = interpolate(String(c.phone ?? ""), ctx.vars).replace(/[^\d+]/g, "");
+      if (!name || phone.replace(/\D/g, "").length < 6) return [];
+      const email = interpolate(String(c.email ?? ""), ctx.vars).trim() || undefined;
+      const organization = interpolate(String(c.organization ?? ""), ctx.vars).trim() || undefined;
+      return [{ name, phone, email, organization }];
+    });
+    if (contacts.length === 0) {
+      throw new FlowRuntimeError("CONTACT_CARD needs at least one contact with a name and phone", node.id);
+    }
+    return sendContentNode(node, ctx, {
+      nodeType: "CONTACT_CARD",
+      logContent: `[contact] ${contacts.map((c) => c.name).join(", ")}`,
+      trail: { contacts: contacts.length },
+      send: (sender) => sendWhatsAppContacts({ ...sender, contacts }),
+    });
+  },
+};
 
 // ----------------------------------------------------------------------------
 // BUTTONS — interactive reply buttons (1–3). LIST — single-choice menu (1–10).
@@ -1166,6 +1222,10 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   IMAGE: imageHandler,
   VIDEO: videoHandler,
   DOCUMENT: documentHandler,
+  AUDIO: audioHandler,
+  STICKER: stickerHandler,
+  LOCATION: locationHandler,
+  CONTACT_CARD: contactCardHandler,
   BUTTONS: buttonsHandler,
   LIST: listHandler,
   CTA_URL: ctaUrlHandler,
@@ -1184,10 +1244,31 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   WEBHOOK: webhookHandler,
   SEND_FORM: sendFormHandler,
   ...aiFlowNodeHandlers,
+  ...actionFlowNodeHandlers,
 };
 
-export function listNodeTypes(): Array<{ type: string; label: string }> {
-  return Object.values(nodeRegistry).map((h) => ({ type: h.type, label: h.label }));
+/** Palette groups shown in the chatbot builder. Unlisted types fall under "Other". */
+const NODE_CATEGORIES: Record<string, string> = {
+  MESSAGE: "Messages", IMAGE: "Messages", VIDEO: "Messages", AUDIO: "Messages", DOCUMENT: "Messages",
+  STICKER: "Messages", LOCATION: "Messages", CONTACT_CARD: "Messages", BUTTONS: "Messages", LIST: "Messages",
+  CTA_URL: "Messages", CATALOG: "Messages", PRODUCT_LIST: "Messages", SEND_TEMPLATE: "Messages", SEND_FORM: "Messages",
+  API_CONTROLLED_MESSAGE: "Messages",
+  START: "Logic", END: "Logic", CONDITION: "Logic", SWITCH: "Logic", FILTER: "Logic", DELAY: "Logic",
+  WAIT_FOR_REPLY: "Logic", LINK_BOT: "Logic", GO_TO_STEP: "Logic", AB_SPLIT: "Logic", RANDOMIZER: "Logic",
+  BUSINESS_HOURS_CHECK: "Logic",
+  SET_VARIABLE: "Data", ADD_TAG: "Data", REMOVE_TAG: "Data", UPDATE_CONTACT: "Data", WEBHOOK: "Data",
+  AGENT_TRANSFER: "Team", ASSIGN: "Team", ADD_NOTE: "Team", NOTIFY_AGENT: "Team", SET_CHAT_STATUS: "Team",
+  AI_ROUTE_BEST_AGENT: "Team",
+  CREATE_LEAD: "Sales", MOVE_DEAL_STAGE: "Sales",
+  PAYMENT: "Commerce",
+};
+
+export function listNodeTypes(): Array<{ type: string; label: string; category: string }> {
+  return Object.values(nodeRegistry).map((h) => ({
+    type: h.type,
+    label: h.label,
+    category: NODE_CATEGORIES[h.type] ?? (h.type.startsWith("AI_") ? "AI" : "Other"),
+  }));
 }
 
 /** Preview only nodes whose behavior can be determined without live data. */
@@ -1195,8 +1276,11 @@ export function previewFlowNode(node: FlowNode, vars: Record<string, unknown>, t
   nextNodeId: string | null;
   detail?: string;
   paused?: boolean;
+  vars?: Record<string, unknown>;
 } {
   const nextNodeId = node.next ?? null;
+  const action = previewActionNode(node, vars);
+  if (action) return action;
   switch (node.type) {
     case "START":
       return { nextNodeId };

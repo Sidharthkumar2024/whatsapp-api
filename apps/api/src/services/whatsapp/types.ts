@@ -232,6 +232,31 @@ export interface SendLocationArgs {
   address?: string;
 }
 
+export interface SendStickerArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  /** Recipient phone (E.164, no leading "+"). */
+  to: string;
+  /** Public HTTPS URL of a WebP sticker (512×512). */
+  link: string;
+}
+
+/** One shareable phone contact (Meta `contacts` message, subset). */
+export interface ContactCard {
+  name: string;
+  phone: string;
+  email?: string;
+  organization?: string;
+}
+
+export interface SendContactsArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  /** Recipient phone (E.164, no leading "+"). */
+  to: string;
+  contacts: ContactCard[];
+}
+
 export interface SendReactionArgs {
   phoneNumberId: string;
   accessToken: string;
@@ -257,6 +282,10 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   /** Optional: send a location pin. Providers that don't implement it are
    *  handled gracefully by the caller (sendWhatsAppLocation). */
   sendLocation?(args: SendLocationArgs, ctx?: SendContext): Promise<SendResult>;
+  /** Optional: send a WebP sticker. */
+  sendSticker?(args: SendStickerArgs, ctx?: SendContext): Promise<SendResult>;
+  /** Optional: share one or more phone contacts. */
+  sendContacts?(args: SendContactsArgs, ctx?: SendContext): Promise<SendResult>;
   /** Optional: react to a message with an emoji. */
   sendReaction?(args: SendReactionArgs, ctx?: SendContext): Promise<SendResult>;
 }

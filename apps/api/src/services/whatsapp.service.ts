@@ -8,6 +8,8 @@ export {
   sendWhatsAppTemplate,
   sendWhatsAppMedia,
   sendWhatsAppLocation,
+  sendWhatsAppSticker,
+  sendWhatsAppContacts,
   sendWhatsAppReaction,
   sendWhatsAppButtons,
   sendWhatsAppList,

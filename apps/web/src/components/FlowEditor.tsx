@@ -74,7 +74,11 @@ export type PreviewReply = { nodeId: string } & (
 interface NodeTypeMeta {
   type: string;
   label: string;
+  /** Palette group from the API (Messages, Logic, Data, Team, Sales, AI, Commerce, Other). */
+  category?: string;
 }
+
+const PALETTE_GROUP_ORDER = ["Messages", "Logic", "Data", "Team", "Sales", "AI", "Commerce", "Other"];
 
 interface FlowEditorProps {
   initialNodes: NexaNode[];
@@ -125,6 +129,22 @@ const NODE_PILL_STYLES: Record<string, string> = {
   AI_RESPONSE: "bg-violet-600 text-white",
   WEBHOOK: "bg-orange-600 text-white",
   SEND_FORM: "bg-emerald-600 text-white",
+  AUDIO: "bg-sky-700 text-white",
+  STICKER: "bg-pink-500 text-white",
+  LOCATION: "bg-lime-700 text-white",
+  CONTACT_CARD: "bg-blue-500 text-white",
+  GO_TO_STEP: "bg-slate-500 text-white",
+  AB_SPLIT: "bg-orange-500 text-white",
+  RANDOMIZER: "bg-orange-700 text-white",
+  BUSINESS_HOURS_CHECK: "bg-amber-500 text-white",
+  SET_VARIABLE: "bg-stone-500 text-white",
+  REMOVE_TAG: "bg-pink-700 text-white",
+  UPDATE_CONTACT: "bg-teal-500 text-white",
+  ASSIGN: "bg-cyan-500 text-white",
+  ADD_NOTE: "bg-yellow-700 text-white",
+  NOTIFY_AGENT: "bg-red-500 text-white",
+  SET_CHAT_STATUS: "bg-slate-500 text-white",
+  MOVE_DEAL_STAGE: "bg-teal-700 text-white",
   WAIT_FOR_REPLY: "bg-rose-600 text-white",
   SWITCH: "bg-yellow-600 text-white",
   FILTER: "bg-stone-600 text-white",
@@ -152,7 +172,22 @@ function configuredButtons(config: NexaNode["config"]): { id?: string; title?: s
   return Array.isArray(config.buttons) ? config.buttons.filter((button) => button && typeof button === "object") : [];
 }
 
+function weightedPaths(config: NexaNode["config"]): { id: string; label?: string; weight?: number }[] {
+  return Array.isArray(config.paths)
+    ? config.paths.filter((path): path is { id: string; label?: string; weight?: number } =>
+        Boolean(path) && typeof path === "object" && typeof (path as { id?: unknown }).id === "string" && Boolean((path as { id: string }).id))
+    : [];
+}
+
+/** Steps with named outputs: reply buttons, A/B and random splits, business-hours check. */
 function replyOutputs(node: NexaNode): BranchOutput[] | undefined {
+  if (node.type === "BUSINESS_HOURS_CHECK") return [{ key: "open", label: "Open" }, { key: "closed", label: "Closed" }];
+  if (node.type === "AB_SPLIT" || node.type === "RANDOMIZER") {
+    return weightedPaths(node.config).slice(0, 10).map((path, index) => ({
+      key: `path:${path.id}`,
+      label: `${path.label?.trim() || `Path ${index + 1}`}${typeof path.weight === "number" ? ` · ${path.weight}` : ""}`,
+    }));
+  }
   if (!isReplyBranchNode(node)) return;
   return [
     ...configuredButtons(node.config).slice(0, 3).flatMap((button, index) => typeof button.id === "string" && button.id
@@ -255,8 +290,8 @@ interface EditorPosition {
 }
 
 function canSetNext(node: NexaNode) {
-  return node.type !== "END" && node.type !== "LINK_BOT" && node.type !== "SWITCH" &&
-    !isReplyBranchNode(node) &&
+  return node.type !== "END" && node.type !== "LINK_BOT" && node.type !== "SWITCH" && node.type !== "GO_TO_STEP" &&
+    !replyOutputs(node) &&
     !(node.branches && Object.keys(node.branches).length > 0) &&
     !(node.type === "CONDITION" && node.config.default !== undefined);
 }
@@ -324,6 +359,18 @@ function makeSubtitle(node: NexaNode): string | undefined {
     }
     return "choose an active agent";
   }
+  if ((node.type === "AUDIO" || node.type === "STICKER") && typeof c.mediaUrl === "string" && c.mediaUrl) {
+    return c.mediaUrl.length > 50 ? `${c.mediaUrl.slice(0, 50)}…` : c.mediaUrl;
+  }
+  if (node.type === "LOCATION") return typeof c.name === "string" && c.name ? c.name : "Map pin";
+  if (node.type === "CONTACT_CARD") return `${Array.isArray(c.contacts) ? c.contacts.length : 0} contact(s)`;
+  if (node.type === "GO_TO_STEP") return typeof c.targetNodeId === "string" && c.targetNodeId ? `→ ${c.targetNodeId}` : "choose a step";
+  if (node.type === "SET_VARIABLE" && typeof c.name === "string") return `{{${c.name}}}`;
+  if (node.type === "REMOVE_TAG" && typeof c.tag === "string") return `remove: ${c.tag}`;
+  if (node.type === "ADD_NOTE" && typeof c.text === "string") return c.text.length > 50 ? `${c.text.slice(0, 50)}…` : c.text;
+  if (node.type === "SET_CHAT_STATUS") return c.status === "done" ? "Mark done" : "Mark open";
+  if (node.type === "MOVE_DEAL_STAGE" && typeof c.status === "string") return `→ ${c.status}`;
+  if (node.type === "ASSIGN") return c.mode === "team" ? "Team round-robin" : c.mode === "agent" ? "Specific agent" : "Next available agent";
   if (node.type === "CONDITION") {
     const rules = c.rules as unknown[] | undefined;
     return `${rules?.length ?? 0} rule(s)`;
@@ -347,7 +394,7 @@ function toRFNodes(nexaNodes: NexaNode[]): RFNode[] {
 }
 
 function toRFEdges(nexaEdges: NexaEdge[], nexaNodes: NexaNode[]): RFEdge[] {
-  const branchNodes = new Set(nexaNodes.filter((node) => node.type === "SWITCH" || isReplyBranchNode(node)).map(({ id }) => id));
+  const branchNodes = new Set(nexaNodes.filter((node) => node.type === "SWITCH" || replyOutputs(node)).map(({ id }) => id));
   const explicit = nexaEdges.filter((edge) => !branchNodes.has(edge.from)).map((e, idx) => ({
     id: `e_${idx}_${e.from}_${e.to}`,
     source: e.from,
@@ -375,7 +422,7 @@ function toRFEdges(nexaEdges: NexaEdge[], nexaNodes: NexaNode[]): RFEdge[] {
       }
       continue;
     }
-    if (isReplyBranchNode(n)) {
+    if (replyOutputs(n)) {
       for (const output of replyOutputs(n) ?? []) {
         const target = n.branches?.[output.key];
         if (target) implicit.push({
@@ -596,7 +643,25 @@ export function FlowEditor({
       if (!availableNodeTypes.some((node) => node.type === type)) return;
       nodeCounter.current += 1;
       const newId = `n_${nodeCounter.current}_${Date.now().toString(36)}`;
-      const defaultConfig: Record<string, unknown> =
+      const extraDefaults: Record<string, Record<string, unknown>> = {
+        AUDIO: { mediaUrl: "" },
+        STICKER: { mediaUrl: "" },
+        LOCATION: { latitude: "", longitude: "", name: "", address: "" },
+        CONTACT_CARD: { contacts: [{ name: "", phone: "" }] },
+        GO_TO_STEP: { targetNodeId: "" },
+        AB_SPLIT: { paths: [{ id: "a", label: "A", weight: 50 }, { id: "b", label: "B", weight: 50 }] },
+        RANDOMIZER: { paths: [{ id: "a", label: "Path 1", weight: 1 }, { id: "b", label: "Path 2", weight: 1 }] },
+        BUSINESS_HOURS_CHECK: {},
+        SET_VARIABLE: { name: "", value: "", saveToContact: false },
+        REMOVE_TAG: { tag: "" },
+        UPDATE_CONTACT: { name: "", email: "", fields: {} },
+        ASSIGN: { mode: "next_available" },
+        ADD_NOTE: { text: "" },
+        NOTIFY_AGENT: { title: "", body: "" },
+        SET_CHAT_STATUS: { status: "done" },
+        MOVE_DEAL_STAGE: { status: "QUALIFIED" },
+      };
+      const defaultConfig: Record<string, unknown> = extraDefaults[type] ? { ...extraDefaults[type] } :
         type === "MESSAGE"
           ? { text: "Hello!" }
           : type === "IMAGE" || type === "VIDEO"
@@ -789,7 +854,7 @@ export function FlowEditor({
       config: { ...nextCleanConfig, _editor: selectedNode.config._editor },
     };
     const outputs = replyOutputs(nextNode);
-    if (selectedNode.type === "BUTTONS") {
+    if (selectedNode.type === "BUTTONS" || selectedNode.type === "AB_SPLIT" || selectedNode.type === "RANDOMIZER") {
       setRfEdges((edges) => edges.filter((edge) => edge.source !== nextNode.id ||
         (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
       if (!outputs && isReplyBranchNode(selectedNode)) delete nextNode.branches;
@@ -932,7 +997,13 @@ export function FlowEditor({
             className="nx-workspace-field mb-2 w-full"
           />
           <div className="space-y-1">
-            {visibleNodeTypes.map((nt) => (
+            {PALETTE_GROUP_ORDER.flatMap((group) => {
+              const inGroup = visibleNodeTypes.filter((nt) => (nt.category ?? "Other") === group ||
+                (group === "Other" && !PALETTE_GROUP_ORDER.includes(nt.category ?? "Other")));
+              if (!inGroup.length) return [];
+              return [
+                <h3 key={`group-${group}`} className="pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 first:pt-0">{group}</h3>,
+                ...inGroup.map((nt) => (
               <button
                 key={nt.type}
                 type="button"
@@ -953,7 +1024,9 @@ export function FlowEditor({
                 </span>
                 <span className="text-slate-700">{nt.label}</span>
               </button>
-            ))}
+                )),
+              ];
+            })}
             {visibleNodeTypes.length === 0 && <p className="py-2 text-xs text-slate-600">No matching actions.</p>}
           </div>
         </div>
@@ -1460,6 +1533,10 @@ export function FlowEditor({
                 config={selectedNode.config as Record<string, unknown>}
                 patch={patchSelectedConfig}
                 flows={flowOptions}
+                steps={nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => ({
+                  id: node.id,
+                  label: `${availableNodeTypes.find((t) => t.type === node.type)?.label ?? node.type} · ${node.id}`,
+                }))}
               />
             )}
 
@@ -1716,11 +1793,13 @@ function NodeConfigForm({
   config,
   patch,
   flows = [],
+  steps = [],
 }: {
   type: string;
   config: Record<string, unknown>;
   patch: (p: Record<string, unknown>) => void;
   flows?: Array<{ id: string; name: string }>;
+  steps?: Array<{ id: string; label: string }>;
 }) {
   const str = (k: string, d = "") =>
     typeof config[k] === "string" ? (config[k] as string) : d;
@@ -1886,6 +1965,211 @@ function NodeConfigForm({
         </div>
       );
     }
+    case "AUDIO":
+    case "STICKER":
+      return (
+        <label className="block text-xs font-medium text-slate-600">
+          {type === "AUDIO" ? "Audio URL (MP3, AAC or OGG, up to 16 MB)" : "Sticker URL (WebP, 512×512)"}
+          <input value={str("mediaUrl")} onChange={(e) => patch({ mediaUrl: e.target.value })} placeholder="https://" className={fieldInput} />
+        </label>
+      );
+    case "LOCATION":
+      return (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block text-xs font-medium text-slate-600">Latitude
+              <input inputMode="decimal" value={String(config.latitude ?? "")} onChange={(e) => patch({ latitude: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="28.6139" className={fieldInput} />
+            </label>
+            <label className="block text-xs font-medium text-slate-600">Longitude
+              <input inputMode="decimal" value={String(config.longitude ?? "")} onChange={(e) => patch({ longitude: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="77.2090" className={fieldInput} />
+            </label>
+          </div>
+          <label className="block text-xs font-medium text-slate-600">Place name (optional)
+            <input value={str("name")} onChange={(e) => patch({ name: e.target.value })} className={fieldInput} />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">Address (optional)
+            <input value={str("address")} onChange={(e) => patch({ address: e.target.value })} className={fieldInput} />
+          </label>
+        </div>
+      );
+    case "CONTACT_CARD": {
+      const contacts = Array.isArray(config.contacts) ? (config.contacts as Array<Record<string, string>>) : [];
+      const setContact = (index: number, key: string, value: string) =>
+        patch({ contacts: contacts.map((c, i) => (i === index ? { ...c, [key]: value } : c)) });
+      return (
+        <div className="space-y-2">
+          {contacts.map((c, index) => (
+            <fieldset key={index} className="space-y-1 rounded-md border border-slate-200 p-2">
+              <legend className="px-1 text-[10px] font-semibold text-slate-500">Contact {index + 1}</legend>
+              <input aria-label={`Contact ${index + 1} name`} value={c.name ?? ""} onChange={(e) => setContact(index, "name", e.target.value)} placeholder="Name" className={fieldInput} />
+              <input aria-label={`Contact ${index + 1} phone`} value={c.phone ?? ""} onChange={(e) => setContact(index, "phone", e.target.value)} placeholder="+91 98100 00000" className={fieldInput} />
+              <input aria-label={`Contact ${index + 1} email`} value={c.email ?? ""} onChange={(e) => setContact(index, "email", e.target.value)} placeholder="Email (optional)" className={fieldInput} />
+              <button type="button" onClick={() => patch({ contacts: contacts.filter((_, i) => i !== index) })} className="text-[11px] text-red-700 underline">Remove</button>
+            </fieldset>
+          ))}
+          {contacts.length < 5 && (
+            <button type="button" onClick={() => patch({ contacts: [...contacts, { name: "", phone: "" }] })} className="text-xs font-semibold text-emerald-800 underline">Add contact</button>
+          )}
+        </div>
+      );
+    }
+    case "GO_TO_STEP":
+      return (
+        <label className="block text-xs font-medium text-slate-600">Jump to step
+          <select value={str("targetNodeId")} onChange={(e) => patch({ targetNodeId: e.target.value })} className={fieldInput}>
+            <option value="">Choose a step</option>
+            {steps.map((step) => <option key={step.id} value={step.id}>{step.label}</option>)}
+          </select>
+          <span className="mt-1 block text-[10px] text-slate-500">A run stops after its step limit, so loops cannot run forever.</span>
+        </label>
+      );
+    case "AB_SPLIT":
+    case "RANDOMIZER": {
+      const paths = Array.isArray(config.paths) ? (config.paths as Array<{ id: string; label?: string; weight?: number }>) : [];
+      const total = paths.reduce((sum, p) => sum + (Number(p.weight) || 0), 0);
+      const setPath = (index: number, change: Partial<{ label: string; weight: number }>) =>
+        patch({ paths: paths.map((p, i) => (i === index ? { ...p, ...change } : p)) });
+      return (
+        <div className="space-y-2">
+          <p className="text-[11px] text-slate-500">
+            {type === "AB_SPLIT" ? "Each contact always gets the same path." : "Each run picks a path at random."} Connect each path from its dot on the step.
+          </p>
+          {paths.map((p, index) => (
+            <div key={p.id} className="grid grid-cols-[1fr_4.5rem_auto] items-end gap-1">
+              <label className="block text-[11px] text-slate-600">Path name
+                <input value={p.label ?? ""} onChange={(e) => setPath(index, { label: e.target.value })} className={fieldInput} />
+              </label>
+              <label className="block text-[11px] text-slate-600">Weight
+                <input type="number" min={1} value={p.weight ?? 1} onChange={(e) => setPath(index, { weight: Math.max(1, Number(e.target.value) || 1) })} className={fieldInput} />
+              </label>
+              <span className="pb-2 text-[11px] text-slate-500">{total ? Math.round(((Number(p.weight) || 0) / total) * 100) : 0}%</span>
+            </div>
+          ))}
+          <div className="flex gap-3">
+            {paths.length < 10 && (
+              <button type="button" onClick={() => patch({ paths: [...paths, { id: `p${Date.now().toString(36)}`, label: `Path ${paths.length + 1}`, weight: 1 }] })} className="text-xs font-semibold text-emerald-800 underline">Add path</button>
+            )}
+            {paths.length > 2 && (
+              <button type="button" onClick={() => patch({ paths: paths.slice(0, -1) })} className="text-xs text-red-700 underline">Remove last</button>
+            )}
+          </div>
+        </div>
+      );
+    }
+    case "BUSINESS_HOURS_CHECK":
+      return <p className="text-xs text-slate-600">Follows <strong>Open</strong> during your business hours and <strong>Closed</strong> outside them. If business hours are switched off, the chat counts as open.</p>;
+    case "SET_VARIABLE":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">Variable name
+            <input value={str("name")} onChange={(e) => patch({ name: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="city" className={fieldInput} />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">Value
+            <input value={str("value")} onChange={(e) => patch({ value: e.target.value })} placeholder="{{lastReplyText}}" className={fieldInput} />
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            <input type="checkbox" checked={config.saveToContact === true} onChange={(e) => patch({ saveToContact: e.target.checked })} />
+            Also save it on the contact as a custom field
+          </label>
+        </div>
+      );
+    case "REMOVE_TAG":
+      return (
+        <label className="block text-xs font-medium text-slate-600">Tag to remove
+          <input value={str("tag")} onChange={(e) => patch({ tag: e.target.value })} placeholder="vip" className={fieldInput} />
+        </label>
+      );
+    case "UPDATE_CONTACT": {
+      const fields = config.fields && typeof config.fields === "object" ? (config.fields as Record<string, string>) : {};
+      const entries = Object.entries(fields);
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">Name (leave empty to keep)
+            <input value={str("name")} onChange={(e) => patch({ name: e.target.value })} placeholder="{{full_name}}" className={fieldInput} />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">Email (leave empty to keep)
+            <input value={str("email")} onChange={(e) => patch({ email: e.target.value })} placeholder="{{email}}" className={fieldInput} />
+          </label>
+          <p className="text-[11px] font-medium text-slate-600">Custom fields</p>
+          {entries.map(([key, value]) => (
+            <div key={key} className="grid grid-cols-[1fr_1fr_auto] gap-1">
+              <input aria-label="Field name" value={key} readOnly className={fieldInput} />
+              <input aria-label={`${key} value`} value={value} onChange={(e) => patch({ fields: { ...fields, [key]: e.target.value } })} className={fieldInput} />
+              <button type="button" onClick={() => { const next = { ...fields }; delete next[key]; patch({ fields: next }); }} className="text-[11px] text-red-700 underline">Remove</button>
+            </div>
+          ))}
+          <div className="flex gap-1">
+            <input aria-label="New field name" placeholder="city" className={fieldInput} />
+            <button type="button" onClick={(e) => {
+              const input = e.currentTarget.previousElementSibling as HTMLInputElement | null;
+              const key = input?.value.trim().replace(/[^A-Za-z0-9_]/g, "") ?? "";
+              if (key && !(key in fields)) patch({ fields: { ...fields, [key]: "" } });
+              if (input) input.value = "";
+            }} className="text-xs font-semibold text-emerald-800 underline">Add field</button>
+          </div>
+        </div>
+      );
+    }
+    case "ASSIGN":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">Assign to
+            <select value={str("mode", "next_available")} onChange={(e) => patch({ mode: e.target.value })} className={fieldInput}>
+              <option value="next_available">Next available agent</option>
+              <option value="team">A team (round-robin)</option>
+              <option value="agent">A specific agent</option>
+            </select>
+          </label>
+          {str("mode") === "team" && (
+            <label className="block text-xs font-medium text-slate-600">Team ID
+              <input value={str("teamId")} onChange={(e) => patch({ teamId: e.target.value })} className={fieldInput} />
+            </label>
+          )}
+          {str("mode") === "agent" && (
+            <label className="block text-xs font-medium text-slate-600">Agent user ID
+              <input value={str("agentId")} onChange={(e) => patch({ agentId: e.target.value })} className={fieldInput} />
+            </label>
+          )}
+        </div>
+      );
+    case "ADD_NOTE":
+      return (
+        <label className="block text-xs font-medium text-slate-600">Internal note (customers never see it)
+          <textarea rows={3} value={str("text")} onChange={(e) => patch({ text: e.target.value })} placeholder="Asked for a callback about {{service}}" className={fieldInput} />
+        </label>
+      );
+    case "NOTIFY_AGENT":
+      return (
+        <div className="space-y-2">
+          <p className="text-[11px] text-slate-500">Alerts the assigned agent, or Business Admins and Team Leads when nobody is assigned.</p>
+          <label className="block text-xs font-medium text-slate-600">Title
+            <input value={str("title")} onChange={(e) => patch({ title: e.target.value })} placeholder="{{contactName}} wants a person" className={fieldInput} />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">Details (optional)
+            <textarea rows={2} value={str("body")} onChange={(e) => patch({ body: e.target.value })} className={fieldInput} />
+          </label>
+        </div>
+      );
+    case "SET_CHAT_STATUS":
+      return (
+        <label className="block text-xs font-medium text-slate-600">Chat status
+          <select value={str("status", "done")} onChange={(e) => patch({ status: e.target.value })} className={fieldInput}>
+            <option value="open">Open</option>
+            <option value="done">Done</option>
+          </select>
+        </label>
+      );
+    case "MOVE_DEAL_STAGE":
+      return (
+        <label className="block text-xs font-medium text-slate-600">Move the contact&apos;s open deal to
+          <select value={str("status", "QUALIFIED")} onChange={(e) => patch({ status: e.target.value })} className={fieldInput}>
+            {[["NEW", "New"], ["QUALIFIED", "Qualified"], ["PROPOSAL_SENT", "Proposal sent"], ["NEGOTIATION", "Negotiation"],
+              ["NEGOTIATION_FAILED", "Negotiation failed"], ["CLOSED_WON", "Won"], ["CLOSED_LOST", "Lost"]].map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+      );
     case "BUTTONS":
       return <ButtonsForm config={config} patch={patch} />;
     case "LIST":

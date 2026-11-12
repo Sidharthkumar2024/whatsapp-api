@@ -57,6 +57,7 @@ export function simulateFlow(
       }
       const result = previewFlowNode(node, vars, triggerText);
       step.detail = result.detail;
+      if (result.vars) Object.assign(vars, result.vars);
       if (result.paused) {
         return nextReply < replies.length
           ? { status: "FAILED", steps, error: "The preview ended before the supplied replies were reached." }
