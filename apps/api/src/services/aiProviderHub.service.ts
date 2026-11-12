@@ -329,6 +329,7 @@ export async function deleteProvider(
 
 export interface ProviderChainEntry {
   id: string;
+  label?: string;
   provider: AiProviderKey;
   kind: AiProviderKind;
   defaultModel: string | null;
@@ -355,6 +356,7 @@ export async function resolveProviderChain(
   });
   return orderProviderChain(rows).map((row) => ({
     id: row.id,
+    label: row.label,
     provider: row.provider,
     kind: row.kind,
     defaultModel: row.defaultModel,

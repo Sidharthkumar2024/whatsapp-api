@@ -3116,6 +3116,9 @@ model AiUsage {
   inputTokens  Int @default(0)
   outputTokens Int @default(0)
   costInCents  Int // Cost in cents
+  // True when the call ran on the business's own provider key (ADR-078):
+  // counted for limits and reports, never debited from NexaFlow AI credits.
+  ownKey       Boolean @default(false)
 
   createdAt DateTime @default(now())
 
@@ -4635,6 +4638,34 @@ enum AiProviderKey {
   GROK
   REPLICATE
   CUSTOM
+  // ADR-078: OpenAI-compatible (GROQ, MISTRAL, OPENROUTER) and Azure OpenAI.
+  GROQ
+  MISTRAL
+  OPENROUTER
+  AZURE_OPENAI
+}
+
+/// What happened with an AI provider key (ADR-078). Never stores the key.
+/// configId is kept as plain text so the history survives deleting the provider.
+model AiProviderKeyEvent {
+  id           String        @id @default(cuid())
+  scope        SecretScope
+  tenantId     String?
+  configId     String
+  provider     AiProviderKey
+  label        String
+  action       String // created | updated | key_changed | deleted | test | call
+  ok           Boolean       @default(true)
+  model        String?
+  feature      String?
+  inputTokens  Int?
+  outputTokens Int?
+  detail       String? // short reason on failure, ≤300 chars
+  userId       String?
+  createdAt    DateTime      @default(now())
+
+  @@index([scope, tenantId, createdAt])
+  @@index([configId, createdAt])
 }
 
 enum AiProviderKind {

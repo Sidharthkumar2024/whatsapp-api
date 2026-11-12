@@ -1758,3 +1758,38 @@ Format:
     per-chat count yet.
   - Not built: named providers (Groq, Mistral, OpenRouter, Azure), per-key
     activity log, and the bot runtime using tenant keys.
+
+## ADR-078 — More AI providers, key activity log, AI bots on the business's own keys
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-181)
+- **Context**: Businesses can store their own AI provider keys, but the
+  inbox AI bot only used NexaFlow's keys, only six providers were listed,
+  and there was no record of when a key was used or failed.
+- **Decision**:
+  - **Providers.** `AiProviderKey` gains GROQ, MISTRAL, OPENROUTER (OpenAI
+    format, default base URLs and models) and AZURE_OPENAI (resource
+    endpoint as base URL, deployment name as model, `api-key` header,
+    API version 2024-06-01). The gateway request builder now also takes
+    system instructions, earlier turns and temperature for every provider.
+  - **Key activity log.** `AiProviderKeyEvent` records added, settings
+    changed, key changed, deleted, connection test and each use (model,
+    feature, tokens) or failure, per scope. It never stores the key:
+    failure text has the key and key-shaped strings replaced with
+    "[key]" (also applied to the test message shown to the user).
+    `configId` is plain text so history survives deletion.
+    `GET /ai-providers/activity` and `/:id/activity` read the caller's scope
+    only (same `AI_PROVIDER_MANAGE` permission).
+  - **AI bot on own keys.** `runAgent` first tries the business's
+    CUSTOMER-scope TEXT providers that have a key (in fallback order, the
+    provider's own model). Only the monthly AI limit is checked; no NexaFlow
+    AI credits are required or debited, because the business pays its
+    provider. Usage is still recorded with `AiUsage.ownKey = true` so limits
+    and reports include it. If all own keys fail, it falls back to
+    NexaFlow's keys with the normal credit check and debit.
+- **Consequences**:
+  - Additive migration `20261113050000_ai_providers_key_log`.
+  - Cost for own-key calls is estimated only for models in the price table
+    (others record 0), so the monthly limit may undercount them.
+  - Other AI features (copywriting, summaries, flow AI nodes) still use
+    NexaFlow's keys. No retention limit on the key log yet.

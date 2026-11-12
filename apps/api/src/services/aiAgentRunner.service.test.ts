@@ -9,9 +9,14 @@ const mocks = vi.hoisted(() => ({
   debitAi: vi.fn(),
   anthropicCreate: vi.fn(),
   openaiCreate: vi.fn(),
+  ownChain: vi.fn(),
+  chatViaHub: vi.fn(),
+  assertSpend: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
+  AiProviderKind: { TEXT: "TEXT" },
+  SecretScope: { CUSTOMER: "CUSTOMER" },
   prisma: {
     aiAgent: { findFirst: mocks.aiAgentFindFirst },
     aiUsage: { create: mocks.aiUsageCreate },
@@ -26,6 +31,9 @@ vi.mock("./billing.service", () => ({
   assertCanAffordAi: mocks.assertCanAffordAi,
   debitAi: mocks.debitAi,
 }));
+vi.mock("./aiProviderHub.service", () => ({ resolveProviderChain: mocks.ownChain }));
+vi.mock("./aiGateway.service", () => ({ chatViaHub: mocks.chatViaHub }));
+vi.mock("./aiLimits.service", () => ({ assertAiSpendAllowed: mocks.assertSpend }));
 
 // Anthropic + OpenAI SDKs are mocked at the constructor level so we
 // don't need real API keys; pickProvider just sees a non-null client.
@@ -79,6 +87,8 @@ beforeEach(() => {
   mocks.assertCanAffordAi.mockResolvedValue(undefined);
   mocks.aiUsageCreate.mockResolvedValue({ id: "usage_1" });
   mocks.debitAi.mockResolvedValue(undefined);
+  mocks.ownChain.mockResolvedValue([]);
+  mocks.assertSpend.mockResolvedValue(undefined);
 });
 
 // --------------------------------------------------------------------------
@@ -384,5 +394,49 @@ describe("aiAgentRunner helpers", () => {
     );
     expect(out.text).toBeNull();
     expect(out.toolCalls[0].tool).toBe("CREATE_LEAD");
+  });
+});
+
+describe("own provider keys (ADR-078)", () => {
+  const ownEntry = { id: "cfg_1", label: "Our Groq", provider: "GROQ", kind: "TEXT", defaultModel: "llama-3.1-8b-instant", baseUrl: null, secretId: "sec_1", hasKey: true };
+  const input = { tenantId: "tenant_1", agentId: "agent_1", conversation: [{ role: "user" as const, content: "Are you open today?" }] };
+
+  it("answers with the business's own key, records usage and takes no AI credits", async () => {
+    mocks.aiAgentFindFirst.mockResolvedValue(baseAgent);
+    mocks.ownChain.mockResolvedValue([ownEntry, { ...ownEntry, id: "cfg_2", hasKey: false }]);
+    mocks.chatViaHub.mockResolvedValue({ provider: "GROQ", model: "llama-3.1-8b-instant", text: "Yes, until 8pm.", inputTokens: 50, outputTokens: 7 });
+    const out = await runAgent(input);
+    expect(out).toMatchObject({ escalated: false, reply: "Yes, until 8pm.", providerUsed: "groq", modelUsed: "llama-3.1-8b-instant", ownKey: true });
+    expect(mocks.ownChain).toHaveBeenCalledWith({ scope: "CUSTOMER", tenantId: "tenant_1" }, "TEXT");
+    const [ctx, chat] = mocks.chatViaHub.mock.calls[0];
+    expect(ctx).toEqual({ scope: "CUSTOMER", tenantId: "tenant_1" });
+    expect(chat).toMatchObject({ feature: "ai_agent:agent_1", maxTokens: 400, temperature: 0.5, messages: [{ role: "user", content: "Are you open today?" }] });
+    expect(chat.system).toContain("friendly sales assistant");
+    expect(mocks.assertSpend).toHaveBeenCalledWith("tenant_1");
+    expect(mocks.assertCanAffordAi).not.toHaveBeenCalled();
+    expect(mocks.anthropicCreate).not.toHaveBeenCalled();
+    expect(mocks.aiUsageCreate.mock.calls[0][0].data).toMatchObject({ tenantId: "tenant_1", ownKey: true, feature: "ai_agent:agent_1", inputTokens: 50 });
+    expect(mocks.debitAi).not.toHaveBeenCalled();
+  });
+
+  it("falls back to NexaFlow's keys (with the credit check and debit) when own keys fail", async () => {
+    mocks.aiAgentFindFirst.mockResolvedValue(baseAgent);
+    mocks.ownChain.mockResolvedValue([ownEntry]);
+    mocks.chatViaHub.mockRejectedValue(new Error("AI providers exhausted"));
+    mocks.anthropicCreate.mockResolvedValue({ content: [{ type: "text", text: "Hello!" }], usage: { input_tokens: 10, output_tokens: 3 } });
+    const out = await runAgent(input);
+    expect(out).toMatchObject({ escalated: false, reply: "Hello!", providerUsed: "anthropic", ownKey: false });
+    expect(mocks.assertCanAffordAi).toHaveBeenCalledWith("tenant_1", "ai_agent:agent_1");
+    expect(mocks.aiUsageCreate.mock.calls[0][0].data.ownKey).toBe(false);
+    expect(mocks.debitAi).toHaveBeenCalled();
+  });
+
+  it("stops before any provider call when the monthly AI limit is reached", async () => {
+    mocks.aiAgentFindFirst.mockResolvedValue(baseAgent);
+    mocks.ownChain.mockResolvedValue([ownEntry]);
+    mocks.assertSpend.mockRejectedValue(Object.assign(new Error("limit"), { statusCode: 402 }));
+    await expect(runAgent(input)).rejects.toMatchObject({ statusCode: 402 });
+    expect(mocks.chatViaHub).not.toHaveBeenCalled();
+    expect(mocks.anthropicCreate).not.toHaveBeenCalled();
   });
 });

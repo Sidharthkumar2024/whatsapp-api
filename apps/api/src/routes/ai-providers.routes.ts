@@ -1,3 +1,4 @@
+import { listKeyEvents, logKeyEvent } from "../services/aiProviderKeyLog.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { AiProviderKey, AiProviderKind, AiProviderStatus } from "@nexaflow/db";
@@ -93,6 +94,7 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
     const ctx = contextFor(req);
     const body = createSchema.parse(req.body);
     const config = await createProvider(ctx, { ...body, createdByUserId: req.userId });
+    await logKeyEvent({ ctx, config, action: "created", detail: config.secretId ? "Key linked" : "No key linked", userId: req.userId });
     await logAudit({
       tenantId: req.tenantId!,
       userId: req.userId!,
@@ -125,7 +127,7 @@ router.post("/chat", async (req: RequestWithAuth, res: Response, next: NextFunct
   try {
     const ctx = contextFor(req);
     const body = chatSchema.parse(req.body);
-    const result = await chatViaHub(ctx, body);
+    const result = await chatViaHub(ctx, { ...body, feature: "hub_chat", userId: req.userId });
     await recordAiUsage(req.tenantId!, {
       model: result.model,
       feature: "hub_chat",
@@ -157,6 +159,26 @@ router.get("/usage", async (req: RequestWithAuth, res: Response, next: NextFunct
   }
 });
 
+// Key activity log (ADR-078): when keys were added, changed, tested, used or
+// failed, for the caller's scope. Declared before "/:id".
+router.get("/activity", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await listKeyEvents(contextFor(req), { limit: Number(req.query.limit) || 100 }) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/:id/activity", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const ctx = contextFor(req);
+    await getProvider(ctx, req.params.id); // 404 unless the caller owns it
+    res.json({ success: true, data: await listKeyEvents(ctx, { configId: req.params.id, limit: Number(req.query.limit) || 100 }) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const data = await getProvider(contextFor(req), req.params.id);
@@ -171,6 +193,11 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
     const ctx = contextFor(req);
     const body = updateSchema.parse(req.body);
     const config = await updateProvider(ctx, req.params.id, body);
+    await logKeyEvent({
+      ctx, config, userId: req.userId,
+      action: body.secretId !== undefined ? "key_changed" : "updated",
+      detail: body.secretId !== undefined ? (body.secretId ? "Key linked" : "Key removed") : `Changed: ${Object.keys(body).join(", ")}`,
+    });
     await logAudit({
       tenantId: req.tenantId!,
       userId: req.userId!,
@@ -209,7 +236,7 @@ router.post("/:id/set-default", async (req: RequestWithAuth, res: Response, next
 // linked vault key. Returns a result object (never throws on provider error).
 router.post("/:id/test", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const result = await testProviderConnection(contextFor(req), req.params.id);
+    const result = await testProviderConnection(contextFor(req), req.params.id, req.userId);
     res.json({ success: true, data: result });
   } catch (err) {
     next(err);
@@ -219,7 +246,9 @@ router.post("/:id/test", async (req: RequestWithAuth, res: Response, next: NextF
 router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const ctx = contextFor(req);
+    const existing = await getProvider(ctx, req.params.id);
     await deleteProvider(ctx, req.params.id);
+    await logKeyEvent({ ctx, config: existing, action: "deleted", userId: req.userId });
     await logAudit({
       tenantId: req.tenantId!,
       userId: req.userId!,
