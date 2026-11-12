@@ -1121,3 +1121,34 @@ Format:
   five tiers. Not yet built: the tier fee itself, feature gating by plan level,
   referral links, the partner application form, the 60-day domain sleep rule
   and suspension cascading to a partner's customers.
+
+## ADR-061 — Basic-plan gating, read-only customers of a paused partner, and partner applications
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: Partner tiers (ADR-060) sell customer accounts at two levels, and
+  a partner's status must flow down to the customers it sold. Partners also
+  need a way in that doesn't depend on someone emailing us.
+- **Decision**:
+  1. A partner-sold customer on a plan whose `partnerLevel` is `BASIC` has
+     chatbots, AI, CRM (leads/kanban), integrations, webhooks, appointments and
+     API keys masked off in `getTenantFeatures` (`BASIC_PLAN_DISABLED`).
+     Chatbot triggers return early and API-key auth refuses with 403. Direct
+     (non-partner) customers are never affected.
+  2. When a customer's parent partner is not `ACTIVE`, `requireAuth` refuses
+     every non-read request (403, `PARTNER_PAUSED_MESSAGE`). Reads, `/auth/*`
+     and Super Admin impersonation still work. `/auth/me` returns
+     `readOnlyReason` so the web shows a banner. The parent status rides in the
+     cached auth context (60 s TTL), so a pause takes up to a minute to apply.
+  3. A public `POST /api/v1/public/partner-applications` (5 per IP per hour,
+     honeypot, same reply for bots, one pending application per email) feeds a
+     Super Admin queue at `/partner-applications`. Approval needs
+     `TENANT_MUTATE`, is claimed atomically (`updateMany … status: PENDING`),
+     creates the WHITE_LABEL tenant with the chosen tier and model, and creates
+     the owner as `PENDING_EMAIL_VERIFICATION` with a random password plus a
+     72-hour single-use set-password link. Nobody chooses the partner's
+     password. The link is emailed and also shown once to the approving admin
+     for when email is not configured. Both outcomes are audited.
+- **Consequences**: Additive migration `20261112040000_partner_applications`.
+  `PartnerApplication` is platform data with no `tenantId`; only Super Admin
+  routes read it. Still to build: referral links, tier fee charging, the 60-day
+  domain sleep rule and partner branding extras.

@@ -1,5 +1,6 @@
 import { maybeSendAway, maybeSendWelcome } from "../inboxAutoReply.service";
 import { prisma } from "@nexaflow/db";
+import { isPartnerBasicPlanTenant } from "../features.service";
 import { findFlowForInbound, startFlowRun } from "./engine";
 import { maybeRunDefaultAgentReply } from "../aiAgentInbound.service";
 import { getBusinessHours, isWithinBusinessHours } from "../businessHours.service";
@@ -48,6 +49,8 @@ export async function dispatchFlowTriggers(args: {
   let started = 0;
   try {
     if (await isConversationChatbotPaused(args)) return 0;
+    // Partner-sold BASIC plans have no chatbots or automation.
+    if (await isPartnerBasicPlanTenant(args.tenantId)) return 0;
     const flows = await prisma.chatbotFlow.findMany({
       where: {
         tenantId: args.tenantId,
@@ -135,6 +138,8 @@ export async function dispatchInboundMessageFlows(args: {
 }): Promise<void> {
   try {
     if (await isConversationChatbotPaused(args)) return;
+    // Partner-sold BASIC plans have no chatbots, automation or AI replies.
+    if (await isPartnerBasicPlanTenant(args.tenantId)) return;
     const flowId = args.text ? await findFlowForInbound(args.tenantId, args.text) : null;
     if (flowId) {
       await startFlowRun({

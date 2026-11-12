@@ -16,7 +16,7 @@ import { recommendLeadFollowUp } from "../services/ai.service";
 import { sendLeadFollowUp } from "../services/leadFollowUp.service";
 
 const router = Router();
-router.use(requireAuth, requireTenantScope);
+router.use(requireAuth, requireTenantScope, requireFeature("crm"));
 
 const createSchema = z.object({
   contactId: z.string().cuid(),

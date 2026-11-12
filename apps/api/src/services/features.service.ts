@@ -34,7 +34,9 @@ export type FeatureKey =
   | "retentionEngine" // AI contact retention / win-back engine (/api/v1/retention)
   | "demoToPaid"     // Demo-to-paid recommendation engine for partners
   | "developerPortal" // API keys, webhooks, docs, sandbox
-  | "adsIntegration"; // Meta/Google ads (future)
+  | "adsIntegration" // Meta/Google ads (future)
+  | "crm"            // Leads, sales pipeline and kanban
+  | "integrations";  // Store and app integrations (Shopify, WooCommerce, Sheets…)
 
 export const ALL_FEATURES: FeatureKey[] = [
   "aiStudio",
@@ -55,7 +57,32 @@ export const ALL_FEATURES: FeatureKey[] = [
   "demoToPaid",
   "developerPortal",
   "adsIntegration",
+  "crm",
+  "integrations",
 ];
+
+/**
+ * Partner-sold customers on a BASIC plan ("inbox + bulk") get the inbox,
+ * contacts, templates and campaigns only. These stay off whatever the
+ * tenant or product flags say, so the API refuses them, not just the menu.
+ */
+export const BASIC_PLAN_DISABLED: FeatureKey[] = [
+  "flows", "aiAgents", "knowledgeBase", "aiStudio", "smartSegment", "leadScoring", "followUpRecommendations",
+  "replySuggest", "sentiment", "autopilot", "retentionEngine", "appointments", "webhooks", "developerPortal",
+  "adsIntegration", "crm", "integrations",
+];
+
+/** True when a partner's customer is on a plan marked BASIC by Super Admin. */
+export async function isPartnerBasicPlanTenant(tenantId: string): Promise<boolean> {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: {
+      parentTenantId: true,
+      subscriptions: { where: { status: "ACTIVE" }, orderBy: { updatedAt: "desc" }, take: 1, select: { plan: { select: { partnerLevel: true } } } },
+    },
+  });
+  return Boolean(tenant?.parentTenantId) && tenant?.subscriptions[0]?.plan.partnerLevel === "BASIC";
+}
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   aiStudio: "AI Copy Studio",
@@ -76,6 +103,8 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   demoToPaid: "Demo-to-Paid Engine",
   developerPortal: "Developer/API Portal",
   adsIntegration: "Ads Integration",
+  crm: "Leads & sales pipeline",
+  integrations: "Integrations",
 };
 
 function parseFeatures(raw: string | null): Partial<Record<FeatureKey, boolean>> {
@@ -120,16 +149,21 @@ export async function getTenantFeatures(
   tenantId: string,
 ): Promise<Record<FeatureKey, boolean>> {
   const legacy = await getLegacyTenantFeatures(tenantId);
+  let flags: Record<FeatureKey, boolean>;
   try {
     const marketplace = await getTenantProductFeatureAccess(tenantId);
-    return {
+    flags = {
       ...legacy,
       ...(marketplace as Partial<Record<FeatureKey, boolean>>),
     };
   } catch (err) {
     console.warn("[features] product access fallback to legacy flags", err);
-    return legacy;
+    flags = legacy;
   }
+  if (await isPartnerBasicPlanTenant(tenantId)) {
+    for (const key of BASIC_PLAN_DISABLED) flags[key] = false;
+  }
+  return flags;
 }
 
 export async function setTenantFeatures(

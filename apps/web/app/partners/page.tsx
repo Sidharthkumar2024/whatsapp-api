@@ -4,6 +4,7 @@ import { ArrowDown, ArrowRight, Building2, Check, Layers, Mail, Users } from "lu
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { PRODUCT_NAME, PUBLIC_BRAND } from "../../src/lib/brand";
 import { partnerPortalHref } from "../../src/lib/portalLinks";
+import { PartnerApplyForm } from "../../src/components/marketing/PartnerApplyForm";
 
 const PARTNER_EMAIL = "hello@nexadly.com";
 
@@ -152,7 +153,7 @@ function PartnerPlanCard({ plan }: { plan: PartnerPlan }) {
         </div>
       )}
       <div className="mt-auto pt-6">
-        <a href={enquiryHref(plan.name)} className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#d7d4f5] px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
+        <a href="#apply" className="inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-[#d7d4f5] px-4 py-2 text-sm font-semibold text-[#5147c3] hover:bg-[#f1efff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5147c3]">
           {plan.cta}
           <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
         </a>
@@ -207,7 +208,7 @@ export default function PartnersPage() {
           <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#5147c3]">Proposed launch pricing</p>
           <h2 id="partner-plans-heading" className="nx-display mt-3 text-3xl text-[#17171f] sm:text-4xl">Choose how you want to partner</h2>
           <p className="mt-3 max-w-3xl text-base leading-7 text-[#5f5f6b]">
-            Indicative software rates in INR before applicable taxes. Your written quote confirms prices, included accounts and setup. Each enquiry link opens an email draft for you to review.
+            Indicative software rates in INR before applicable taxes. Your written quote confirms prices, included accounts and setup. Pick a plan to apply; we confirm the details with you before activation.
           </p>
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {plans.slice(0, 3).map((plan) => <PartnerPlanCard key={plan.name} plan={plan} />)}
@@ -233,7 +234,20 @@ export default function PartnersPage() {
         </div>
       </section>
 
-      <section id="apply" aria-labelledby="partner-faq-heading" className="scroll-mt-24 px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+      <section id="apply" aria-labelledby="partner-apply-heading" className="scroll-mt-24 border-b border-[#e4e4eb] bg-[#fbfbfd] px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+        <div className="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[0.75fr_1.25fr] lg:gap-14">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#5147c3]">Become a partner</p>
+            <h2 id="partner-apply-heading" className="nx-display mt-3 text-3xl text-[#17171f] sm:text-4xl">Apply in two minutes</h2>
+            <p className="mt-3 max-w-sm text-base leading-7 text-[#5f5f6b]">
+              Tell us about your business. After approval you get your own partner portal to add clients, set your branding and manage your wallet.
+            </p>
+          </div>
+          <PartnerApplyForm />
+        </div>
+      </section>
+
+      <section id="partner-faq" aria-labelledby="partner-faq-heading" className="scroll-mt-24 px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
         <div className="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[0.75fr_1.25fr] lg:gap-14">
           <div>
             <h2 id="partner-faq-heading" className="nx-display text-3xl text-[#17171f] sm:text-4xl">Partner questions</h2>

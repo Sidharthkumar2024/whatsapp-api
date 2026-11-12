@@ -30,7 +30,7 @@ import {
   buildWelcomeEmail,
 } from "../services/email.service";
 import { getWebUrl } from "../services/platformSettings.service";
-import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { requireAuth, RequestWithAuth , PARTNER_PAUSED_MESSAGE } from "../middleware/auth";
 import {
   gateTwoFactor,
   verifyUserToken,
@@ -839,7 +839,13 @@ router.get(
       }
       res.json({
         success: true,
-        data: { user: toPublicUser(user), features, products, productAccess },
+        data: {
+          user: toPublicUser(user), features, products, productAccess,
+          // Set when the partner that sold this account is paused: reads work, changes are refused.
+          readOnlyReason: user.tenantId && (await prisma.tenant.findFirst({
+            where: { id: user.tenantId, parentTenant: { status: { not: "ACTIVE" } } }, select: { id: true },
+          })) ? PARTNER_PAUSED_MESSAGE : null,
+        },
       });
     } catch (err) {
       next(err);

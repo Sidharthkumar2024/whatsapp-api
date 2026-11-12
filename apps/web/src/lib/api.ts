@@ -352,7 +352,11 @@ export interface MeResponse {
   features?: Record<string, boolean>;
   products?: Record<string, boolean>;
   productAccess?: ProductAccessItem[];
+  /** Set when the partner that sold this account is paused; the account is read-only. */
+  readOnlyReason?: string | null;
 }
+
+export const READ_ONLY_REASON_KEY = "nx_read_only_reason";
 
 export interface ProductAddOnAccess {
   key: string;
@@ -399,7 +403,14 @@ export async function fetchMe(): Promise<AuthUserPublic | null> {
 
 export async function fetchMeFull(): Promise<MeResponse | null> {
   try {
-    return await api.get<MeResponse>("/api/v1/auth/me");
+    const me = await api.get<MeResponse>("/api/v1/auth/me");
+    try {
+      if (me.readOnlyReason) window.sessionStorage.setItem(READ_ONLY_REASON_KEY, me.readOnlyReason);
+      else window.sessionStorage.removeItem(READ_ONLY_REASON_KEY);
+    } catch {
+      // Storage can be unavailable; the API still refuses changes.
+    }
+    return me;
   } catch {
     return null;
   }

@@ -2692,6 +2692,36 @@ model PartnerTier {
   partners        Tenant[] @relation("TenantPartnerTier")
 }
 
+/// Public "Become a partner" applications. Platform-level (not tenant data):
+/// only Super Admins read them. Approving one creates the partner account.
+model PartnerApplication {
+  id              String    @id @default(cuid())
+  name            String
+  email           String
+  phone           String
+  company         String
+  city            String?
+  website         String?
+  /// PartnerTier.code the applicant asked for.
+  tierCode        String?
+  /// Customers the applicant expects to bring in the first year.
+  expectedCustomers Int?
+  message         String?
+  /// PENDING | APPROVED | REJECTED
+  status          String    @default("PENDING")
+  reviewNote      String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  /// Partner tenant created on approval.
+  partnerTenantId String?
+  ipHash          String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([email])
+}
+
 /// One yearly wholesale charge for a partner's customer account (or a free one),
 /// paired with a PARTNER_CREDIT wallet debit when chargedPaise > 0.
 model PartnerAccountCharge {

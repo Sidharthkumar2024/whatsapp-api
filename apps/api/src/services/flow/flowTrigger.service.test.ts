@@ -32,6 +32,9 @@ vi.mock("../aiAgentInbound.service", () => ({
   maybeRunDefaultAgentReply: mocks.maybeRunDefaultAgentReply,
 }));
 
+// Partner basic-plan gating defaults to "not a basic plan".
+vi.mock("../features.service", () => ({ isPartnerBasicPlanTenant: vi.fn(async () => false) }));
+
 // Built-in welcome/away messages default to "not configured".
 vi.mock("../inboxAutoReply.service", () => ({
   maybeSendWelcome: mocks.maybeSendWelcome,

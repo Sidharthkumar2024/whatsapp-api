@@ -1,3 +1,4 @@
+import { requireFeature } from "../services/features.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { IntegrationProvider, IntegrationStatus } from "@nexaflow/db";
@@ -111,7 +112,7 @@ router.get("/oauth/hubspot/callback", (req, res) => void oauthCallback("hubspot"
 router.get("/oauth/zoho/callback", (req, res) => void oauthCallback("zoho", req, res));
 router.get("/oauth/shopify/callback", (req, res) => void oauthCallback("shopify", req, res));
 
-router.use(requireAuth, requireTenantScope, requirePermission(Permissions.INTEGRATION_MANAGE));
+router.use(requireAuth, requireTenantScope, requireFeature("integrations"), requirePermission(Permissions.INTEGRATION_MANAGE));
 
 router.get("/oauth/readiness", (_req, res) => {
   res.json({ success: true, data: connectorOAuthReadiness() });

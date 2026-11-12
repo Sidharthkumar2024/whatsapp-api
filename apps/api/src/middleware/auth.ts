@@ -79,7 +79,7 @@ async function loadAuthContextFromDb(
       partnerRole: true,
       platformRole: true,
       tenantId: true,
-      tenant: { select: { status: true } },
+      tenant: { select: { status: true, parentTenant: { select: { status: true } } } },
     },
   });
   if (!user) return null;
@@ -90,6 +90,7 @@ async function loadAuthContextFromDb(
     platformRole: user.platformRole ?? null,
     tenantId: user.tenantId ?? null,
     tenantStatus: user.tenant?.status ?? null,
+    parentTenantStatus: user.tenant?.parentTenant?.status ?? null,
     revokedAt: null,
   };
 }
@@ -118,6 +119,23 @@ function authContextAllowsRequest(
     return { allowed: false, reason: "Session has been revoked." };
   }
   return { allowed: true };
+}
+
+export const PARTNER_PAUSED_MESSAGE =
+  "This account is read-only while your provider's account is paused. Nothing has been deleted; contact your provider.";
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * A customer sold by a partner whose own account is suspended keeps read
+ * access, but every change is refused. Sign-in/out stay available, and a Super
+ * Admin working inside the account (impersonation) is not blocked.
+ */
+export function partnerPausedReadOnly(ctx: Pick<CachedAuthContext, "parentTenantStatus">, req: Pick<RequestWithAuth, "method" | "originalUrl" | "actorRole">): boolean {
+  if (!ctx.parentTenantStatus || ctx.parentTenantStatus === "ACTIVE") return false;
+  if (READ_METHODS.has(req.method)) return false;
+  if (req.originalUrl.startsWith("/api/v1/auth/")) return false;
+  if (req.actorRole === "SUPER_ADMIN") return false;
+  return true;
 }
 
 export const requireAuth = async (
@@ -181,6 +199,9 @@ export const requireAuth = async (
           decision.reason ?? "Not authorized.",
         ),
       );
+    }
+    if (partnerPausedReadOnly(ctx, req)) {
+      return next(new ApiError(ErrorCodes.FORBIDDEN, 403, PARTNER_PAUSED_MESSAGE));
     }
     // The database-backed context is authoritative for mutable identity
     // fields. This makes a team-member demotion effective on the next request

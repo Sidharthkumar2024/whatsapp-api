@@ -144,6 +144,7 @@ import adminLanguagesRoutes from "./routes/admin-languages.routes";
 import adminPartnerOverviewRoutes from "./routes/admin-partner-overview.routes";
 import adminPlanPricingRoutes from "./routes/admin-plan-pricing.routes";
 import adminPartnerTierRoutes from "./routes/admin-partner-tiers.routes";
+import adminPartnerApplicationRoutes, { publicPartnerApplicationRouter } from "./routes/partner-applications.routes";
 import adminStorageConfigRoutes from "./routes/admin-storage-config.routes";
 import adminGoogleLoginRoutes from "./routes/admin-google-login.routes";
 import googleAuthRoutes from "./routes/google-auth.routes";
@@ -492,6 +493,7 @@ app.use("/api/v1/admin/ai-prompts", adminAiPromptsRoutes);
 app.use("/api/v1/admin/partner-overview", adminPartnerOverviewRoutes);
 app.use("/api/v1/admin/plan-pricing", adminPlanPricingRoutes);
 app.use("/api/v1/admin/partner-tiers", adminPartnerTierRoutes);
+app.use("/api/v1/admin/partner-applications", adminPartnerApplicationRoutes);
 app.use("/api/v1/admin/storage-config", adminStorageConfigRoutes);
 app.use("/api/v1/admin/google-login-config", adminGoogleLoginRoutes);
 app.use("/api/v1/admin/smtp-config", adminSmtpRoutes);
@@ -522,6 +524,9 @@ app.use("/api/v1/cdp", cdpRoutes);
 app.use("/api/v1/admin/provider-routes", providerRoutesRoutes);
 app.use("/api/v1/partner/demo", demoRoutes);
 app.use("/api/v1/partner/proposals", proposalRoutes);
+// Public "Become a partner" form: 5 applications per IP per hour.
+const partnerApplyLimiter = redisRateLimit({ name: "public-partner-apply", windowMs: 60 * 60 * 1000, max: 5 });
+app.use("/api/v1/public/partner-applications", partnerApplyLimiter, publicPartnerApplicationRouter);
 app.use("/api/v1/public/landing", publicLandingRoutes);
 app.use("/api/v1/public/cms", publicCmsRoutes);
 // Public web-chat channel (T-042) — unauthenticated widget in/poll; rate

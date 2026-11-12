@@ -48,6 +48,11 @@ export async function requireApiKey(
     req.apiKeyName = auth.name;
     req.apiKeyRateLimit = auth.rateLimit;
     req.tenantId = auth.tenantId;
+    // Partner-sold BASIC plans include no developer API.
+    const { isPartnerBasicPlanTenant } = await import("../services/features.service");
+    if (await isPartnerBasicPlanTenant(auth.tenantId)) {
+      return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "API access is not included in this plan."));
+    }
 
     res.on("finish", () => {
       const forwarded = (req.headers["x-forwarded-for"] as string | undefined)

@@ -148,6 +148,9 @@ export interface CachedAuthContext {
   // Platform-operator sub-role. Optional keeps old cache payloads compatible;
   // SUPER_ADMIN callers without a value are treated as OWNER downstream.
   platformRole?: string | null;
+  // Status of the partner that sold this customer account (null when direct).
+  // Optional so older cache entries deserialize cleanly.
+  parentTenantStatus?: string | null;
   // ms epoch — if set, every JWT with iat * 1000 < revokedAt is rejected.
   revokedAt: number | null;
 }

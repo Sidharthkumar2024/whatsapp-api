@@ -20,6 +20,7 @@ import {
   type CustomerProductAccessResponse,
   type TenantCurrencySettings,
   type TenantLanguageSettings,
+  READ_ONLY_REASON_KEY,
 } from "../lib/api";
 import {
   BarChart3,
@@ -192,6 +193,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/tenants", label: "Customers" },
       { href: "/partner-overview", label: "Partners" },
       { href: "/partner-tiers", label: "Partner tiers" },
+      { href: "/partner-applications", label: "Partner applications" },
     ],
   },
   {
@@ -2048,6 +2050,7 @@ export function AppShell({
             workspace ? "pt-4 sm:px-5 md:pb-6 lg:px-6" : "max-w-7xl pt-6 sm:px-6 md:pb-10 lg:px-8",
           )}
         >
+          <ReadOnlyBanner />
           <GlobalAnnouncement />
           {children}
         </main>
@@ -2055,5 +2058,24 @@ export function AppShell({
 
       <BottomNav items={bottomItems} activeHref={activeHref} />
     </div>
+  );
+}
+
+/** Shown while the partner that sold this account is paused (the API refuses changes). */
+function ReadOnlyBanner() {
+  const [reason, setReason] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setReason(window.sessionStorage.getItem(READ_ONLY_REASON_KEY));
+    } catch {
+      setReason(null);
+    }
+  }, []);
+  if (!reason) return null;
+  return (
+    <p role="status" className="mb-4 rounded-md border bg-amber-50 p-3 text-sm font-medium"
+      style={{ color: "var(--nx-text)", borderColor: "var(--nx-warning)" }}>
+      {reason}
+    </p>
   );
 }
