@@ -300,14 +300,19 @@ model Tenant {
   whatsappNotificationPreferences WhatsAppNotificationPreference[]
   whatsappNotificationDeliveries  WhatsAppNotificationDelivery[]
 
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  inboxAutoReply   InboxAutoReply?
-  bookingSettings  BookingSettings?
-  bookingBlocks    BookingBlock[]
-  bookingHolds     BookingHold[]
-  reminderSettings ReminderSettings?
-  reminderRules    ReminderRule[]
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  inboxAutoReply        InboxAutoReply?
+  bookingSettings       BookingSettings?
+  bookingBlocks         BookingBlock[]
+  bookingHolds          BookingHold[]
+  reminderSettings      ReminderSettings?
+  reminderRules         ReminderRule[]
+  /// Partner programme tier (WHITE_LABEL tenants). Null keeps the earlier uncharged behaviour.
+  partnerTierId         String?
+  partnerTier           PartnerTier?           @relation("TenantPartnerTier", fields: [partnerTierId], references: [id], onDelete: SetNull)
+  partnerTierSince      DateTime?
+  partnerAccountCharges PartnerAccountCharge[] @relation("PartnerAccountCharges")
 
   @@index([parentTenantId])
   @@index([status])
@@ -2169,8 +2174,10 @@ model Plan {
 
   subscriptions Subscription[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  /// Partner wholesale level for customers on this plan: BASIC (inbox + bulk) or FULL (everything + API). Null counts as FULL.
+  partnerLevel String?
 }
 
 enum SubscriptionStatus {
@@ -2207,6 +2214,8 @@ enum WalletTransactionType {
   WORKFLOW_DEBIT
   EXPIRY
   AUTO_RECHARGE
+  /// Yearly wholesale price of a partner's customer account (PartnerAccountCharge).
+  PARTNER_ACCOUNT_FEE
 }
 
 enum WalletTransactionDirection {
@@ -2650,6 +2659,64 @@ model WalletCurrencyLedger {
   @@index([displayCurrency])
 }
 
+/// Commercial partner programme tier (Super Admin → Partner tiers). Prices are in paise.
+model PartnerTier {
+  id              String   @id @default(cuid())
+  /// REFERRAL | RESELLER | FREE_WHITE_LABEL | PAID_WHITE_LABEL | WHITE_LABEL_2_YEAR
+  code            String   @unique
+  name            String
+  description     String?
+  /// Partner pays this for the tier itself, per term.
+  feePaise        Int      @default(0)
+  termMonths      Int      @default(12)
+  /// Whether the partner sells under its own brand and domain.
+  whiteLabel      Boolean  @default(false)
+  /// Yearly wholesale price per customer account, by customer plan level.
+  basicPricePaise Int      @default(0)
+  fullPricePaise  Int      @default(0)
+  /// Customer accounts included free per term (basic level).
+  freeAccounts    Int      @default(0)
+  /// Concurrent free trials allowed.
+  maxTrials       Int      @default(10)
+  trialDays       Int      @default(3)
+  /// Referral tier: share of referred customers' payments.
+  referralPercent Int      @default(0)
+  referralMonths  Int      @default(12)
+  /// [{ "minPaidCustomers": 50, "percent": 10 }, …]
+  volumeDiscounts Json     @default("[]")
+  conditions      String?
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  partners        Tenant[] @relation("TenantPartnerTier")
+}
+
+/// One yearly wholesale charge for a partner's customer account (or a free one),
+/// paired with a PARTNER_CREDIT wallet debit when chargedPaise > 0.
+model PartnerAccountCharge {
+  id                  String   @id @default(cuid())
+  partnerTenantId     String
+  partner             Tenant   @relation("PartnerAccountCharges", fields: [partnerTenantId], references: [id], onDelete: Cascade)
+  customerTenantId    String
+  subscriptionId      String?
+  /// ACTIVATION | RENEWAL | UPGRADE
+  kind                String
+  level               String
+  periodStart         DateTime
+  periodEnd           DateTime
+  listPricePaise      Int
+  discountPercent     Int      @default(0)
+  chargedPaise        Int
+  free                Boolean  @default(false)
+  walletTransactionId String?
+  actorUserId         String?
+  createdAt           DateTime @default(now())
+
+  @@unique([customerTenantId, kind, periodStart])
+  @@index([partnerTenantId, createdAt])
+}
+
 model Subscription {
   id       String @id @default(cuid())
   tenantId String
@@ -2658,7 +2725,10 @@ model Subscription {
   planId String
   plan   Plan   @relation(fields: [planId], references: [id])
 
-  status SubscriptionStatus @default(ACTIVE)
+  status      SubscriptionStatus @default(ACTIVE)
+  /// Partner-sold trial: free until trialEndsAt, then expires unless activated.
+  isTrial     Boolean            @default(false)
+  trialEndsAt DateTime?
 
   currentPeriodStart DateTime
   currentPeriodEnd   DateTime

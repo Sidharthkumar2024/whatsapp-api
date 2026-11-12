@@ -57,6 +57,8 @@ interface CustomerTenant {
   subscriptions?: Array<{
     id: string;
     status: string;
+    isTrial?: boolean;
+    trialEndsAt?: string | null;
     currentPeriodEnd: string;
     plan: {
       id: string;
@@ -192,6 +194,7 @@ export default function PartnerCustomersPage() {
   const [usageFilter, setUsageFilter] = useState("ALL");
   const [adminHealthFilter, setAdminHealthFilter] = useState("ALL");
   const [customersLoading, setCustomersLoading] = useState(false);
+  const [chargingCustomerId, setChargingCustomerId] = useState<string | null>(null);
   const [changingPlanCustomerId, setChangingPlanCustomerId] = useState<
     string | null
   >(null);
@@ -294,6 +297,23 @@ export default function PartnerCustomersPage() {
       setErr(ex instanceof ApiClientError ? ex.message : "Plan change failed");
     } finally {
       setChangingPlanCustomerId(null);
+    }
+  }
+
+  // Partner tiers: turn a trial into a paid year, or renew one, charged to the partner wallet.
+  async function chargeCustomerAccount(customer: CustomerTenant, action: "activate" | "renew") {
+    const verb = action === "activate" ? "Activate" : "Renew";
+    if (!window.confirm(`${verb} ${customer.name} for one year? The yearly account price is debited from your partner wallet (free accounts are used first).`)) return;
+    setErr(null);
+    setChargingCustomerId(customer.id);
+    try {
+      const result = await api.post<{ charge: { chargedPaise: number; free: boolean } }>(`/api/v1/partner/customers/${customer.id}/${action}`, {});
+      window.alert(result.charge.free ? `${verb}d using a free account.` : `${verb}d. ₹${(result.charge.chargedPaise / 100).toLocaleString("en-IN")} was debited from your partner wallet.`);
+      await refresh(search);
+    } catch (error) {
+      setErr(error instanceof ApiClientError ? error.message : `Unable to ${action} this customer.`);
+    } finally {
+      setChargingCustomerId(null);
     }
   }
 
@@ -1035,13 +1055,26 @@ export default function PartnerCustomersPage() {
                         <div>
                           <p className="font-medium text-slate-800">
                             {activeSubscription.plan.displayName}
+                            {activeSubscription.isTrial && (
+                              <span className="ms-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Trial</span>
+                            )}
                           </p>
                           <p className="text-xs text-slate-500">
-                            Renews{" "}
+                            {activeSubscription.isTrial ? "Trial ends " : "Renews "}
                             {new Date(
-                              activeSubscription.currentPeriodEnd,
+                              activeSubscription.isTrial && activeSubscription.trialEndsAt
+                                ? activeSubscription.trialEndsAt
+                                : activeSubscription.currentPeriodEnd,
                             ).toLocaleDateString("en-IN")}
                           </p>
+                          <button
+                            type="button"
+                            disabled={chargingCustomerId === c.id}
+                            onClick={() => void chargeCustomerAccount(c, activeSubscription.isTrial ? "activate" : "renew")}
+                            className="mt-1 rounded-md border border-emerald-600 px-2 py-0.5 text-xs font-semibold text-emerald-700 disabled:opacity-50"
+                          >
+                            {activeSubscription.isTrial ? "Activate (paid)" : "Renew a year"}
+                          </button>
                         </div>
                       ) : (
                         <span className="inline-flex rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-500">

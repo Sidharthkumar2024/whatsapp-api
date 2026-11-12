@@ -172,6 +172,8 @@ export enum WalletTransactionType {
   WORKFLOW_DEBIT = "WORKFLOW_DEBIT",
   EXPIRY = "EXPIRY",
   AUTO_RECHARGE = "AUTO_RECHARGE",
+  /** Yearly wholesale price of a partner's customer account. */
+  PARTNER_ACCOUNT_FEE = "PARTNER_ACCOUNT_FEE",
 }
 
 export enum WalletTransactionDirection {

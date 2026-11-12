@@ -1095,3 +1095,29 @@ Format:
 - **Consequences**: Additive migration `20261112020000_auto_reminders`. Scans
   run every 5 minutes in worker mode. Not yet built: API events (abandoned cart),
   the "Already paid" UTR button, and a Meta cost estimate per rule.
+
+## ADR-060 — Partner tiers charge each customer account from the partner wallet
+
+- **Context**: Partners could create customers and put them on any plan with
+  no charge. The programme needs tiers (referral, reseller, free / paid /
+  2-year white-label), yearly per-account prices, free accounts, trials and
+  volume discounts. The owner chose MeAPI's prices as editable defaults and
+  prepaid wallet billing.
+- **Decision**:
+  - `PartnerTier` holds tier fee, term, basic and full yearly account prices,
+    free basic accounts per term, concurrent trial cap, trial days, referral
+    share and volume discounts. `Tenant.partnerTierId` assigns it.
+    `Plan.partnerLevel` (BASIC/FULL; null = FULL) picks the account price.
+  - Partners with a tier: new customers start as capped trials
+    (`Subscription.isTrial`, `trialEndsAt`); activating or renewing writes a
+    `PartnerAccountCharge` and a `PARTNER_ACCOUNT_FEE` debit on the
+    PARTNER_CREDIT wallet in one serializable transaction (insufficient balance
+    rolls everything back). Plan changes keep the current trial or paid period;
+    a paid basic → full move charges the prorated difference; downgrades are not
+    refunded. Expired trials become EXPIRED every 5 minutes (worker mode).
+  - Partners without a tier keep the earlier uncharged behaviour until a tier is
+    assigned.
+- **Consequences**: Additive migration `20261112030000_partner_tiers` seeds the
+  five tiers. Not yet built: the tier fee itself, feature gating by plan level,
+  referral links, the partner application form, the 60-day domain sleep rule
+  and suspension cascading to a partner's customers.

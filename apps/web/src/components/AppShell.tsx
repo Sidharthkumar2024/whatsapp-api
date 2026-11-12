@@ -191,6 +191,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/dashboard", label: "Dashboard" },
       { href: "/tenants", label: "Customers" },
       { href: "/partner-overview", label: "Partners" },
+      { href: "/partner-tiers", label: "Partner tiers" },
     ],
   },
   {
@@ -722,6 +723,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["SUPER_ADMIN"],
       },
       {
+        href: "/partner-tiers",
+        label: "Partner tiers",
+        icon: CreditCard,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
         href: "/billing",
         label: "Plans & Billing",
         icon: CreditCard,
@@ -916,6 +923,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       {
         href: "/partner/commissions",
         label: "Commissions",
+        icon: Coins,
+        roles: ["WHITE_LABEL_ADMIN"],
+      },
+      {
+        href: "/partner/plan",
+        label: "Partner plan",
         icon: Coins,
         roles: ["WHITE_LABEL_ADMIN"],
       },

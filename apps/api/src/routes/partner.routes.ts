@@ -85,6 +85,11 @@ import {
   updatePartnerCoupon,
 } from "../services/partnerCoupon.service";
 
+import {
+  activateCustomerAccount, getPartnerProgramStatus, listPartnerCharges, planChangeForTierPartner, renewCustomerAccount,
+  trialSubscriptionFields,
+} from "../services/partnerProgram.service";
+
 const router = Router();
 
 router.use(
@@ -158,6 +163,8 @@ const customerSubscriptionSelect = {
   tenantId: true,
   planId: true,
   status: true,
+  isTrial: true,
+  trialEndsAt: true,
   currentPeriodStart: true,
   currentPeriodEnd: true,
   cancelledAt: true,
@@ -805,6 +812,9 @@ router.post(
           );
         }
 
+        // Partners on a tier start every new customer as a capped trial; the
+        // paid year begins when they activate it (charged to their wallet).
+        const trial = selectedPlan ? await trialSubscriptionFields(tx, partner.id, subscriptionStart) : null;
         const subscription = selectedPlan
           ? await tx.subscription.create({
               data: {
@@ -816,6 +826,7 @@ router.post(
                   subscriptionStart,
                   selectedPlan.billingCycle,
                 ),
+                ...(trial ?? {}),
               },
               select: customerSubscriptionSelect,
             })
@@ -866,6 +877,57 @@ router.post(
   },
 );
 
+// ---------------------------------------------------------------------------
+// Partner programme: tier status, activation, renewal and charges
+// ---------------------------------------------------------------------------
+
+router.get("/program", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    res.json({ success: true, data: await getPartnerProgramStatus(partner.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/account-charges", requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const partner = await assertPartnerTenant(req.tenantId!);
+    res.json({ success: true, data: await listPartnerCharges(partner.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+for (const action of ["activate", "renew"] as const) {
+  router.post(
+    `/customers/:customerId/${action}`,
+    requirePermission(Permissions.CLIENT_CREATE),
+    requirePartnerCapability(PartnerCapabilities.PORTFOLIO_MANAGE),
+    requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE),
+    async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+      try {
+        const partner = await assertPartnerTenant(req.tenantId!);
+        const result = action === "activate"
+          ? await activateCustomerAccount(partner.id, req.params.customerId, req.userId)
+          : await renewCustomerAccount(partner.id, req.params.customerId, req.userId);
+        await logAudit({
+          tenantId: partner.id, userId: req.userId!, action: "UPDATE", resource: "PartnerCustomerAccount",
+          resourceId: req.params.customerId,
+          newValues: {
+            action, chargeId: result.charge.id, chargedPaise: result.charge.chargedPaise, free: result.charge.free,
+            level: result.charge.level, periodEnd: result.subscription.currentPeriodEnd,
+          },
+          ...extractRequestMeta(req),
+        });
+        res.json({ success: true, data: result });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+}
+
 // PATCH /api/v1/partner/customers/:customerId/plan
 //
 // Lets a partner move one of their child business tenants onto a different
@@ -902,6 +964,15 @@ router.patch(
         const newLimits = tenantLimitDataFromPlan(plan);
         let subscription = activeSubscription;
 
+        // Tier partners keep the current trial or paid period on the new plan;
+        // a paid basic → full move is charged pro rata to the partner wallet.
+        const keptPeriod = activeSubscription?.planId !== plan.id
+          ? await planChangeForTierPartner(tx, {
+              partnerTenantId: partner.id, customerTenantId: customer.id,
+              current: activeSubscription, newPlan: plan, actorUserId: req.userId,
+            })
+          : null;
+
         if (activeSubscription?.planId !== plan.id) {
           await tx.subscription.updateMany({
             where: {
@@ -924,6 +995,7 @@ router.patch(
                 start,
                 plan.billingCycle,
               ),
+              ...(keptPeriod ?? {}),
             },
             select: customerSubscriptionSelect,
           });

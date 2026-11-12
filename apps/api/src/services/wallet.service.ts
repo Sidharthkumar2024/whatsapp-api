@@ -506,3 +506,8 @@ export async function updateWalletSettings(input: {
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
 }
+
+/** Apply a wallet entry inside a caller-owned transaction (the caller pairs it with its own writes). */
+export function applyWalletEntryInTransaction(tx: Tx, input: WalletEntryInput) {
+  return applyWalletEntryTx(tx, input);
+}

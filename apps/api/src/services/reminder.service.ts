@@ -426,7 +426,12 @@ export async function startReminderWorker(): Promise<void> {
     console.warn("[auto-reminders] could not register scheduler (Redis unavailable?)", (err as Error).message);
     return;
   }
-  worker = new Worker(QueueNames.AUTO_REMINDERS, async () => scanReminders(), { connection: getQueueConnection(), concurrency: 1 });
+  worker = new Worker(QueueNames.AUTO_REMINDERS, async () => {
+    await scanReminders();
+    // Same 5-minute cadence: partner-sold trials past their end date expire.
+    const { expirePartnerTrials } = await import("./partnerProgram.service");
+    await expirePartnerTrials();
+  }, { connection: getQueueConnection(), concurrency: 1 });
   worker.on("failed", (job, err) => console.error(`[auto-reminders] job ${job?.id} failed:`, err?.message));
   worker.on("error", (err) => console.error("[auto-reminders] worker error:", err.message));
   trackWorker(worker);

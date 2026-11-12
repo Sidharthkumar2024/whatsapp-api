@@ -45,6 +45,7 @@ type MenuConfig = Partial<
     | "Demos"
     | "Proposals"
     | "Wallet"
+    | "PartnerPlan"
     | "Whitelabel"
     | "Domains"
     | "Theme"
@@ -272,6 +273,13 @@ export function PartnerShell({
       href: "/partner/proposals",
       label: "Proposals",
       icon: FileText,
+      group: "Commerce",
+    },
+    {
+      key: "PartnerPlan",
+      href: "/partner/plan",
+      label: "Partner plan",
+      icon: Coins,
       group: "Commerce",
     },
     {
