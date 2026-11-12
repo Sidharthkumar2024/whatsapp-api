@@ -364,6 +364,10 @@ export default function IntegrationsPage() {
             <Link href="/incoming-webhooks" className="font-semibold text-emerald-800 underline">Incoming webhooks</Link>
             <span className="text-[var(--nx-muted)]"> — send a WhatsApp template when Zapier, Make, Pabbly or any tool calls a link.</span>
           </p>
+          <p className="mt-1 text-sm">
+            <Link href="/razorpay-payment-links" className="font-semibold text-emerald-800 underline">Razorpay payment links</Link>
+            <span className="text-[var(--nx-muted)]"> — mark orders paid, cancelled or expired automatically and start your payment flows.</span>
+          </p>
         </div>
       </header>
 

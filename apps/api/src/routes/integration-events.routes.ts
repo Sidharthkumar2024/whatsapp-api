@@ -18,6 +18,7 @@
 import { Router, Request, Response } from "express";
 import { shopifyDomain } from "../lib/shopifyDomain";
 import { handleIncomingDelivery } from "../services/incomingWebhook.service";
+import { handlePaymentLinkWebhook } from "../services/paymentLinkWebhook.service";
 import { sendTemplateToPhone } from "../services/templateSend.service";
 import {
   handleShiprocketTrackingEvent,
@@ -188,6 +189,24 @@ router.post("/incoming/:integrationId", async (req: Request, res: Response) => {
   } catch (err) {
     console.error("[integration-events] incoming webhook failed", err instanceof Error ? err.message : err);
     res.status(503).json({ success: false, error: { code: "UNAVAILABLE", message: "Try again shortly." } });
+  }
+});
+
+// The business's own Razorpay webhook for payment links (ADR-083). The
+// signature over the raw body is the authentication.
+router.post("/razorpay/:integrationId", async (req: Request, res: Response) => {
+  try {
+    const result = await handlePaymentLinkWebhook({
+      integrationId: req.params.integrationId,
+      rawBody: (req as RawBodyRequest).rawBody,
+      signature: req.get("x-razorpay-signature") ?? undefined,
+      eventId: req.get("x-razorpay-event-id") ?? undefined,
+      payload: req.body ?? {},
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error("[integration-events] razorpay payment-link webhook failed", err instanceof Error ? err.message : err);
+    res.status(500).json({ success: false, error: "Processing failed; Razorpay will retry." });
   }
 });
 

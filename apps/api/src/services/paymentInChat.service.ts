@@ -298,6 +298,33 @@ export async function refreshPaymentStatus(args: {
     );
   }
 
+  return syncPaymentLink({
+    tenantId: args.tenantId,
+    order,
+    contactId: conversation.contactId,
+    expectedConversationId: args.conversationId,
+    actorUserId: args.actorUserId,
+    source: "razorpay_refresh",
+  });
+}
+
+/**
+ * Shared by the manual refresh and Razorpay's webhook (ADR-083): read the
+ * link from Razorpay with the tenant's key (never trust a webhook body),
+ * check it matches the order, move the order to PAID or CANCELLED once, and
+ * queue order / payment flows in the same transaction.
+ */
+export async function syncPaymentLink(args: {
+  tenantId: string;
+  order: OrderDetail;
+  contactId: string;
+  /** Manual refresh: the chat it was asked from must be the link's chat. */
+  expectedConversationId?: string;
+  actorUserId?: string;
+  source: "razorpay_refresh" | "razorpay_webhook";
+}): Promise<PaymentStatusResult> {
+  const { order } = args;
+  if (!order.paymentRef) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This order has no payment link attached.");
   const creds = await getTenantRazorpayCreds(args.tenantId);
   const link = await getRazorpayPaymentLink({
     keyId: creds.keyId,
@@ -310,7 +337,7 @@ export async function refreshPaymentStatus(args: {
   }
 
   const conversationId = await getPaymentConversationId(args.tenantId, order.id, link);
-  if (conversationId && conversationId !== args.conversationId) {
+  if (args.expectedConversationId && conversationId && conversationId !== args.expectedConversationId) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Order not found for this conversation.");
   }
 
@@ -322,7 +349,7 @@ export async function refreshPaymentStatus(args: {
     const won = await prisma.$transaction(async (tx) => {
       const claim = await tx.order.updateMany({
         where: {
-          id: order.id, tenantId: args.tenantId, contactId: conversation.contactId,
+          id: order.id, tenantId: args.tenantId, contactId: args.contactId,
           status: order.status as "PLACED" | "CONFIRMED", paymentRef: link.id,
           total: order.total, currency: order.currency,
         },
@@ -331,7 +358,7 @@ export async function refreshPaymentStatus(args: {
       if (claim.count === 0) return false;
 
       await queueOrderFlows(tx, {
-        tenantId: args.tenantId, contactId: conversation.contactId, conversationId, order, orderStatus: status,
+        tenantId: args.tenantId, contactId: args.contactId, conversationId, order, orderStatus: status,
         liveCapture: status === "PAID" && conversationId !== null && creds.keyId.startsWith("rzp_live_"),
         liveFailure: status === "CANCELLED" && conversationId !== null && creds.keyId.startsWith("rzp_live_")
           ? { reason: link.status } : undefined,
@@ -341,7 +368,7 @@ export async function refreshPaymentStatus(args: {
           data: {
             tenantId: args.tenantId, userId: args.actorUserId, action: "UPDATE", resource: "payment_link", resourceId: order.id,
             oldValues: JSON.stringify({ orderStatus: order.status }),
-            newValues: JSON.stringify({ orderStatus: status, paymentLinkId: link.id, source: "razorpay_refresh" }),
+            newValues: JSON.stringify({ orderStatus: status, paymentLinkId: link.id, source: args.source }),
           },
         });
       }

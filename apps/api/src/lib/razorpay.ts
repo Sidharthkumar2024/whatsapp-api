@@ -290,7 +290,8 @@ export async function getRazorpayPaymentLink(params: {
   );
   const res = await fetch(
     `https://api.razorpay.com/v1/payment_links/${encodeURIComponent(params.paymentLinkId)}`,
-    { headers: { Authorization: `Basic ${auth}` } },
+    // Bounded: also called from Razorpay's webhook, which times out at ~5 s.
+    { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(4_000) },
   );
   const text = await res.text();
   if (!res.ok) {

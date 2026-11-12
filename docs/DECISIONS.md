@@ -1935,3 +1935,41 @@ Format:
     public API does); getting the customer's opt-in is the business's job.
   - Not built: Google Sheets "send per new row" (needs Google sign-in and
     polling) and Razorpay payment-link flow branches (need live keys).
+
+## ADR-083 — Razorpay payment-link webhook (paid / cancelled / expired)
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-186)
+- **Context**: Payment links sent in chat settle in the business's own
+  Razorpay account. Orders only moved to PAID / CANCELLED when someone
+  pressed refresh in the chat, so "payment confirmed" / "payment failed"
+  flows started late or never.
+- **Decision**:
+  - **Setup** (`/api/v1/payment-link-webhook`, feature `integrations` +
+    `INTEGRATION_MANAGE`, audited): one `Integration` per business with
+    provider `RAZORPAY`. NexaFlow makes a random webhook secret, stores it
+    encrypted (`encryptToken`), shows it once, and gives the URL. The
+    business adds both in Razorpay with `payment_link.paid`,
+    `payment_link.cancelled` and `payment_link.expired`. A new secret
+    replaces the old one at once.
+  - **Receiver** (`POST /webhooks/integrations/razorpay/:id`, existing
+    integration-webhook rate limit): checks `X-Razorpay-Signature` (hex
+    HMAC-SHA256 of the raw body, constant time; unknown webhook and bad
+    signature both 401), ignores other events and a repeated
+    `X-Razorpay-Event-Id` (48 h), finds the order by link id inside the
+    business, then calls `syncPaymentLink`.
+  - **One source of truth.** `syncPaymentLink` was taken out of the manual
+    refresh unchanged: it re-reads the link from Razorpay with the
+    business's key (the webhook body is only a hint), checks it matches
+    the order, moves the order once (compare-and-set) and queues order /
+    payment flows in the same transaction. Paid starts "payment confirmed"
+    flows; cancelled or expired start "payment failed" flows with
+    `payment.failureReason` = `cancelled` / `expired` for branching (live
+    keys only, as before). The Razorpay read now has a 4 s timeout.
+  - **Retries.** Temporary failures answer 500 and forget the event id so
+    Razorpay retries; problems a retry can't fix (no key, mismatch) are
+    acknowledged and shown on the page.
+- **Consequences**:
+  - Additive migration `20261113100000_razorpay_payment_link_webhook`.
+  - The manual refresh still works and behaves exactly as before.
+  - Not built: Google Sheets "send per new row".

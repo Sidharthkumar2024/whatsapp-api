@@ -4869,6 +4869,8 @@ enum IntegrationProvider {
   CUSTOM_WEBHOOK
   /// Incoming webhook → WhatsApp template (ADR-082). Zapier, Make, Pabbly, n8n…
   INCOMING_WEBHOOK
+  /// The business's own Razorpay webhook for payment links (ADR-083).
+  RAZORPAY
 }
 
 /// One delivery to an incoming webhook (ADR-082). The last 200 per webhook are kept.
