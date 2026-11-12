@@ -85,9 +85,9 @@ import {
 } from "../services/platformSettings.service";
 import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
 import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.service";
+import { handleInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
 
 const router = Router();
-const OPT_OUT_KEYWORDS = new Set(["STOP", "UNSUBSCRIBE", "CANCEL", "STOP ALL"]);
 
 interface MetaDeliveryStatusEvent {
   id: string;
@@ -262,6 +262,14 @@ async function processDeliveryStatus(
     conversationId: existing.conversation.id,
     messageId: existing.id,
     status: next,
+  });
+  void emitWebhookEvent(existing.conversation.tenantId, "MESSAGE_STATUS", {
+    messageId: existing.id,
+    conversationId: existing.conversation.id,
+    providerMessageId: status.id,
+    status: next,
+    at: new Date(Number(status.timestamp) * 1000 || Date.now()).toISOString(),
+    ...(status.errors?.[0] ? { error: { code: status.errors[0].code ?? null, title: status.errors[0].title ?? null } } : {}),
   });
 
   if (next === MessageStatus.FAILED) {
@@ -525,7 +533,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             });
             replyToId = quoted?.id ?? null;
           }
-          const isOptOut = OPT_OUT_KEYWORDS.has(msg.text?.body?.trim().toUpperCase() ?? "");
+          const isOptOut = isOptOutKeyword(msg.text?.body);
           const inboundMessage = await createInboundMessageOnce({
             conversationId: conversation.id,
             content: inboundContent,
@@ -539,6 +547,14 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           });
           if (!inboundMessage) {
             continue;
+          }
+          // Consent bookkeeping: STOP is saved above with the message; anything
+          // else may carry an opt-in (START, widget consent, opt-in link) or be
+          // the contact's first message.
+          if (isOptOut) {
+            void emitWebhookEvent(tenant.id, "CONTACT_OPTED_OUT", { contactId: contact.id, source: "keyword" });
+          } else {
+            await handleInboundOptIn({ tenantId: tenant.id, contactId: contact.id, text: msg.text?.body, at: inboundMessage.createdAt });
           }
 
           // Inbound media (image/video/audio/document/sticker): the message

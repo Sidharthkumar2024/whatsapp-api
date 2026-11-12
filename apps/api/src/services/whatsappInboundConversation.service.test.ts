@@ -54,6 +54,19 @@ beforeEach(() => {
 });
 
 describe("inbound WhatsApp thread matching", () => {
+  it("leaves a new chat unassigned when the workspace turned auto-assign off", async () => {
+    mocks.tenant.mockResolvedValue({ wabaPhoneNumber: primary.phoneNumberId, inboxAutoAssign: false });
+    const result = await findOrCreateInboundWhatsAppConversation(secondary);
+    expect(mocks.routeAgent).not.toHaveBeenCalled();
+    expect(result?.conversation.agentId).toBeUndefined();
+  });
+
+  it("moves a Pending chat back to Open when the customer replies", async () => {
+    mocks.find.mockResolvedValue({ ...thread("t1", secondary.wabaNumberId), lastInboundAt: null });
+    await findOrCreateInboundWhatsAppConversation(secondary);
+    expect(mocks.update.mock.calls[0][0].data).toMatchObject({ pendingSince: null });
+  });
+
   it("starts the window at Meta's message time, even when the delivery is late", async () => {
     const sentAt = new Date("2026-06-25T04:00:00.000Z");
     const result = await findOrCreateInboundWhatsAppConversation({ ...secondary, timestamp: String(sentAt.getTime() / 1000) });

@@ -16,11 +16,13 @@ export async function isConversationChatbotPaused({ tenantId, conversationId, co
       channel: "WHATSAPP",
       contact: { tenantId },
       chatbotPaused: true,
+      // A timed pause ("2 hours") ends on its own.
+      OR: [{ chatbotPausedUntil: null }, { chatbotPausedUntil: { gt: new Date() } }],
       ...(conversationId ? { id: conversationId } : {
         contactId: contactId!,
         isActive: true,
         // Visual flows without a thread send from the tenant's primary number.
-        OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId, isPrimary: true } }],
+        AND: [{ OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId, isPrimary: true } }] }],
       }),
     },
     select: { id: true },
@@ -34,7 +36,9 @@ export async function setConversationChatbotPause(args: {
   userId: string;
   role: UserRole;
   paused: boolean;
-}): Promise<{ id: string; chatbotPaused: boolean }> {
+  /** Pause for this many minutes, then resume on its own. Omit to pause until resumed. */
+  forMinutes?: number;
+}): Promise<{ id: string; chatbotPaused: boolean; chatbotPausedUntil: Date | null }> {
   try {
     return await prisma.$transaction(async (tx) => {
       const chat = await tx.conversation.update({
@@ -45,9 +49,12 @@ export async function setConversationChatbotPause(args: {
           channel: "WHATSAPP",
           ...conversationAssignmentScope(args.role, args.userId),
         },
-        data: { chatbotPaused: args.paused },
+        data: {
+          chatbotPaused: args.paused,
+          chatbotPausedUntil: args.paused && args.forMinutes ? new Date(Date.now() + args.forMinutes * 60_000) : null,
+        },
         select: {
-          id: true, chatbotPaused: true, contactId: true, isActive: true, wabaNumberId: true,
+          id: true, chatbotPaused: true, chatbotPausedUntil: true, contactId: true, isActive: true, wabaNumberId: true,
           wabaNumber: { select: { tenantId: true, isPrimary: true } },
         },
       });
@@ -66,7 +73,7 @@ export async function setConversationChatbotPause(args: {
           data: { status: "ABORTED", resumeAt: null, completedAt: new Date(), error: CHATBOT_PAUSED_REASON },
         });
       }
-      return { id: chat.id, chatbotPaused: chat.chatbotPaused };
+      return { id: chat.id, chatbotPaused: chat.chatbotPaused, chatbotPausedUntil: chat.chatbotPausedUntil };
     });
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code === "P2025") {

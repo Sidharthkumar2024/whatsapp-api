@@ -11,6 +11,7 @@ import { dispatchFlowTriggers, dispatchLeadStageChange } from "../services/flow/
 import { startFlowRun } from "../services/flow/engine";
 import { acceptIncomingFlowWebhook, incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
 import { sendTemplateToPhone } from "../services/templateSend.service";
+import { recordOptIn } from "../services/optIn.service";
 
 const router = Router();
 
@@ -47,6 +48,8 @@ const contactCreateSchema = z.object({
   email: z.string().email().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
   customFields: z.record(z.unknown()).optional(),
+  /** true = the contact gave consent; recorded with source "api". */
+  optedIn: z.boolean().optional(),
 });
 
 const contactUpdateSchema = z.object({
@@ -55,8 +58,10 @@ const contactUpdateSchema = z.object({
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   customFields: z.record(z.unknown()).nullable().optional(),
   optedOut: z.boolean().optional(),
+  /** true = consent given: clears an opt-out, starts Opt-in chatbots. */
+  optedIn: z.boolean().optional(),
   lifecycleStage: z.enum(lifecycleStages).optional(),
-});
+}).refine((b) => !(b.optedIn && b.optedOut), "Send either optedIn or optedOut, not both.");
 
 const leadListSchema = paginationSchema.extend({
   status: z.nativeEnum(LeadStatus).optional(),
@@ -176,8 +181,12 @@ router.post(
           tags: body.tags,
           source: "API", // lead-source attribution (feeds Segments)
           customFields: body.customFields ? JSON.stringify(body.customFields) : null,
+          ...(body.optedIn ? { optedInAt: new Date(), optInSource: "api" } : {}),
         },
       });
+      if (body.optedIn) {
+        void emitWebhookEvent(req.tenantId!, "CONTACT_OPTED_IN", { contactId: contact.id, source: "api", resubscribed: false });
+      }
 
       res.status(201).json({ success: true, data: contact });
     } catch (err) {
@@ -241,8 +250,20 @@ router.patch(
           lifecycleStage: body.lifecycleStage,
         },
       });
+      let result = contact;
+      if (body.optedIn) {
+        const r = await recordOptIn({ tenantId: req.tenantId!, contactId: existing.id, source: "api" });
+        if (r.changed) {
+          void dispatchFlowTriggers({ tenantId: req.tenantId!, trigger: "opt_in", contactId: existing.id, initialVars: { consentSource: "api" } });
+          void emitWebhookEvent(req.tenantId!, "CONTACT_OPTED_IN", { contactId: existing.id, source: "api", resubscribed: r.resubscribed });
+        }
+        result = (await prisma.contact.findUnique({ where: { id: existing.id } })) ?? contact;
+      }
+      if (body.optedOut === true && !existing.optedOut) {
+        void emitWebhookEvent(req.tenantId!, "CONTACT_OPTED_OUT", { contactId: existing.id, source: "api" });
+      }
 
-      res.json({ success: true, data: contact });
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

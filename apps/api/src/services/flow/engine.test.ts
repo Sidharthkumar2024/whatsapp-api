@@ -298,7 +298,8 @@ describe("executeFlowRun — inbox chatbot pause", () => {
     await expect(startFlowRun({ tenantId: "t1", flowId, contactId: "contact-1" })).rejects.toMatchObject({ statusCode: 409 });
     expect(mocks.pausedChat).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
       tenantId: "t1", contactId: "contact-1", isActive: true, channel: "WHATSAPP", chatbotPaused: true,
-      OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId: "t1", isPrimary: true } }],
+      AND: [{ OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId: "t1", isPrimary: true } }] }],
+      OR: [{ chatbotPausedUntil: null }, { chatbotPausedUntil: { gt: expect.any(Date) } }],
     }) }));
     expect(mocks.runs.size).toBe(0);
   });

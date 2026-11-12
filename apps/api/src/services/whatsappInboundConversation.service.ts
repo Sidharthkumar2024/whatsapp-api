@@ -38,7 +38,7 @@ export async function findOrCreateInboundWhatsAppConversation(input: {
       }
 
       const [tenant, contact, number] = await Promise.all([
-        tx.tenant.findUnique({ where: { id: tenantId }, select: { wabaPhoneNumber: true } }),
+        tx.tenant.findUnique({ where: { id: tenantId }, select: { wabaPhoneNumber: true, inboxAutoAssign: true } }),
         tx.contact.findFirst({ where: { id: contactId, tenantId }, select: { id: true } }),
         wabaNumberId
           ? tx.wabaNumber.findFirst({
@@ -54,6 +54,8 @@ export async function findOrCreateInboundWhatsAppConversation(input: {
 
       // Agent selection reads workforce state and advances a Redis cursor.
       // Release the transaction first, then recheck the conversation before writing.
+      // Auto-assign off: new chats stay unassigned for the team to pick up.
+      if (!existingConvo?.agentId && agentCandidate === undefined && tenant.inboxAutoAssign === false) agentCandidate = null;
       if (!existingConvo?.agentId && agentCandidate === undefined) return undefined;
       const agentId = existingConvo?.agentId ?? agentCandidate ?? undefined;
       const now = new Date();
@@ -63,7 +65,8 @@ export async function findOrCreateInboundWhatsAppConversation(input: {
         : now;
       const previousInboundAt = existingConvo?.lastInboundAt;
       const lastInboundAt = previousInboundAt && previousInboundAt > inboundAt ? previousInboundAt : inboundAt;
-      const activity = { lastMessageAt: now, lastInboundAt, agentId };
+      // A customer reply moves a "Pending" chat back to Open.
+      const activity = { lastMessageAt: now, lastInboundAt, agentId, pendingSince: null };
       const conversation = existingConvo
         ? await tx.conversation.update({
             where: { id: existingConvo.id, ...scope, wabaNumberId: existingConvo.wabaNumberId },

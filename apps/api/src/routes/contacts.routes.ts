@@ -17,6 +17,8 @@ import {
   enrollContactsForCreatedTrigger,
 } from "../services/dripSequence.service";
 import { syncContactToCrms } from "../services/crmSync.service";
+import { emitWebhookEvent } from "../services/webhook.service";
+import { MANUAL_OPT_IN_SOURCES } from "../services/optIn.service";
 import {
   conversationAssignmentScope,
   conversationReaderRoles,
@@ -49,6 +51,10 @@ const listSchema = z.object({
   includeMerged: queryBoolean.optional(),
 });
 
+// Where the team got consent, and when. Date only or full timestamp.
+const optInSourceSchema = z.enum(MANUAL_OPT_IN_SOURCES);
+const optInDateSchema = z.string().refine((v) => !Number.isNaN(Date.parse(v)) && Date.parse(v) <= Date.now() + 86_400_000, "Enter a valid date, not in the future.");
+
 const createSchema = z.object({
   phoneNumber: phoneSchema,
   name: z.string().min(1).max(120),
@@ -56,6 +62,8 @@ const createSchema = z.object({
   tags: z.array(z.string().min(1).max(40)).max(20).default([]),
   customFields: z.record(z.unknown()).optional(),
   source: z.enum(LEAD_SOURCES).optional(),
+  optInSource: optInSourceSchema.optional(),
+  optedInAt: optInDateSchema.optional(),
 });
 
 const lifecycleStages = [
@@ -75,6 +83,10 @@ const updateSchema = z.object({
   optedOut: z.boolean().optional(),
   lifecycleStage: z.enum(lifecycleStages).optional(),
   source: z.enum(LEAD_SOURCES).optional(),
+  // Recording consent the team collected. Re-subscribing an opted-out
+  // contact still goes through POST /:id/opt-in.
+  optInSource: optInSourceSchema.nullable().optional(),
+  optedInAt: optInDateSchema.nullable().optional(),
 });
 
 const optInSchema = z.object({
@@ -94,6 +106,8 @@ const bulkImportSchema = z.object({
     )
     .min(1)
     .max(1000),
+  /** Applied to every contact this import creates. */
+  optIn: z.object({ source: optInSourceSchema, date: optInDateSchema }).optional(),
 });
 
 // GET /contacts
@@ -243,6 +257,8 @@ router.post(
           tags: body.tags,
           source: body.source ?? "MANUAL",
           customFields: body.customFields ? JSON.stringify(body.customFields) : null,
+          optInSource: body.optInSource ?? null,
+          optedInAt: body.optInSource ? (body.optedInAt ? new Date(body.optedInAt) : new Date()) : null,
         },
       });
 
@@ -331,7 +347,7 @@ router.post(
           optedOut: true,
           optedOutAt: body.expectedOptedOutAt === null ? null : new Date(body.expectedOptedOutAt),
         },
-        data: { optedOut: false, optedOutAt: null },
+        data: { optedOut: false, optedOutAt: null, optedInAt: new Date(), optInSource: "manual" },
       });
       if (result.count === 0) {
         const contact = await prisma.contact.findFirst({ where: scope, select: { optedOut: true } });
@@ -359,6 +375,7 @@ router.post(
         contactId,
         initialVars: { consentSource: "operator_confirmation" },
       });
+      void emitWebhookEvent(tenantId, "CONTACT_OPTED_IN", { contactId, source: "manual", resubscribed: true });
       res.json({ success: true, data: { changed: true } });
     } catch (err) {
       next(err);
@@ -383,6 +400,8 @@ router.patch(
         where: { id: existing.id },
         data: {
           ...body,
+          optedInAt: body.optedInAt === undefined ? (body.optInSource ? new Date() : body.optInSource === null ? null : undefined)
+            : body.optedInAt === null ? null : new Date(body.optedInAt),
           customFields: body.customFields ? JSON.stringify(body.customFields) : undefined,
           optedOutAt:
             body.optedOut === true
@@ -402,6 +421,9 @@ router.patch(
         newValues: body,
         ...extractRequestMeta(req),
       });
+      if (body.optedOut === true && !existing.optedOut) {
+        void emitWebhookEvent(req.tenantId!, "CONTACT_OPTED_OUT", { contactId: updated.id, source: "manual" });
+      }
       if (body.tags) {
         const added = tagsAdded(existing.tags, updated.tags);
         for (const tag of added) {
@@ -470,7 +492,7 @@ router.post(
   requirePermission(Permissions.CONTACT_IMPORT),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const { contacts } = bulkImportSchema.parse(req.body);
+      const { contacts, optIn } = bulkImportSchema.parse(req.body);
       const phoneNumbers = contacts.map((c) => c.phoneNumber);
       const existing = await prisma.contact.findMany({
         where: { tenantId: req.tenantId, phoneNumber: { in: phoneNumbers } },
@@ -500,6 +522,8 @@ router.post(
           email: c.email ?? null,
           tags: c.tags ?? [],
           source: "IMPORT", // lead-source attribution (feeds Segments)
+          optInSource: optIn?.source ?? null,
+          optedInAt: optIn ? new Date(optIn.date) : null,
         })),
         skipDuplicates: true,
       });

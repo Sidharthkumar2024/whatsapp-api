@@ -47,6 +47,7 @@ import {
 interface ConvoListItem {
   id: string;
   isActive: boolean;
+  pendingSince?: string | null;
   lastMessageAt: string | null;
   lastInboundAt?: string | null;
   labels: string[];
@@ -95,6 +96,8 @@ interface ConvoDetail {
   channel?: ConvoListItem["channel"];
   lastInboundAt?: string | null;
   chatbotPaused?: boolean;
+  chatbotPausedUntil?: string | null;
+  pendingSince?: string | null;
   contact: { id: string; name: string; phoneNumber: string };
   agent: { id: string; name: string } | null;
   messages: ThreadMessage[];
@@ -250,6 +253,7 @@ const ASSIGNMENT_FILTERS = [
 const STATUS_FILTERS = [
   { value: "all", label: "All statuses" },
   { value: "open", label: "Open" },
+  { value: "pending", label: "Pending" },
   { value: "done", label: "Done" },
 ] as const;
 type Assignment = (typeof ASSIGNMENT_FILTERS)[number]["value"];
@@ -441,6 +445,24 @@ export function WhatsAppInbox({
     return () => window.removeEventListener("keydown", onEscape);
   }, [panelOpen, closeDetails]);
   const [chatbotUpdateId, setChatbotUpdateId] = useState<string | null>(null);
+  // Workspace switch: round-robin new chats to agents, or leave them unassigned.
+  const canSetAutoAssign = !agentPortal && (user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD");
+  const [autoAssign, setAutoAssign] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!canSetAutoAssign) return;
+    api.get<{ autoAssign: boolean }>("/api/v1/inbox-settings").then((r) => setAutoAssign(r.autoAssign)).catch(() => setAutoAssign(null));
+  }, [canSetAutoAssign]);
+  async function flipAutoAssign() {
+    if (autoAssign === null) return;
+    const next = !autoAssign;
+    setAutoAssign(next);
+    try {
+      await api.put("/api/v1/inbox-settings", { autoAssign: next });
+    } catch (cause) {
+      setAutoAssign(!next);
+      setErr(cause instanceof Error ? cause.message : "Could not change auto-assign.");
+    }
+  }
   const [sentiment, setSentiment] = useState<Sentiment | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [lead, setLead] = useState<LeadFields | null>(null);
@@ -458,7 +480,7 @@ export function WhatsAppInbox({
     const params = new URLSearchParams({ limit: "50" });
     if (user.role === "AGENT") params.set("assignedToMe", "true");
     else if (assignment !== "all") params.set("assignment", assignment);
-    if (statusFilter !== "all") params.set("isActive", String(statusFilter === "open"));
+    if (statusFilter !== "all") params.set("status", statusFilter);
     if (numberId) {
       params.set("wabaNumberId", numberId);
       params.set("includePrimaryFallback", "true");
@@ -559,16 +581,34 @@ export function WhatsAppInbox({
     }
   }, []);
 
-  async function toggleChatbotPause(conversationId: string, paused: boolean) {
+  async function toggleChatbotPause(conversationId: string, paused: boolean, forMinutes?: number) {
     setChatbotUpdateId(conversationId);
     try {
-      const data = await api.patch<{ id: string; chatbotPaused: boolean }>(
-        `/api/v1/conversations/${conversationId}/chatbot-pause`, { paused },
+      const data = await api.patch<{ id: string; chatbotPaused: boolean; chatbotPausedUntil: string | null }>(
+        `/api/v1/conversations/${conversationId}/chatbot-pause`, { paused, ...(forMinutes ? { forMinutes } : {}) },
       );
-      setThread((current) => current?.id === data.id ? { ...current, chatbotPaused: data.chatbotPaused } : current);
+      setThread((current) => current?.id === data.id
+        ? { ...current, chatbotPaused: data.chatbotPaused, chatbotPausedUntil: data.chatbotPausedUntil }
+        : current);
     } catch (cause) {
       if (currentConversationId.current === conversationId) {
         setErr(cause instanceof Error ? cause.message : "Could not update chatbot status.");
+      }
+    } finally {
+      setChatbotUpdateId((current) => current === conversationId ? null : current);
+    }
+  }
+
+  async function togglePending(conversationId: string, pending: boolean) {
+    setChatbotUpdateId(conversationId);
+    try {
+      await api.patch(`/api/v1/conversations/${conversationId}/pending`, { pending });
+      const pendingSince = pending ? new Date().toISOString() : null;
+      setThread((current) => current?.id === conversationId ? { ...current, pendingSince } : current);
+      void refresh();
+    } catch (cause) {
+      if (currentConversationId.current === conversationId) {
+        setErr(cause instanceof Error ? cause.message : "Could not update the chat status.");
       }
     } finally {
       setChatbotUpdateId((current) => current === conversationId ? null : current);
@@ -1033,6 +1073,13 @@ export function WhatsAppInbox({
             >
               <RefreshCw aria-hidden="true" className="h-4 w-4" />
             </button>
+            {canSetAutoAssign && autoAssign !== null && (
+              <button type="button" role="switch" aria-checked={autoAssign} onClick={() => void flipAutoAssign()}
+                title={autoAssign ? "New chats are shared out to available agents. Click to leave them unassigned." : "New chats stay unassigned. Click to share them out to available agents."}
+                className={`h-8 rounded-lg px-2 text-[11px] font-semibold ${autoAssign ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200" : "bg-slate-100 text-slate-600 dark:bg-[#202c33] dark:text-[#b7c2c9]"}`}>
+                Auto-assign {autoAssign ? "on" : "off"}
+              </button>
+            )}
             <button type="button" disabled={listLoading || markingInboxRead || markingUnread} onClick={() => void markInboxRead()}
               title="Mark all as read" aria-label="Mark all as read" className={INBOX_TOOL_BUTTON}>
               <CheckCheck aria-hidden="true" className="h-4 w-4" />
@@ -1205,6 +1252,11 @@ export function WhatsAppInbox({
                           ? `${last.direction === "OUTBOUND" ? "You: " : ""}${previewText(last)}`
                           : "No messages yet"}
                       </span>
+                      {c.isActive && c.pendingSince && (
+                        <span className="ml-auto shrink-0 rounded-full bg-sky-100 px-1.5 text-[10px] font-medium text-sky-800 dark:bg-sky-500/20 dark:text-sky-200">
+                          Pending
+                        </span>
+                      )}
                       {!c.agent && (
                         <span className="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
                           Unassigned
@@ -1899,15 +1951,38 @@ export function WhatsAppInbox({
                   Send form
                 </button>
               )}
-              {isWhatsApp && thread?.id === selectedId && typeof thread?.chatbotPaused === "boolean" && (
-                <button
-                  type="button"
-                  disabled={chatbotUpdateId === thread.id}
-                  title="Pause visual chatbot flows and AI auto-replies for this chat. Other automation rules can still run."
-                  onClick={() => void toggleChatbotPause(thread.id, !thread.chatbotPaused)}
-                  className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
-                >
-                  {chatbotUpdateId === thread.id ? "Updating chatbot…" : thread.chatbotPaused ? "Resume chatbot" : "Pause chatbot"}
+              {isWhatsApp && thread?.id === selectedId && typeof thread?.chatbotPaused === "boolean" && (() => {
+                const btn = "rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]";
+                const until = thread.chatbotPausedUntil ? new Date(thread.chatbotPausedUntil) : null;
+                const paused = thread.chatbotPaused && (!until || until > new Date());
+                const busy = chatbotUpdateId === thread.id;
+                return paused ? (
+                  <button type="button" disabled={busy} className={btn}
+                    title="Chatbot flows and AI auto-replies are paused for this chat."
+                    onClick={() => void toggleChatbotPause(thread.id, false)}>
+                    {busy ? "Updating…" : until ? `Resume chatbot (paused until ${until.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})` : "Resume chatbot"}
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" disabled={busy} className={btn}
+                      title="Pause chatbot flows and AI auto-replies for 2 hours, then resume on their own."
+                      onClick={() => void toggleChatbotPause(thread.id, true, 120)}>
+                      {busy ? "Updating…" : "Pause bot 2 h"}
+                    </button>
+                    <button type="button" disabled={busy} className={btn}
+                      title="Pause chatbot flows and AI auto-replies for this chat until you resume them."
+                      onClick={() => void toggleChatbotPause(thread.id, true)}>
+                      Pause bot
+                    </button>
+                  </>
+                );
+              })()}
+              {thread?.id === selectedId && thread && (
+                <button type="button" disabled={chatbotUpdateId === thread.id}
+                  title={thread.pendingSince ? "Back to Open" : "Waiting on the customer. Moves back to Open when they reply."}
+                  onClick={() => void togglePending(thread.id, !thread.pendingSince)}
+                  className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]">
+                  {thread.pendingSince ? "Pending · mark open" : "Mark pending"}
                 </button>
               )}
             </div>

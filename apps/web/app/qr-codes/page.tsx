@@ -18,7 +18,16 @@ interface QrCode {
   svg: string;
 }
 
-const EMPTY = { name: "", phoneNumber: "", prefilledMessage: "" };
+const EMPTY = { name: "", phoneNumber: "", prefilledMessage: "", optIn: false, optInRef: "" };
+
+// Opt-in codes add "#optin-<ref>" to the message. When that message arrives the
+// contact is recorded as opted in from this code.
+const OPT_IN_MARK = /\s*#optin(?:-([a-z0-9_-]{1,40}))?\s*$/i;
+const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+function splitOptIn(message: string | null) {
+  const m = (message ?? "").match(OPT_IN_MARK);
+  return m ? { text: (message ?? "").replace(OPT_IN_MARK, ""), optIn: true, ref: m[1] ?? "" } : { text: message ?? "", optIn: false, ref: "" };
+}
 
 function downloadSvg(name: string, svg: string) {
   const blob = new Blob([svg], { type: "image/svg+xml" });
@@ -63,10 +72,13 @@ export default function QrCodesPage() {
 
   function startEdit(q: QrCode) {
     setEditingId(q.id);
+    const parts = splitOptIn(q.prefilledMessage);
     setForm({
       name: q.name,
       phoneNumber: q.phoneNumber,
-      prefilledMessage: q.prefilledMessage ?? "",
+      prefilledMessage: parts.text,
+      optIn: parts.optIn,
+      optInRef: parts.ref,
     });
     setShowForm(true);
   }
@@ -79,7 +91,9 @@ export default function QrCodesPage() {
       const payload = {
         name: form.name,
         phoneNumber: form.phoneNumber,
-        prefilledMessage: form.prefilledMessage || undefined,
+        prefilledMessage: form.optIn
+          ? `${form.prefilledMessage.trim()} #optin-${slug(form.optInRef || form.name) || "qr"}`.trim()
+          : form.prefilledMessage || undefined,
       };
       if (editingId) await api.patch(`/api/v1/qr-codes/${editingId}`, payload);
       else await api.post("/api/v1/qr-codes", payload);
@@ -156,6 +170,22 @@ export default function QrCodesPage() {
               placeholder="e.g. Hi! I'd like to see the menu"
               className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
             />
+          </div>
+          <div className="rounded-md border border-slate-200 p-3">
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+              <input type="checkbox" checked={form.optIn} onChange={(e) => setForm((f) => ({ ...f, optIn: e.target.checked }))} />
+              Record opt-in from this code
+            </label>
+            <p className="mt-1 text-xs text-slate-500">
+              Adds a short code to the message. When someone sends it, they are recorded as opted in from this QR, and any “Opt-in” chatbot starts.
+            </p>
+            {form.optIn && (
+              <label className="mt-2 block text-xs text-slate-600">Reference (shows in reports)
+                <input value={form.optInRef} maxLength={40} placeholder={slug(form.name) || "poster"}
+                  onChange={(e) => setForm((f) => ({ ...f, optInRef: e.target.value }))}
+                  className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" />
+              </label>
+            )}
           </div>
           <div>
             <button

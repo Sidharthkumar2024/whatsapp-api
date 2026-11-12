@@ -39,10 +39,31 @@ interface Contact {
   tags: string[];
   optedOut: boolean;
   optedOutAt: string | null;
+  optedInAt?: string | null;
+  optInSource?: string | null;
   lifecycleStage: LifecycleStage;
   source: string | null;
   createdAt: string;
 }
+
+// Where consent came from. Matches the API's opt-in sources.
+const OPT_IN_LABELS: Record<string, string> = {
+  inbound_message: "Messaged you first",
+  replied_start: "Replied START",
+  widget: "Website chat button",
+  link: "Opt-in link or QR",
+  website_form: "Website form",
+  checkout: "Checkout or order",
+  in_store: "In store",
+  qr_code: "QR code or click-to-chat",
+  manual: "Added by hand",
+  imported: "Imported list",
+  api: "API",
+  other: "Other",
+};
+const MANUAL_OPT_IN = ["website_form", "checkout", "in_store", "qr_code", "manual", "imported", "other"] as const;
+const optInLabel = (s: string) => (s.startsWith("link:") ? `Opt-in link (${s.slice(5)})` : OPT_IN_LABELS[s] ?? s);
+const today = () => new Date().toISOString().slice(0, 10);
 
 const SOURCE_LABELS: Record<string, string> = {
   WEBSITE: "Website",
@@ -223,7 +244,7 @@ export default function ContactsPage() {
               <th className="px-4 py-3">Stage</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Tags</th>
-              <th className="px-4 py-3">Opt-out</th>
+              <th className="px-4 py-3">Opt-in</th>
               <th className="px-4 py-3">Created</th>
             </tr>
           </thead>
@@ -343,8 +364,13 @@ export default function ContactsPage() {
                         </button>
                       )}
                     </div>
+                  ) : c.optInSource ? (
+                    <div className="space-y-0.5">
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">{optInLabel(c.optInSource)}</span>
+                      {c.optedInAt && <div className="text-[11px] text-slate-500">{new Date(c.optedInAt).toLocaleDateString()}</div>}
+                    </div>
                   ) : (
-                    <span className="text-xs text-slate-500">Subscribed</span>
+                    <span className="text-xs text-slate-500">Not recorded</span>
                   )}
                 </td>
                 <td className="px-4 py-3 text-slate-500">
@@ -371,6 +397,8 @@ function CreateContactForm({ onSaved }: { onSaved: () => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [tagsInput, setTagsInput] = useState("");
+  const [optInSource, setOptInSource] = useState("");
+  const [optedInAt, setOptedInAt] = useState(today());
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -388,6 +416,7 @@ function CreateContactForm({ onSaved }: { onSaved: () => void }) {
         name: name.trim(),
         email: email.trim() || undefined,
         tags,
+        ...(optInSource ? { optInSource, optedInAt } : {}),
       });
       onSaved();
     } catch (e) {
@@ -400,7 +429,7 @@ function CreateContactForm({ onSaved }: { onSaved: () => void }) {
   return (
     <form
       onSubmit={submit}
-      className="mb-6 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-5"
+      className="mb-6 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-4"
     >
       <input
         placeholder="+919876543210"
@@ -430,6 +459,13 @@ function CreateContactForm({ onSaved }: { onSaved: () => void }) {
         onChange={(e) => setTagsInput(e.target.value)}
         className="rounded-md border border-slate-300 px-3 py-2 text-sm"
       />
+      <select aria-label="Opt-in source" value={optInSource} onChange={(e) => setOptInSource(e.target.value)}
+        className="rounded-md border border-slate-300 px-3 py-2 text-sm">
+        <option value="">Opt-in: not recorded</option>
+        {MANUAL_OPT_IN.map((k) => <option key={k} value={k}>Opt-in: {OPT_IN_LABELS[k]}</option>)}
+      </select>
+      <input type="date" aria-label="Opt-in date" value={optedInAt} max={today()} disabled={!optInSource}
+        onChange={(e) => setOptedInAt(e.target.value)} className="rounded-md border border-slate-300 px-3 py-2 text-sm disabled:opacity-50" />
       <button
         type="submit"
         disabled={busy}
@@ -438,7 +474,7 @@ function CreateContactForm({ onSaved }: { onSaved: () => void }) {
         {busy ? "Saving…" : "Save"}
       </button>
       {err && (
-        <div className="md:col-span-5 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">
+        <div className="md:col-span-4 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">
           {err}
         </div>
       )}
@@ -576,6 +612,10 @@ function BulkImportDrawer({
   onDone: () => void;
 }) {
   const [step, setStep] = useState<"paste" | "map" | "preview" | "done">("paste");
+  // Like Meta asks: say where these people agreed to hear from you.
+  const [importOptInSource, setImportOptInSource] = useState<string>("imported");
+  const [importOptInDate, setImportOptInDate] = useState(today());
+  const [importConsent, setImportConsent] = useState(false);
   const [csvText, setCsvText] = useState("");
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [hasHeader, setHasHeader] = useState(true);
@@ -674,6 +714,7 @@ function BulkImportDrawer({
               email: r.email || undefined,
               tags: r.tags.length ? r.tags : undefined,
             })),
+            optIn: { source: importOptInSource, date: importOptInDate },
           },
         );
         created += resp.created;
@@ -902,6 +943,25 @@ function BulkImportDrawer({
                       </div>
                     )}
                   </div>
+                  <fieldset className="space-y-2 rounded-md border border-slate-200 p-3">
+                    <legend className="px-1 text-xs font-semibold text-slate-700">Consent</legend>
+                    <div className="flex flex-wrap gap-2">
+                      <label className="text-xs text-slate-600">Where they opted in
+                        <select value={importOptInSource} onChange={(e) => setImportOptInSource(e.target.value)}
+                          className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-sm">
+                          {MANUAL_OPT_IN.map((k) => <option key={k} value={k}>{OPT_IN_LABELS[k]}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-xs text-slate-600">On
+                        <input type="date" value={importOptInDate} max={today()} onChange={(e) => setImportOptInDate(e.target.value)}
+                          className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-sm" />
+                      </label>
+                    </div>
+                    <label className="flex items-start gap-2 text-xs text-slate-700">
+                      <input type="checkbox" checked={importConsent} onChange={(e) => setImportConsent(e.target.checked)} className="mt-0.5" />
+                      These people agreed to get WhatsApp messages from us. Messaging people without consent can get the number blocked by Meta.
+                    </label>
+                  </fieldset>
                   <div className="flex justify-between gap-2 border-t border-slate-200 pt-3">
                     <button
                       type="button"
@@ -913,7 +973,7 @@ function BulkImportDrawer({
                     <button
                       type="button"
                       onClick={() => void commit()}
-                      disabled={busy || ok.length === 0}
+                      disabled={busy || ok.length === 0 || !importConsent || !importOptInDate}
                       className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
                       {busy ? "Importing…" : `Import ${ok.length} contacts`}

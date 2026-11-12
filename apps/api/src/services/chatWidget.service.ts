@@ -18,7 +18,13 @@ export interface WidgetConfig {
   color: string;
   position: string;
   enabled: boolean;
+  askConsent: boolean;
+  consentText: string | null;
 }
+
+/** Added to the prefilled message when the visitor ticks the consent box. */
+export const WIDGET_OPT_IN_MARKER = "#optin-web";
+export const DEFAULT_CONSENT_TEXT = "Send me updates on WhatsApp";
 
 interface WidgetRow extends WidgetConfig {
   createdAt: Date;
@@ -55,6 +61,12 @@ export function buildWidgetJs(w: WidgetConfig): string {
     greeting: w.welcomeMessage || "",
     color: sanitizeColor(w.color),
     side: w.position === "left" ? "left" : "right",
+    // Consent box: ticking it adds the opt-in marker to the message, so the
+    // chat records a "website chat button" opt-in when it arrives.
+    consent: w.askConsent ? (w.consentText || DEFAULT_CONSENT_TEXT) : "",
+    optinHref: w.askConsent
+      ? buildWaLink(w.phoneNumber, `${w.prefilledMessage ? `${w.prefilledMessage} ` : ""}${WIDGET_OPT_IN_MARKER}`)
+      : "",
   };
   // Strings are embedded via JSON.stringify and applied with textContent, so
   // tenant-supplied text cannot break out of the script or inject markup.
@@ -69,6 +81,14 @@ export function buildWidgetJs(w: WidgetConfig): string {
     a.style.cssText='display:flex;align-items:center;gap:8px;background:'+c.color+';color:#fff;padding:12px 16px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25);text-decoration:none;font-weight:600;font-size:14px;cursor:pointer';
     a.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M12 2a10 10 0 0 0-8.6 15l-1.4 5 5.1-1.3A10 10 0 1 0 12 2zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8 8 0 1 1 12 20zm4.4-6c-.2-.1-1.4-.7-1.6-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5 0-.7-.3-1.4-.6-2-1.3-.5-.5-.8-1-.9-1.2-.1-.2 0-.4.1-.5l.4-.4.2-.3v-.4c0-.1-.6-1.4-.8-1.9-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.6.3-.2.2-.8.8-.8 2s.8 2.3.9 2.4c.1.2 1.7 2.6 4 3.5 1.6.6 2 .5 2.4.5.5 0 1.4-.6 1.6-1.1.2-.5.2-1 .1-1.1z"/></svg>';
     if(c.label){var s=document.createElement('span');s.textContent=c.label;a.appendChild(s);}
+    if(c.consent){
+      var box=document.createElement('label');
+      box.style.cssText='display:flex;align-items:center;gap:6px;margin-bottom:8px;background:#fff;color:#111;padding:6px 10px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.15);font-size:12px;cursor:pointer';
+      var cb=document.createElement('input');cb.type='checkbox';
+      var t=document.createElement('span');t.textContent=c.consent;
+      box.appendChild(cb);box.appendChild(t);w.appendChild(box);
+      cb.addEventListener('change',function(){a.href=cb.checked?c.optinHref:c.href;});
+    }
     w.appendChild(a);document.body.appendChild(w);
   }
   if(document.body)mount();else document.addEventListener('DOMContentLoaded',mount);
@@ -86,6 +106,8 @@ function toPublic(row: WidgetRow): WidgetPublic {
     color: row.color,
     position: row.position,
     enabled: row.enabled,
+    askConsent: row.askConsent,
+    consentText: row.consentText,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -100,6 +122,8 @@ export interface WidgetInput {
   color?: string;
   position?: string;
   enabled?: boolean;
+  askConsent?: boolean;
+  consentText?: string | null;
 }
 
 export async function listWidgets(tenantId: string): Promise<WidgetPublic[]> {
@@ -137,6 +161,8 @@ export async function createWidget(tenantId: string, input: WidgetInput): Promis
       color: sanitizeColor(input.color),
       position: input.position === "left" ? "left" : "right",
       enabled: input.enabled ?? true,
+      askConsent: input.askConsent ?? false,
+      consentText: input.consentText?.trim() || null,
     },
   });
   return toPublic(row);
@@ -157,6 +183,8 @@ export async function updateWidget(
   if (input.color !== undefined) data.color = sanitizeColor(input.color);
   if (input.position !== undefined) data.position = input.position === "left" ? "left" : "right";
   if (input.enabled !== undefined) data.enabled = input.enabled;
+  if (input.askConsent !== undefined) data.askConsent = input.askConsent;
+  if (input.consentText !== undefined) data.consentText = input.consentText?.trim() || null;
   const row = await prisma.chatWidget.update({ where: { id }, data });
   return toPublic(row);
 }

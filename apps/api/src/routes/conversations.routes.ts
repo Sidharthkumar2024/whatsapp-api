@@ -77,6 +77,8 @@ const listSchema = z.object({
   assignedToMe: z.coerce.boolean().optional(),
   assignment: z.enum(["mine", "unassigned", "assigned", "all"]).optional(),
   isActive: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+  // Open = active and not pending; Pending = waiting on the customer; Done = closed.
+  status: z.enum(["open", "pending", "done"]).optional(),
   label: z.string().trim().min(1).max(40).optional(),
   slaBreached: z.coerce.boolean().optional(),
   // Multi-number inbox (T-035): filter threads by the WABA number they
@@ -247,6 +249,9 @@ router.get(
       }
       // q.assignment === "all" (or undefined) → no agent filter
       if (typeof q.isActive === "boolean") where.isActive = q.isActive;
+      if (q.status === "open") { where.isActive = true; where.pendingSince = null; }
+      if (q.status === "pending") { where.isActive = true; where.pendingSince = { not: null }; }
+      if (q.status === "done") where.isActive = false;
       if (q.label) where.labels = { has: q.label };
       if (q.channel) where.channel = q.channel;
       if (q.slaBreached === true) where.slaBreachedAt = { not: null };
@@ -436,18 +441,46 @@ router.patch(
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const { paused } = z.object({ paused: z.boolean() }).parse(req.body);
+      const { paused, forMinutes } = z.object({
+        paused: z.boolean(),
+        forMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
+      }).parse(req.body);
       const data = await setConversationChatbotPause({
-        tenantId: req.tenantId!, conversationId: req.params.id, userId: req.userId!, role: req.userRole!, paused,
+        tenantId: req.tenantId!, conversationId: req.params.id, userId: req.userId!, role: req.userRole!, paused, forMinutes,
       });
       await logAudit({
         tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "Conversation",
-        resourceId: data.id, newValues: { chatbotPaused: data.chatbotPaused }, ...extractRequestMeta(req),
+        resourceId: data.id, newValues: { chatbotPaused: data.chatbotPaused, chatbotPausedUntil: data.chatbotPausedUntil }, ...extractRequestMeta(req),
       });
       emitToConversation(req.tenantId!, data.id, "conversation:updated", {
-        conversationId: data.id, chatbotPaused: data.chatbotPaused,
+        conversationId: data.id, chatbotPaused: data.chatbotPaused, chatbotPausedUntil: data.chatbotPausedUntil,
       });
       res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// PATCH /conversations/:id/pending — "Pending": waiting on the customer.
+// Cleared automatically when the customer replies.
+router.patch(
+  "/:id/pending",
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { pending } = z.object({ pending: z.boolean() }).strict().parse(req.body);
+      const updated = await prisma.conversation.updateMany({
+        where: { id: req.params.id, tenantId: req.tenantId!, ...conversationAssignmentScope(req.userRole, req.userId) },
+        data: { pendingSince: pending ? new Date() : null },
+      });
+      if (updated.count === 0) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "Conversation",
+        resourceId: req.params.id, newValues: { pending }, ...extractRequestMeta(req),
+      });
+      emitToConversation(req.tenantId!, req.params.id, "conversation:updated", { conversationId: req.params.id, pending });
+      res.json({ success: true, data: { id: req.params.id, pending } });
     } catch (error) {
       next(error);
     }

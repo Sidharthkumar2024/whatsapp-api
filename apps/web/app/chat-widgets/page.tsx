@@ -18,6 +18,8 @@ interface Widget {
   color: string;
   position: string;
   enabled: boolean;
+  askConsent: boolean;
+  consentText: string | null;
 }
 
 type FormState = Omit<Widget, "id"> & { id?: string };
@@ -31,6 +33,8 @@ const BLANK: FormState = {
   color: "#25D366",
   position: "right",
   enabled: true,
+  askConsent: false,
+  consentText: "",
 };
 
 function snippetFor(id: string): string {
@@ -82,6 +86,8 @@ export default function ChatWidgetsPage() {
         color: form.color,
         position: form.position as "right" | "left",
         enabled: form.enabled,
+        askConsent: form.askConsent,
+        consentText: form.consentText?.trim() || null,
       };
       if (form.id) await api.patch(`/api/v1/chat-widgets/${form.id}`, payload);
       else await api.post("/api/v1/chat-widgets", payload);
@@ -202,6 +208,20 @@ export default function ChatWidgetsPage() {
                 />
                 Enabled
               </label>
+            </div>
+            <div className="rounded-md border border-slate-200 p-3">
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                <input type="checkbox" checked={form.askConsent} onChange={(e) => patch({ askConsent: e.target.checked })} className="rounded border-slate-300" />
+                Ask for consent
+              </label>
+              <p className="mt-1 text-xs text-slate-500">
+                Shows a tick box above the button. Visitors who tick it are recorded as opted in from your website when their chat arrives.
+              </p>
+              {form.askConsent && (
+                <input value={form.consentText ?? ""} maxLength={120} placeholder="Send me updates on WhatsApp"
+                  onChange={(e) => patch({ consentText: e.target.value })}
+                  aria-label="Consent text" className="mt-2 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              )}
             </div>
             <div className="flex items-center gap-2 pt-1">
               <button

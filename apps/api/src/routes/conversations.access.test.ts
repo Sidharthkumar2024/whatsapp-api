@@ -333,12 +333,27 @@ describe("customer activity", () => {
 });
 
 describe("WhatsApp conversation chatbot pause", () => {
-  function updatePause(id: string, paused: boolean, role = UserRole.AGENT) {
+  function updatePause(id: string, paused: boolean, role = UserRole.AGENT, forMinutes?: number) {
     return fetch(`${base}/${id}/chatbot-pause`, {
       method: "PATCH", headers: { "content-type": "application/json", "x-test-role": role },
-      body: JSON.stringify({ paused }),
+      body: JSON.stringify({ paused, forMinutes }),
     });
   }
+
+  it("pauses for a set time when asked, so the pause ends on its own", async () => {
+    const until = new Date(Date.now() + 120 * 60_000);
+    mocks.updateChatbotPause.mockResolvedValueOnce({
+      id: "owned", chatbotPaused: true, chatbotPausedUntil: until, contactId: "contact-a", isActive: true, wabaNumberId: null, wabaNumber: null,
+    });
+    const res = await updatePause("owned", true, UserRole.AGENT, 120);
+    expect(res.status).toBe(200);
+    const data = mocks.updateChatbotPause.mock.calls[0][0].data;
+    expect(data.chatbotPaused).toBe(true);
+    expect(Math.abs(data.chatbotPausedUntil.getTime() - until.getTime())).toBeLessThan(5_000);
+    // Under five minutes is refused before anything is written.
+    expect((await updatePause("owned", true, UserRole.AGENT, 1)).status).not.toBe(200);
+    expect(mocks.updateChatbotPause).toHaveBeenCalledTimes(1);
+  });
 
   it("lets the assigned agent pause and resume with scoped writes and cancels only pending runs on pause", async () => {
     const chat = { id: "owned", contactId: "contact-a", isActive: true, wabaNumberId: null, wabaNumber: null };
@@ -349,7 +364,7 @@ describe("WhatsApp conversation chatbot pause", () => {
     expect((await paused.json()).data).toEqual({ id: "owned", chatbotPaused: true });
     expect(mocks.updateChatbotPause).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "owned", tenantId: "tenant-a", contact: { tenantId: "tenant-a" }, channel: "WHATSAPP", agentId: "agent-a" },
-      data: { chatbotPaused: true },
+      data: { chatbotPaused: true, chatbotPausedUntil: null },
     }));
     expect(mocks.abortChatbotRuns).toHaveBeenCalledWith({
       where: {

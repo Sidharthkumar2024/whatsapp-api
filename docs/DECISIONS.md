@@ -1354,3 +1354,61 @@ Format:
 - **Consequences**: No schema change. Capped at 2,000 customers per period.
   An activation is found through `PartnerAccountCharge`, so partners without
   a tier (who are never charged) never show as "activated".
+
+## ADR-068 — Inbox Pending + timed bot pause, opt-in source tracking, webhooks v2
+
+- **Status**: Accepted (2026-11-12) — MeAPI gap tasks T-182, T-179, T-178
+- **Inbox** (T-182):
+  - **Pending** is `Conversation.pendingSince`, not a new status column, so
+    it never conflicts with `isActive` (open/closed). The inbox filter is
+    Open = active and not pending, Pending = active and pending, Done =
+    closed. A customer reply clears it in the same write that records the
+    inbound activity.
+  - A timed bot pause sets `chatbotPausedUntil` (5 minutes to 7 days; the
+    UI offers 2 hours). Every pause check treats a pause as over once that
+    time has passed (`isConversationChatbotPaused`, scheduled flows), so no
+    job is needed.
+  - `Tenant.inboxAutoAssign` (default on) is switched in the inbox header by
+    owners and team leads (`TEAM_MANAGE`, audited). Only an explicit `false`
+    skips round-robin.
+- **Opt-in** (T-179):
+  - `Contact.optedInAt` and `optInSource` are recorded in one place
+    (`optIn.service`).
+  - Explicit sources clear an earlier opt-out, start the existing `opt_in`
+    chatbot trigger and emit `CONTACT_OPTED_IN`:
+    - START keywords, English and Hindi (`replied_start`);
+    - the website widget's consent box, which adds `#optin-web` to the
+      prefilled message (`widget`);
+    - opt-in QR codes and links, which add `#optin-<ref>` (`link:<ref>`);
+    - the team's "Re-opt-in" action (`manual`);
+    - the API's `optedIn` (`api`).
+  - A first inbound message records `inbound_message` once, and never over
+    an opt-out.
+  - The opt-out keyword list is wider and includes Hindi; opt-outs emit
+    `CONTACT_OPTED_OUT`.
+  - Imports must state a source and date and tick a consent box; add and
+    edit take an optional source and date.
+  - Consent bookkeeping never throws into message handling.
+- **Webhooks v2** (T-178), compatible with existing receivers:
+  - Every attempt carries `X-NexaFlow-Event`, a stable `X-NexaFlow-Delivery`
+    (stored on `WebhookLog.deliveryId`, reused on retries) and
+    `X-NexaFlow-Timestamp`.
+  - It also carries `X-NexaFlow-Signature-256: t=<ts>,v1=<HMAC of "<ts>.<body>">`.
+    Receivers should reject timestamps more than 5 minutes off; a reference
+    `verifySignatureV2` is included. The old body-only `X-NexaFlow-Signature`
+    is still sent.
+  - Retries run at 1m, 5m, 30m, 2h, 6h and 12h (about 21 hours). New
+    subscriptions default to 7 attempts; existing ones keep their
+    `retryAttempts`.
+  - New events:
+    - `MESSAGE_STATUS` (delivered, read or failed, with Meta's error);
+    - `CONTACT_OPTED_IN` and `CONTACT_OPTED_OUT`;
+    - `REMINDER_SENT`, `REMINDER_FAILED` and `REMINDER_SKIPPED` (none in
+      reminder test mode).
+
+    `FORM_SUBMITTED` can now be subscribed to as well.
+  - `POST /webhooks/:id/test` sends one logged TEST event.
+- **Consequences**: Additive migration
+  `20261112090000_inbox_optin_webhooks_v2` (columns plus `WebhookEvent`
+  values). Not in this batch: API keys bound to a number, rate-limit
+  headers, a documented WINDOW_CLOSED error, and the message.echo event.

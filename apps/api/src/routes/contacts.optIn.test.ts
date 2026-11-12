@@ -6,6 +6,7 @@ import { ZodError } from "zod";
 import contacts from "./contacts.routes";
 
 const mocks = vi.hoisted(() => ({
+  emitWebhook: vi.fn(),
   updateMany: vi.fn(),
   findFirst: vi.fn(),
   update: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("../services/flow/flowTrigger.service", () => ({
 }));
 vi.mock("../services/dripSequence.service", () => ({}));
 vi.mock("../services/crmSync.service", () => ({ syncContactToCrms: vi.fn() }));
+vi.mock("../services/webhook.service", () => ({ emitWebhookEvent: mocks.emitWebhook }));
 vi.mock("../services/contactMerge.service", () => ({}));
 
 const timestamp = new Date("2026-11-09T07:00:00.000Z");
@@ -104,7 +106,7 @@ describe("operator-confirmed contact opt-in", () => {
     expect((await (await recordOptIn()).json()).data.changed).toBe(false);
     expect(mocks.updateMany).toHaveBeenCalledWith({
       where: { id: "contact-a", tenantId: "tenant-a", optedOut: true, optedOutAt: timestamp },
-      data: { optedOut: false, optedOutAt: null },
+      data: { optedOut: false, optedOutAt: null, optedInAt: expect.any(Date), optInSource: "manual" },
     });
     expect(mocks.logAudit).toHaveBeenCalledOnce();
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({

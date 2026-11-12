@@ -12,6 +12,7 @@ import { requirePermission } from "../middleware/rbac";
 import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
+import { sendTestWebhook } from "../services/webhook.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requireFeature("webhooks"));
@@ -31,11 +32,18 @@ const webhookPublicFields = {
 const EVENT_VALUES = [
   "MESSAGE_SENT",
   "MESSAGE_RECEIVED",
+  "MESSAGE_STATUS",
   "LEAD_CREATED",
   "CONTACT_TAGGED",
+  "CONTACT_OPTED_IN",
+  "CONTACT_OPTED_OUT",
   "CAMPAIGN_COMPLETED",
   "CONVERSATION_ASSIGNED",
   "APPOINTMENT_BOOKED",
+  "FORM_SUBMITTED",
+  "REMINDER_SENT",
+  "REMINDER_FAILED",
+  "REMINDER_SKIPPED",
 ] as const;
 
 const createSchema = z.object({
@@ -168,6 +176,21 @@ router.get(
         take: 50,
       });
       res.json({ success: true, data: logs });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /webhooks/:id/test — send one TEST event now and show the result.
+router.post(
+  "/:id/test",
+  requirePermission(Permissions.WABA_CONFIGURE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const result = await sendTestWebhook(req.tenantId!, req.params.id);
+      if (!result) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Webhook not found.");
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

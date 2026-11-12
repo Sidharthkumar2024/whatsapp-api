@@ -56,6 +56,8 @@ const bodySchema = z.object({
   color: z.string().trim().max(9).optional(),
   position: z.enum(["right", "left"]).optional(),
   enabled: z.boolean().optional(),
+  askConsent: z.boolean().optional(),
+  consentText: z.string().trim().max(120).nullable().optional(),
 });
 const updateBodySchema = bodySchema.partial();
 

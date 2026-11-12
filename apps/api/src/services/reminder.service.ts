@@ -374,7 +374,15 @@ export async function runRule(
       where: { ruleId_occurrenceKey: { ruleId: rule.id, occurrenceKey: candidate.key } }, select: { id: true },
     });
     if (!delivery) continue;
-    if (status === "SKIPPED") { counts.skipped += 1; continue; }
+    // Outcome webhooks: REMINDER_SENT / _FAILED / _SKIPPED, once per occurrence.
+    const notify = (outcome: "SENT" | "FAILED" | "SKIPPED", why?: string | null) => {
+      if (settings.testMode) return; // test sends go to the owner, not the customer
+      void import("./webhook.service").then(({ emitWebhookEvent }) => emitWebhookEvent(rule.tenantId, `REMINDER_${outcome}`, {
+        reminderId: delivery.id, ruleId: rule.id, kind: rule.kind, contactId: candidate.contactId,
+        dueAt: candidate.dueAt.toISOString(), template: rule.templateName, ...(why ? { reason: why } : {}),
+      })).catch(() => undefined);
+    };
+    if (status === "SKIPPED") { counts.skipped += 1; notify("SKIPPED", reason); continue; }
 
     try {
       const target = settings.testMode && settings.testNumber ? await testContactId(rule.tenantId, settings.testNumber) : candidate.contactId;
@@ -383,11 +391,13 @@ export async function runRule(
         bodyParams: renderParams(rule.bodyParams, candidate.vars),
       });
       await prisma.reminderDelivery.update({ where: { id: delivery.id }, data: { status: result.status, reason: result.reason ?? null } });
+      notify(result.status, result.reason);
       if (result.status === "SENT") counts.sent += 1;
       else if (result.status === "SKIPPED") counts.skipped += 1;
       else counts.failed += 1;
     } catch (err) {
       await prisma.reminderDelivery.update({ where: { id: delivery.id }, data: { status: "FAILED", reason: (err as Error).message.slice(0, 200) } });
+      notify("FAILED", (err as Error).message.slice(0, 200));
       counts.failed += 1;
     }
   }

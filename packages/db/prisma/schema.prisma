@@ -330,6 +330,8 @@ model Tenant {
   /// Plan a sign-up on this partner's custom domain starts its trial on.
   /// Null = the cheapest plan whose partner level is FULL.
   partnerSignupPlanId   String?
+  /// Round-robin new chats to available agents. Off = new chats stay unassigned.
+  inboxAutoAssign       Boolean                @default(true)
   partnerAccountCharges PartnerAccountCharge[] @relation("PartnerAccountCharges")
 
   @@index([parentTenantId])
@@ -1508,6 +1510,11 @@ model Contact {
   customFields              String? // JSON object
   optedOut                  Boolean        @default(false)
   optedOutAt                DateTime?
+  /// Last recorded opt-in and where it came from (inbound_message, widget,
+  /// link:<ref>, replied_start, website_form, checkout, in_store, qr_code,
+  /// manual, imported, api, other).
+  optedInAt                 DateTime?
+  optInSource               String?
   whatsappReachable         Boolean        @default(true)
   whatsappUnreachableAt     DateTime?
   whatsappUnreachableReason String?
@@ -1814,6 +1821,10 @@ model Conversation {
   lastOutboundAt  DateTime? // for first-response computation
   isActive        Boolean   @default(true)
   chatbotPaused   Boolean   @default(false)
+  /// When set, the chatbot pause ends at this time (e.g. "Pause bot for 2 hours"). Null = paused until resumed.
+  chatbotPausedUntil DateTime?
+  /// "Pending": the team is waiting on the customer. Cleared when the customer replies.
+  pendingSince    DateTime?
   /// Last built-in away message on this conversation (throttles InboxAutoReply.awayEveryHours).
   lastAwayReplyAt DateTime?
 
@@ -2152,6 +2163,12 @@ enum WebhookEvent {
   APPOINTMENT_BOOKED
   TOKEN_EXPIRING
   FORM_SUBMITTED
+  MESSAGE_STATUS
+  CONTACT_OPTED_IN
+  CONTACT_OPTED_OUT
+  REMINDER_SENT
+  REMINDER_FAILED
+  REMINDER_SKIPPED
 }
 
 model Webhook {
@@ -2164,7 +2181,7 @@ model Webhook {
   isActive Boolean        @default(true)
   secret   String // For HMAC signature verification
 
-  retryAttempts Int @default(3)
+  retryAttempts Int @default(7)
   retryDelay    Int @default(300) // seconds
 
   createdAt DateTime @default(now())
@@ -2183,6 +2200,8 @@ model WebhookLog {
   error       String?
   attempt     Int       @default(1)
   nextRetryAt DateTime?
+  /// Stable id sent as X-NexaFlow-Delivery on every attempt of this delivery.
+  deliveryId  String?
 
   createdAt DateTime @default(now())
 }
@@ -5692,6 +5711,9 @@ model ChatWidget {
   buttonLabel      String   @default("Chat with us")
   color            String   @default("#25D366")
   position         String   @default("right") // right | left
+  /// Show a consent checkbox; ticking it adds the opt-in marker so the chat records a widget opt-in.
+  askConsent       Boolean  @default(false)
+  consentText      String?
   enabled          Boolean  @default(true)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt

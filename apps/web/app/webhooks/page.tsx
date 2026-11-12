@@ -30,11 +30,18 @@ interface WebhookLog {
 const ALL_EVENTS = [
   "MESSAGE_SENT",
   "MESSAGE_RECEIVED",
+  "MESSAGE_STATUS",
   "LEAD_CREATED",
   "CONTACT_TAGGED",
+  "CONTACT_OPTED_IN",
+  "CONTACT_OPTED_OUT",
   "CAMPAIGN_COMPLETED",
   "CONVERSATION_ASSIGNED",
   "APPOINTMENT_BOOKED",
+  "FORM_SUBMITTED",
+  "REMINDER_SENT",
+  "REMINDER_FAILED",
+  "REMINDER_SKIPPED",
 ];
 
 export default function WebhooksPage() {
@@ -57,6 +64,7 @@ export default function WebhooksPage() {
   } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [logs, setLogs] = useState<WebhookLog[]>([]);
+  const [testResult, setTestResult] = useState<{ id: string; text: string; ok: boolean } | null>(null);
 
   async function refresh() {
     try {
@@ -117,6 +125,19 @@ export default function WebhooksPage() {
     }
   }
 
+  async function sendTest(id: string) {
+    setErr(null);
+    setTestResult(null);
+    try {
+      const r = await api.post<{ ok: boolean; statusCode: number | null; error: string | null }>(`/api/v1/webhooks/${id}/test`, {});
+      setTestResult({ id, text: r.ok ? `Test delivered (HTTP ${r.statusCode}).` : `Test failed: ${r.error ?? `HTTP ${r.statusCode}`}`, ok: r.ok });
+      if (selectedId === id) setSelectedId(null);
+      setSelectedId(id);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Test failed");
+    }
+  }
+
   async function remove(id: string) {
     if (!confirm("Delete this webhook subscription?")) return;
     try {
@@ -136,9 +157,16 @@ export default function WebhooksPage() {
         <div>
           <h1 className="text-2xl font-semibold">Webhooks</h1>
           <p className="text-sm text-slate-500">
-            Subscribe an external URL to platform events. Payloads are signed
-            with HMAC-SHA256 in the <code>X-NexaFlow-Signature</code> header.
+            Subscribe an external URL to platform events. Every delivery is signed; failed deliveries are retried for about 21 hours.
           </p>
+          <details className="mt-2 max-w-3xl text-xs text-slate-600">
+            <summary className="cursor-pointer font-medium text-slate-700">How to check a delivery is really from us</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li><code>X-NexaFlow-Signature-256: t=&lt;seconds&gt;,v1=&lt;hex&gt;</code> — HMAC-SHA256 of <code>&lt;t&gt;.&lt;raw body&gt;</code> with your secret. Reject it if <code>t</code> is more than 5 minutes from now.</li>
+              <li><code>X-NexaFlow-Delivery</code> stays the same on every retry — use it to ignore repeats.</li>
+              <li><code>X-NexaFlow-Event</code> names the event. The older <code>X-NexaFlow-Signature: sha256=…</code> (body only) is still sent.</li>
+            </ul>
+          </details>
         </div>
         <button
           onClick={() => setShowForm((s) => !s)}
@@ -285,6 +313,18 @@ export default function WebhooksPage() {
                       </button>
                     </td>
                     <td className="px-4 py-3 text-right">
+                      {testResult?.id === w.id && (
+                        <span role="status" className={`mr-3 text-xs ${testResult.ok ? "text-emerald-700" : "text-red-600"}`}>{testResult.text}</span>
+                      )}
+                      <button
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          void sendTest(w.id);
+                        }}
+                        className="mr-3 text-xs text-slate-700 hover:underline"
+                      >
+                        Send test
+                      </button>
                       <button
                         onClick={(ev) => {
                           ev.stopPropagation();
