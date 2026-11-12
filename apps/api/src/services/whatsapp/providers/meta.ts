@@ -1,3 +1,4 @@
+import { templateComponents } from "./templateComponents";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { META_GRAPH_BASE } from "../../../lib/metaGraph";
 import type {
@@ -98,19 +99,7 @@ export const metaProvider: WhatsAppProvider = {
       template: {
         name: args.templateName,
         language: { code: args.languageCode ?? "en_US" },
-        ...(args.bodyParams && args.bodyParams.length
-          ? {
-              components: [
-                {
-                  type: "body",
-                  parameters: args.bodyParams.map((p) => ({
-                    type: "text",
-                    text: p,
-                  })),
-                },
-              ],
-            }
-          : {}),
+        ...templateComponents(args),
       },
     });
     return { providerMessageId: unwrapMessageId(res) };

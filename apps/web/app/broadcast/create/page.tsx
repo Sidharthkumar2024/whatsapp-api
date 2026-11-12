@@ -24,6 +24,8 @@ interface TemplateLite {
   bodyText: string;
   footerText?: string | null;
   buttons?: TemplateButtonLite[] | null;
+  templateType?: string | null;
+  offer?: { text: string; hasExpiration?: boolean } | null;
 }
 
 const BTN_ICON: Record<string, string> = {
@@ -236,6 +238,9 @@ export default function CreateBroadcastPage() {
   const [templateId, setTemplateId] = useState("");
   const [valuesA, setValuesA] = useState<string[]>([]);
   const [abEnabled, setAbEnabled] = useState(false);
+  // Limited-time offer values (ADR-075): when the countdown ends, and the coupon.
+  const [offerEnds, setOfferEnds] = useState("");
+  const [offerCoupon, setOfferCoupon] = useState("");
   const [templateBId, setTemplateBId] = useState("");
   const [valuesB, setValuesB] = useState<string[]>([]);
   const [allocationA, setAllocationA] = useState(50);
@@ -411,10 +416,18 @@ export default function CreateBroadcastPage() {
     ? !fileLoading && numbers.length > 0 && numbers.length <= MAX_RECIPIENTS && (!usesCsvValues || numbers.length <= MAX_PERSONAL_ROWS)
     : audienceMode === "filter" ? Object.keys(filterSpec).length > 0 && (reach?.count ?? 0) > 0
     : groupState === "ready" && audienceSize > 0;
+  const isOffer = selectedTemplate?.templateType === "LIMITED_TIME_OFFER";
+  const offerNeedsEnd = isOffer && selectedTemplate?.offer?.hasExpiration !== false;
+  const offerHasCoupon = isOffer && (selectedTemplate?.buttons ?? []).some((b) => b.type === "COPY_CODE");
+  const offerEndMs = offerEnds ? new Date(offerEnds).getTime() : NaN;
+  const firstSendMs = sendMode === "schedule" && scheduleDate ? scheduleDate.getTime() : Date.now();
+  const offerValid = !isOffer || (!abEnabled && !isRecurring &&
+    (!offerNeedsEnd || (Number.isFinite(offerEndMs) && offerEndMs > firstSendMs + 60_000)) &&
+    (!offerHasCoupon || /^[A-Za-z0-9_-]{1,15}$/.test(offerCoupon.trim())));
   const stepValid = [
     name.trim().length > 0 && (sendMode !== "schedule" || scheduleValid) && (!isRecurring || (recurrenceEnabled && repeatRunsValid && !hasSkippedRunTime)),
     audienceValid,
-    templateState === "ready" && Boolean(selectedTemplate) && valuesAComplete &&
+    templateState === "ready" && Boolean(selectedTemplate) && valuesAComplete && offerValid &&
       (!abEnabled || (audienceSize >= 2 && Boolean(selectedTemplateB) && valuesBComplete && templateBId !== templateId)),
     sendMode === "draft" || confirmed,
   ];
@@ -484,6 +497,7 @@ export default function CreateBroadcastPage() {
           templateId,
           audience: { ...audience, bodyParams: bodyParamsA },
           scheduledFor,
+          ...(isOffer ? { offer: { expiresAt: offerNeedsEnd ? new Date(offerEnds).toISOString() : undefined, couponCode: offerHasCoupon ? offerCoupon.trim() : undefined } } : {}),
           ...(isRecurring ? { recurrence: { frequency, totalRuns: repeatEnd === "date" ? MAX_REPEAT_RUNS : totalRuns, timeZone, ...(repeatEnd === "date" ? { until: repeatUntil } : {}) } } : {}),
         });
         draftCreated = true;
@@ -788,6 +802,26 @@ export default function CreateBroadcastPage() {
                         </select>
                       </label>
                       <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} csvColumns={csvColumns} />
+                      {isOffer && (
+                        <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                          <p className="text-sm font-semibold text-slate-900">Limited-time offer: {selectedTemplate?.offer?.text}</p>
+                          {offerNeedsEnd && (
+                            <label className="block text-xs font-semibold text-slate-600">
+                              Offer ends
+                              <input type="datetime-local" value={offerEnds} onChange={(e) => setOfferEnds(e.target.value)} className="nx-input mt-1 min-h-11" />
+                              <span className="mt-1 block font-normal text-slate-600">Customers see a countdown to this time. Sending stops once it passes.</span>
+                            </label>
+                          )}
+                          {offerHasCoupon && (
+                            <label className="block text-xs font-semibold text-slate-600">
+                              Coupon code
+                              <input value={offerCoupon} maxLength={15} onChange={(e) => setOfferCoupon(e.target.value)} placeholder="e.g. SAVE10" className="nx-input mt-1 min-h-11" />
+                            </label>
+                          )}
+                          {(abEnabled || isRecurring) && <p className="text-xs font-semibold text-red-700">Offers can only be sent as a one-time broadcast without an A/B test.</p>}
+                          {offerNeedsEnd && Number.isFinite(offerEndMs) && offerEndMs <= firstSendMs + 60_000 && <p className="text-xs font-semibold text-red-700">The offer must end after the broadcast is sent.</p>}
+                        </div>
+                      )}
                 {isRecurring ? (
                   <p className="text-xs text-slate-600">Recurring broadcasts use one template. A/B experiments are available for one-time broadcasts.</p>
                 ) : (

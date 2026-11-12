@@ -13,7 +13,7 @@ export const HEADER_TYPES = ["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"] as co
 export type HeaderType = (typeof HEADER_TYPES)[number];
 
 // Composer sub-types within a category (drive which builder/preview is used).
-export const TEMPLATE_TYPES = ["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL", "OTP"] as const;
+export const TEMPLATE_TYPES = ["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL", "OTP", "LIMITED_TIME_OFFER"] as const;
 export type TemplateType = (typeof TEMPLATE_TYPES)[number];
 
 // Catalogue templates choose one of these formats.
@@ -260,6 +260,8 @@ export interface MappedMetaTemplate {
   bodyText: string;
   footerText: string | null;
   buttons: TemplateButton[];
+  /** Limited-time offer settings when Meta's template has that component. */
+  offer: { text: string; hasExpiration: boolean } | null;
 }
 
 /** Map Meta's template status/event string to our TemplateStatus value. */
@@ -356,6 +358,8 @@ export function buildMetaTemplatePayload(t: {
   buttons?: unknown;
   carousel?: unknown;
   samples?: unknown;
+  templateType?: string | null;
+  offer?: unknown;
 }): MetaTemplatePayload {
   const components: Array<Record<string, unknown>> = [];
 
@@ -382,6 +386,11 @@ export function buildMetaTemplatePayload(t: {
     bodyComponent.example = { body_text: [bodySamples] };
   }
   components.push(bodyComponent);
+  // Limited-time offer line + countdown flag, right after the body (ADR-075).
+  const offer = (t.offer ?? null) as { text?: unknown; hasExpiration?: unknown } | null;
+  if (t.templateType === "LIMITED_TIME_OFFER" && offer && typeof offer.text === "string" && offer.text) {
+    components.push({ type: "limited_time_offer", limited_time_offer: { text: offer.text, has_expiration: offer.hasExpiration !== false } });
+  }
   if (t.footerText) components.push({ type: "FOOTER", text: t.footerText });
 
   const buttons = Array.isArray(t.buttons) ? (t.buttons as TemplateButton[]) : [];
@@ -433,6 +442,7 @@ export function mapMetaTemplate(raw: unknown): MappedMetaTemplate {
   let footerText: string | null = null;
   let buttons: TemplateButton[] = [];
   let hasCarousel = false;
+  let offer: MappedMetaTemplate["offer"] = null;
 
   for (const c of components) {
     const ctype = String(c?.type ?? "").trim().toUpperCase();
@@ -454,12 +464,16 @@ export function mapMetaTemplate(raw: unknown): MappedMetaTemplate {
       buttons = bs.map(mapMetaButton).filter((b): b is TemplateButton => b !== null);
     } else if (ctype === "CAROUSEL") {
       hasCarousel = true;
+    } else if (ctype === "LIMITED_TIME_OFFER") {
+      const lto = (c?.limited_time_offer ?? {}) as Record<string, unknown>;
+      offer = { text: String(lto.text ?? "").trim().slice(0, 16), hasExpiration: lto.has_expiration !== false };
     }
   }
 
   const category = normalizeTemplateCategory(t.category);
   let templateType: TemplateType = "CUSTOM";
   if (hasCarousel) templateType = "CAROUSEL";
+  else if (offer) templateType = "LIMITED_TIME_OFFER";
   else if (category === "AUTHENTICATION") templateType = "OTP";
   else if (buttons.some((b) => b.type === "CATALOG" || b.type === "MPM")) templateType = "CATALOGUE";
   else if (buttons.some((b) => b.type === "ORDER_DETAILS")) templateType = "ORDER_DETAILS";
@@ -477,5 +491,6 @@ export function mapMetaTemplate(raw: unknown): MappedMetaTemplate {
     bodyText,
     footerText,
     buttons,
+    offer,
   };
 }

@@ -26,6 +26,7 @@ import {
   AWAITING_META_TEMPLATE_CONFIRMATION as AWAITING_META_CONFIRMATION,
 } from "../services/whatsappTemplate.service";
 import { syncTemplatesFromMeta } from "../services/whatsappTemplateSync.service";
+import { LTO_LIMITS, LTO_TYPE, validateOfferTemplate } from "../services/limitedTimeOffer";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 
@@ -37,7 +38,9 @@ const createSchema = z.object({
   // Meta's three buckets. OTP/ACCOUNT_UPDATE are legacy aliases mapped below.
   category: z.enum(["MARKETING", "UTILITY", "AUTHENTICATION", "OTP", "ACCOUNT_UPDATE"]),
   // Composer sub-type within the category (defaults to CUSTOM if omitted).
-  templateType: z.enum(["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL", "OTP"]).optional(),
+  templateType: z.enum(["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL", "OTP", "LIMITED_TIME_OFFER"]).optional(),
+  // Limited-time offer templates only (ADR-075).
+  offer: z.object({ text: z.string().max(16), hasExpiration: z.boolean().optional() }).optional(),
   catalogFormat: z.enum(["CATALOG_MESSAGE", "MPM"]).optional(),
   language: z.string().min(2).max(10).default("en_US"),
   headerType: z.enum(["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"]).optional(),
@@ -100,6 +103,9 @@ router.post(
       const carousel = validateCarousel(body.carousel);
       // catalogFormat only meaningful for Catalogue templates.
       const catalogFormat = templateType === "CATALOGUE" ? normalizeCatalogFormat(body.catalogFormat) : null;
+      const offer = templateType === LTO_TYPE
+        ? validateOfferTemplate({ category: CATEGORY_ALIASES[body.category] ?? body.category, headerType, bodyText: body.bodyText, footerText: body.footerText, buttons, offer: body.offer })
+        : null;
       const template = await prisma.whatsAppTemplate.create({
         data: {
           tenantId: req.tenantId!,
@@ -115,6 +121,7 @@ router.post(
           footerText: body.footerText,
           buttons: buttons.length ? (buttons as unknown as object) : undefined,
           carousel: carousel.length ? (carousel as unknown as object) : undefined,
+          offer: offer ? (offer as unknown as object) : undefined,
           samples: body.samples && (body.samples.body?.length || body.samples.header)
             ? (body.samples as unknown as object)
             : undefined,
@@ -154,7 +161,8 @@ router.post(
       if (dup) throw new ApiError(ErrorCodes.CONFLICT, 409, "This template already exists in that language.");
       const headerText = source.headerType === "TEXT" ? body.headerText ?? source.headerText : source.headerText;
       const bodyText = body.bodyText ?? source.bodyText;
-      const footerText = body.footerText ?? source.footerText;
+      const footerText = source.templateType === LTO_TYPE ? null : body.footerText ?? source.footerText;
+      if (source.templateType === LTO_TYPE && bodyText.length > LTO_LIMITS.body) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `The offer message must be ${LTO_LIMITS.body} characters or fewer.`);
       assertTemplateContentPolicy({ headerType: normalizeHeaderType(source.headerType ?? "NONE"), headerText, bodyText, footerText });
       const template = await prisma.whatsAppTemplate.create({
         data: {
@@ -171,6 +179,7 @@ router.post(
           footerText,
           buttons: source.buttons ?? undefined,
           carousel: source.carousel ?? undefined,
+          offer: source.offer ?? undefined,
           samples: source.samples ?? undefined,
           status: TemplateStatus.DRAFT,
           variants: [],
@@ -194,6 +203,10 @@ router.patch("/:id", requirePermission(Permissions.TEMPLATE_SUBMIT), async (req:
     const current = await prisma.whatsAppTemplate.findFirst({ where });
     if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
     assertTemplateContentPolicy({ ...current, ...body });
+    if (current.templateType === LTO_TYPE) {
+      if ((body.bodyText ?? current.bodyText).length > LTO_LIMITS.body) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `The offer message must be ${LTO_LIMITS.body} characters or fewer.`);
+      if (body.footerText?.trim()) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Limited-time offers can't have a footer.");
+    }
     const saved = await prisma.whatsAppTemplate.updateMany({
       where: { ...where, ...writableDraft, updatedAt: current.updatedAt },
       data: { bodyText: body.bodyText, footerText: body.footerText || null, samples: body.samples ?? {}, approvalReason: null },

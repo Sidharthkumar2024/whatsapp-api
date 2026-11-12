@@ -107,6 +107,7 @@ export async function syncTemplatesFromMeta(tenantId: string): Promise<TemplateS
       bodyText: m.bodyText,
       footerText: m.footerText,
       buttons: m.buttons.length ? (m.buttons as unknown as object) : undefined,
+      offer: m.offer ? (m.offer as unknown as object) : undefined,
       status: m.status === "DRAFT" ? TemplateStatus.FLAGGED : m.status as TemplateStatus,
       metaTemplateId: meta.id,
       approvalReason: typeof meta.rejected_reason === "string" && meta.rejected_reason !== "NONE"

@@ -1,3 +1,4 @@
+import { cleanOfferValues, isOfferTemplate, offerExpired, offerSendComponents, type OfferValues } from "./limitedTimeOffer";
 import { Worker } from "bullmq";
 import {
   prisma,
@@ -75,8 +76,22 @@ function findEligibleCampaignRecipient(tenantId: string, contact: { id: string; 
   });
 }
 
-export function campaignTemplateIssue(template: { status: string; bodyText: string }, bodyParams?: string[]): string | null {
+export function campaignTemplateIssue(
+  template: { status: string; bodyText: string; templateType?: string | null; offer?: unknown; buttons?: unknown },
+  bodyParams?: string[],
+  /** Limited-time offer values (ADR-075). Undefined means this path can't send offers. */
+  offerValues?: OfferValues | null,
+  at = Date.now(),
+): string | null {
   if (template.status !== TemplateStatus.APPROVED) return "Choose a template approved by Meta before sending.";
+  if (isOfferTemplate(template)) {
+    if (offerValues === undefined) return "Limited-time offers can only be sent as a one-time broadcast.";
+    try {
+      cleanOfferValues(template, offerValues, at);
+    } catch (error) {
+      return error instanceof Error ? error.message : "The offer details are not valid.";
+    }
+  }
   const variables = variableNumbers(template.bodyText);
   if ((bodyParams !== undefined && !Array.isArray(bodyParams)) || variables.length !== (bodyParams?.length ?? 0) || variables.some((number, index) => {
     const value = bodyParams?.[index];
@@ -476,8 +491,18 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
     ? { templateId: campaign.template.id, source: "CAMPAIGN" as const }
     : undefined;
   const audience = parseAudience(campaign.targetContacts);
-  if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams)) {
+  // Limited-time offer: end time + coupon go with every send (ADR-075).
+  const offerValues = isOfferTemplate(campaign.template) ? (campaign.templateOffer as OfferValues | null) : null;
+  if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams, offerValues)) {
     await setPreflightStatus(CampaignStatus.FAILED);
+    return;
+  }
+  let offerParts: Array<Record<string, unknown>> | undefined;
+  try {
+    offerParts = offerValues ? offerSendComponents(campaign.template, offerValues) : undefined;
+  } catch (error) {
+    await setPreflightStatus(CampaignStatus.FAILED);
+    console.warn(`[campaign:${campaign.id}] offer not sendable: ${error instanceof Error ? error.message : error}`);
     return;
   }
   let reviewConfig = null;
@@ -568,6 +593,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
   let sent = 0;
   let failed = 0;
   let paused = false;
+  let offerEnded = false;
   // Per-recipient values (contact fields / CSV columns), loaded only when used.
   const personal = needsPersonalization(audience);
   const details = personal ? await loadRecipientDetails(campaign.tenantId, contacts.map((c) => c.id)) : null;
@@ -575,6 +601,12 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
     const params = personal ? personalizeParams(audience, details!.get(contact.id) ?? contact) : audience.bodyParams;
     const body = personal ? renderCampaignTemplateBody(campaign.template.bodyText, params) : renderedBody;
     let acceptedMessageId: string | undefined;
+    if (offerValues && offerExpired(offerValues)) {
+      // The offer ended mid-run: the rest would see an expired countdown.
+      offerEnded = true;
+      console.warn(`[campaign:${campaign.id}] offer ended; stopping`);
+      break;
+    }
     try {
       // Throttle gate: respects per-second/provider smoothing. If the per-second
       // window is full, wait briefly and re-check (campaigns are background work
@@ -622,6 +654,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
         templateName: campaign.template.name,
         languageCode: campaign.template.language ?? "en_US",
         bodyParams: params,
+        extraComponents: offerParts,
         deliveryFee,
       });
       acceptedMessageId = metaMessageId;
@@ -657,13 +690,13 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
   const finalStatus =
     paused
       ? CampaignStatus.PAUSED
-      : sent === 0 && failed > 0
+      : (sent === 0 && failed > 0) || (offerEnded && sent === 0 && acceptedContactIds.size === 0)
         ? CampaignStatus.FAILED
         : CampaignStatus.COMPLETED;
 
   // Schedule one automatic retry pass when some sends failed and we haven't
   // already retried. The retry scan re-dispatches only the failed recipients.
-  const shouldRetry = !recurrence && failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
+  const shouldRetry = !recurrence && !offerEnded && failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
   const nextRetryAt = shouldRetry
     ? new Date(Date.now() + RETRY_DELAY_MS)
     : null;
@@ -706,7 +739,14 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     ? { templateId: campaign.template.id, source: "CAMPAIGN" as const }
     : undefined;
   const audience = parseAudience(campaign.targetContacts);
-  if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams)) {
+  const offerValues = isOfferTemplate(campaign.template) ? (campaign.templateOffer as OfferValues | null) : null;
+  if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams, offerValues)) {
+    return void (await clear());
+  }
+  let offerParts: Array<Record<string, unknown>> | undefined;
+  try {
+    offerParts = offerValues ? offerSendComponents(campaign.template, offerValues) : undefined;
+  } catch {
     return void (await clear());
   }
   let reviewConfig = null;
@@ -771,6 +811,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     const params = personal ? personalizeParams(audience, details!.get(contact.id) ?? contact) : audience.bodyParams;
     const body = personal ? renderCampaignTemplateBody(campaign.template.bodyText, params) : renderedBody;
     let acceptedMessageId: string | undefined;
+    if (offerValues && offerExpired(offerValues)) break; // offer ended
     let gate = await canSendNow(campaign.tenantId, throttleOpts);
     if (!gate.allowed && gate.retryAfterMs) {
       await new Promise((r) => setTimeout(r, gate.retryAfterMs));
@@ -797,6 +838,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
         templateName: campaign.template.name,
         languageCode: campaign.template.language ?? "en_US",
         bodyParams: params,
+        extraComponents: offerParts,
         deliveryFee,
       });
       acceptedMessageId = metaMessageId;

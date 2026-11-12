@@ -1,3 +1,4 @@
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { prisma, WhatsAppProviderKey, WhatsAppSendKind } from "@nexaflow/db";
 import type {
   SendButtonsArgs,
@@ -408,6 +409,14 @@ export async function sendWhatsAppText(
 }
 
 /** Back-compat: forwards through the factory. */
+/** Limited-time offers and other Meta-format parts need Meta Cloud or 360dialog. */
+function assertExtraComponentsSupported(providerKey: string, parts: Array<Record<string, unknown>>) {
+  if (providerKey !== "meta" && providerKey !== "360dialog") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This WhatsApp provider can't send limited-time offers yet.");
+  }
+  return parts;
+}
+
 export async function sendWhatsAppTemplate(
   args: Omit<SendTemplateArgs, "bizOpaqueCallbackData"> & ProviderSelector & {
     deliveryFee?: { templateId: string; source: TemplateDeliveryFeeSource };
@@ -438,6 +447,7 @@ export async function sendWhatsAppTemplate(
         templateName: args.templateName,
         languageCode: args.languageCode,
         bodyParams: args.bodyParams,
+        ...(args.extraComponents?.length ? { extraComponents: assertExtraComponentsSupported(provider.key, args.extraComponents) } : {}),
         ...(provider.key === "meta" && bizOpaqueCallbackData ? { bizOpaqueCallbackData } : {}),
       }),
   });

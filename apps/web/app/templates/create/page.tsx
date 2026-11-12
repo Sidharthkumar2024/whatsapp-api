@@ -82,6 +82,7 @@ const TEMPLATE_TYPES: Record<
     { id: "FLOWS", label: "Flows", desc: "Collect responses with an interactive flow.", enabled: true },
     { id: "ORDER_DETAILS", label: "Order Details", desc: "Send an itemised order with payment.", enabled: true },
     { id: "CAROUSEL", label: "Carousel", desc: "Up to 10 swipeable cards.", enabled: true },
+    { id: "LIMITED_TIME_OFFER", label: "Limited-time offer", desc: "An offer with a countdown and a coupon code to copy.", enabled: true },
   ],
   UTILITY: [
     { id: "CUSTOM", label: "Custom", desc: "Order updates, alerts and account notifications.", enabled: true },
@@ -214,6 +215,11 @@ export default function CreateTemplatePage() {
   const AUTH_BASE = "{{1}} is your verification code.";
   const authBody = addSecurity ? `${AUTH_BASE} For your security, do not share this code.` : AUTH_BASE;
   const authFooter = addExpiry ? `This code expires in ${expiryMinutes} minutes.` : "";
+
+  // Limited-time offer (ADR-075): a short offer line and an optional countdown.
+  const [offerText, setOfferText] = useState("Ends soon!");
+  const [offerCountdown, setOfferCountdown] = useState(true);
+  const isOffer = templateType === "LIMITED_TIME_OFFER";
 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -419,6 +425,11 @@ export default function CreateTemplatePage() {
     if (!/^[a-z0-9_]+$/.test(cleanName))
       return setErr("Template name must be lowercase letters, digits, or underscores.");
     if (!isAuth && !bodyText.trim()) return setErr("Body text is required.");
+    if (isOffer) {
+      if (!offerText.trim()) return setErr("Add the offer line, for example \"Ends soon!\".");
+      if (bodyText.length > 600) return setErr("The offer message must be 600 characters or fewer.");
+      if (buttons.filter((b) => b.type === "URL").length !== 1) return setErr("A limited-time offer needs exactly one website button.");
+    }
     // Header only applies to standard templates (Catalogue/Order Details have none).
     const effHeaderType: HeaderType = isStandard ? headerType : "NONE";
     if (isStandard) {
@@ -485,11 +496,12 @@ export default function CreateTemplatePage() {
         bodyText: effBody.trim(),
         footerText: isAuth
           ? authFooter || undefined
-          : isCarousel
+          : isCarousel || isOffer
             ? undefined
             : footerText.trim() || undefined,
         buttons: isCarousel ? undefined : payloadButtons.length ? payloadButtons : undefined,
         carousel: carouselPayload && carouselPayload.length ? carouselPayload : undefined,
+        offer: isOffer ? { text: offerText.trim(), hasExpiration: offerCountdown } : undefined,
         samples: samplesPayload,
       });
       router.push(`/templates?draft=${encodeURIComponent(draft.id)}`);
@@ -537,6 +549,17 @@ export default function CreateTemplatePage() {
             // Flows lead with a "Complete flow" button; seed one if empty.
             if (templateType === "FLOWS" && buttons.length === 0) {
               setButtons([{ id: nextBtnId.current++, type: "FLOW", text: "View flow" }]);
+            }
+            // Offers: a coupon button, then one website button.
+            if (templateType === "LIMITED_TIME_OFFER") {
+              if (buttons.length === 0) {
+                setButtons([
+                  { id: nextBtnId.current++, type: "COPY_CODE", text: "Copy code", offerCode: "SAVE10" },
+                  { id: nextBtnId.current++, type: "URL", text: "Shop now", url: "https://" },
+                ]);
+              }
+              if (headerType === "TEXT" || headerType === "DOCUMENT") setHeaderType("NONE");
+              setFooterText("");
             }
             setStep(2);
           }}
@@ -628,7 +651,7 @@ export default function CreateTemplatePage() {
                   onChange={(e) => setHeaderType(e.target.value as HeaderType)}
                   className="nx-workspace-field min-h-10 w-full"
                 >
-                  {HEADER_OPTIONS.map((o) => (
+                  {HEADER_OPTIONS.filter((o) => !isOffer || o.value === "NONE" || o.value === "IMAGE" || o.value === "VIDEO").map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label}
                     </option>
@@ -957,8 +980,27 @@ export default function CreateTemplatePage() {
               </div>
             )}
 
-            {/* Footer (hidden for carousel + authentication) */}
-            {!isCarousel && !isAuth && (
+            {isOffer && (
+              <div className="space-y-2 rounded-md border border-slate-100 bg-slate-50/60 p-3">
+                <span className="text-xs font-semibold text-slate-700">Offer</span>
+                <label className="block text-xs font-medium text-slate-700">
+                  Offer line shown above the countdown
+                  <input maxLength={16} value={offerText} onChange={(e) => setOfferText(e.target.value)} className="nx-workspace-field mt-1.5 min-h-10 w-full" />
+                  <span className="mt-0.5 block text-right text-[10px] text-slate-400">{offerText.length} / 16</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input type="checkbox" checked={offerCountdown} onChange={(e) => setOfferCountdown(e.target.checked)} />
+                  Show a countdown (you pick the end time when you send)
+                </label>
+                <p className="text-[11px] text-slate-500">
+                  Buttons: an optional copy-code button first, then exactly one website button with a fixed link. No footer.
+                  The message can be up to 600 characters.
+                </p>
+              </div>
+            )}
+
+            {/* Footer (hidden for carousel, authentication and offers) */}
+            {!isCarousel && !isAuth && !isOffer && (
             <label className="block text-xs font-medium text-slate-700">
               Footer <span className="font-normal text-slate-400">(optional)</span>
               <input
@@ -1163,7 +1205,7 @@ export default function CreateTemplatePage() {
                 ? headerText.replace(/\{\{\s*\d+\s*\}\}/g, () => headerSample.trim())
                 : headerText}
               bodyHtml={isAuth ? renderWhatsApp(authBody, {}) : renderWhatsApp(bodyText, samples)}
-              footerText={isAuth ? authFooter : isCarousel ? "" : footerText}
+              footerText={isAuth ? authFooter : isCarousel || isOffer ? "" : footerText}
               buttons={isCarousel ? [] : previewButtons}
               cards={isCarousel ? cards : undefined}
             />

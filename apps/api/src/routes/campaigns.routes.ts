@@ -1,3 +1,4 @@
+import { cleanOfferValues, isOfferTemplate, type OfferValues } from "../services/limitedTimeOffer";
 import { Router, Response, NextFunction } from "express";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -94,6 +95,8 @@ const createSchema = z.object({
   audience: audienceSchema,
   scheduledFor: scheduledForSchema,
   recurrence: campaignRecurrenceSchema.optional(),
+  // Limited-time offer templates only (ADR-075).
+  offer: z.object({ expiresAt: z.string().datetime().optional(), couponCode: z.string().trim().max(15).optional() }).optional(),
 }).refine(
   ({ recurrence, scheduledFor, type }) => !recurrence || Boolean(scheduledFor && type === CampaignType.BROADCAST),
   { message: "A repeating broadcast needs a future first send time.", path: ["recurrence"] },
@@ -230,8 +233,14 @@ router.post(
       if (!template) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
       }
-      const issue = campaignTemplateIssue(template, body.audience.bodyParams);
+      // Limited-time offers: one-time broadcasts only, and the offer must
+      // still be running at the first send.
+      const isOffer = isOfferTemplate(template);
+      if (isOffer && body.recurrence) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Limited-time offers can't repeat.");
+      const firstSendAt = body.scheduledFor ? Date.parse(body.scheduledFor) : Date.now();
+      const issue = campaignTemplateIssue(template, body.audience.bodyParams, isOffer ? body.offer ?? null : undefined, firstSendAt);
       if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
+      const templateOffer = isOffer ? cleanOfferValues(template, body.offer ?? null, firstSendAt) : null;
 
       // Pre-send Compliance Firewall check. Throws ComplianceBlockedError
       // (→ 403) when the tenant's mode enforces the verdict; otherwise
@@ -274,6 +283,7 @@ router.post(
         type: body.type,
         templateId: template.id,
         targetContacts: JSON.stringify(audience),
+        templateOffer: templateOffer ? (templateOffer as object) : undefined,
       };
       const actor = { userId: req.userId!, ...extractRequestMeta(req) };
       const recurrenceDates = body.recurrence && scheduledFor ? recurringCampaignDates(scheduledFor, body.recurrence) : [];
@@ -444,7 +454,7 @@ router.post(
       const dispatchable = variants.filter((variant) => variant.status === CampaignStatus.PAUSED || variant.status === CampaignStatus.DRAFT || variant.status === CampaignStatus.SCHEDULED);
       const templates = await prisma.whatsAppTemplate.findMany({
         where: { tenantId: req.tenantId, id: { in: dispatchable.map((variant) => variant.templateId) } },
-        select: { id: true, status: true, bodyText: true },
+        select: { id: true, status: true, bodyText: true, templateType: true },
       });
       for (const variant of dispatchable) {
         const template = templates.find((entry) => entry.id === variant.templateId);
@@ -527,7 +537,7 @@ router.post(
     try {
       const campaign = await prisma.campaign.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
-        include: { template: { select: { status: true, bodyText: true } } },
+        include: { template: { select: { status: true, bodyText: true, templateType: true, offer: true, buttons: true } } },
       });
       if (!campaign) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
@@ -536,7 +546,7 @@ router.post(
         throw new ApiError(ErrorCodes.CONFLICT, 409, "Repeating broadcasts send only on their scheduled dates.");
       }
       if (campaign.type !== CampaignType.REVIEW_REQUEST) {
-        const issue = campaignTemplateIssue(campaign.template, parseAudience(campaign.targetContacts).bodyParams);
+        const issue = campaignTemplateIssue(campaign.template, parseAudience(campaign.targetContacts).bodyParams, (campaign.templateOffer as OfferValues | null) ?? null);
         if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
       }
       // The worker claims the campaign atomically if this send races its schedule.

@@ -2095,6 +2095,8 @@ model WhatsAppTemplate {
   buttons        Json?
   // Carousel templates only: up to 10 cards, each { headerType, headerMediaUrl?, bodyText, buttons[] }
   carousel       Json?
+  // Limited-time offer templates only (ADR-075): { text (≤16), hasExpiration }
+  offer          Json?
   // Example values for variables, surfaced to Meta on submit: { body: string[], header?: string }
   samples        Json?
 
@@ -2154,6 +2156,8 @@ model Campaign {
 
   // Audience
   targetContacts   String // JSON: array of contact IDs or filter criteria
+  // Limited-time offer values sent with the template (ADR-075): { expiresAt, couponCode? }
+  templateOffer    Json?
   excludedContacts String? // JSON array
 
   // Scheduling

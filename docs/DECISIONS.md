@@ -1653,3 +1653,37 @@ Format:
     template; that is not built yet.
   - Not built: limited-time-offer templates (countdown + coupon), and
     catalog tab parity on the Orders page.
+
+## ADR-075 — Limited-time offer templates
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-183)
+- **Context**: Businesses want offer messages with a countdown and a coupon
+  code to copy. WhatsApp supports this as a Marketing template with a
+  "limited time offer" part, but the end time and coupon are given with each
+  send, which our template sends could not do (body values only).
+- **Decision**:
+  - **Template type** `LIMITED_TIME_OFFER`, settings in
+    `WhatsAppTemplate.offer` `{ text ≤16, hasExpiration }`. Rules
+    (`limitedTimeOffer.ts`): Marketing only; header none / image / video; no
+    footer; body ≤600; an optional copy-code button first, then exactly one
+    website button with a fixed link. Meta authoring puts
+    `limited_time_offer` right after BODY; sync maps it back.
+  - **Send parts.** `SendTemplateArgs.extraComponents` carries Meta-format
+    parts after the body values: header media link, countdown end
+    (`expiration_time_ms`) and `coupon_code`. Meta Cloud and 360dialog send
+    them; other providers refuse with a clear message rather than sending a
+    broken offer.
+  - **Campaigns only.** `Campaign.templateOffer` `{ expiresAt, couponCode }`
+    is checked on create: the end must be after the first send and within
+    90 days; repeating broadcasts and A/B tests refuse offers. Dispatch and
+    the retry pass re-check before sending and stop once the offer has
+    ended (no automatic retry after that).
+  - Every other template send path refuses offer templates through
+    `campaignTemplateIssue` (or WhatsApp's own check), instead of sending
+    without the required values.
+- **Consequences**:
+  - Additive migration `20261113030000_limited_time_offers`.
+  - Not built: sending offers from the inbox, flows or the public API, and a
+    countdown in the builder's phone preview. Real delivery needs a
+    connected number and Meta's approval of the template.
