@@ -217,6 +217,22 @@ describe("refreshPaymentStatus", () => {
     expect(result).toEqual({ orderId: "order-1", orderStatus: "PAID", linkStatus: "paid" });
   });
 
+  it("cancels the order when a live link expires and queues payment-failed flows for that chat", async () => {
+    useLiveKeys();
+    mocks.getLink.mockResolvedValue({ ...paidLink, status: "expired", amount_paid: 0, payments: [] });
+    // status flows, then payment_failed flows (no payment_confirmed lookup for a failure)
+    mocks.findFlows.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "failed-flow" }]);
+    const result = await refreshPaymentStatus(args);
+    expect(mocks.orderUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "CANCELLED" } }));
+    expect(mocks.findFlows).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: "t1", isActive: true, isPublished: true, trigger: "payment_failed" },
+    }));
+    const { data } = mocks.createRuns.mock.calls[0][0];
+    expect(data).toEqual([expect.objectContaining({ flowId: "failed-flow", conversationId: "conv-1", tenantId: "t1" })]);
+    expect(JSON.parse(data[0].context).payment.failureReason).toBe("expired");
+    expect(result).toMatchObject({ orderStatus: "CANCELLED" });
+  });
+
   it("does not queue a second flow when a concurrent refresh already won", async () => {
     useLiveKeys();
     mocks.orderUpdateMany.mockResolvedValue({ count: 0 });

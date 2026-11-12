@@ -227,9 +227,11 @@ async function queueOrderFlows(
     order: OrderDetail;
     orderStatus: "PAID" | "CANCELLED";
     liveCapture: boolean;
+    /** A live-mode link that was cancelled or expired, tied to a chat. */
+    liveFailure?: { reason: string };
   },
 ) {
-  const { tenantId, contactId, conversationId, order, orderStatus, liveCapture } = args;
+  const { tenantId, contactId, conversationId, order, orderStatus, liveCapture, liveFailure } = args;
   const scope = { tenantId, isActive: true };
   const select = { id: true };
   const limit = { take: MAX_RUNS_PER_EVENT, orderBy: { id: "asc" as const }, select };
@@ -238,7 +240,11 @@ async function queueOrderFlows(
     where: { ...scope, isPublished: true, trigger: "payment_confirmed" },
     ...limit,
   }) : [];
-  if (statusFlows.length === 0 && paymentFlows.length === 0) return;
+  const failedFlows = liveFailure ? await tx.chatbotFlow.findMany({
+    where: { ...scope, isPublished: true, trigger: "payment_failed" },
+    ...limit,
+  }) : [];
+  if (statusFlows.length === 0 && paymentFlows.length === 0 && failedFlows.length === 0) return;
 
   const orderContext = { id: order.id, status: orderStatus, previousStatus: order.status, totalMinor: order.total, currency: order.currency };
   const paymentContext = { provider: "razorpay", orderId: order.id, linkId: order.paymentRef, amountMinor: order.total, currency: order.currency };
@@ -248,6 +254,10 @@ async function queueOrderFlows(
       ...statusFlows.map(({ id }) => ({ ...dueRun, flowId: id, context: JSON.stringify({ order: orderContext }) })),
       ...paymentFlows.map(({ id }) => ({
         ...dueRun, flowId: id, conversationId, context: JSON.stringify({ order: orderContext, payment: paymentContext }),
+      })),
+      ...failedFlows.map(({ id }) => ({
+        ...dueRun, flowId: id, conversationId,
+        context: JSON.stringify({ order: orderContext, payment: { ...paymentContext, failureReason: liveFailure?.reason } }),
       })),
     ],
   });
@@ -305,7 +315,7 @@ export async function refreshPaymentStatus(args: {
 
   const status = link.status === "paid" && (order.status === "PLACED" || order.status === "CONFIRMED") && isFullyCaptured(link, order.total)
     ? "PAID"
-    : link.status === "cancelled" && order.status === "PLACED" ? "CANCELLED" : null;
+    : (link.status === "cancelled" || link.status === "expired") && order.status === "PLACED" ? "CANCELLED" : null;
   let orderStatus = order.status;
   if (status) {
     const won = await prisma.$transaction(async (tx) => {
@@ -322,6 +332,8 @@ export async function refreshPaymentStatus(args: {
       await queueOrderFlows(tx, {
         tenantId: args.tenantId, contactId: conversation.contactId, conversationId, order, orderStatus: status,
         liveCapture: status === "PAID" && conversationId !== null && creds.keyId.startsWith("rzp_live_"),
+        liveFailure: status === "CANCELLED" && conversationId !== null && creds.keyId.startsWith("rzp_live_")
+          ? { reason: link.status } : undefined,
       });
       if (args.actorUserId) {
         await tx.auditLog.create({

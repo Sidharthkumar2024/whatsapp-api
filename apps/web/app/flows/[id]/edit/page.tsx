@@ -52,6 +52,9 @@ const FLOW_TRIGGERS = [
   { value: "incoming_webhook", label: "Incoming webhook" },
   { value: "scheduled_date", label: "Scheduled date and time" },
   { value: "appointment_booked", label: "Appointment booked" },
+  { value: "contact_date", label: "Date on a contact (birthday, renewal…)" },
+  { value: "no_reply", label: "Customer has not replied" },
+  { value: "payment_failed", label: "Razorpay payment link failed or expired" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
 
@@ -290,7 +293,13 @@ export default function FlowEditPage() {
           <select
             aria-label="Trigger"
             value={trigger}
-            onChange={(e) => setTrigger(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setTrigger(next);
+              // Time triggers store their settings in the keyword list; start from valid defaults.
+              if (next === "contact_date" && trigger !== "contact_date") setKeywords("birthday, 0, 10:00, yearly");
+              if (next === "no_reply" && trigger !== "no_reply") setKeywords("24");
+            }}
             className="mt-1 block w-48 rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
           >
             {FLOW_TRIGGERS.map((t) => (
@@ -320,6 +329,50 @@ export default function FlowEditPage() {
               className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
             />
           </label>
+        )}
+        {trigger === "contact_date" && (() => {
+          const [field = "", offset = "0", time = "10:00", repeat = "yearly"] = keywords.split(",").map((k) => k.trim());
+          const write = (next: Partial<{ field: string; offset: string; time: string; repeat: string }>) => {
+            const v = { field, offset, time, repeat, ...next };
+            setKeywords([v.field, v.offset, v.time, v.repeat].join(", "));
+          };
+          const cls = "mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+          return (
+            <div className="flex flex-1 flex-wrap items-end gap-2">
+              <label className="min-w-[9rem] flex-1 text-xs font-medium text-slate-600">Contact field with the date
+                <input value={field} onChange={(e) => write({ field: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="birthday" className={cls} />
+              </label>
+              <label className="w-28 text-xs font-medium text-slate-600">Days before (−) / after (+)
+                <input type="number" min={-365} max={365} value={offset} onChange={(e) => write({ offset: e.target.value || "0" })} className={cls} />
+              </label>
+              <label className="w-24 text-xs font-medium text-slate-600">At
+                <input type="time" value={time} onChange={(e) => write({ time: e.target.value })} className={cls} />
+              </label>
+              <label className="w-28 text-xs font-medium text-slate-600">Repeat
+                <select value={repeat} onChange={(e) => write({ repeat: e.target.value })} className={cls}>
+                  <option value="yearly">Every year</option>
+                  <option value="once">Once</option>
+                </select>
+              </label>
+              <p className="basis-full text-xs text-slate-500">
+                Dates as YYYY-MM-DD or DD/MM/YYYY in the contact field. Time uses your business hours time zone. Outside the 24-hour window, start with a template step.
+              </p>
+            </div>
+          );
+        })()}
+        {trigger === "no_reply" && (
+          <label className="w-48 text-xs font-medium text-slate-600">
+            Hours without a reply
+            <input type="number" min={1} max={720} value={keywords.split(",")[0]?.trim() || "24"}
+              onChange={(e) => setKeywords(String(Math.min(720, Math.max(1, Number(e.target.value) || 1))))}
+              className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+            <span className="mt-1 block font-normal text-slate-500">Runs once per silence, after our last message. After 24 hours, start with a template step.</span>
+          </label>
+        )}
+        {trigger === "payment_failed" && (
+          <p className="max-w-64 self-center text-xs text-slate-600">
+            Runs when a live Razorpay payment link sent in a chat is cancelled or expires. Use it to resend the link or hand over to your team.
+          </p>
         )}
         {trigger === "incoming_webhook" && (
           <label className="min-w-[12rem] flex-1 text-xs font-medium text-slate-600">

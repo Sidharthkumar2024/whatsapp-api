@@ -23,7 +23,10 @@ export type FlowTriggerType =
   | "payment_confirmed"
   | "shopify_order_created"
   | "shopify_order_paid"
-  | "appointment_booked";
+  | "appointment_booked"
+  | "contact_date"
+  | "no_reply"
+  | "payment_failed";
 
 export const MAX_RUNS_PER_EVENT = 5;
 

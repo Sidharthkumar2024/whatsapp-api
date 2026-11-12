@@ -31,6 +31,7 @@ export const QueueNames = {
   DEMO_EXPIRY: "demo-expiry",
   AI_VISIBILITY: "ai-visibility",
   COMPLIANCE_ESCALATION: "compliance-escalation",
+  FLOW_TIME_TRIGGERS: "flow-time-triggers",
 } as const;
 
 export type QueueName = (typeof QueueNames)[keyof typeof QueueNames];
@@ -114,6 +115,10 @@ export function getCampaignQueue(): Queue<CampaignJobData> {
 
 export function getAppointmentQueue(): Queue<AppointmentJobData> {
   return makeQueue<AppointmentJobData>(QueueNames.APPOINTMENT_DISPATCH);
+}
+
+export function getFlowTimeTriggerQueue(): Queue<{ kind: "scan" }> {
+  return makeQueue<{ kind: "scan" }>(QueueNames.FLOW_TIME_TRIGGERS);
 }
 
 export function getFlowQueue(): Queue<FlowJobData> {

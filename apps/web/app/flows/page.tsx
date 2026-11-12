@@ -75,6 +75,9 @@ const FLOW_TRIGGERS = [
   { value: "incoming_webhook", label: "Incoming webhook" },
   { value: "scheduled_date", label: "Scheduled date and time" },
   { value: "appointment_booked", label: "Appointment booked" },
+  { value: "contact_date", label: "Date on a contact (birthday, renewal…)" },
+  { value: "no_reply", label: "Customer has not replied" },
+  { value: "payment_failed", label: "Razorpay payment link failed or expired" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
 

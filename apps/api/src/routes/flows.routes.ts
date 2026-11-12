@@ -16,6 +16,7 @@ import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
 import { summarizeFlowRuns } from "../services/flowAnalytics.service";
 import { incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
+import { validateTimeTrigger } from "../services/flow/flowTimeTriggers.service";
 import {
   draftContent, flowContent, flowNotFound, publishFlow, recordRuntimeVersion, requireVersion,
   saveFlowDraft, updateFlowDirectly, versionSummaryFields, type FlowContent,
@@ -74,6 +75,9 @@ const createFlowSchema = z.object({
       "incoming_webhook",
       scheduledDateTrigger,
       "appointment_booked",
+      "contact_date",
+      "no_reply",
+      "payment_failed",
     ])
     .default("keyword"),
   triggerKeywords: z.array(z.string().min(1).max(40)).max(20).default([]),
@@ -103,6 +107,7 @@ const listSchedulesSchema = z.object({ cursor: z.string().max(100).optional() })
 const findScheduleConversationsSchema = z.object({ q: z.string().trim().max(80).optional() });
 
 function validateIncomingTrigger(trigger: string, keywords: string[]) {
+  validateTimeTrigger(trigger, keywords);
   if (trigger === "incoming_webhook" &&
       (keywords.length !== 1 || !incomingTriggerNamePattern.test(keywords[0]))) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Use one webhook name with up to 40 letters, numbers, dashes or underscores.");

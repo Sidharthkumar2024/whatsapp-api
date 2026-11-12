@@ -94,6 +94,7 @@ import customAttributesRoutes from "./routes/custom-attributes.routes";
 import macrosRoutes from "./routes/macros.routes";
 import automationRulesRoutes from "./routes/automation-rules.routes";
 import businessHoursRoutes from "./routes/business-hours.routes";
+import { startFlowTimeTriggerWorker } from "./services/flow/flowTimeTriggers.service";
 import { apiRateLimitKey, apiRateLimitMax } from "./middleware/apiRateLimit";
 import inboxAutoReplyRoutes from "./routes/inbox-auto-reply.routes";
 import qrCodesRoutes from "./routes/qr-codes.routes";
@@ -604,6 +605,7 @@ async function startWorkers(): Promise<void> {
   await startCampaignWorker();
   await startAppointmentWorker();
   await startFlowWorker();
+  await startFlowTimeTriggerWorker();
   await startSlaWorker();
   await startSocialPublishWorker();
   await startWebhookWorker();
