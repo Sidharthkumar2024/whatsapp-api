@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   startFlowRun: vi.fn(),
   findFlowForInbound: vi.fn(),
   maybeRunDefaultAgentReply: vi.fn(),
+  maybeSendWelcome: vi.fn(),
+  maybeSendAway: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -30,7 +32,17 @@ vi.mock("../aiAgentInbound.service", () => ({
   maybeRunDefaultAgentReply: mocks.maybeRunDefaultAgentReply,
 }));
 
-beforeEach(() => mocks.pausedChat.mockReset().mockResolvedValue(null));
+// Built-in welcome/away messages default to "not configured".
+vi.mock("../inboxAutoReply.service", () => ({
+  maybeSendWelcome: mocks.maybeSendWelcome,
+  maybeSendAway: mocks.maybeSendAway,
+}));
+
+beforeEach(() => {
+  mocks.pausedChat.mockReset().mockResolvedValue(null);
+  mocks.maybeSendWelcome.mockReset().mockResolvedValue(false);
+  mocks.maybeSendAway.mockReset().mockResolvedValue(false);
+});
 
 describe("tagsAdded", () => {
   it("returns only newly added tags", () => {
@@ -272,6 +284,35 @@ describe("dispatchInboundMessageFlows", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("sends the built-in welcome only when no first-message bot started", async () => {
+    mocks.findMany.mockResolvedValue([]);
+    mocks.maybeSendWelcome.mockResolvedValue(true);
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    await dispatchInboundMessageFlows({ tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "hello", firstMessage: true });
+    expect(mocks.maybeSendWelcome).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", conversationId: "conv-1", text: "hello" }));
+    expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();
+    expect(mocks.maybeSendAway).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    mocks.findFlowForInbound.mockResolvedValue(null);
+    mocks.findMany.mockResolvedValue([{ id: "welcome-bot", triggerKeywords: [] }]);
+    mocks.startFlowRun.mockResolvedValue("run-1");
+    await dispatchInboundMessageFlows({ tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "hello", firstMessage: true });
+    expect(mocks.maybeSendWelcome).not.toHaveBeenCalled();
+  });
+
+  it("tries the away message only after bots and the AI agent did not answer", async () => {
+    mocks.findMany.mockResolvedValue([]);
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    await dispatchInboundMessageFlows({ tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "price?" });
+    expect(mocks.maybeSendAway).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", conversationId: "conv-1" }));
+
+    mocks.maybeSendAway.mockClear();
+    mocks.maybeRunDefaultAgentReply.mockResolvedValue({ fired: true });
+    await dispatchInboundMessageFlows({ tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "price?" });
+    expect(mocks.maybeSendAway).not.toHaveBeenCalled();
   });
 
   it("falls through to AI fallback when no keyword AND no event-triggered flow matches", async () => {

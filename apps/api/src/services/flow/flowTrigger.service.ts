@@ -1,3 +1,4 @@
+import { maybeSendAway, maybeSendWelcome } from "../inboxAutoReply.service";
 import { prisma } from "@nexaflow/db";
 import { findFlowForInbound, startFlowRun } from "./engine";
 import { maybeRunDefaultAgentReply } from "../aiAgentInbound.service";
@@ -160,6 +161,8 @@ export async function dispatchInboundMessageFlows(args: {
     if (args.firstMessage) {
       const started = await dispatchFlowTriggers({ ...event, trigger: "first_message" });
       if (started > 0) return;
+      // No welcome chatbot answered: the built-in welcome message may.
+      if (await maybeSendWelcome({ ...event, text: args.text })) return;
     }
     // First inbound media can start a welcome flow. Existing reply-driven
     // automations and the default AI agent still require routable text.
@@ -185,6 +188,8 @@ export async function dispatchInboundMessageFlows(args: {
       text: args.text,
     });
     if (!ai.fired) {
+      // Nothing answered: outside business hours the built-in away message may.
+      await maybeSendAway({ tenantId: args.tenantId, contactId: args.contactId, conversationId: args.conversationId, now: args.inboundAt });
       // Log the skip reason at debug level; this is the most common
       // codepath for tenants who haven't opted into auto-reply, so we
       // don't want to spam at info.

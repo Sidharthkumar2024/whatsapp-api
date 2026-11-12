@@ -13,6 +13,7 @@ import {
   defaultSchedule,
   getBusinessHours,
   isWithinBusinessHours,
+  normalizeHolidays,
   normalizeSchedule,
   upsertBusinessHours,
 } from "./businessHours.service";
@@ -103,5 +104,40 @@ describe("getBusinessHours / upsertBusinessHours", () => {
     expect(c.timezone).toBe("UTC");
     expect(c.enabled).toBe(true);
     expect(c.schedule).toHaveLength(7);
+  });
+});
+
+describe("split shifts and holidays", () => {
+  const base = defaultSchedule();
+  // 2026-11-16 is a Monday.
+  const at = (hhmm: string, date = "2026-11-16") => new Date(`${date}T${hhmm}:00Z`);
+
+  it("opens in the second shift and closes in the break", () => {
+    const schedule = normalizeSchedule(base.map((d, i) => (i === 1
+      ? { open: true, start: "09:00", end: "13:00", split: { start: "17:00", end: "21:00" } }
+      : d)));
+    const config = { timezone: "UTC", enabled: true, schedule };
+    expect(isWithinBusinessHours(config, at("10:00"))).toBe(true);
+    expect(isWithinBusinessHours(config, at("15:00"))).toBe(false);
+    expect(isWithinBusinessHours(config, at("18:30"))).toBe(true);
+    expect(isWithinBusinessHours(config, at("21:00"))).toBe(false);
+  });
+
+  it("drops invalid second shifts", () => {
+    const schedule = normalizeSchedule(base.map((d, i) => (i === 1 ? { ...d, split: { start: "20:00", end: "18:00" } } : d)));
+    expect(schedule[1].split).toBeUndefined();
+  });
+
+  it("is closed all day on a holiday in the business time zone", () => {
+    const config = { timezone: "Asia/Kolkata", enabled: true, schedule: base, holidays: normalizeHolidays([{ date: "2026-11-16", name: "Holiday" }]) };
+    // 05:00 UTC = 10:30 IST on Monday 16 Nov, normally open.
+    expect(isWithinBusinessHours(config, at("05:00"))).toBe(false);
+    expect(isWithinBusinessHours({ ...config, holidays: [] }, at("05:00"))).toBe(true);
+  });
+
+  it("normalizes holidays", () => {
+    expect(normalizeHolidays([{ date: "2026-12-25" }, { date: "bad" }, { date: "2026-01-26", name: " Republic Day " }, { date: "2026-12-25", name: "dup" }]))
+      .toEqual([{ date: "2026-01-26", name: "Republic Day" }, { date: "2026-12-25", name: "dup" }]);
+    expect(normalizeHolidays("nope")).toEqual([]);
   });
 });

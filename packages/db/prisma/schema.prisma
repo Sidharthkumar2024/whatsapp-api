@@ -300,8 +300,9 @@ model Tenant {
   whatsappNotificationPreferences WhatsAppNotificationPreference[]
   whatsappNotificationDeliveries  WhatsAppNotificationDelivery[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  inboxAutoReply InboxAutoReply?
 
   @@index([parentTenantId])
   @@index([status])
@@ -1749,11 +1750,13 @@ model Conversation {
   wabaNumberId String?
   wabaNumber   WabaNumber? @relation(fields: [wabaNumberId], references: [id])
 
-  lastMessageAt  DateTime?
-  lastInboundAt  DateTime? // for SLA computation
-  lastOutboundAt DateTime? // for first-response computation
-  isActive       Boolean   @default(true)
-  chatbotPaused  Boolean   @default(false)
+  lastMessageAt   DateTime?
+  lastInboundAt   DateTime? // for SLA computation
+  lastOutboundAt  DateTime? // for first-response computation
+  isActive        Boolean   @default(true)
+  chatbotPaused   Boolean   @default(false)
+  /// Last built-in away message on this conversation (throttles InboxAutoReply.awayEveryHours).
+  lastAwayReplyAt DateTime?
 
   // V2 §3.3.5: tag conversations (Urgent, Follow-up, Closed, …)
   labels String[] @default([])
@@ -1853,18 +1856,18 @@ enum TemplateStatus {
 // One fee candidate per eligible outbound send. Meta echoes its opaque ID
 // in signed statuses, including when delivery precedes the send response.
 model TemplateDeliveryFee {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   tenantId         String
-  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   wabaId           String
   phoneNumberId    String
   templateCategory String
   source           String
   amountInPaisa    Int
-  metaMessageId    String?  @unique
+  metaMessageId    String?   @unique
   deliveredAt      DateTime?
   settledAt        DateTime?
-  createdAt        DateTime @default(now())
+  createdAt        DateTime  @default(now())
 
   @@index([tenantId, deliveredAt])
 }
@@ -2034,12 +2037,12 @@ model ChatbotFlow {
   triggerKeywords String[] // JSON array
 
   // Flow nodes and edges (JSON)
-  nodes String // JSON array of flow nodes
-  edges String? // JSON array of connections
-  draft Json?
-  editRevision Int @default(0)
+  nodes          String // JSON array of flow nodes
+  edges          String? // JSON array of connections
+  draft          Json?
+  editRevision   Int                  @default(0)
   runtimeVersion Int?
-  versions ChatbotFlowVersion[]
+  versions       ChatbotFlowVersion[]
 
   aiIntentEnabled Boolean @default(false)
   aiIntentModels  String? // "claude-3-sonnet"
@@ -2047,31 +2050,31 @@ model ChatbotFlow {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([tenantId, id])
   @@index([tenantId])
   @@index([isActive])
-  @@unique([tenantId, id])
 }
 
 model ChatbotFlowVersion {
   tenantId String
-  flowId String
-  version Int
-  flow ChatbotFlow @relation(fields: [tenantId, flowId], references: [tenantId, id], onDelete: Cascade)
+  flowId   String
+  version  Int
+  flow     ChatbotFlow @relation(fields: [tenantId, flowId], references: [tenantId, id], onDelete: Cascade)
 
-  nodes String
-  edges String?
-  trigger String
+  nodes           String
+  edges           String?
+  trigger         String
   triggerKeywords String[]
-  timeoutMinutes Int
+  timeoutMinutes  Int
   fallbackMessage String?
   aiIntentEnabled Boolean
-  aiIntentModels String?
+  aiIntentModels  String?
 
-  kind String
-  note String?
-  authorName String?
+  kind          String
+  note          String?
+  authorName    String?
   sourceVersion Int?
-  createdAt DateTime @default(now())
+  createdAt     DateTime @default(now())
 
   @@id([tenantId, flowId, version])
 }
@@ -2146,11 +2149,11 @@ model Plan {
   billingCycle String // "monthly", "annual"
 
   // Limits
-  messageQuota      Int
-  contactLimit      Int
-  agentLimit        Int
-  aiCreditsPerMonth Int
-  campaignLimit     Int
+  messageQuota         Int
+  contactLimit         Int
+  agentLimit           Int
+  aiCreditsPerMonth    Int
+  campaignLimit        Int
   connectedNumberLimit Int? // Null preserves legacy uncapped WhatsApp connections.
 
   // Features
@@ -3382,18 +3385,18 @@ enum DevicePlatform {
 }
 
 model UserDevice {
-  id       String         @id @default(cuid())
-  userId   String
+  id                String         @id @default(cuid())
+  userId            String
   // Denormalised so the push service can scope a fanout without joining
   // through User. Updated on every refresh.
-  tenantId String?
-  fcmToken String         @unique
-  platform DevicePlatform @default(ANDROID)
+  tenantId          String?
+  fcmToken          String         @unique
+  platform          DevicePlatform @default(ANDROID)
   // WEB devices on the split portal belong to one authenticated browser session.
   platformSessionId String?
   // Human-readable label so operators recognise their devices in an
   // eventual "Manage logged-in devices" page.
-  label    String?
+  label             String?
 
   lastSeenAt DateTime @default(now())
   createdAt  DateTime @default(now())
@@ -5259,8 +5262,29 @@ model BusinessHours {
   timezone  String   @default("UTC")
   enabled   Boolean  @default(false)
   schedule  Json     @default("[]")
+  /// Closed dates: [{ "date": "YYYY-MM-DD", "name": "Diwali" }], in the business time zone.
+  holidays  Json     @default("[]")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// Built-in welcome and away messages (Automation → Built-ins). One row per tenant.
+/// Both are skipped when a chatbot or the AI agent already answered the message.
+model InboxAutoReply {
+  id             String   @id @default(cuid())
+  tenantId       String   @unique
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Sent once, to a contact's very first message.
+  welcomeEnabled Boolean  @default(false)
+  welcomeText    String?
+  /// Optional chatbot to continue in after the welcome message.
+  welcomeFlowId  String?
+  /// Sent outside business hours, at most once every awayEveryHours per conversation.
+  awayEnabled    Boolean  @default(false)
+  awayText       String?
+  awayEveryHours Int      @default(4)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 // Click-to-WhatsApp QR codes (Marketing → QR Codes). Each encodes a wa.me deep
