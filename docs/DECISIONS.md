@@ -1188,3 +1188,42 @@ Format:
   value). Google sign-up does not carry the referral code yet. Referral
   commissions accrue only on wallet recharges, the same events as partner
   commissions.
+
+## ADR-063 — Partner domain sleep and the partner's public sign-in profile
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: Free White-label and 2-Year White-label partners must keep at
+  least one live paid customer. Partners also need their own name, contacts
+  and legal links on their sign-in pages instead of ours.
+- **Decision**:
+  1. `PartnerTier.requiresLivePaidCustomer` (true for those two tiers) turns on
+     the rule. A *live paid customer* is a child BUSINESS subscription that is
+     ACTIVE, not a trial, and not past `currentPeriodEnd`. The 5-minute
+     partner job (`evaluatePartnerDomainSleep`) starts `noLivePaidSince` and
+     emails the owners 7 days before the 60-day mark. On the day it sets
+     `domainAsleepSince`. Updates are guarded on the values read, so they never
+     undo a concurrent wake. Activating or renewing a customer wakes the
+     domains inside the same transaction; a tier change wakes them on the next
+     run.
+  2. "Asleep" is a flag on the partner, not a `Domain.status`, so DNS and SSL
+     verification survive the sleep. Only LIVE domains map to a partner.
+  3. While asleep, login, token refresh and signup refuse requests whose
+     `Origin` is one of that partner's domains. The partner's own team can
+     still sign in. Customers on the platform's own hosts are unaffected, as
+     are numbers, chatbots, campaigns and reminders. The public
+     `GET /api/v1/public/portal-status?host=` (120/min per IP, 60 s cache)
+     returns only public brand fields and the sleep state. The sign-in and
+     sign-up pages use it to show the partner's heading, terms/privacy links,
+     or the paused page with contacts. The page can lag a wake by up to a
+     minute because of that cache; the API check applies at once.
+  4. `Branding` gains `brandName`, `logoDarkUrl`, `loginTitle`,
+     `loginSubtitle`, support email/phone/WhatsApp, `termsUrl` and `privacyUrl`,
+     edited through `PUT /partner/whitelabel/profile`. Links must be http(s),
+     and an empty string clears a field.
+- **Consequences**: Additive migration
+  `20261112060000_partner_domain_sleep_branding`. Sleep events are not in
+  `AuditLog` because its `userId` must be a real user; the partner row keeps
+  the timestamps and the owners get the email. Still to do: the auth shell
+  still shows the platform logo and footer on partner domains, and partner
+  SMTP is not built. `allowedDevOrigins: ["127.0.0.1"]` in `next.config.js`
+  (dev only) lets a custom domain be tried locally.

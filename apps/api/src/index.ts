@@ -144,6 +144,7 @@ import adminLanguagesRoutes from "./routes/admin-languages.routes";
 import adminPartnerOverviewRoutes from "./routes/admin-partner-overview.routes";
 import adminPlanPricingRoutes from "./routes/admin-plan-pricing.routes";
 import adminPartnerTierRoutes from "./routes/admin-partner-tiers.routes";
+import publicPortalStatusRoutes from "./routes/public-portal-status.routes";
 import adminPartnerApplicationRoutes, { publicPartnerApplicationRouter } from "./routes/partner-applications.routes";
 import adminStorageConfigRoutes from "./routes/admin-storage-config.routes";
 import adminGoogleLoginRoutes from "./routes/admin-google-login.routes";
@@ -527,6 +528,9 @@ app.use("/api/v1/partner/proposals", proposalRoutes);
 // Public "Become a partner" form: 5 applications per IP per hour.
 const partnerApplyLimiter = redisRateLimit({ name: "public-partner-apply", windowMs: 60 * 60 * 1000, max: 5 });
 app.use("/api/v1/public/partner-applications", partnerApplyLimiter, publicPartnerApplicationRouter);
+// Brand + paused state for partner custom domains: 120 lookups per IP per minute.
+const portalStatusLimiter = redisRateLimit({ name: "public-portal-status", windowMs: 60 * 1000, max: 120 });
+app.use("/api/v1/public/portal-status", portalStatusLimiter, publicPortalStatusRoutes);
 app.use("/api/v1/public/landing", publicLandingRoutes);
 app.use("/api/v1/public/cms", publicCmsRoutes);
 // Public web-chat channel (T-042) — unauthenticated widget in/poll; rate

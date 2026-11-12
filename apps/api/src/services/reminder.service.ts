@@ -431,6 +431,9 @@ export async function startReminderWorker(): Promise<void> {
     // Same 5-minute cadence: partner-sold trials past their end date expire.
     const { expirePartnerTrials } = await import("./partnerProgram.service");
     await expirePartnerTrials();
+    // Partner custom domains: warn, sleep or wake by live paid customers.
+    const { evaluatePartnerDomainSleep } = await import("./partnerDomainSleep.service");
+    await evaluatePartnerDomainSleep();
   }, { connection: getQueueConnection(), concurrency: 1 });
   worker.on("failed", (job, err) => console.error(`[auto-reminders] job ${job?.id} failed:`, err?.message));
   worker.on("error", (err) => console.error("[auto-reminders] worker error:", err.message));

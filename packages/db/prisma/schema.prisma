@@ -321,6 +321,11 @@ model Tenant {
   referredByPartner     Tenant?                @relation("TenantReferredBy", fields: [referredByPartnerId], references: [id], onDelete: SetNull)
   referredCustomers     Tenant[]               @relation("TenantReferredBy")
   referredAt            DateTime?
+  /// Partner domain sleep: when the partner last ran out of live paid customers,
+  /// when we warned them, and since when their custom domains are asleep.
+  noLivePaidSince       DateTime?
+  domainSleepWarnedAt   DateTime?
+  domainAsleepSince     DateTime?
   partnerAccountCharges PartnerAccountCharge[] @relation("PartnerAccountCharges")
 
   @@index([parentTenantId])
@@ -2694,6 +2699,8 @@ model PartnerTier {
   /// Referral tier: share of referred customers' payments.
   referralPercent Int      @default(0)
   referralMonths  Int      @default(12)
+  /// Custom domain sleeps after 60 days with no live paid customer.
+  requiresLivePaidCustomer Boolean @default(false)
   /// [{ "minPaidCustomers": 50, "percent": 10 }, …]
   volumeDiscounts Json     @default("[]")
   conditions      String?
@@ -3376,6 +3383,17 @@ model Branding {
   logoUrl       String? // Primary logo
   logoSquareUrl String? // Square version for favicon
   faviconUrl    String? // Favicon URL
+  logoDarkUrl   String? // Logo for dark backgrounds
+
+  // Shown on the partner's sign-in, sign-up and "service paused" pages.
+  brandName       String?
+  loginTitle      String?
+  loginSubtitle   String?
+  supportEmail    String?
+  supportPhone    String?
+  supportWhatsapp String?
+  termsUrl        String?
+  privacyUrl      String?
 
   primaryColor   String @default("#0066cc")
   secondaryColor String @default("#f0f0f0")

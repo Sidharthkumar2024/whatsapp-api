@@ -238,6 +238,64 @@ router.delete("/:field", async (req: RequestWithAuth, res, next) => {
 });
 
 // ===========================================================================
+// Public profile: what customers see on the partner's sign-in, sign-up and
+// "service paused" pages. Empty strings clear a field.
+// ===========================================================================
+
+const webUrl = z.string().trim().max(500).url()
+  .refine((u) => /^https?:\/\//i.test(u), "Use an http(s) link.");
+const optional = <T extends z.ZodTypeAny>(schema: T) =>
+  z.union([z.literal("").transform(() => null), z.null(), schema]).optional();
+const phone = z.string().trim().regex(/^\+?[0-9 ()-]{6,20}$/, "Enter a valid phone number.");
+
+const profileSchema = z.object({
+  brandName: optional(z.string().trim().min(1).max(60)),
+  logoDarkUrl: optional(webUrl),
+  loginTitle: optional(z.string().trim().min(1).max(80)),
+  loginSubtitle: optional(z.string().trim().min(1).max(200)),
+  supportEmail: optional(z.string().trim().email().max(160)),
+  supportPhone: optional(phone),
+  supportWhatsapp: optional(phone),
+  termsUrl: optional(webUrl),
+  privacyUrl: optional(webUrl),
+}).strict();
+
+const PROFILE_FIELDS = {
+  brandName: true, logoDarkUrl: true, loginTitle: true, loginSubtitle: true, supportEmail: true,
+  supportPhone: true, supportWhatsapp: true, termsUrl: true, privacyUrl: true,
+} as const;
+
+// GET /api/v1/partner/whitelabel/profile
+router.get("/profile", async (req: RequestWithAuth, res, next) => {
+  try {
+    const row = await prisma.branding.findUnique({ where: { tenantId: req.tenantId! }, select: PROFILE_FIELDS });
+    res.json({ success: true, data: row ?? Object.fromEntries(Object.keys(PROFILE_FIELDS).map((k) => [k, null])) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/v1/partner/whitelabel/profile
+router.put("/profile", async (req: RequestWithAuth, res, next) => {
+  try {
+    const body = profileSchema.parse(req.body);
+    const row = await prisma.branding.upsert({
+      where: { tenantId: req.tenantId! },
+      create: { tenantId: req.tenantId!, ...body },
+      update: body,
+      select: PROFILE_FIELDS,
+    });
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "BRANDING", resourceId: req.tenantId!,
+      newValues: { profileChanges: Object.keys(body) }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: row });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ===========================================================================
 // T-041: Custom email sender domain
 // ===========================================================================
 

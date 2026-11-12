@@ -20,6 +20,7 @@ interface Status {
   wallet: { balanceCredits: number; creditLimit: number; billingMode: string } | null;
   paidCustomers?: number; activeTrials?: number; trialsLeft?: number; freeAccountsUsed?: number; freeAccountsLeft?: number;
   renewalsDueIn30Days?: number; prices?: { BASIC: Quote; FULL: Quote };
+  domainSleep?: { requiresLivePaidCustomer: boolean; livePaidCustomers: number; asleep: boolean; asleepSince: string | null; sleepsAt: string | null } | null;
   tierFee?: { feePaise: number; paidUntil: string | null; dueBy: string | null; overdue: boolean; canPay: boolean; nextPaidUntil: string | null };
 }
 interface Referrals {
@@ -99,6 +100,18 @@ export default function PartnerPlanPage() {
                   {paying ? "Paying…" : `Pay ${rupees(status.tierFee.feePaise)} from wallet`}
                 </button>
               )}
+            </section>
+          )}
+          {status.domainSleep?.requiresLivePaidCustomer && (status.domainSleep.asleep || status.domainSleep.sleepsAt) && (
+            <section role="status" className={`rounded-lg border p-4 ${status.domainSleep.asleep ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}>
+              <h2 className="text-sm font-semibold text-slate-900">
+                {status.domainSleep.asleep ? "Your custom domain is paused" : `Your custom domain pauses on ${day(status.domainSleep.sleepsAt)}`}
+              </h2>
+              <p className="text-sm text-slate-700">
+                {status.domainSleep.asleep
+                  ? "It shows a \"service paused\" page and takes no sign-ups. Your customers' numbers, chatbots and campaigns keep running. Activate one paid customer and it opens again at once."
+                  : "Your plan needs at least one live paid customer. Activate a customer before then to keep your domain open. Trials don't count."}
+              </p>
             </section>
           )}
           <section className="grid gap-4 md:grid-cols-3">

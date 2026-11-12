@@ -18,6 +18,7 @@ import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { PublicProfileForm } from "../../../src/components/partner/PublicProfileForm";
 
 interface Branding {
   id: string;
@@ -407,6 +408,8 @@ export default function WhitelabelPage() {
           </p>
         </section>
       </div>
+
+      <PublicProfileForm />
 
       {/* Domains — real summary + link to the full add/verify flow */}
       <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur-md mb-6">

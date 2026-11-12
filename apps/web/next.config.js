@@ -3,6 +3,9 @@ const path = require("path");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Dev only: lets http://127.0.0.1:3000 load dev assets, so a partner
+  // custom domain can be tried locally by pointing a Domain row at 127.0.0.1.
+  allowedDevOrigins: ["127.0.0.1"],
   // Next 16 no longer runs ESLint as part of `next build`; lint remains a
   // separate repository verification step.
   // Emit a self-contained runtime bundle under .next/standalone for the

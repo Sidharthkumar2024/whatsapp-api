@@ -42,6 +42,7 @@ import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
 import { captureException } from "../lib/observability";
 import { normalizeRequestedPlanName, provisionDirectWorkspace } from "../services/directSignup.service";
 import { attachReferral } from "../services/partnerReferral.service";
+import { asleepPartnerForOrigin, pausedMessage } from "../services/partnerDomainSleep.service";
 
 const router = Router();
 
@@ -231,6 +232,9 @@ router.post(
     try {
       const { email, password, name, companyName, selectedPlanName, referralCode } =
         parseBody(signupSchema, req.body);
+      if (await asleepPartnerForOrigin(req.get("origin"))) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Sign-ups are closed on this site for now.");
+      }
 
       const passwordHash = await authService.hashPassword(password);
       const signup = await provisionDirectWorkspace({
@@ -416,6 +420,13 @@ router.post(
         );
       }
 
+      // A partner's custom domain that is asleep: its customers can't sign in
+      // there. The partner's own team still can, to fix it.
+      const asleep = await asleepPartnerForOrigin(req.get("origin"));
+      if (asleep && user.tenantId !== asleep.id) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, pausedMessage(asleep));
+      }
+
       // Two-factor gate: accounts with 2FA enabled must supply a valid TOTP
       // code. Accounts without 2FA (the default) pass straight through.
       if (user.twoFactorEnabled) {
@@ -526,6 +537,10 @@ router.post(
           401,
           "User no longer active.",
         );
+      }
+      const asleep = await asleepPartnerForOrigin(req.get("origin"));
+      if (asleep && user.tenantId !== asleep.id) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, pausedMessage(asleep));
       }
 
       await revokeRefreshToken(payload.jti);

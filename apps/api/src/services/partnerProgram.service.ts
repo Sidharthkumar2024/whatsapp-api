@@ -1,6 +1,7 @@
 import { prisma, Prisma, SubscriptionStatus } from "@nexaflow/db";
 import { ApiError, ErrorCodes, WalletTransactionDirection, WalletTransactionType, WalletType } from "@nexaflow/shared";
 import { applyWalletEntryInTransaction } from "./wallet.service";
+import { getPartnerDomainSleepStatus, wakePartnerDomains } from "./partnerDomainSleep.service";
 import { levelOf, normalizeDiscounts, quoteUpgrade, quoteYear, type PartnerLevel, type Quote } from "./partnerPricing";
 
 /**
@@ -178,6 +179,7 @@ export async function getPartnerProgramStatus(partnerTenantId: string, now = new
     tier,
     wallet,
     tierFee: tierFeeStatus(tier, partner.partnerTierPaidUntil, now, partner.partnerTierSince),
+    domainSleep: await getPartnerDomainSleepStatus(partner.id, now),
     paidCustomers: c.paidCustomers,
     activeTrials: c.activeTrials,
     trialsLeft: Math.max(0, tier.maxTrials - c.activeTrials),
@@ -295,6 +297,7 @@ export async function activateCustomerAccount(partnerTenantId: string, customerT
     const record = await charge(tx, {
       partnerTenantId: partner.id, customerTenantId, subscriptionId: active.id, kind: "ACTIVATION", quote, periodStart: now, periodEnd, actorUserId,
     });
+    await wakePartnerDomains(tx, partner.id);
     return { subscription: active, charge: record };
   });
 }
@@ -323,6 +326,7 @@ export async function renewCustomerAccount(partnerTenantId: string, customerTena
     const record = await charge(tx, {
       partnerTenantId: partner.id, customerTenantId, subscriptionId: renewed.id, kind: "RENEWAL", quote, periodStart, periodEnd, actorUserId,
     });
+    await wakePartnerDomains(tx, partner.id);
     return { subscription: renewed, charge: record };
   });
 }
