@@ -21,7 +21,7 @@ export const MAX_TRUSTED_DEVICES = 10;
 const LOGIN_EVENT_DAYS = 90;
 const DAY_MS = 86_400_000;
 
-export type SignInMethod = "password" | "password_2fa" | "trusted_device" | "google" | "google_2fa";
+export type SignInMethod = "password" | "password_2fa" | "trusted_device" | "google" | "google_2fa" | "passkey";
 
 /** Pure: a short, readable browser and OS from a user-agent string. */
 export function parseUserAgent(ua: string | null | undefined): { browser: string | null; os: string | null } {

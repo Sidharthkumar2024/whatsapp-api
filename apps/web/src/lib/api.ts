@@ -338,6 +338,18 @@ export async function login(
   return result;
 }
 
+/** Sign in with a passkey saved for this website (ADR-081). */
+export async function loginWithPasskey(): Promise<LoginResult> {
+  const { startAuthentication } = await import("@simplewebauthn/browser");
+  const { challengeId, options } = await api.post<{ challengeId: string; options: Parameters<typeof startAuthentication>[0]["optionsJSON"] }>(
+    "/api/v1/auth/passkey/options", {}, { auth: false },
+  );
+  const response = await startAuthentication({ optionsJSON: options });
+  const data = await api.post<LoginResult>("/api/v1/auth/passkey/verify", { challengeId, response }, { auth: false });
+  await saveSignInTokens(data);
+  return data;
+}
+
 export async function signup(payload: {
   email: string;
   password: string;

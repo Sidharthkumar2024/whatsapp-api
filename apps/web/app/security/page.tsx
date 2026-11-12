@@ -47,6 +47,15 @@ interface LoginActivity {
   createdAt: string;
 }
 
+interface Passkey {
+  id: string;
+  name: string;
+  site: string;
+  synced: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 interface TrustedDevice {
   id: string;
   label: string;
@@ -105,6 +114,13 @@ export default function SecurityPage() {
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [activity, setActivity] = useState<LoginActivity[]>([]);
   const [devices, setDevices] = useState<TrustedDevice[]>([]);
+  // Passkeys (ADR-081)
+  const [passkeys, setPasskeys] = useState<Passkey[]>([]);
+  const [addingPasskey, setAddingPasskey] = useState(false);
+  const [pkPassword, setPkPassword] = useState("");
+  const [pkCode, setPkCode] = useState("");
+  const [pkName, setPkName] = useState("");
+  const [pkBusy, setPkBusy] = useState(false);
 
   async function refresh() {
     try {
@@ -125,14 +141,64 @@ export default function SecurityPage() {
 
   async function loadActivity() {
     try {
-      const [events, trusted] = await Promise.all([
+      const [events, trusted, keys] = await Promise.all([
         api.get<LoginActivity[]>("/api/v1/security/sign-ins?limit=30"),
         api.get<TrustedDevice[]>("/api/v1/security/trusted-devices"),
+        api.get<Passkey[]>("/api/v1/passkeys"),
       ]);
       setActivity(events);
       setDevices(trusted);
+      setPasskeys(keys);
     } catch {
       // non-fatal — leave the lists empty
+    }
+  }
+
+  async function addPasskey(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setPkBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const { startRegistration } = await import("@simplewebauthn/browser");
+      const options = await api.post<Parameters<typeof startRegistration>[0]["optionsJSON"]>("/api/v1/passkeys/register/options", {
+        password: pkPassword,
+        twoFactorCode: pkCode.trim() || undefined,
+      });
+      const response = await startRegistration({ optionsJSON: options });
+      await api.post("/api/v1/passkeys/register/verify", { response, name: pkName.trim() || undefined });
+      setAddingPasskey(false);
+      setPkPassword("");
+      setPkCode("");
+      setPkName("");
+      setNotice("Passkey added. You can now sign in with it on this website.");
+      await loadActivity();
+    } catch (e2) {
+      if (e2 instanceof Error && (e2.name === "NotAllowedError" || e2.name === "AbortError")) setErr("Passkey creation was cancelled.");
+      else setErr(e2 instanceof Error ? e2.message : "Unable to add the passkey.");
+    } finally {
+      setPkBusy(false);
+    }
+  }
+
+  async function renamePasskey(p: Passkey) {
+    const name = window.prompt("Passkey name", p.name);
+    if (!name || !name.trim()) return;
+    try {
+      setPasskeys(await api.patch<Passkey[]>(`/api/v1/passkeys/${p.id}`, { name: name.trim() }));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Unable to rename.");
+    }
+  }
+
+  async function removePasskeyItem(p: Passkey) {
+    if (!window.confirm(`Remove the passkey "${p.name}"? It will no longer sign you in.`)) return;
+    try {
+      await api.delete(`/api/v1/passkeys/${p.id}`);
+      setNotice("Passkey removed.");
+      await loadActivity();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Unable to remove the passkey.");
     }
   }
 
@@ -672,6 +738,61 @@ export default function SecurityPage() {
               {accounts.some((a) => a.provider === "google") ? "Reconnect Google" : "Connect Google"}
             </button>
           )
+        )}
+      </section>
+
+      <section id="passkeys" aria-labelledby="passkeys-heading" className="mt-6 max-w-xl scroll-mt-24 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="passkeys-heading" className="font-semibold text-slate-950">Passkeys</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Sign in with your fingerprint, face or device PIN instead of a password and code. A passkey works only on the website where you added it.
+            </p>
+          </div>
+          {!addingPasskey && (
+            <button type="button" onClick={() => setAddingPasskey(true)} className="shrink-0 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">Add a passkey</button>
+          )}
+        </div>
+        {addingPasskey && (
+          <form onSubmit={addPasskey} className="mt-3 space-y-2 rounded-md border border-slate-200 p-3">
+            <p className="text-xs text-slate-500">Confirm it&apos;s you first.</p>
+            <label className="block text-xs font-semibold text-slate-600">Password
+              <input type="password" required autoComplete="current-password" value={pkPassword} onChange={(e) => setPkPassword(e.target.value)} className="nx-workspace-field mt-1 block w-full py-2" />
+            </label>
+            {status?.enabled && (
+              <label className="block text-xs font-semibold text-slate-600">Two-step code
+                <input autoComplete="one-time-code" required value={pkCode} onChange={(e) => setPkCode(e.target.value)} maxLength={32} className="nx-workspace-field mt-1 block w-44 py-2 font-mono" />
+              </label>
+            )}
+            <label className="block text-xs font-semibold text-slate-600">Name (optional)
+              <input value={pkName} onChange={(e) => setPkName(e.target.value)} maxLength={60} placeholder="e.g. Work laptop" className="nx-workspace-field mt-1 block w-full py-2" />
+            </label>
+            <div className="flex gap-2">
+              <button type="submit" disabled={pkBusy} className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{pkBusy ? "Waiting for your device…" : "Continue"}</button>
+              <button type="button" onClick={() => setAddingPasskey(false)} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs">Cancel</button>
+            </div>
+          </form>
+        )}
+        {passkeys.length === 0 ? (
+          !addingPasskey && <p className="mt-3 text-sm text-slate-500">No passkeys yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-100">
+            {passkeys.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-900">{p.name}</div>
+                  <div className="text-xs text-slate-500">
+                    {p.site}{p.synced ? " · synced across devices" : ""} · added {new Date(p.createdAt).toLocaleDateString()}
+                    {p.lastUsedAt ? ` · last used ${new Date(p.lastUsedAt).toLocaleDateString()}` : ""}
+                  </div>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button type="button" onClick={() => void renamePasskey(p)} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Rename</button>
+                  <button type="button" onClick={() => void removePasskeyItem(p)} className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Remove</button>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

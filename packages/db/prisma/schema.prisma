@@ -1215,6 +1215,26 @@ enum UserStatus {
   DELETED
 }
 
+/// A passkey (WebAuthn credential) for passwordless sign-in (ADR-081).
+/// Bound to one site (rpId); counts as password + two-step.
+model Passkey {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credentialId String    @unique // base64url
+  publicKey    Bytes
+  counter      BigInt    @default(0)
+  transports   String[]
+  deviceType   String // singleDevice | multiDevice
+  backedUp     Boolean   @default(false)
+  rpId         String
+  name         String
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  @@index([userId])
+}
+
 /// A browser the user chose to trust after a two-step sign-in (ADR-079).
 /// Skips the code (never the password) until expiresAt. Only a SHA-256 hash
 /// of the random token is stored.
@@ -1293,6 +1313,7 @@ model User {
   emailOtpAttempts       Int                     @default(0)
   twoFactorRecoveryCodes TwoFactorRecoveryCode[]
   trustedDevices         TrustedDevice[]
+  passkeys               Passkey[]
   loginEvents            LoginEvent[]
 
   // Multi-tenant scoping

@@ -98,7 +98,7 @@ const resendVerificationSchema = z.object({
 // Helpers
 // ----------------------------------------------------------------------------
 
-function toPublicUser(u: {
+export function toPublicUser(u: {
   id: string;
   email: string;
   name: string;

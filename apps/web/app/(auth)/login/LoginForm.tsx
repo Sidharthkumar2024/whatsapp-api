@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   login,
+  loginWithPasskey,
   resendVerification,
   ApiClientError,
 } from "../../../src/lib/api";
@@ -108,6 +109,28 @@ export function LoginForm({
     } catch (err) {
       setGoogleError(err instanceof Error ? err.message : "Google sign-in could not start.");
       setGoogleBusy(false);
+    }
+  }
+
+  // Passkeys (ADR-081): only offered where the browser supports them.
+  const [passkeySupported, setPasskeySupported] = useState(false);
+  useEffect(() => {
+    setPasskeySupported(typeof window !== "undefined" && typeof window.PublicKeyCredential === "function");
+  }, []);
+
+  async function onPasskey() {
+    if (formBusy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const { user } = await loginWithPasskey();
+      navigatePlatform(signInDestination(user, billingIntent, openInbox), router.push);
+    } catch (err) {
+      // The person closed the passkey prompt: no error needed.
+      if (err instanceof Error && (err.name === "NotAllowedError" || err.name === "AbortError")) return;
+      setError(explainLoginError(err));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -291,6 +314,16 @@ export function LoginForm({
         >
           {busy ? t("auth.login.submitting") : t("auth.login.submit")}
         </button>
+        {passkeySupported && (
+          <button
+            type="button"
+            disabled={formBusy}
+            onClick={() => void onPasskey()}
+            className="w-full rounded-lg border border-[#ccd9c5] px-4 py-3 text-sm font-semibold text-[#34571b] hover:bg-[#f5f8ef] disabled:opacity-60"
+          >
+            Sign in with a passkey
+          </button>
+        )}
       </form>
 
       {googleStart && (

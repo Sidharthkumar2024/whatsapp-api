@@ -1863,3 +1863,40 @@ Format:
   - Refunds don't cancel earnings automatically yet; a Super Admin cancels
     them. Self-referral through a second account isn't detected.
   - Partner-owned businesses don't get a link (their partner sells to them).
+
+## ADR-081 — Passkeys
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (third slice of T-185)
+- **Context**: Users wanted to sign in with fingerprint / face / device PIN
+  instead of a password and code. WebAuthn verification is easy to get
+  wrong, so we use a maintained library instead of writing it.
+- **Decision**:
+  - **Library.** `@simplewebauthn/server@14.0.3` (API) and
+    `@simplewebauthn/browser@14.0.0` (web), pinned exactly, installed with
+    `--legacy-peer-deps` like CI. 14.1.0 was skipped as too new.
+  - **Sites.** Passkeys work on `WEB_URL` plus `WEBAUTHN_ORIGINS` (https,
+    or localhost). The browser's Origin must be one of them; the site's
+    hostname is the passkey's rpId, and a passkey only signs in on the site
+    it was added on. IP addresses can't be used (browser rule).
+  - **Adding** a passkey needs the password again, and the two-step code
+    when it is on, so a stolen session can't add one. Discoverable
+    credential, user verification required, no attestation. Max 10 per
+    user. Email alert on add and remove; audited. Support staff working
+    inside an account can't add, rename or remove passkeys.
+  - **Signing in** (`/api/v1/auth/passkey/options` + `/verify`, 30 requests
+    per minute per IP): any passkey for this site; user verification
+    required, so it counts as password + two-step. Challenges are stored in
+    Redis for 5 minutes and used once. The signature counter must increase
+    when the authenticator counts (refuses possible clones) and is updated
+    compare-and-set, so the same response can't sign in twice. The account
+    must be active; sleeping partner domains are respected; the sign-in is
+    recorded as method "passkey".
+  - **Pages.** Security → Passkeys (add, rename, remove). Login → "Sign in
+    with a passkey" when the browser supports it.
+- **Consequences**:
+  - Additive migration `20261113080000_passkeys`.
+  - Passkeys survive a password reset (they are a separate factor); users
+    remove them under Security.
+  - Not covered: partner custom domains (add them to `WEBAUTHN_ORIGINS`),
+    and real-device testing (needs a browser and an authenticator).
