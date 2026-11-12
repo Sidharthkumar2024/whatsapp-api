@@ -83,13 +83,14 @@ router.get(
       // Elasticsearch ranks candidates. Current database rows enforce who can
       // read the conversation, including assignments changed since indexing.
       const messageHits = req.userRole && conversationReaderRoles.includes(req.userRole)
+        && (!req.customRole || req.customRole.permissions.includes(Permissions.CONVERSATION_READ))
         ? (await searchMessages(tenantId, q, limit)) ?? []
         : [];
       const messageRows = messageHits.length
         ? await prisma.message.findMany({
             where: {
               id: { in: messageHits.map(({ messageId }) => messageId) },
-              conversation: { tenantId, ...conversationAssignmentScope(req.userRole, req.userId), contact: { tenantId } },
+              conversation: { tenantId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope), contact: { tenantId } },
             },
             select: {
               id: true,

@@ -62,6 +62,7 @@ const updateMemberSchema = z
     role: z.enum(["TEAM_LEAD", "AGENT"]).optional(),
     status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
     assignedTeamId: z.string().trim().min(1).max(64).nullable().optional(),
+    customRoleId: z.string().trim().min(1).max(64).nullable().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, {
     message: "At least one member field is required.",

@@ -151,8 +151,18 @@ export interface CachedAuthContext {
   // Status of the partner that sold this customer account (null when direct).
   // Optional so older cache entries deserialize cleanly.
   parentTenantStatus?: string | null;
+  // Custom role rules (ADR-073) for TEAM_LEAD / AGENT members. Optional so
+  // older cache entries deserialize cleanly (no custom role).
+  custom?: CustomRoleRules | null;
   // ms epoch — if set, every JWT with iat * 1000 < revokedAt is rejected.
   revokedAt: number | null;
+}
+
+export interface CustomRoleRules {
+  permissions: string[];
+  chatScope: "all" | "assigned";
+  maskPhone: boolean;
+  allowExport: boolean;
 }
 
 export async function getAuthContext(

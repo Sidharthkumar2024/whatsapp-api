@@ -1567,3 +1567,50 @@ Format:
   - Not built (need live Meta testing): display-name change, two-step PIN,
     read-receipt and typing settings, Flows encryption key, CAPI dataset,
     and the move-to-another-provider wizard.
+
+## ADR-073 — Custom roles: trim a base role, plus privacy rules
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-176)
+- **Context**: Businesses need roles between the four fixed ones, for
+  example an agent who can read but not reply, or a team lead who can't send
+  campaigns, and privacy rules (see only own chats, hide customer numbers,
+  no exports). Letting a tenant grant arbitrary permissions would put tenant
+  isolation and billing at risk, so this slice only narrows.
+- **Decision**:
+  - **Model.** `CustomRole` (tenantId, name unique per tenant, baseRole
+    TEAM_LEAD | AGENT, permissions[], chatScope all | assigned, maskPhone,
+    allowExport). `User.customRoleId` links a member. Business admins manage
+    roles at `/api/v1/custom-roles` (`requireRole(BUSINESS_ADMIN)`, audited)
+    and assign them through `PATCH /teams/members/:id { customRoleId }`.
+  - **Only narrows.** `requirePermission` passes only when the base role has
+    the permission **and** the custom role kept it. Creating or editing a
+    role refuses permissions the base lacks. The base role is fixed after
+    creation; assigning a role sets the member's base role. A plain role
+    change drops the custom role. Deleting a role in use is refused, since
+    falling back to the base role would widen access.
+  - **Tenant safety.** Roles are found by `id` + `tenantId` everywhere. If a
+    member were ever linked to another tenant's role, the auth context gives
+    them no permissions, assigned-only chats, hidden numbers and no exports.
+  - **Auth context.** Rules load with the user in `loadAuthContextFromDb`,
+    are cached with the 60 s auth context, and every role change or
+    assignment clears the cache of affected members. `/auth/me` returns them
+    as `access`.
+  - **Chats.** `conversationAssignmentScope(role, userId, chatScope)`: agents
+    stay on their own chats; a team lead with `assigned` is narrowed the same
+    way. Realtime conversation events skip members limited to assigned chats
+    unless the chat is theirs.
+  - **Phone numbers.** A global `/api/v1` middleware masks phone fields
+    (`phoneNumber`, `phone`, `contactPhone`, …) in JSON for masked members,
+    keeping the last 4 digits. A masked value sent back on a contact edit is
+    ignored, so the real number is kept. Hiding numbers always blocks exports.
+  - **Exports.** `requireExportAllowed` guards contacts CSV, inbox report
+    CSV, analytics CSV/PDF and campaign report CSV.
+- **Consequences**:
+  - Additive migration `20261113010000_custom_roles`.
+  - Routes guarded only by `requireRole` (not a permission) are not trimmed.
+  - Not masked yet: realtime socket payloads, and contact search still
+    matches on a number the member types.
+  - Not built: "team chats" visibility, giving a role more than its base,
+    agent name on outgoing messages, session rules, per-agent number access,
+    and hiding menu items for removed abilities (the server still refuses).

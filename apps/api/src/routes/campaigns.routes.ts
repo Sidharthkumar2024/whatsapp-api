@@ -16,7 +16,7 @@ import {
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requireExportAllowed, requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertCampaignQuota } from "../services/quota.service";
 import {
@@ -197,7 +197,7 @@ router.get("/:id/report", requireCampaignReport, async (req: RequestWithAuth, re
   }
 });
 
-router.get("/:id/report.csv", requireCampaignReport, async (req: RequestWithAuth, res, next) => {
+router.get("/:id/report.csv", requireCampaignReport, requireExportAllowed, async (req: RequestWithAuth, res, next) => {
   try {
     const filters = reportFilters.parse(req.query);
     const campaign = await findCampaignReport(req.tenantId!, req.params.id);

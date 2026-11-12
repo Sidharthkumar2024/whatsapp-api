@@ -6,6 +6,7 @@ import {
   getAuthContext,
   setAuthContext,
   type CachedAuthContext,
+  type CustomRoleRules,
 } from "../lib/redis";
 import { assertNotDangerousAction } from "../services/impersonation.service";
 import { isPlatformSessionActive } from "../services/platformSession.service";
@@ -20,6 +21,8 @@ export interface RequestWithAuth extends Request {
   /** Platform operator sub-role. Null on non-SuperAdmin users; legacy null
    * SUPER_ADMIN accounts are interpreted as OWNER by the RBAC layer. */
   platformRole?: string | null;
+  /** Custom role rules (ADR-073); null when the member has none. */
+  customRole?: CustomRoleRules | null;
   /**
    * When the request is being made under an impersonation session,
    * `actorUserId` is the real SUPER_ADMIN behind the keyboard. `userId`
@@ -80,6 +83,7 @@ async function loadAuthContextFromDb(
       platformRole: true,
       tenantId: true,
       tenant: { select: { status: true, parentTenant: { select: { status: true } } } },
+      customRole: { select: { tenantId: true, permissions: true, chatScope: true, maskPhone: true, allowExport: true } },
     },
   });
   if (!user) return null;
@@ -91,7 +95,28 @@ async function loadAuthContextFromDb(
     tenantId: user.tenantId ?? null,
     tenantStatus: user.tenant?.status ?? null,
     parentTenantStatus: user.tenant?.parentTenant?.status ?? null,
+    custom: customRoleRules(user.role, user.tenantId, user.customRole),
     revokedAt: null,
+  };
+}
+
+/**
+ * Custom role rules for a member (ADR-073). Only TEAM_LEAD and AGENT members
+ * carry one. A role from another tenant should never be linked; if it is,
+ * the member gets no permissions rather than the role's.
+ */
+export function customRoleRules(
+  role: string,
+  tenantId: string | null,
+  customRole: { tenantId: string; permissions: string[]; chatScope: string; maskPhone: boolean; allowExport: boolean } | null | undefined,
+): CustomRoleRules | null {
+  if (!customRole || (role !== UserRole.TEAM_LEAD && role !== UserRole.AGENT)) return null;
+  if (customRole.tenantId !== tenantId) return { permissions: [], chatScope: "assigned", maskPhone: true, allowExport: false };
+  return {
+    permissions: customRole.permissions,
+    chatScope: customRole.chatScope === "assigned" ? "assigned" : "all",
+    maskPhone: customRole.maskPhone,
+    allowExport: customRole.allowExport && !customRole.maskPhone,
   };
 }
 
@@ -211,6 +236,7 @@ export const requireAuth = async (
     // Expose the partner sub-role for requirePartnerRole guards.
     req.partnerRole = ctx.partnerRole ?? null;
     req.platformRole = ctx.platformRole ?? null;
+    req.customRole = ctx.custom ?? null;
     next();
   } catch (err) {
     next(err);

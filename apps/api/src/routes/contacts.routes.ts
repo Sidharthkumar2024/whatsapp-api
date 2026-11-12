@@ -7,7 +7,8 @@ import {
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requireExportAllowed, requirePermission } from "../middleware/rbac";
+import { isMaskedValue } from "../middleware/privacy";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertContactQuota } from "../services/quota.service";
 import { dispatchFlowTriggers, tagsAdded } from "../services/flow/flowTrigger.service";
@@ -166,6 +167,7 @@ function csvEscape(value: string | null | undefined): string {
 router.get(
   "/export.csv",
   requirePermission(Permissions.CONTACT_READ),
+  requireExportAllowed,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const contacts = await prisma.contact.findMany({
@@ -304,7 +306,8 @@ router.get(
   requirePermission(Permissions.CONTACT_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const canReadConversations = req.userRole && conversationReaderRoles.includes(req.userRole);
+      const canReadConversations = req.userRole && conversationReaderRoles.includes(req.userRole)
+        && (!req.customRole || req.customRole.permissions.includes(Permissions.CONVERSATION_READ));
       const contact = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
         include: {
@@ -313,7 +316,7 @@ router.get(
             where: {
               tenantId: req.tenantId,
               ...(canReadConversations
-                ? conversationAssignmentScope(req.userRole, req.userId)
+                ? conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope)
                 : { id: { in: [] } }),
             },
             orderBy: { lastMessageAt: "desc" },
@@ -389,6 +392,8 @@ router.patch(
   requirePermission(Permissions.CONTACT_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      // A member who sees masked numbers can't send one back as the new value.
+      if (req.customRole?.maskPhone && isMaskedValue(req.body?.phoneNumber)) delete req.body.phoneNumber;
       const body = updateSchema.parse(req.body);
       const existing = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },

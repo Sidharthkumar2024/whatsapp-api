@@ -35,6 +35,7 @@ export async function setConversationChatbotPause(args: {
   conversationId: string;
   userId: string;
   role: UserRole;
+  chatScope?: "all" | "assigned";
   paused: boolean;
   /** Pause for this many minutes, then resume on its own. Omit to pause until resumed. */
   forMinutes?: number;
@@ -47,7 +48,7 @@ export async function setConversationChatbotPause(args: {
           tenantId: args.tenantId,
           contact: { tenantId: args.tenantId },
           channel: "WHATSAPP",
-          ...conversationAssignmentScope(args.role, args.userId),
+          ...conversationAssignmentScope(args.role, args.userId, args.chatScope),
         },
         data: {
           chatbotPaused: args.paused,

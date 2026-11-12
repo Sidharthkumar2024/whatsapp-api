@@ -274,13 +274,14 @@ export async function refreshPaymentStatus(args: {
   orderId: string;
   actorUserId?: string;
   actorRole?: string;
+  chatScope?: "all" | "assigned";
 }): Promise<PaymentStatusResult> {
   const [conversation, order] = await Promise.all([
     prisma.conversation.findFirst({
       where: {
         id: args.conversationId,
         tenantId: args.tenantId,
-        ...conversationAssignmentScope(args.actorRole, args.actorUserId),
+        ...conversationAssignmentScope(args.actorRole, args.actorUserId, args.chatScope),
       },
       select: { contactId: true },
     }),

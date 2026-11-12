@@ -82,6 +82,8 @@ import whitelabelRoutes from "./routes/whitelabel.routes";
 import knowledgeBaseRoutes from "./routes/knowledge-base.routes";
 import helpCenterRoutes from "./routes/help-center.routes";
 import teamsRoutes from "./routes/teams.routes";
+import customRolesRoutes from "./routes/custom-roles.routes";
+import { maskPhonesForRestrictedRoles } from "./middleware/privacy";
 import platformStaffRoutes from "./routes/platform-staff.routes";
 import platformOperationsRoutes, {
   platformOperationsWebhookRouter,
@@ -444,6 +446,8 @@ app.get(["/ready", "/api/v1/ready"], async (_req: Request, res: Response) => {
   });
 });
 
+// Hide contact phone numbers from members whose custom role says so (ADR-073).
+app.use("/api/v1", maskPhonesForRestrictedRoles);
 app.use("/api/v1/auth/google", googleAuthRoutes);
 app.use("/api/v1/auth/platform-session", platformSessionRoutes);
 app.use("/api/v1/auth/connected-accounts", connectedAccountsRoutes);
@@ -560,6 +564,7 @@ app.use("/api/v1/audit-logs", auditLogsRoutes);
 app.use("/api/v1/knowledge-base", knowledgeBaseRoutes);
 app.use("/api/v1/help-center", helpCenterRoutes);
 app.use("/api/v1/teams", teamsRoutes);
+app.use("/api/v1/custom-roles", customRolesRoutes);
 app.use("/api/v1/platform-staff", platformStaffRoutes);
 app.use("/api/v1/admin/platform-operations", platformOperationsRoutes);
 app.use("/api/v1/admin/support-tickets", adminSupportTicketsRoutes);

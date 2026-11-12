@@ -12,6 +12,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import Link from "next/link";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -39,6 +40,13 @@ interface Member {
   createdAt: string;
   assignedTeamId: string | null;
   assignedTeam: { id: string; name: string } | null;
+  customRole: { id: string; name: string } | null;
+}
+
+interface CustomRoleOption {
+  id: string;
+  name: string;
+  baseRole: MemberRole;
 }
 
 interface Roster {
@@ -109,6 +117,7 @@ export default function TeamsSettingsPage() {
   const [showTeamForm, setShowTeamForm] = useState(false);
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [teamForm, setTeamForm] = useState(EMPTY_TEAM);
+  const [customRoles, setCustomRoles] = useState<CustomRoleOption[]>([]);
 
   const canManageMember = useCallback(
     (member: Member) =>
@@ -125,12 +134,15 @@ export default function TeamsSettingsPage() {
       ]);
       setTeams(teamRows);
       setRoster(memberRoster);
+      if (user?.role === "BUSINESS_ADMIN") {
+        api.get<{ roles: CustomRoleOption[] }>("/api/v1/custom-roles").then((r) => setCustomRoles(r.roles)).catch(() => setCustomRoles([]));
+      }
     } catch (error) {
       setError(errorMessage(error, "Unable to load team settings."));
     } finally {
       setBusyKey(null);
     }
-  }, []);
+  }, [user?.role]);
 
   useEffect(() => {
     if (user) void refresh();
@@ -183,7 +195,7 @@ export default function TeamsSettingsPage() {
 
   async function updateMember(
     member: Member,
-    patch: Partial<Pick<Member, "role" | "status" | "assignedTeamId">>,
+    patch: Partial<Pick<Member, "role" | "status" | "assignedTeamId">> & { customRoleId?: string | null },
   ) {
     setBusyKey(member.id);
     setError(null);
@@ -443,7 +455,10 @@ export default function TeamsSettingsPage() {
               <div className="flex flex-col justify-between gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center">
                 <div>
                   <h2 className="font-semibold text-slate-950">People and access</h2>
-                  <p className="text-xs text-slate-500">Each member can have one primary team.</p>
+                  <p className="text-xs text-slate-500">
+                    Each member can have one primary team.
+                    {user.role === "BUSINESS_ADMIN" && <> <Link href="/settings/roles" className="font-semibold text-emerald-700 hover:underline">Manage custom roles</Link></>}
+                  </p>
                 </div>
                 <label className="relative block sm:w-72">
                   <span className="sr-only">Search members</span>
@@ -487,13 +502,24 @@ export default function TeamsSettingsPage() {
 
                         <select
                           aria-label={`Role for ${member.name}`}
-                          value={member.role}
+                          value={member.customRole ? `custom:${member.customRole.id}` : member.role}
                           disabled={!manageable || user.role !== "BUSINESS_ADMIN" || busyKey === member.id}
-                          onChange={(event) => void updateMember(member, { role: event.target.value as MemberRole })}
+                          onChange={(event) => {
+                            const v = event.target.value;
+                            void updateMember(member, v.startsWith("custom:") ? { customRoleId: v.slice(7) } : { role: v as MemberRole, customRoleId: null });
+                          }}
                           className="team-input disabled:bg-slate-50 disabled:text-slate-500"
                         >
                           <option value="AGENT">Agent</option>
                           <option value="TEAM_LEAD">Team lead</option>
+                          {member.customRole && !customRoles.some((r) => r.id === member.customRole?.id) && (
+                            <option value={`custom:${member.customRole.id}`}>{member.customRole.name}</option>
+                          )}
+                          {customRoles.length > 0 && (
+                            <optgroup label="Custom roles">
+                              {customRoles.map((r) => <option key={r.id} value={`custom:${r.id}`}>{r.name}</option>)}
+                            </optgroup>
+                          )}
                         </select>
 
                         <select

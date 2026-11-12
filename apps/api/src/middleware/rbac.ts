@@ -291,7 +291,9 @@ export function requirePermission(...required: Permission[]) {
         new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Authentication required."),
       );
     }
-    const missing = required.filter((p) => !hasPermission(req.userRole!, p));
+    // A custom role can only remove permissions from the base role (ADR-073).
+    const trimmed = req.customRole?.permissions;
+    const missing = required.filter((p) => !hasPermission(req.userRole!, p) || (trimmed !== undefined && !trimmed.includes(p)));
     if (missing.length > 0) {
       return next(
         new ApiError(
@@ -306,3 +308,14 @@ export function requirePermission(...required: Permission[]) {
 }
 
 export { Permissions };
+
+/**
+ * Refuses CSV/file exports for members whose custom role blocks exports or
+ * hides phone numbers (ADR-073). Members without a custom role pass.
+ */
+export function requireExportAllowed(req: RequestWithAuth, _res: Response, next: NextFunction) {
+  if (req.customRole && !req.customRole.allowExport) {
+    return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Your role does not allow exports. Ask an admin."));
+  }
+  next();
+}

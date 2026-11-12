@@ -15,6 +15,7 @@ interface InboxTemplateScope {
   conversationId: string;
   actorUserId: string;
   actorRole?: string;
+  chatScope?: "all" | "assigned";
 }
 
 const approvedTextTemplate = {
@@ -66,7 +67,7 @@ async function getInboxTemplateConversation(scope: InboxTemplateScope) {
       id: scope.conversationId,
       tenantId: scope.tenantId,
       contact: { tenantId: scope.tenantId },
-      ...conversationAssignmentScope(scope.actorRole, scope.actorUserId),
+      ...conversationAssignmentScope(scope.actorRole, scope.actorUserId, scope.chatScope),
     },
     include: {
       contact: { select: { id: true, phoneNumber: true, optedOut: true } },

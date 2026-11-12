@@ -98,6 +98,7 @@ describe("team member projection and roster", () => {
       createdAt: "2026-07-01T00:00:00.000Z",
       assignedTeamId: "team_1",
       assignedTeam: { id: "team_1", name: "Support" },
+      customRole: null,
     });
   });
 

@@ -898,6 +898,8 @@ router.get(
         success: true,
         data: {
           user: toPublicUser(user), features, products, productAccess,
+          // Custom role rules (ADR-073) so the app can hide what this member can't use.
+          access: req.customRole ?? null,
           // Set when the partner that sold this account is paused: reads work, changes are refused.
           readOnlyReason: user.tenantId && (await prisma.tenant.findFirst({
             where: { id: user.tenantId, parentTenant: { status: { not: "ACTIVE" } } }, select: { id: true },

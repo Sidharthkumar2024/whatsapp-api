@@ -7,7 +7,7 @@ import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requireRole } from "../middleware/rbac";
+import { requireExportAllowed, requireRole } from "../middleware/rbac";
 import { getConversationOverview } from "../services/reportsOverview.service";
 import { getSlaReport } from "../services/reportsSla.service";
 import { getConversationsReport } from "../services/reportsConversations.service";
@@ -139,7 +139,7 @@ router.get("/inbox", async (req: RequestWithAuth, res: Response, next: NextFunct
   }
 });
 
-router.get("/inbox/export.csv", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.get("/inbox/export.csv", requireExportAllowed, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const { rows, days } = await loadInboxReport(req);
     res.attachment(`inbox-report-${days}-days.csv`)

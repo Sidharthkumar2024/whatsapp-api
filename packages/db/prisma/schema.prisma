@@ -219,6 +219,7 @@ model Tenant {
   whiteLabelInfrastructureConfig  WhiteLabelInfrastructureConfig?
   whiteLabelRemediationRuns       WhiteLabelRemediationRun[]
   teams                           Team[]
+  customRoles                     CustomRole[]
   whatsappTemplates               WhatsAppTemplate[]
   templateDeliveryFees            TemplateDeliveryFee[]
   contacts                        Contact[]
@@ -391,6 +392,27 @@ model WabaNumber {
 /// A change in a number's Meta quality rating or messaging limit, kept so the
 /// number page can show "was GREEN, now YELLOW". Written when a health check
 /// sees a value different from the last one stored.
+/// A tenant-defined role on top of TEAM_LEAD or AGENT (ADR-073). It can only
+/// remove permissions from the base role, never add. Privacy rules narrow
+/// which chats are visible, hide contact phone numbers and block exports.
+model CustomRole {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  baseRole    UserRole // TEAM_LEAD | AGENT; fixed after creation
+  permissions String[] // subset of the base role's permissions
+  chatScope   String   @default("all") // all | assigned
+  maskPhone   Boolean  @default(false)
+  allowExport Boolean  @default(true)
+  users       User[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
 model WabaNumberHealthEvent {
   id           String     @id @default(cuid())
   tenantId     String
@@ -1234,6 +1256,10 @@ model User {
   // Team scoping (for agents under businesses)
   assignedTeamId String?
   assignedTeam   Team?   @relation(fields: [assignedTeamId], references: [id])
+  // Custom role (ADR-073): narrows what the TEAM_LEAD / AGENT base role may
+  // do and adds privacy rules. Must belong to the same tenant.
+  customRoleId   String?
+  customRole     CustomRole? @relation(fields: [customRoleId], references: [id])
 
   // Team workforce configuration. Validated at the service boundary; shape:
   // { availability, acceptsNewAssignments, maxOpenConversations, timezone,

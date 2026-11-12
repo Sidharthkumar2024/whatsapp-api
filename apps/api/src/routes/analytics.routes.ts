@@ -2,7 +2,7 @@ import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions, RolePermissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requireRole } from "../middleware/rbac";
+import { requireExportAllowed, requireRole } from "../middleware/rbac";
 import { getUserFeatures } from "../services/features.service";
 import { getHomeAnalytics } from "../services/homeAnalytics.service";
 import {
@@ -124,6 +124,7 @@ router.post(
 
 router.get(
   "/export.csv",
+  requireExportAllowed,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const summary = await getSummaryForRequest(req);
@@ -147,6 +148,7 @@ router.get(
 
 router.get(
   "/export.pdf",
+  requireExportAllowed,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const summary = await getSummaryForRequest(req);

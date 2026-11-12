@@ -512,8 +512,11 @@ describe("conversation notifications", () => {
         tenantId: "tenant-a",
         status: "ACTIVE",
         OR: [
-          { role: { in: [UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD] } },
-          { id: "agent-a", role: UserRole.AGENT },
+          {
+            role: { in: [UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD] },
+            OR: [{ customRoleId: null }, { customRole: { chatScope: { not: "assigned" } } }],
+          },
+          { id: "agent-a", role: { in: [UserRole.AGENT, UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD] } },
         ],
       },
       select: { id: true },

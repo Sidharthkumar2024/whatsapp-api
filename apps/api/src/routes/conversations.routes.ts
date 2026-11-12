@@ -55,7 +55,7 @@ router.param("id", async (req: RequestWithAuth, _res, next, conversationId) => {
       where: {
         id: conversationId,
         tenantId: req.tenantId!,
-        ...conversationAssignmentScope(req.userRole, req.userId),
+        ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
       },
       select: { id: true },
     });
@@ -151,6 +151,7 @@ function inboxTemplateScope(req: RequestWithAuth) {
     conversationId: req.params.id,
     actorUserId: req.userId!,
     actorRole: req.userRole,
+    chatScope: req.customRole?.chatScope,
   };
 }
 
@@ -219,7 +220,7 @@ router.get(
       const count = await prisma.conversation.count({
         where: {
           tenantId: req.tenantId!,
-          ...conversationAssignmentScope(req.userRole, req.userId),
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
           channel: "WHATSAPP",
           OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }],
           messages: { some: { direction: "INBOUND", readAt: null } },
@@ -240,7 +241,7 @@ router.get(
       const q = listSchema.parse(req.query);
       const where: Record<string, unknown> = {
         tenantId: req.tenantId,
-        ...conversationAssignmentScope(req.userRole, req.userId),
+        ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
       };
       if (req.userRole !== UserRole.AGENT) {
         if (q.assignedToMe || q.assignment === "mine") where.agentId = req.userId;
@@ -377,7 +378,7 @@ router.get(
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const isAgent = req.userRole === "AGENT";
+      const isAgent = req.userRole === "AGENT" || req.customRole?.chatScope === "assigned";
       const base: Record<string, unknown> = { tenantId: req.tenantId };
       const [mine, unassigned, all] = await Promise.all([
         prismaRead.conversation.count({ where: { ...base, agentId: req.userId } }),
@@ -404,7 +405,7 @@ router.get(
         where: {
           id: req.params.id,
           tenantId: req.tenantId,
-          ...conversationAssignmentScope(req.userRole, req.userId),
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
         },
         include: {
           contact: true,
@@ -446,7 +447,7 @@ router.patch(
         forMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
       }).parse(req.body);
       const data = await setConversationChatbotPause({
-        tenantId: req.tenantId!, conversationId: req.params.id, userId: req.userId!, role: req.userRole!, paused, forMinutes,
+        tenantId: req.tenantId!, conversationId: req.params.id, userId: req.userId!, role: req.userRole!, chatScope: req.customRole?.chatScope, paused, forMinutes,
       });
       await logAudit({
         tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "Conversation",
@@ -471,7 +472,7 @@ router.patch(
     try {
       const { pending } = z.object({ pending: z.boolean() }).strict().parse(req.body);
       const updated = await prisma.conversation.updateMany({
-        where: { id: req.params.id, tenantId: req.tenantId!, ...conversationAssignmentScope(req.userRole, req.userId) },
+        where: { id: req.params.id, tenantId: req.tenantId!, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope) },
         data: { pendingSince: pending ? new Date() : null },
       });
       if (updated.count === 0) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
@@ -505,7 +506,7 @@ router.post("/read-all", requirePermission(Permissions.CONVERSATION_READ), async
         createdAt: { lte: readAt },
         conversation: {
           tenantId,
-          ...conversationAssignmentScope(req.userRole, req.userId),
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
           ...numberScope?.where,
           AND: inboxConditions,
         },
@@ -533,7 +534,7 @@ router.post(
     try {
       const scope = {
         tenantId: req.tenantId!,
-        ...conversationAssignmentScope(req.userRole, req.userId),
+        ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
       };
       const conversation = await prisma.conversation.findFirst({
         where: { id: req.params.id, ...scope },
@@ -587,7 +588,7 @@ router.post("/:id/unread", requirePermission(Permissions.CONVERSATION_READ), asy
     const scope = {
       conversationId,
       direction: "INBOUND" as const,
-      conversation: { tenantId, ...conversationAssignmentScope(req.userRole, req.userId) },
+      conversation: { tenantId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope) },
     };
     const message = await prisma.message.findFirst({
       where: scope,
@@ -692,7 +693,7 @@ router.get(
           id: req.params.id,
           tenantId,
           channel: "WHATSAPP",
-          ...conversationAssignmentScope(req.userRole, req.userId),
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
         },
         select: { id: true },
       });
@@ -855,7 +856,7 @@ router.post(
       const where = {
         id: req.params.id,
         tenantId: req.tenantId,
-        ...conversationAssignmentScope(req.userRole, req.userId),
+        ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
       };
       const convo = await prisma.conversation.findFirst({ where });
       if (!convo) {
@@ -1184,7 +1185,7 @@ router.post(
         where: {
           id: req.params.id,
           tenantId: req.tenantId,
-          ...(req.userRole === "AGENT" ? { agentId: req.userId } : {}),
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
         },
         select: { id: true },
       });
@@ -1241,12 +1242,13 @@ async function loadConversationForAi(args: {
   tenantId: string;
   userRole: string | undefined;
   userId: string | undefined;
+  chatScope?: "all" | "assigned";
 }) {
   const convo = await prismaRead.conversation.findFirst({
     where: {
       id: args.conversationId,
       tenantId: args.tenantId,
-      ...(args.userRole === "AGENT" ? { agentId: args.userId } : {}),
+      ...conversationAssignmentScope(args.userRole, args.userId, args.chatScope),
     },
     select: {
       id: true,
@@ -1282,6 +1284,7 @@ router.post(
         conversationId: req.params.id,
         tenantId: req.tenantId!,
         userRole: req.userRole,
+        chatScope: req.customRole?.chatScope,
         userId: req.userId,
       });
       if (!loaded) {
@@ -1308,6 +1311,7 @@ router.post(
         conversationId: req.params.id,
         tenantId: req.tenantId!,
         userRole: req.userRole,
+        chatScope: req.customRole?.chatScope,
         userId: req.userId,
       });
       if (!loaded) {
@@ -1344,6 +1348,7 @@ router.post(
         conversationId: req.params.id,
         tenantId: req.tenantId!,
         userRole: req.userRole,
+        chatScope: req.customRole?.chatScope,
         userId: req.userId,
       });
       if (!loaded) {
@@ -1474,6 +1479,7 @@ router.post(
         orderId: req.params.orderId,
         actorUserId: req.userId,
         actorRole: req.userRole,
+        chatScope: req.customRole?.chatScope,
       });
       res.json({ success: true, data: result });
     } catch (err) {
