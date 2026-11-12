@@ -24,6 +24,7 @@
 // PaymentWebhookLog.processingError for operator review.
 // ============================================================================
 
+import { accrueCustomerReferral } from "./customerReferral.service";
 import {
   prisma,
   type PaymentGateway,
@@ -381,6 +382,13 @@ async function creditFromCapturedPayment(args: {
       "[razorpay-webhook] commission accrual failed (credit still booked):",
       (err as Error).message,
     );
+  }
+  // ADR-080: refer-and-earn for the business that referred this one.
+  // Best-effort + idempotent on the order id.
+  try {
+    await accrueCustomerReferral({ customerTenantId: order.tenantId, sourceType: "RECHARGE", sourceId: order.id, amount: order.amount, currency: order.currency });
+  } catch (err) {
+    console.warn("[razorpay-webhook] referral earning failed (credit still booked):", (err as Error).message);
   }
 
   return {

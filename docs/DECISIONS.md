@@ -1827,3 +1827,39 @@ Format:
   - Trusted-device tokens live in the browser's local storage, per email.
   - Not built yet: passkeys (needs a WebAuthn library) and the customer
     refer-and-earn link.
+
+## ADR-080 — Customer refer-and-earn with an earnings ledger
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-185)
+- **Context**: Partners could refer businesses and earn, but businesses
+  themselves had no referral link.
+- **Decision**:
+  - **Link.** A direct business (not owned by a partner) gets a code in the
+    same `Tenant.referralCode` column partners use, so one
+    `/signup?ref=CODE` link works for both. At signup the partner referral is
+    tried first; otherwise `attachCustomerReferral` sets
+    `referredByCustomerId/At` on the new direct business. One referrer only;
+    a business can't refer itself; inactive or partner-owned referrers are
+    ignored.
+  - **Earning.** On a confirmed payment (Razorpay and Stripe webhooks, next
+    to partner commission accrual, best-effort), the referrer earns
+    `CUSTOMER_REFERRAL_PERCENT` (default 10, 0 = off) % for
+    `CUSTOMER_REFERRAL_MONTHS` (default 12) after signup, floored, only
+    while the referrer is active. `CustomerReferralCommission` rows are
+    idempotent on (sourceType, sourceId); amount and % are snapshots and
+    never change.
+  - **Payout (Super Admin, `FINANCE_MUTATE`, audited).** Pay all unpaid INR
+    earnings as wallet credit — claiming the rows (all-or-nothing) and
+    writing a `REFERRAL_PAYOUT` wallet ledger entry in one serializable
+    transaction, so earnings can't be paid twice — or mark them paid by
+    bank with a reference (any currency). An unpaid earning can be cancelled
+    (VOID) with a reason; paid earnings can't.
+  - **Pages.** Businesses: Refer & earn (link, referred businesses with
+    masked names, earned / paid). Super Admin: Refer & earn payouts.
+- **Consequences**:
+  - Additive migration `20261113070000_customer_referrals`
+    (+ `WalletTransactionType.REFERRAL_PAYOUT`).
+  - Refunds don't cancel earnings automatically yet; a Super Admin cancels
+    them. Self-referral through a second account isn't detected.
+  - Partner-owned businesses don't get a link (their partner sells to them).

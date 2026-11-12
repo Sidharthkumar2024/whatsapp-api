@@ -1,3 +1,4 @@
+import { attachCustomerReferral } from "../services/customerReferral.service";
 import { clearTrustedDevices, createTrustedDevice, recordLoginEvent, useTrustedDevice, type SignInMethod } from "../services/signInSecurity.service";
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
@@ -291,7 +292,11 @@ router.post(
       const { user, freePlan, requestedPlan } = signup;
       // Best effort: a bad or stale referral code never blocks a signup.
       if (referralCode && user.tenantId) {
-        await attachReferral(user.tenantId, referralCode).catch((err) => captureException(err, { area: "referral" }));
+        // Partner referral first; otherwise a business's refer-and-earn link (ADR-080).
+        const partnerTagged = await attachReferral(user.tenantId, referralCode).catch((err) => { captureException(err, { area: "referral" }); return false; });
+        if (!partnerTagged) {
+          await attachCustomerReferral(user.tenantId, referralCode).catch((err) => captureException(err, { area: "customer-referral" }));
+        }
       }
 
       await sendFreshVerificationEmail(user, normalizeRequestedPlanName(requestedPlan?.name));

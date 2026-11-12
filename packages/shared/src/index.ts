@@ -175,6 +175,8 @@ export enum WalletTransactionType {
   /** Yearly wholesale price of a partner's customer account. */
   PARTNER_ACCOUNT_FEE = "PARTNER_ACCOUNT_FEE",
   PARTNER_TIER_FEE = "PARTNER_TIER_FEE",
+  /** Customer refer-and-earn payout (ADR-080). */
+  REFERRAL_PAYOUT = "REFERRAL_PAYOUT",
 }
 
 export enum WalletTransactionDirection {

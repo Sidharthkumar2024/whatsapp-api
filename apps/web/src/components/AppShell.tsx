@@ -75,6 +75,7 @@ import {
   Zap,
   X,
   type LucideIcon,
+  Gift,
 } from "lucide-react";
 import { activeHrefFromPath } from "../lib/navActive";
 import { ImpersonationBanner } from "./ImpersonationBanner";
@@ -177,6 +178,7 @@ const BUSINESS_NAV_GROUPS = [
       { href: "/whatsapp-settings", label: "WhatsApp setup" },
       { href: "/settings/teams", label: "Team" },
       { href: "/dashboard/billing", label: "Billing" },
+      { href: "/refer", label: "Refer & earn" },
       { href: "/dashboard/analytics", label: "Message analytics" },
       { href: "/developer", label: "Developer" },
       { href: "/webhooks", label: "Webhooks" },
@@ -195,6 +197,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/partner-overview", label: "Partners" },
       { href: "/partner-health", label: "Partner health" },
       { href: "/trials", label: "Trials" },
+      { href: "/customer-referrals", label: "Refer & earn payouts" },
       { href: "/partner-tiers", label: "Partner tiers" },
       { href: "/partner-applications", label: "Partner applications" },
     ],
@@ -500,6 +503,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "Plan / Billing",
         icon: CreditCard,
         roles: ["WHITE_LABEL_ADMIN", "BUSINESS_ADMIN"],
+      },
+      {
+        href: "/refer",
+        label: "Refer & earn",
+        icon: Gift,
+        roles: ["BUSINESS_ADMIN"],
       },
       {
         href: "/dashboard/products",

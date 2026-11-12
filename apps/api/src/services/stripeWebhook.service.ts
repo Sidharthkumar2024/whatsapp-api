@@ -11,6 +11,7 @@
 //   charge.refunded → not handled (refund flow is its own slice)
 // ============================================================================
 
+import { accrueCustomerReferral } from "./customerReferral.service";
 import {
   prisma,
   Prisma,
@@ -306,6 +307,12 @@ async function creditFromCapturedPayment(args: {
       "[stripe-webhook] commission accrual failed (credit still booked):",
       (err as Error).message,
     );
+  }
+  // ADR-080: refer-and-earn for the business that referred this one.
+  try {
+    await accrueCustomerReferral({ customerTenantId: order.tenantId, sourceType: "RECHARGE", sourceId: order.id, amount: order.amount, currency: order.currency });
+  } catch (err) {
+    console.warn("[stripe-webhook] referral earning failed (credit still booked):", (err as Error).message);
   }
 
   return {

@@ -328,6 +328,10 @@ model Tenant {
   referredByPartner     Tenant?                @relation("TenantReferredBy", fields: [referredByPartnerId], references: [id], onDelete: SetNull)
   referredCustomers     Tenant[]               @relation("TenantReferredBy")
   referredAt            DateTime?
+  /// Customer refer-and-earn (ADR-080): the business whose link this one
+  /// signed up with. Separate from partner referrals; never both.
+  referredByCustomerId  String?
+  referredByCustomerAt  DateTime?
   /// Partner domain sleep: when the partner last ran out of live paid customers,
   /// when we warned them, and since when their custom domains are asleep.
   noLivePaidSince       DateTime?
@@ -343,6 +347,7 @@ model Tenant {
   @@index([parentTenantId])
   @@index([status])
   @@index([referredByPartnerId])
+  @@index([referredByCustomerId])
 }
 
 // Multi-number inbox (DoubleTick-style): a tenant can run several WABA
@@ -2459,6 +2464,8 @@ enum WalletTransactionType {
   PARTNER_ACCOUNT_FEE
   /// Partner's own tier fee for one term.
   PARTNER_TIER_FEE
+  /// Customer refer-and-earn payout credited to the referrer's wallet (ADR-080).
+  REFERRAL_PAYOUT
 }
 
 enum WalletTransactionDirection {
@@ -5408,6 +5415,33 @@ model PaymentNotificationTemplate {
 // (sourceType, sourceId) unique makes accrual idempotent under webhook
 // retries. Rows are append-only: payouts flip status ACCRUED → PAID with
 // a payout reference, never mutate amounts.
+/// Customer refer-and-earn earnings (ADR-080). One row per referred payment
+/// (idempotent on source); amounts never change. ACCRUED → PAID (wallet
+/// credit or bank) or VOID (e.g. refunded payment).
+model CustomerReferralCommission {
+  id                  String    @id @default(cuid())
+  referrerTenantId    String
+  referredTenantId    String
+  sourceType          String // RECHARGE
+  sourceId            String // PaymentOrder id
+  amount              Int // payment, smallest currency unit
+  currency            String
+  commissionPercent   Float // snapshot at accrual
+  commissionAmount    Int
+  status              String    @default("ACCRUED") // ACCRUED | PAID | VOID
+  payoutMethod        String? // WALLET_CREDIT | BANK
+  payoutRef           String?
+  walletTransactionId String?
+  paidAt              DateTime?
+  voidReason          String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([sourceType, sourceId])
+  @@index([referrerTenantId, status])
+  @@index([referredTenantId])
+}
+
 model PartnerCommission {
   id String @id @default(cuid())
 
