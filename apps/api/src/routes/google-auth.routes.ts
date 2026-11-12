@@ -3,10 +3,12 @@ import { z } from "zod";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, TenantStatus, UserRole, UserStatus } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { getSplitWebOrigins, loginWebOrigin, splitBrowserNamespace, splitOriginsEnabled, workspaceWebOrigin } from "../lib/webOrigins";
+import { getSplitWebOrigins, loginWebOrigin, signupWebOrigin, splitBrowserNamespace, splitOriginsEnabled, workspaceWebOrigin } from "../lib/webOrigins";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { authService } from "../services/auth.service";
 import { CONFIRMED_GOOGLE_PROVIDER } from "../services/connectedAccounts.service";
+import { provisionDirectWorkspace } from "../services/directSignup.service";
+import { buildWelcomeEmail, sendEmail } from "../services/email.service";
 import {
   clearLoginFails,
   getLoginFailCount,
@@ -22,6 +24,7 @@ import {
   googleLoginProof,
   type GoogleIdentity,
   isEmailDomainAllowed,
+  isGoogleAuthoritativeEmail,
   isGoogleLoginEnabled,
   issueTokensForUser,
   newGoogleLoginSecret,
@@ -29,17 +32,22 @@ import {
   saveGoogleLoginStep,
 } from "../services/googleLogin.service";
 import { verifyUserToken, maybeSendLoginOtp } from "../services/twoFactor.service";
+import { notifyLogin } from "../services/whatsappNotification.service";
 
 const router = Router();
 const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const linkInput = z.object({ password: z.string().min(1).max(1024), challenge: opaque });
 
 const authApi = () => getLoginRedirectUri().replace(/\/callback$/, "");
-const hostedHandoffCookie = () => `__Host-${splitBrowserNamespace() ?? "nextedly"}-google-handoff`;
+const hostedHandoffCookie = (signup = false) =>
+  `__Host-${splitBrowserNamespace() ?? "nextedly"}-google-${signup ? "signup" : "handoff"}`;
 const hostedHandoffOptions = { secure: true, httpOnly: true, sameSite: "strict" as const, path: "/" };
+const GOOGLE_SIGNUP_TTL = 10 * 60;
+const googleSignupEnabled = () => process.env.GOOGLE_SIGNUP_ENABLED === "true";
 
 const accountSelect = {
   id: true,
+  name: true,
   email: true,
   role: true,
   tenantId: true,
@@ -55,13 +63,14 @@ interface LinkAccount {
   passwordProof: string;
 }
 
-type Purpose = { link?: LinkAccount; handoffChallenge: string };
+type Purpose = { link?: LinkAccount; signup?: true; handoffChallenge: string };
 type GoogleFlow = Purpose & { clientId: string; nonce: string; verifier: string };
 type LinkFlow = { link: LinkAccount; handoffChallenge: string };
 interface ConfirmedIdentity {
   sub: string;
   userId: string;
 }
+type SignupProof = { identity: GoogleIdentity; clientId: string };
 
 function activeAccount(user: { status: string; tenantId: string | null; tenant: { status: string } | null }) {
   return user.status === UserStatus.ACTIVE &&
@@ -82,19 +91,25 @@ function cookieSecret(req: Request, name: string): string {
   return matches.length === 1 ? matches[0].slice(name.length + 1) : "";
 }
 
-function loginError(res: Response, code: string, flow?: Purpose): void {
+function loginError(res: Response, code: string, flow?: Pick<Purpose, "signup" | "link">): void {
+  if (flow?.signup) {
+    res.redirect(`${signupWebOrigin()}/signup?error=${code}`);
+    return;
+  }
   const target = flow?.link ? "/security?google=" : "/login?error=";
   res.redirect(`${flow?.link ? workspaceWebOrigin() : loginWebOrigin()}${target}${code}`);
 }
 
-function redirectHandoff(res: Response, ticket: string, link: boolean): void {
-  const callback = `${link ? workspaceWebOrigin() : loginWebOrigin()}/auth/google/callback`;
+function redirectHandoff(res: Response, ticket: string, mode: "login" | "link" | "signup"): void {
+  const callback = `${mode === "link" ? workspaceWebOrigin() : loginWebOrigin()}/auth/google/callback`;
+  const marker = mode === "login" ? {} : { [mode]: "1" };
   if (splitOriginsEnabled()) {
-    res.cookie(hostedHandoffCookie(), ticket, { ...hostedHandoffOptions, maxAge: 60_000 });
-    res.redirect(`${callback}${link ? "?link=1" : ""}`);
+    const maxAge = (mode === "signup" ? GOOGLE_SIGNUP_TTL : 60) * 1_000;
+    res.cookie(hostedHandoffCookie(mode === "signup"), ticket, { ...hostedHandoffOptions, maxAge });
+    res.redirect(`${callback}${mode === "login" ? "" : `?${new URLSearchParams(marker)}`}`);
     return;
   }
-  res.redirect(`${callback}#${new URLSearchParams({ ticket, ...(link && { link: "1" }) })}`);
+  res.redirect(`${callback}#${new URLSearchParams({ ticket, ...marker })}`);
 }
 
 router.use((req, res, next) => {
@@ -109,11 +124,13 @@ router.use((req, res, next) => {
 
 router.get("/enabled", async (_req: Request, res: Response, next: NextFunction) => {
   try {
+    const enabled = await isGoogleLoginEnabled();
     res.json({
       success: true,
       data: {
-        enabled: await isGoogleLoginEnabled(), startUrl: authApi(),
+        enabled, startUrl: authApi(),
         webOrigin: new URL(loginWebOrigin()).origin, linkOrigin: new URL(workspaceWebOrigin()).origin,
+        signupEnabled: enabled && googleSignupEnabled(), signupOrigin: new URL(signupWebOrigin()).origin,
       },
     });
   } catch (err) {
@@ -143,6 +160,18 @@ router.get("/start", async (req: Request, res: Response, next: NextFunction) => 
     const challenge = opaque.safeParse(req.query.challenge);
     if (!challenge.success) return loginError(res, "google_state");
     await startGoogleFlow(res, { handoffChallenge: challenge.data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/signup/start", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const challenge = opaque.safeParse(req.query.challenge);
+    const purpose = { signup: true as const };
+    if (!googleSignupEnabled()) return loginError(res, "google_signup_unavailable", purpose);
+    if (!challenge.success) return loginError(res, "google_state", purpose);
+    await startGoogleFlow(res, { ...purpose, handoffChallenge: challenge.data });
   } catch (err) {
     next(err);
   }
@@ -220,6 +249,7 @@ router.get("/callback", async (req: Request, res: Response, next: NextFunction) 
     if (!flow) return loginError(res, "google_state");
     res.clearCookie(cookie.name, cookie.options);
     if (req.query.error) return loginError(res, "google_denied", flow);
+    if (flow.signup && !googleSignupEnabled()) return loginError(res, "google_signup_unavailable", flow);
     const code = typeof req.query.code === "string" ? req.query.code : "";
     if (!code || code.length > 2048) return loginError(res, "google_state", flow);
 
@@ -239,7 +269,15 @@ router.get("/callback", async (req: Request, res: Response, next: NextFunction) 
       await saveGoogleLoginStep("link-complete", ticket + flow.handoffChallenge, {
         link: flow.link, identity,
       }, 60);
-      redirectHandoff(res, ticket, true);
+      redirectHandoff(res, ticket, "link");
+      return;
+    }
+    if (flow.signup) {
+      if (!isGoogleAuthoritativeEmail(identity)) return loginError(res, "google_email_challenge", flow);
+      await saveGoogleLoginStep<SignupProof>("signup-handoff", ticket + flow.handoffChallenge, {
+        identity, clientId: creds.clientId,
+      }, GOOGLE_SIGNUP_TTL);
+      redirectHandoff(res, ticket, "signup");
       return;
     }
 
@@ -248,7 +286,7 @@ router.get("/callback", async (req: Request, res: Response, next: NextFunction) 
     await saveGoogleLoginStep<ConfirmedIdentity>("handoff", ticket + flow.handoffChallenge, {
       sub: identity.sub, userId: account.user.id,
     }, 60);
-    redirectHandoff(res, ticket, false);
+    redirectHandoff(res, ticket, "login");
   } catch (err) {
     next(err);
   }
@@ -266,7 +304,9 @@ async function accountForSignIn(identity: ConfirmedIdentity | null) {
 
 async function finishSignIn(user: Awaited<ReturnType<typeof accountForSignIn>>, req: Request) {
   const tokens = await issueTokensForUser(user.id, user.role as UserRole, user.tenantId);
-  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+  const loginAt = new Date();
+  const meta = extractRequestMeta(req);
+  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: loginAt } });
   await logAudit({
     tenantId: user.tenantId,
     userId: user.id,
@@ -274,29 +314,44 @@ async function finishSignIn(user: Awaited<ReturnType<typeof accountForSignIn>>, 
     resource: "User",
     resourceId: user.id,
     newValues: { method: "google" },
-    ...extractRequestMeta(req),
+    ...meta,
   });
+  if (user.tenantId) {
+    void notifyLogin({
+      userId: user.id,
+      tenantId: user.tenantId,
+      referenceId: `${user.id}:${loginAt.getTime()}`,
+      name: user.name,
+      at: loginAt,
+      ipAddress: meta.ipAddress,
+    }).catch((error) => console.warn("[whatsapp-notification] login alert failed", error));
+  }
   return tokens;
 }
 
 const handoffInput = z.object({ ticket: opaque.optional(), verifier: opaque });
+const signupCompleteInput = handoffInput.extend({
+  companyName: z.string().trim().min(1, "Company name is required.").max(120),
+  selectedPlanName: z.string().trim().min(1).max(80).optional(),
+});
 const pendingInput = z.object({ pendingToken: opaque });
 
-function parseHandoff(req: Request, link: boolean) {
-  const { ticket, verifier } = handoffInput.parse(req.body);
+function parseHandoff(req: Request, mode: "login" | "link" | "signup", input = handoffInput.parse(req.body)) {
+  const { ticket, verifier } = input;
+  const expectedOrigin = mode === "link" ? workspaceWebOrigin() : loginWebOrigin();
+  if ((mode === "signup" || splitOriginsEnabled()) && req.get("Origin") !== expectedOrigin) throw invalidSignIn();
   if (!splitOriginsEnabled()) {
     if (!ticket) throw invalidSignIn();
     return { ticket, verifier };
   }
-  if (req.get("Origin") !== (link ? workspaceWebOrigin() : loginWebOrigin())) throw invalidSignIn();
-  const cookie = opaque.safeParse(cookieSecret(req, hostedHandoffCookie()));
+  const cookie = opaque.safeParse(cookieSecret(req, hostedHandoffCookie(mode === "signup")));
   if (!cookie.success) throw invalidSignIn();
   return { ticket: cookie.data, verifier };
 }
 
 router.post("/link/complete", requireAuth, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const { ticket, verifier } = parseHandoff(req, true);
+    const { ticket, verifier } = parseHandoff(req, "link");
     if (req.impersonating) throw invalidSignIn();
     const proof = await readGoogleLoginStep<{ link: LinkAccount; identity: GoogleIdentity }>(
       "link-complete", ticket + googleLoginProof(verifier),
@@ -352,7 +407,7 @@ router.post("/link/complete", requireAuth, async (req: RequestWithAuth, res: Res
 
 router.post("/complete", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { ticket, verifier } = parseHandoff(req, false);
+    const { ticket, verifier } = parseHandoff(req, "login");
     const identity = await readGoogleLoginStep<ConfirmedIdentity>("handoff", ticket + googleLoginProof(verifier));
     const user = await accountForSignIn(identity);
     if (splitOriginsEnabled()) res.clearCookie(hostedHandoffCookie(), hostedHandoffOptions);
@@ -364,6 +419,44 @@ router.post("/complete", async (req: Request, res: Response, next: NextFunction)
       return;
     }
     res.json({ success: true, data: await finishSignIn(user, req) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/signup/complete", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!googleSignupEnabled()) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Google signup is currently unavailable.");
+    const input = signupCompleteInput.parse(req.body);
+    const { ticket, verifier } = parseHandoff(req, "signup", input);
+    const creds = await getActiveGoogleLoginCreds();
+    if (!creds) throw invalidSignIn();
+    const proof = await readGoogleLoginStep<SignupProof>("signup-handoff", ticket + googleLoginProof(verifier));
+    if (!proof || proof.clientId !== creds.clientId ||
+        !isGoogleAuthoritativeEmail(proof.identity) ||
+        !isEmailDomainAllowed(proof.identity.email, creds.allowedDomains)) throw invalidSignIn();
+    if (splitOriginsEnabled()) res.clearCookie(hostedHandoffCookie(true), hostedHandoffOptions);
+
+    const { identity } = proof;
+    const email = z.string().email().max(254).parse(identity.email);
+    const passwordHash = await authService.hashPassword(newGoogleLoginSecret());
+    const result = await provisionDirectWorkspace({
+      email,
+      name: (identity.name?.trim() || email.split("@")[0]).slice(0, 120),
+      companyName: input.companyName,
+      selectedPlanName: input.selectedPlanName,
+      passwordHash,
+      google: { subject: identity.sub, picture: identity.picture },
+      meta: extractRequestMeta(req),
+    });
+    if (result.kind !== "created") throw invalidSignIn();
+    void sendEmail(buildWelcomeEmail({
+      to: result.user.email,
+      recipientName: result.user.name?.split(" ")[0] || "there",
+      tenantName: input.companyName,
+      appUrl: workspaceWebOrigin(),
+    })).catch(() => console.warn("[auth] Google signup welcome email failed."));
+    res.json({ success: true, data: await issueTokensForUser(result.user.id, UserRole.BUSINESS_ADMIN, result.user.tenantId) });
   } catch (err) {
     next(err);
   }

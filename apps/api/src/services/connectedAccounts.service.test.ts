@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { toSafeConnectedAccount } from "./connectedAccounts.service";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CONFIRMED_GOOGLE_PROVIDER, toSafeConnectedAccount, unlinkConnectedAccount } from "./connectedAccounts.service";
+import { federatedPasswordHash } from "../lib/localPassword";
+
+const account = vi.hoisted(() => ({ findFirst: vi.fn(), deleteMany: vi.fn() }));
+vi.mock("@nexaflow/db", () => ({ prisma: { oAuthAccount: account } }));
 
 describe("toSafeConnectedAccount", () => {
   it("maps fields and ISO-formats linkedAt", () => {
@@ -39,5 +43,26 @@ describe("toSafeConnectedAccount", () => {
     expect(safe.email).toBeNull();
     expect(safe.name).toBeNull();
     expect(safe.linkedAt).toBe("1970-01-01T00:00:00.000Z");
+  });
+});
+
+describe("unlinkConnectedAccount", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("protects a Google-created account until it has a local password", async () => {
+    account.findFirst.mockResolvedValue({ provider: CONFIRMED_GOOGLE_PROVIDER, user: { password: federatedPasswordHash("random") } });
+    await expect(unlinkConnectedAccount("user-1", "account-1")).rejects.toMatchObject({ statusCode: 409 });
+    expect(account.deleteMany).not.toHaveBeenCalled();
+    account.findFirst.mockResolvedValue({ provider: CONFIRMED_GOOGLE_PROVIDER, user: { password: "password-hash" } });
+    account.deleteMany.mockResolvedValue({ count: 1 });
+    await expect(unlinkConnectedAccount("user-1", "account-1")).resolves.toBe(true);
+    expect(account.deleteMany).toHaveBeenCalledWith({ where: { id: "account-1", userId: "user-1" } });
+  });
+
+  it("returns missing for another user's account and never attempts deletion", async () => {
+    account.findFirst.mockResolvedValue(null);
+    await expect(unlinkConnectedAccount("user-1", "account-1")).resolves.toBe(false);
+    expect(account.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "account-1", userId: "user-1" } }));
+    expect(account.deleteMany).not.toHaveBeenCalled();
   });
 });

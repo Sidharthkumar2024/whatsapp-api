@@ -113,8 +113,6 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   const def = parseDefinition(content);
   const nodeById = new Map(def.nodes.map((n) => [n.id, n]));
 
-  let currentNodeId: string | null =
-    run.currentNodeId ?? findEntryNode(def).id;
   let vars = (() => {
     try {
       return JSON.parse(run.context) as Record<string, unknown>;
@@ -131,6 +129,13 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   })();
 
   const previousStep = trail.at(-1);
+  // A delay at the end of a path has no next node. Its due run is complete,
+  // while a newly started run without a current node still uses the entry.
+  if (resumeDue && run.resumeAt && run.currentNodeId == null && previousStep?.type === "DELAY") {
+    await persist({ status: "COMPLETED", resumeAt: null, completedAt: new Date() });
+    return;
+  }
+  let currentNodeId: string | null = run.currentNodeId ?? findEntryNode(def).id;
   if (resumeDue && run.resumeAt && previousStep?.type === "BUTTONS" &&
       previousStep.nodeId === currentNodeId && previousStep.result?.waiting === true) {
     trail.push({ nodeId: currentNodeId, type: "BUTTONS", at: new Date().toISOString(), result: { outcome: "no_reply" } });
@@ -178,7 +183,12 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
       return;
     }
   }
-  let steps = 0;
+  // The trail survives pauses and older runs already use these reply records.
+  // Only node executions spend the budget, not the outcome of a wait.
+  let steps = trail.filter((step) => {
+    if (step?.type === "BUTTONS") return !step.result?.reply && !step.result?.outcome;
+    return step?.type !== "WAIT_FOR_REPLY" || !step.result?.outcome;
+  }).length;
   while (currentNodeId && steps < MAX_NODES_PER_RUN) {
     if (run.conversationId || run.contactId) {
       if (await stopIfPaused()) return;
@@ -337,6 +347,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   if (steps >= MAX_NODES_PER_RUN) {
     await persist({
       status: "FAILED",
+      resumeAt: null,
       error: `Exceeded ${MAX_NODES_PER_RUN}-node guard (possible loop)`,
       trail: JSON.stringify(trail),
       context: JSON.stringify(vars),

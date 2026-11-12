@@ -125,11 +125,11 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 - Inbox operators can choose and send a Meta-published form in the selected WhatsApp conversation. Agent access is limited to assigned conversations, and the send uses that conversation's number and reply window.
 - Mark all as read confirms the action and marks unread inbound messages for the chosen inbox number or across the inbox. The API applies number ownership and Agent assignment and leaves future snoozed chats out of the update.
 - Mark as unread closes the open chat and restores its team unread badge using the latest inbound message. The action requires access to that conversation. Thread detail shows the latest 200 messages in chronological order.
-- Inbox operators can find a saved text reply by typing a slash shortcut or searching the Quick replies picker. A single reply inserts into the composer. A sequence opens an editable preview and advances one message at a time after an API confirmation. Business Admins and Team Leads can create, search and reorder up to five text messages per shortcut under Messaging → Quick replies.
+- Inbox operators can find a saved text reply by typing a slash shortcut or searching the Quick replies picker. A single reply inserts into the composer. A sequence opens an editable preview and advances one message at a time after an API confirmation. Business Admins and Team Leads can create, search and reorder up to five text messages per shortcut under Messaging → Quick replies. The editor previews name, first name, phone and operator variables with sample values. Inbox resolves them from the open chat and keeps the personalized draft scoped to that chat.
 
 ### Customer Portal Navigation
 
-- Home prioritizes the next setup step or Inbox. Business Admins can switch numbers within Inbox and see the next action in WhatsApp Setup. Manual connection, diagnostics and number management remain available in Advanced settings.
+- Home prioritizes setup and Inbox. It shows 14 calendar days of WhatsApp activity, current conversations and recent campaigns where the role permits them. Business Admins can select a number on Home, check its Meta health, or open its Inbox. Campaign sends without stable sender attribution count across all numbers. The Inbox shortcut counts unread WhatsApp chats separately from notifications. Manual connection, diagnostics and number management remain available in WhatsApp Settings.
 - Campaigns owns the shared listing and the Details, Audience, Message and Review creation flow. Legacy Broadcast links still work. Drip sequences live under Automation and accept CSV enrollment once a manual sequence is active.
 - Each campaign links to delivery attempts and totals. Business Admins and Team Leads can search and filter attempts and export the same result set as CSV. A retry is a separate attempt.
 - Business Admins and Team Leads can filter Inbox Reports and the CSV export by date and WhatsApp number. Disabled numbers retain history, and older unbound WhatsApp chats count toward the current primary number. CSAT summaries count all responses in range, while the response list shows up to 100.
@@ -156,7 +156,9 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 
 - The platform configures the login OAuth client in `/google-login-config`. `API_URL` determines the exact Google callback URI, and `WEB_URL` determines the web origin where the Google button and browser handoff are supported. Use HTTPS in deployed environments and allow the configured web origin in API CORS when web and API origins differ.
 - Existing active accounts link Google in **Security → Connected accounts** after confirming their current password. Sign-in follows the linked Google subject and the account's existing tenant, role, and two-factor requirements. Earlier email-matched connections require reconnection.
+- **Settings → Google sign-in** opens Connected accounts directly. Security shows authenticator enrollment as a private QR code with a manual setup key fallback. A valid six-digit code enables it. Turning it off requires a current verification or recovery code.
 - Google sign-in is available on the canonical login origin. The Nexadly split deployment uses `login.nexadly.com`. Accounts using email two-factor authentication require a working production email transport.
+- When Google signup is enabled, the Create an account button completes Google verification and the browser session on the canonical login host. A verified Gmail or Workspace mailbox can create one new Free workspace. Existing accounts use the password-confirmed linking flow. Google-created accounts can disconnect Google after setting a local password.
 
 ### Nextedly web and public signup
 
@@ -168,7 +170,7 @@ Zapier and Make can trigger an active flow through `POST /api/public/v1/flows/we
 
 - The Business Admin chatbot editor supports palette search, drag placement and wiring, and connected add for linear steps. Test chatbot simulates the current canvas on the existing scoped test endpoint without saving it or creating a live run.
 - WhatsApp form drafts support drag and button-based field ordering. The phone and generated JSON previews use unsaved form fields. Published Meta forms remain locked and can be duplicated for editing.
-- The template starter library filters by industry, format, category, and language. Header, body, and carousel sample values retain their own positions and render in the phone preview.
+- The template starter library provides 42 editable starters across 11 industry groups in English, Hindi, and Gujarati. It filters by industry, format, category, and language. Header, body, and carousel sample values retain their own positions and render in the phone preview. Template approval follows the connected Meta account's review.
 
 - The flow simulator previews the saved graph with a sample message. It shows supported actions and pauses at live dependencies without creating a live run.
 - Visual flow webhook and API-controlled message requests connect only to the verified public destination. Redirects are rejected and response bodies are limited to 1 MiB.

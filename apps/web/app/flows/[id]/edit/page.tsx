@@ -146,7 +146,11 @@ export default function FlowEditPage() {
         expectedRevision: flow.editRevision,
       });
       setFlow(updated);
-      setSettings(updated.draft ?? updated);
+      const saved = updated.draft ?? updated;
+      setTimeoutMinutes((current) => current === timeoutMinutes ? saved.timeoutMinutes : current);
+      setFallbackMessage((current) => current === fallbackMessage ? saved.fallbackMessage ?? "" : current);
+      setTrigger((current) => current === trigger ? saved.trigger : current);
+      setKeywords((current) => current === keywords ? saved.triggerKeywords.join(", ") : current);
       setNotice("Draft settings saved.");
     } catch (e) {
       setActionError(e instanceof ApiClientError ? e.message : "Save failed");

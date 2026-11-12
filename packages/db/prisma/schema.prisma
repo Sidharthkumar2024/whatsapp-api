@@ -3389,6 +3389,8 @@ model UserDevice {
   tenantId String?
   fcmToken String         @unique
   platform DevicePlatform @default(ANDROID)
+  // WEB devices on the split portal belong to one authenticated browser session.
+  platformSessionId String?
   // Human-readable label so operators recognise their devices in an
   // eventual "Manage logged-in devices" page.
   label    String?
@@ -3399,6 +3401,7 @@ model UserDevice {
 
   @@index([userId])
   @@index([tenantId])
+  @@index([platformSessionId])
 }
 
 // ============================================================================

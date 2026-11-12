@@ -30,7 +30,8 @@ async function mockMarketing(page: Page, baseURL: string, {
   role = "BUSINESS_ADMIN",
   includeRepeatSeries = false,
   recurrenceCapability = true,
-}: { role?: string; includeRepeatSeries?: boolean; recurrenceCapability?: boolean | null } = {}) {
+  hasApprovedTemplate = () => true,
+}: { role?: string; includeRepeatSeries?: boolean; recurrenceCapability?: boolean | null; hasApprovedTemplate?: () => boolean } = {}) {
   const origin = new URL(baseURL).origin;
   let campaignRow: Omit<typeof campaign, "scheduledFor"> & { scheduledFor: string | null } = campaign;
   let repeatRows = includeRepeatSeries ? [
@@ -100,7 +101,7 @@ async function mockMarketing(page: Page, baseURL: string, {
       case "/api/v1/templates":
         return success([
           savedTemplate,
-          { id: "template-a", name: "appointment_offer", bodyText: "Hi {{1}}, an offer for your next appointment.", language: "en_US", category: "MARKETING", status: "APPROVED" },
+          ...(hasApprovedTemplate() ? [{ id: "template-a", name: "appointment_offer", bodyText: "Hi {{1}}, an offer for your next appointment.", language: "en_US", category: "MARKETING", status: "APPROVED" }] : []),
           { id: "template-pending", name: "pending_offer", status: "PENDING" },
         ]);
       case "/api/v1/templates/ai/predict-approval":
@@ -200,6 +201,8 @@ test("template library combines industry and format filters before opening a dra
   await page.getByRole("button", { name: "Library", exact: true }).click();
   const library = page.getByRole("region", { name: "Template library" });
   await library.getByLabel("Industry").selectOption({ label: "Clinic" });
+  await library.getByLabel("Language").selectOption("en_US");
+  await library.getByRole("searchbox", { name: "Search templates" }).fill("Clinic visit confirmation");
   await library.getByLabel("Format").selectOption({ label: "Text only" });
   await expect(library.getByText("No starters match your filters.")).toBeVisible();
   await library.getByLabel("Format").selectOption({ label: "With reply buttons" });
@@ -208,6 +211,27 @@ test("template library combines industry and format filters before opening a dra
   await library.getByRole("link", { name: "Use this template" }).click();
   await expect(page).toHaveURL(/\/templates\/create\?starter=clinic-visit$/);
   await expect(page.getByText(/your visit is confirmed/i).last()).toBeVisible();
+  expect(mutations).toEqual([]);
+});
+
+test("the expanded starter library opens a Gujarati draft with samples and reply buttons", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/templates");
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  const library = page.getByRole("region", { name: "Template library" });
+  await library.getByRole("searchbox", { name: "Search templates" }).fill("events");
+  await library.getByLabel("Industry").selectOption({ label: "Events" });
+  await library.getByLabel("Language").selectOption({ label: "Gujarati" });
+  await library.getByRole("button", { name: "Marketing", exact: true }).click();
+  await library.getByLabel("Format").selectOption({ label: "With reply buttons" });
+  await expect(library.getByRole("status")).toHaveText("1 starter");
+  await expect(library.getByText(/નમસ્તે લીના, મેકર્સ મેળો/)).toBeVisible();
+  await expect(library.getByText("માહિતી મોકલો", { exact: true })).toBeVisible();
+  await library.getByRole("link", { name: "Use this template" }).click();
+  await expect(page).toHaveURL(/\/templates\/create\?starter=event-invitation-gu$/);
+  await expect(page.getByRole("region", { name: "Message editor" }).getByRole("combobox", { name: "Language", exact: true })).toHaveValue("gu");
+  await expect(page.getByLabel("Body {{1}}")).toHaveValue("લીના");
+  await expect(page.getByRole("region", { name: "Phone preview" })).toContainText("માહિતી મોકલો");
   expect(mutations).toEqual([]);
 });
 
@@ -226,6 +250,27 @@ test("template preview keeps header and body examples independent", async ({ pag
   const preview = page.getByRole("region", { name: "Phone preview" });
   await expect(preview).toContainText("Clinic North <Branch>");
   await expect(preview).toContainText("Hi Asha, your visit is confirmed.");
+  expect(mutations).toEqual([]);
+});
+
+test("template action menu works by keyboard on a narrow screen", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/templates/create?starter=clinic-visit");
+  const addButton = page.getByRole("button", { name: "Add a button" });
+  await addButton.press("Enter");
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(addButton).toBeFocused();
+  await addButton.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Visit website" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Phone preview" })).toContainText("Visit website");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   expect(mutations).toEqual([]);
 });
 
@@ -336,6 +381,31 @@ test("broadcast review preserves the saved draft after a failed queue request", 
     { path: "/api/v1/campaigns/new-campaign/send", method: "POST", body: {} },
   ]);
   await expect(page.getByRole("link", { name: "Open campaigns" })).toHaveAttribute("href", "/dashboard/campaigns");
+});
+
+test("New campaign opens the template library separately and can refresh its approved templates", async ({ page, baseURL }) => {
+  let approved = false;
+  const mutations = await mockMarketing(page, baseURL!, { hasApprovedTemplate: () => approved });
+  await page.goto("/broadcast/create");
+  await expect(page.getByRole("heading", { name: "New campaign" })).toBeVisible();
+  await page.getByLabel("Broadcast name").fill("Keep this draft");
+  await page.getByRole("button", { name: "Continue to audience" }).click();
+  await page.getByLabel("Contact group", { exact: true }).selectOption("group-a");
+  await page.getByRole("button", { name: "Continue to message" }).click();
+  const libraryLink = page.getByRole("link", { name: "Open template library" });
+  await expect(libraryLink).toHaveAttribute("target", "_blank");
+  await expect(libraryLink).toHaveAttribute("href", "/templates?view=library");
+  await expect(page.getByRole("button", { name: "Continue to review" })).toBeDisabled();
+  approved = true;
+  await page.getByRole("button", { name: "Refresh templates" }).click();
+  await expect(page.getByLabel("Approved WhatsApp template").getByRole("option", { name: /appointment_offer/ })).toHaveCount(1);
+  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await expect(page.getByLabel("Broadcast name")).toHaveValue("Keep this draft");
+  expect(mutations).toEqual([]);
+
+  await page.goto("/templates?view=library");
+  await expect(page.getByRole("heading", { name: "Message preview" })).toBeVisible();
+  expect(mutations).toEqual([]);
 });
 
 test.describe("broadcast timing", () => {

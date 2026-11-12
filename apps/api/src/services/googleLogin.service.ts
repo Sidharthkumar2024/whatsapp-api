@@ -149,7 +149,7 @@ export const googleLoginProof = (value: string): string =>
 
 export const newGoogleLoginSecret = (): string => randomBytes(32).toString("base64url");
 
-type GoogleLoginPurpose = "oauth" | "link" | "link-complete" | "handoff" | "2fa";
+type GoogleLoginPurpose = "oauth" | "link" | "link-complete" | "handoff" | "signup-handoff" | "2fa";
 
 function googleLoginStepKey(purpose: GoogleLoginPurpose, key: string): string {
   const prefix = splitBrowserNamespace() === "nexadly" ? "auth:google:nexadly" : "auth:google";
@@ -223,6 +223,12 @@ export interface GoogleIdentity {
   emailVerified: boolean;
   name: string | null;
   picture: string | null;
+  hostedDomain?: string;
+}
+
+export function isGoogleAuthoritativeEmail(identity: GoogleIdentity): boolean {
+  return identity.emailVerified &&
+    (identity.email.endsWith("@gmail.com") || Boolean(identity.hostedDomain));
 }
 
 let googleKeys: { keys: (JsonWebKey & { kid: string })[]; expiresAt: number } | undefined;
@@ -289,6 +295,7 @@ export async function exchangeCodeForGoogleUser(
     emailVerified: info.email_verified === true,
     name: typeof info.name === "string" ? info.name : null,
     picture: typeof info.picture === "string" ? info.picture : null,
+    ...(typeof info.hd === "string" && info.hd.trim() && { hostedDomain: info.hd.trim().toLowerCase() }),
   };
 }
 

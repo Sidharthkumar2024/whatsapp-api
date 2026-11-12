@@ -3,6 +3,7 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -37,6 +38,7 @@ const BTN_ICON: Record<string, string> = {
 };
 
 const STEPS = ["Details", "Audience", "Message", "Review"] as const;
+const STEP_DESCRIPTIONS = ["Name and timing", "Who receives it", "Template and message values", "Check before sending"] as const;
 const CAMPAIGNS_PATH = "/dashboard/campaigns";
 const MAX_RECIPIENTS = 100_000;
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -351,12 +353,13 @@ export default function CreateBroadcastPage() {
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
+  const canCreateTemplate = RolePermissions[user.role].includes(Permissions.TEMPLATE_SUBMIT);
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6">
         <Link href={CAMPAIGNS_PATH} className="text-sm font-semibold text-[#5c52d6] hover:underline">Back to campaigns</Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">Create broadcast</h1>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight">New campaign</h1>
         <p className="mt-1 text-sm text-slate-600">Send an approved WhatsApp template to a selected audience.</p>
       </header>
 
@@ -372,11 +375,16 @@ export default function CreateBroadcastPage() {
         {STEPS.map((label, index) => (
           <li key={label}>
             <button type="button" disabled={index > step || busy || savedDraft}
+              aria-label={label}
+              aria-describedby={`broadcast-step-description-${index}`}
               aria-current={index === step ? "step" : undefined}
               onClick={() => goToStep(index)}
               className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold ${index === step ? "border-[#bdb8f2] bg-[#eeecff] text-[#4236a5]" : "border-slate-200 bg-white text-slate-600"} disabled:cursor-default`}>
               <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white text-xs text-[#5c52d6]">{index < step && stepValid[index] ? "✓" : index + 1}</span>
-              {label}
+              <span className="min-w-0">
+                <span className="block">{label}</span>
+                <span id={`broadcast-step-description-${index}`} className="mt-0.5 block text-xs font-normal leading-tight text-[var(--nx-muted)]">{STEP_DESCRIPTIONS[index]}</span>
+              </span>
             </button>
           </li>
         ))}
@@ -640,7 +648,19 @@ export default function CreateBroadcastPage() {
                 </div>
                 )}
                     </>
-                  ) : <p className="text-sm text-slate-600">An approved template is required. <Link href="/templates/create" className="font-semibold text-[#5c52d6] underline">Create a template</Link> and submit it to Meta for approval.</p>}
+                  ) : (
+                    <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+                      <p className="font-semibold text-[var(--nx-text)]">No approved templates yet</p>
+                      <p className="mt-1 text-sm text-[var(--nx-muted)]">{canCreateTemplate
+                        ? "Choose a starter or create a template, then submit it to Meta for approval. Keep this campaign open while you work on your template."
+                        : "You can preview templates in the library. Ask an account owner to submit a template for Meta approval."}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Link href="/templates?view=library" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-9">Open template library</Link>
+                        {canCreateTemplate && <Link href="/templates/create" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-9">Create a template</Link>}
+                        <button type="button" onClick={() => void loadTemplates()} className="nx-workspace-button min-h-9">Refresh templates</button>
+                      </div>
+                    </div>
+                  )}
               </>
             )}
 

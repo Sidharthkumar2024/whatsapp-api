@@ -18,7 +18,13 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
     (!language || starter.language === language) &&
     (!industry || starter.industry === industry) &&
     (!format || (starter.quickReplies?.length ? "replies" : "text") === format) &&
-    (!query || `${starter.title} ${starter.name.replaceAll("_", " ")} ${starter.body}`.toLowerCase().includes(query)),
+    (!query || [
+      starter.title,
+      starter.name.replaceAll("_", " "),
+      STARTER_INDUSTRIES[starter.industry],
+      STARTER_LANGUAGES[starter.language],
+      starter.body,
+    ].join(" ").toLowerCase().includes(query)),
   );
   const selected = results.find(({ id }) => id === selectedId) ?? results[0];
 
@@ -30,7 +36,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
         </button>
         <div>
           <h1 id="template-starter-heading" className="text-2xl font-bold tracking-tight text-[#0f1f1a]">Template library</h1>
-          <p className="mt-1 text-sm text-[#536760]">{TEMPLATE_STARTERS.length} ready templates you can preview by industry, category, format, and language.</p>
+          <p className="mt-1 text-sm text-[#536760]">{TEMPLATE_STARTERS.length} editable starters. Preview a sample and customize your draft before submitting it to Meta.</p>
         </div>
       </header>
       <div className="mt-5 flex flex-wrap items-center gap-2">
@@ -85,7 +91,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
                   className="h-full w-full rounded-[14px] border border-[#e3e8e6] bg-white p-3 text-start hover:border-[#6ba590] aria-pressed:border-[#0b8560] aria-pressed:bg-[#eff8f4]"
                 >
                   <span className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[#536760]">
-                    {[starter.category === "UTILITY" ? "Utility" : "Marketing", STARTER_LANGUAGES[starter.language], starter.quickReplies?.length ? "Reply buttons" : "Text"].map((badge) => (
+                    {[STARTER_INDUSTRIES[starter.industry], starter.category === "UTILITY" ? "Utility" : "Marketing", STARTER_LANGUAGES[starter.language], starter.quickReplies?.length ? "Reply buttons" : "Text"].map((badge) => (
                       <span key={badge} className="rounded-full bg-[#edf1ef] px-2 py-0.5">{badge}</span>
                     ))}
                   </span>
@@ -95,7 +101,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
               </li>
             ))}
           </ul>
-          <div className="min-w-0 self-start rounded-2xl border border-[#e3e8e6] bg-white p-4">
+          <div className="min-w-0 self-start rounded-2xl border border-[#e3e8e6] bg-white p-4 lg:sticky lg:top-24">
             <h3 className="text-sm font-semibold text-slate-950">Message preview</h3>
             <div className="mt-3 rounded-lg bg-[#e9efe7] p-3">
               <div className="rounded-lg bg-white p-3 shadow-sm">

@@ -31,7 +31,7 @@ import {
   NodeRunResult,
   FlowRuntimeError,
 } from "./types";
-import { aiFlowNodeHandlers } from "./aiNodes";
+import { aiFlowNodeHandlers, evaluateSwitch } from "./aiNodes";
 import { parseFlowResponseJson, requestFlowUrl } from "./flowHttp";
 import { sendFormMessage } from "../whatsappFormSend.service";
 import { waitsForButtonReply } from "./buttonReply";
@@ -1208,6 +1208,10 @@ export function previewFlowNode(node: FlowNode, vars: Record<string, unknown>, t
         nextNodeId: result.nextNodeId,
         detail: result.trail?.matched ? "A rule matched the sample input." : "No rule matched. Followed the default branch.",
       };
+    }
+    case "SWITCH": {
+      const { nextNodeId: target, trail } = evaluateSwitch(node, vars, triggerText);
+      return { nextNodeId: target, detail: `${trail.field} evaluated to ${JSON.stringify(trail.key)}.` };
     }
     case "MESSAGE": {
       const message = getConfig<string>(node, "text", "");

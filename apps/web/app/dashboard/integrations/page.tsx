@@ -3,8 +3,10 @@
 // Tenant-scoped connector control plane: OAuth/manual connection, explicit
 // import/export capabilities, signed inbound webhook setup and sync evidence.
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ArrowUpRight, Link2 } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -62,6 +64,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_ORDER = ["ecommerce", "crm", "productivity", "automation", "payments", "custom"];
+const SHOPIFY_ORDER_TRIGGERS = ["Shopify order created", "Shopify order paid"];
 
 // A connector-specific non-secret config field the connect form collects,
 // keyed to match exactly what the backend service reads (see
@@ -165,6 +168,7 @@ export default function IntegrationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
+  const connectTrigger = useRef<HTMLButtonElement>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [oauthReadiness, setOauthReadiness] = useState<Record<string, boolean>>({});
   const [runsByIntegration, setRunsByIntegration] = useState<Record<string, SyncRun[]>>({});
@@ -194,7 +198,7 @@ export default function IntegrationsPage() {
     if (user) {
       void refresh();
       const outcome = new URLSearchParams(window.location.search).get("oauth");
-      if (outcome === "success") setNotice("OAuth connection completed. You can run an import or export now.");
+      if (outcome === "success") setNotice("Connection authorized. Open the connector to see its available actions and any remaining setup.");
       if (outcome === "error") setError("OAuth connection failed or was cancelled.");
     }
   }, [user]);
@@ -343,25 +347,28 @@ export default function IntegrationsPage() {
 
   const connectingConnector = connectors?.find((c) => c.provider === connectingProvider);
   const connectingField = connectingProvider ? CONFIG_FIELD[connectingProvider] : undefined;
+  const usesOAuth = connectingProvider !== null && OAUTH_PROVIDERS.has(connectingProvider);
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <div className="mb-6">
-        <p className="text-sm font-medium text-indigo-600">Operations</p>
-        <h1 className="text-2xl font-semibold text-slate-950">Integrations</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          Connect e-commerce stores, CRMs, spreadsheets, calendars, payment
-          providers, and automation tools. Each connection is scoped to your
-          account. Its credential is encrypted in the Secret Vault.
-        </p>
-      </div>
+      <header className="nx-surface mb-6 flex items-start gap-3 p-4 sm:p-6">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
+          <Link2 size={20} aria-hidden="true" />
+        </span>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Integrations</h1>
+          <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
+            Connect your store, spreadsheets, calendars and automation tools. Manage each connection and its sync history here.
+          </p>
+        </div>
+      </header>
 
       {notice && (
         <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
           {notice}
         </div>
       )}
-      {error && (
+      {error && !connectingProvider && (
         <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
           {error}
         </div>
@@ -386,10 +393,10 @@ export default function IntegrationsPage() {
                   return (
                     <section
                       key={connector.provider}
-                      className="flex flex-col rounded-lg border border-slate-200 bg-white p-5"
+                      className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <h3 className="text-base font-semibold text-slate-900">{connector.name}</h3>
+                        <h3 className="text-base font-semibold text-[var(--nx-text)]">{connector.name}</h3>
                         {connected.length > 0 ? (
                           <StatusPill status={connected[0].status} />
                         ) : (
@@ -398,7 +405,25 @@ export default function IntegrationsPage() {
                           </span>
                         )}
                       </div>
-                      <p className="mt-2 flex-1 text-sm text-slate-600">{connector.description}</p>
+                      <p className="mt-2 text-sm text-[var(--nx-muted)]">
+                        {connector.provider === "SHOPIFY"
+                          ? "Use signed order events to start a chatbot flow for a consenting customer."
+                          : connector.description}
+                      </p>
+                      {connector.provider === "SHOPIFY" && (
+                        <div className="mt-3 space-y-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs">
+                          <p className="font-semibold text-[var(--nx-text)]">Available flow triggers</p>
+                          <ul className="flex flex-wrap gap-1.5">
+                            {SHOPIFY_ORDER_TRIGGERS.map((trigger) => (
+                              <li key={trigger} className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-800">{trigger}</li>
+                            ))}
+                          </ul>
+                          <p className="text-[var(--nx-muted)]">Authorize your store, register its webhooks in Shopify, then select a trigger and an approved WhatsApp template in your flow.</p>
+                          <Link href="/flows" className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline">
+                            Open Flow Builder <ArrowUpRight size={13} aria-hidden="true" />
+                          </Link>
+                        </div>
+                      )}
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {connector.supportedDirections.map((direction) => (
                           <span key={direction} className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
@@ -494,15 +519,18 @@ export default function IntegrationsPage() {
                         </ul>
                       )}
 
-                      <div className="mt-4">
+                      <div className="mt-auto pt-4">
                         {connector.provider === "ZAPIER" ? (
                           <Link href="/integrations/zapier" className="inline-flex rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700">
                             Set up Zapier
                           </Link>
                         ) : <button
-                          onClick={() => openConnectForm(connector.provider)}
+                          onClick={(event) => {
+                            connectTrigger.current = event.currentTarget;
+                            openConnectForm(connector.provider);
+                          }}
                           disabled={!connector.codeComplete && connected.length === 0}
-                          className="inline-flex items-center rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                          className="nx-workspace-button nx-workspace-button-primary min-h-9"
                         >
                           {!connector.codeComplete ? "Adapter unavailable" : connected.length > 0 ? "Add another connection" : "Connect"}
                         </button>}
@@ -517,18 +545,21 @@ export default function IntegrationsPage() {
       )}
 
       {connectingProvider && connectingConnector && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
-          onClick={() => setConnectingProvider(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+        <Dialog.Root open onOpenChange={(open) => { if (!open && !submitting) setConnectingProvider(null); }}>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/40" />
+          <Dialog.Content
+            className="nx-surface fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto p-5 shadow-xl sm:p-6"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              connectTrigger.current?.focus();
+            }}
           >
-            <h3 className="text-base font-semibold text-slate-900">
+            <Dialog.Title className="text-base font-semibold text-[var(--nx-text)]">
               Connect {connectingConnector.name}
-            </h3>
-            <p className="mt-1 text-sm text-slate-500">{connectingConnector.description}</p>
+            </Dialog.Title>
+            <Dialog.Description className="mt-1 text-sm text-[var(--nx-muted)]">
+              {usesOAuth ? `Continue to ${connectingConnector.name} to authorize this connection.` : connectingConnector.description}
+            </Dialog.Description>
             <form onSubmit={submitConnect} className="mt-4 space-y-3">
               {!OAUTH_PROVIDERS.has(connectingProvider) && <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">
@@ -556,9 +587,9 @@ export default function IntegrationsPage() {
                   />
                 </label>
               )}
-              <label className="block">
+              {!usesOAuth && <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">
-                  {OAUTH_PROVIDERS.has(connectingProvider) ? "OAuth connection" : "API key / access token / webhook secret"}
+                  API key / access token / webhook secret
                   {SECRET_REQUIRED.has(connectingProvider) ? " *" : " (optional)"}
                 </span>
                 <input
@@ -569,26 +600,31 @@ export default function IntegrationsPage() {
                   required={SECRET_REQUIRED.has(connectingProvider)}
                   className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-200"
                 />
-              </label>
+              </label>}
+              {usesOAuth && !oauthReadiness[connectingProvider] && (
+                <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">OAuth is awaiting platform setup. Contact Support to enable this connector.</p>
+              )}
+              {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setConnectingProvider(null)}
-                  className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                  className="nx-workspace-button min-h-9"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting || (OAUTH_PROVIDERS.has(connectingProvider) && !oauthReadiness[connectingProvider])}
-                  className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-9"
                 >
                   {submitting ? "Connecting…" : OAUTH_PROVIDERS.has(connectingProvider) ? `Continue with ${connectingConnector.name}` : "Connect"}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+          </Dialog.Content>
+        </Dialog.Root>
       )}
     </DashboardShell>
   );

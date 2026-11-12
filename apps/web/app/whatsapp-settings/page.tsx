@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Activity, ArrowDown, ChevronDown, ExternalLink, MessageCircle, ShieldCheck } from "lucide-react";
+import { Activity, ArrowDown, ChevronDown, CreditCard, ExternalLink, MessageCircle, Settings2, ShieldCheck, Smartphone } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { WabaNumbersPanel } from "../../src/components/WabaNumbersPanel";
@@ -45,8 +45,9 @@ interface MetaBillingResult {
   errorCode?: string;
 }
 
-const actionButton = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50";
-const primaryButton = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#34571b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#274313] disabled:opacity-50";
+const actionButton = "nx-workspace-button min-h-10 px-3";
+const primaryButton = "nx-workspace-button nx-workspace-button-primary min-h-10 px-4";
+const setupJumpLink = "nx-workspace-button min-h-10 justify-start px-3";
 const panelClass = "rounded-xl border p-4 sm:p-5";
 const disclosureClass = `${panelClass} border-slate-200 bg-white`;
 
@@ -409,9 +410,32 @@ export default function WhatsAppSettingsPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-5 sm:mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">WhatsApp Settings</h1>
-        <p className="mt-1 text-sm text-slate-600">Connect your business account, manage numbers, and check Meta messaging status.</p>
+      <header className="mb-5 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
+              <Smartphone aria-hidden="true" size={20} />
+            </span>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">WhatsApp Settings</h1>
+              <p className="mt-1 max-w-xl text-sm text-[var(--nx-muted)]">Connect your business account, manage numbers, and check Meta messaging status.</p>
+            </div>
+          </div>
+          <span className="rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-1 text-xs font-semibold text-[var(--nx-muted)]">
+            Official WhatsApp Cloud API
+          </span>
+        </div>
+        <nav aria-label="WhatsApp settings sections" className="mt-5 flex flex-wrap gap-2 border-t border-[var(--nx-border)] pt-4">
+          <a href="#primary-connection" className={setupJumpLink}><MessageCircle aria-hidden="true" size={16} /> Connection</a>
+          {directConnection && config && (
+            <>
+              <a href="#number-registration" className={setupJumpLink}><ShieldCheck aria-hidden="true" size={16} /> Registration</a>
+              <a href="#meta-payment" className={setupJumpLink}><CreditCard aria-hidden="true" size={16} /> Meta payment</a>
+            </>
+          )}
+          <a href="#whatsapp-numbers" className={setupJumpLink}><Smartphone aria-hidden="true" size={16} /> Manage numbers</a>
+          <a href="#advanced-whatsapp-heading" className={setupJumpLink}><Settings2 aria-hidden="true" size={16} /> Advanced settings</a>
+        </nav>
       </header>
 
       {err && (
@@ -425,23 +449,23 @@ export default function WhatsAppSettingsPage() {
         </div>
       )}
 
-      <section id="primary-connection" aria-labelledby="primary-connection-heading" className="mb-5 scroll-mt-4 rounded-2xl border border-[#dce8d3] bg-[#f5f8ef] p-4 sm:p-6">
+      <section id="primary-connection" aria-labelledby="primary-connection-heading" className="mb-5 scroll-mt-20 rounded-2xl border border-[#dce8d3] bg-[#f5f8ef] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 max-w-xl items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e7efd9] text-[#34571b]"><MessageCircle aria-hidden="true" className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><MessageCircle aria-hidden="true" className="h-5 w-5" /></span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 id="primary-connection-heading" className="text-lg font-semibold text-[#17271b]">Primary WhatsApp number</h2>
+                <h2 id="primary-connection-heading" className="text-lg font-semibold text-[var(--nx-text)]">Primary WhatsApp number</h2>
                 <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${connected && !reconnectNeeded ? "bg-emerald-100 text-emerald-800" : reconnectNeeded ? "bg-amber-100 text-amber-900" : "bg-white text-slate-700"}`}>{connectionStatus}</span>
               </div>
-              {config?.displayPhoneNumber && <p className="mt-1 break-words text-base font-semibold text-[#25401c]">{config.displayPhoneNumber}</p>}
-              <p className="mt-1 text-sm leading-relaxed text-[#43543b]">
+              {config?.displayPhoneNumber && <p className="mt-1 break-words text-base font-semibold text-[var(--nx-text)]">{config.displayPhoneNumber}</p>}
+              <p className="mt-1 text-sm leading-relaxed text-[var(--nx-muted)]">
                 {!config ? (err ? "Reload the connection before making changes." : "Loading your WhatsApp connection…")
                   : reconnectNeeded ? "Sign in to Meta again and select this same account and number."
                   : connected ? "This number is the primary sender for your account."
                   : "Choose the option that matches how you use your WhatsApp number today."}
               </p>
-              {signupSetup === undefined && <p className="mt-2 text-xs text-[#43543b]">Loading Meta sign-in…</p>}
+              {signupSetup === undefined && <p className="mt-2 text-xs text-[var(--nx-muted)]">Loading Meta sign-in…</p>}
               {signupError && (
                 <p className="mt-2 text-xs text-amber-800">
                   {signupError}{" "}<button type="button" className="font-semibold underline" onClick={() => void prepareEmbeddedSignup()}>Retry loading Meta sign-in</button>
@@ -476,7 +500,7 @@ export default function WhatsAppSettingsPage() {
         )}
         {config && (
           <section aria-labelledby="number-setup-options" className="mt-4 border-t border-[#dce8d3] pt-4">
-            <h3 id="number-setup-options" className="mb-3 text-sm font-semibold text-[#17271b]">
+            <h3 id="number-setup-options" className="mb-3 text-sm font-semibold text-[var(--nx-text)]">
               {savedPrimary ? "Other number setup options" : "Choose how to connect"}
             </h3>
             <div className={`grid items-start gap-2 ${savedPrimary ? "sm:grid-cols-2" : "xl:grid-cols-3"}`}>
@@ -513,7 +537,7 @@ export default function WhatsAppSettingsPage() {
 
       {directConnection && config && (
         <div className="mb-5 grid gap-4 lg:grid-cols-2">
-          <section className={disclosureClass}>
+          <section id="number-registration" className={`${disclosureClass} scroll-mt-20`}>
             <h2 className="flex items-center gap-2 font-semibold text-slate-950"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-[#34571b]" /> Register your number</h2>
             {registeredPhone === config.phoneNumberId ? (
               <p role="status" className="mt-2 text-xs font-semibold text-emerald-800">Meta confirmed phone registration.</p>
@@ -549,7 +573,7 @@ export default function WhatsAppSettingsPage() {
             )}
           </section>
 
-          <section className={`${panelClass} ${billingStatus?.status === "action_required" ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
+          <section id="meta-payment" className={`${panelClass} scroll-mt-20 ${billingStatus?.status === "action_required" ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-white"}`}>
             <h2 className="font-semibold text-slate-950">Meta payment setup</h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">Meta bills your business directly for WhatsApp messages. Add or update your payment method in <strong>Payment settings</strong> in WhatsApp Manager.</p>
             <div aria-live="polite" className="mt-2 text-xs">
@@ -578,7 +602,7 @@ export default function WhatsAppSettingsPage() {
       <WabaNumbersPanel key={connectionRevision} />
 
       <section aria-labelledby="advanced-whatsapp-heading" className="mt-6 space-y-3">
-        <h2 id="advanced-whatsapp-heading" className="text-lg font-semibold text-slate-950">Advanced settings</h2>
+        <h2 id="advanced-whatsapp-heading" className="scroll-mt-20 text-lg font-semibold text-slate-950">Advanced settings</h2>
         <details className={disclosureClass}>
           <summary className="cursor-pointer text-sm font-semibold">Advanced manual connection</summary>
           <form onSubmit={save} className="mt-3">

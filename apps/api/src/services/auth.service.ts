@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import jwt, { SignOptions } from "jsonwebtoken";
 import bcryptjs from "bcryptjs";
 import { UserRole, ApiError, ErrorCodes } from "@nexaflow/shared";
+import { hasLocalPassword } from "../lib/localPassword";
 
 export interface TokenPayload {
   userId: string;
@@ -163,6 +164,7 @@ export class AuthService {
   }
 
   async comparePassword(password: string, hash: string): Promise<boolean> {
+    if (!hasLocalPassword(hash)) return false;
     return bcryptjs.compare(password, hash);
   }
 

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, X } from "lucide-react";
 
+const SIGN_IN_NOTICE_DURATION_MS = 4000;
+
 export function SignInNotice() {
   const [visible, setVisible] = useState(false);
 
@@ -22,6 +24,12 @@ export function SignInNotice() {
     }
     if (fromRedirect || fromThisTab) setVisible(true);
   }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const timer = window.setTimeout(() => setVisible(false), SIGN_IN_NOTICE_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [visible]);
 
   if (!visible) return null;
   return (

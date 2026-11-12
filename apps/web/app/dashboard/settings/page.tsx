@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import type { ComponentType } from "react";
+import { GoogleAuthIcon } from "../../(auth)/GoogleAuthIcon";
 import {
   Bot,
   CreditCard,
@@ -124,8 +126,15 @@ export default function DashboardSettingsPage() {
           <SettingsLinkCard
             icon={ShieldCheck}
             title="Security"
-            description="Manage two-factor authentication and account protection controls."
+            description="Set up an authenticator app or email codes, and review recent sign-ins."
             href="/security"
+            status="Open"
+          />
+          <SettingsLinkCard
+            icon={GoogleAuthIcon}
+            title="Google sign-in"
+            description="Connect or manage the Google account you use to sign in."
+            href="/security#connected-accounts"
             status="Open"
           />
           {isOwner && (
@@ -202,7 +211,7 @@ function SettingsLinkCard({
   href,
   status,
 }: {
-  icon: typeof CreditCard;
+  icon: ComponentType<{ className?: string }>;
   title: string;
   description: string;
   href: string;

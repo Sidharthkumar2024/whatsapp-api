@@ -119,6 +119,7 @@ export function readFormQuestions(raw: unknown): FormQuestion[] {
 /** Pure: strict validation for publishing. Returns violations ([] = valid). */
 export function validateForm(name: string, questions: FormQuestion[]): string[] {
   const errs: string[] = [];
+  const fieldNames = new Set<string>();
   if (!name?.trim()) errs.push("Form name is required.");
   if (questions.length === 0) errs.push("Add at least one question.");
   questions.forEach((q, i) => {
@@ -126,6 +127,10 @@ export function validateForm(name: string, questions: FormQuestion[]): string[] 
     if (CHOICE_TYPES.includes(q.type) && (q.options?.length ?? 0) < 2) {
       errs.push(`Question ${i + 1} ("${q.label || q.type}") needs at least 2 options.`);
     }
+    if (DISPLAY_TYPES.includes(q.type)) return;
+    const key = fieldName(q.id);
+    if (fieldNames.has(key)) errs.push(`Field "${q.label}" shares a response key with another field.`);
+    fieldNames.add(key);
   });
   return errs;
 }
@@ -133,7 +138,6 @@ export function validateForm(name: string, questions: FormQuestion[]): string[] 
 function validateScreens(screens: FormScreen[]): string[] {
   const errors: string[] = [];
   const screenIds = new Set<string>();
-  const fieldNames = new Set<string>();
   for (const screen of screens) {
     if (!FORM_SCREEN_ID.test(screen.id) || screen.id === "SUCCESS" || screenIds.has(screen.id)) {
       errors.push(`Screen ID "${screen.id}" must be unique and use capital letters and underscores.`);
@@ -141,12 +145,6 @@ function validateScreens(screens: FormScreen[]): string[] {
     screenIds.add(screen.id);
     if (!screen.title.trim()) errors.push(`Screen ${screen.id} needs a title.`);
     if (!screen.questions.length) errors.push(`Screen ${screen.id} needs at least one field.`);
-    for (const question of screen.questions) {
-      if (DISPLAY_TYPES.includes(question.type)) continue;
-      const key = fieldName(question.id);
-      if (fieldNames.has(key)) errors.push(`Field "${question.label}" shares a response key with another field.`);
-      fieldNames.add(key);
-    }
   }
   return errors;
 }

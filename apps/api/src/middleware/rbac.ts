@@ -68,7 +68,8 @@ export function platformCapabilityForRequest(
   method: string,
   fullPath: string,
 ): PlatformCapability | null {
-  if (SAFE_PLATFORM_METHODS.has(method.toUpperCase())) {
+  const verb = method.toUpperCase();
+  if (SAFE_PLATFORM_METHODS.has(verb)) {
     return PlatformCapabilities.READ;
   }
 
@@ -77,6 +78,7 @@ export function platformCapabilityForRequest(
     return PlatformCapabilities.STAFF_MUTATE;
   }
   if (
+    (verb === "POST" && /^\/api\/v1\/admin\/partner-overview\/[^/]+\/credit\/?$/.test(path)) ||
     /\/(payments|recharge-requests|credit-lines|rates|currencies|currency-rates|plan-pricing)(\/|$)/.test(
       path,
     ) ||
@@ -104,7 +106,7 @@ export function platformCapabilityForRequest(
   }
   if (
     /\/api\/v1\/tenants(\/|$)/.test(path) ||
-    /\/admin\/(products|partner-overview|managed-services|credit-rules|languages|cms|ai-prompts|ai-template-categories)(\/|$)/.test(
+    /\/admin\/(products|managed-services|credit-rules|languages|cms|ai-prompts|ai-template-categories)(\/|$)/.test(
       path,
     )
   ) {

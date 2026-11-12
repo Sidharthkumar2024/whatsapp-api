@@ -114,6 +114,37 @@ const generateFlowSchema = z.object({
   useAi: z.boolean().default(true),
 });
 
+function validateConfiguredRoutes(
+  nodes: z.infer<typeof flowDefinitionSchema>["nodes"],
+  ids = new Set(nodes.map((node) => node.id)),
+): void {
+  for (const node of nodes) {
+    const checkTarget = (field: string, target: unknown) => {
+      if (target == null || target === "") return;
+      if (typeof target !== "string") {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Node "${node.id}" config.${field} must be a node ID.`);
+      }
+      if (!ids.has(target)) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Node "${node.id}" config.${field} references unknown id "${target}".`);
+      }
+    };
+
+    if (node.type === "WAIT_FOR_REPLY" && typeof node.config.timeoutNodeId === "string") {
+      checkTarget("timeoutNodeId", node.config.timeoutNodeId);
+    }
+    if (node.type === "CONDITION") {
+      checkTarget("default", node.config.default);
+      if (Array.isArray(node.config.rules)) {
+        node.config.rules.forEach((rule: unknown, index) => {
+          if (rule && typeof rule === "object" && "goto" in rule) {
+            checkTarget(`rules[${index}].goto`, rule.goto);
+          }
+        });
+      }
+    }
+  }
+}
+
 function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>, readyToRun = false): void {
   const ids = new Set(def.nodes.map((n) => n.id));
   if (ids.size !== def.nodes.length) {
@@ -173,6 +204,7 @@ function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>, ready
       }
     }
   }
+  validateConfiguredRoutes(def.nodes, ids);
 }
 
 function readDefinition(content: Pick<FlowContent, "nodes" | "edges">) {
@@ -378,8 +410,12 @@ router.patch(
             validateFlowDefinition(body.definition, (body.isActive ?? flow.isActive) || (body.isPublished ?? flow.isPublished));
           } else if ((body.isActive && !flow.isActive) || (body.isPublished && !flow.isPublished)) {
             const existingDefinition = flowDefinitionSchema.safeParse(readDefinition(flow));
-            if (existingDefinition.success && existingDefinition.data.nodes.some(waitsForButtonReply)) {
-              validateFlowDefinition(existingDefinition.data, true);
+            if (existingDefinition.success) {
+              if (existingDefinition.data.nodes.some(waitsForButtonReply)) {
+                validateFlowDefinition(existingDefinition.data, true);
+              } else {
+                validateConfiguredRoutes(existingDefinition.data.nodes);
+              }
             }
           }
           validateIncomingTrigger(body.trigger ?? flow.trigger, body.triggerKeywords ?? flow.triggerKeywords);

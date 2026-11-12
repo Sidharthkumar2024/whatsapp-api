@@ -57,6 +57,22 @@ sudo bash deploy/vps/deploy-release.sh verify /etc/nexaflow/production.env
 
 Sign in as the new owner. Configure SMTP under Super Admin and verify signup and password recovery with a test mailbox. Confirm the worker consumes a harmless test job. When Google login is enabled, register `https://<api-host>/api/v1/auth/google/callback` in Google Cloud and use the configured login origin. Verify signed Meta webhook delivery with a test number when Meta setup resumes.
 
+### Enable Google signup
+
+Set up a Google OAuth Web application in the Nexadly-owned Google Cloud project. Register `https://api.nexadly.com/api/v1/auth/google/callback` as the production redirect URI. Add the client ID and secret in Super Admin → Google Sign-In and enable the configuration. Test a linked account on the canonical Login host. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
+
+On staging, set `GOOGLE_SIGNUP_ENABLED=true` in the API environment and recreate the API. Open Create an account, choose Google, complete the company name and check that the workspace opens with Free Forever. Try a paid plan from Pricing and confirm it remains an upgrade request. Verify that an existing account must use its sign-in or linking flow. Use an authoritative Google mailbox for this check. [Google email verification](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
+
+Set `GOOGLE_SIGNUP_ENABLED=false` and recreate the API to roll back new Google registration. Workspaces created with Google can still sign in while Google login stays enabled. Keep the API release that protects their Google connection until they set a local password through Forgot password.
+
+### Enable browser notifications
+
+In the staging API environment, set `FIREBASE_SERVICE_ACCOUNT_JSON` to the service account JSON, `FIREBASE_WEB_CONFIG_JSON` to the web app's `apiKey`, `projectId`, `messagingSenderId`, and `appId`, and `FIREBASE_WEB_VAPID_KEY` to the public web push key. Use one Firebase project for all three. Put the JSON on single lines in the private environment file. The API supplies only the web app settings and public key to the browser. Recreate the API container after changing these values. [Firebase Web setup](https://firebase.google.com/docs/cloud-messaging/web/get-started)
+
+On HTTPS staging, sign in to a test account, open Notifications, and enable notifications on this device. Send an inbound WhatsApp message to the approved test number and check that a generic notification appears on the opted-in browser. Click it to open Inbox. Turn browser notifications off and repeat the inbound check. On split hosts, sign out from Inbox and verify that the ended session stops receiving alerts and another signed-in device still receives them. The browser asks for opt-in again after a new sign-in. [Firebase Web receive behavior](https://firebase.google.com/docs/cloud-messaging/web/receive-messages)
+
+Apply the additive browser session migration before starting the API. Existing device rows remain available to the previous schema. Keep Firebase push disabled if rolling back to an API release that predates browser session enforcement.
+
 ### Publish the customer plans
 
 After deploying the reviewed API and web release, publish the launch catalog on the VPS during a maintenance window with signup and plan assignments paused. The operation creates missing Growth and Pro plans and audits changes. It can apply the new terms to recognized prior launch plans only when they have no linked subscriptions. Exact launch terms are safe to rerun. Customized, ambiguous, or subscribed rows that would need a change require review of their existing terms before publishing.

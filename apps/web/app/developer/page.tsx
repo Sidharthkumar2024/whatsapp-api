@@ -2,10 +2,10 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
-import { Download, ExternalLink } from "lucide-react";
+import { ArrowUpRight, BookOpen, Download, ExternalLink, Webhook } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
-import { API_BASE, api, ApiClientError, tokenStore } from "../../src/lib/api";
+import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../src/lib/api";
 import { resolveApiBase } from "../../src/lib/apiBase";
 
 interface ApiKeyItem {
@@ -89,10 +89,21 @@ const PUBLIC_ENDPOINTS = [
   },
   {
     method: "POST",
+    path: "/api/public/v1/messages/template",
+    description: "Send an approved WhatsApp template.",
+  },
+  {
+    method: "POST",
     path: "/api/public/v1/flows/webhook",
     description: "Queue a flow for an existing contact and reuse its run ID on retries.",
   },
 ] as const;
+
+const DEVELOPER_RESOURCES = [
+  { href: "/api-docs", title: "API reference", description: "Browse endpoints, parameters and request examples.", icon: BookOpen },
+  { href: "/docs#api", title: "Integration quickstart", description: "Authenticate and verify a key before sending.", icon: ArrowUpRight },
+  { href: "/webhooks", title: "Outgoing webhooks", description: "Subscribe to events and inspect deliveries.", icon: Webhook },
+];
 
 export default function DeveloperPage() {
   const { user, features, loading, signOut } = useAuth({
@@ -179,9 +190,11 @@ export default function DeveloperPage() {
   }
 
   async function fetchOpenApiSpec(): Promise<Blob> {
-    const token = tokenStore.getAccess();
+    const token = await getBrowserAccessToken();
+    if (!token) throw new Error("Sign in to download the OpenAPI specification.");
     const response = await fetch(`${API_BASE}/api/v1/api-keys/openapi.json`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
     });
     if (!response.ok) {
       throw new Error(`OpenAPI download failed (${response.status})`);
@@ -229,6 +242,18 @@ export default function DeveloperPage() {
           {items.length} active {items.length === 1 ? "key" : "keys"}
         </div>
       </div>
+
+      <nav aria-label="Developer resources" className="mb-5 grid gap-3 md:grid-cols-3">
+        {DEVELOPER_RESOURCES.map(({ href, title, description, icon: Icon }) => (
+          <Link key={href} href={href} className="flex min-w-0 items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 hover:border-[#c6c2ef] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6]">
+            <Icon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[#5147c3]" />
+            <div>
+              <p className="text-sm font-semibold text-slate-950">{title}</p>
+              <p className="mt-1 text-xs leading-5 text-slate-600">{description}</p>
+            </div>
+          </Link>
+        ))}
+      </nav>
 
       {usage && (
         <div className="mb-5 rounded-md border border-slate-200 bg-white p-4 text-sm shadow-sm">

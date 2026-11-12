@@ -52,6 +52,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const numberConvo = conversation("number", "Support line contact", 2, lastInboundAt);
   const assignedConvo = conversation("assigned", "Assigned contact", 1, lastInboundAt);
   const resolvedConvo = conversation("resolved", "Resolved contact", 0, lastInboundAt);
+  resolvedConvo.contact.phoneNumber = "+12025550103";
   const openedConvo = role === "AGENT" ? assignedConvo : numberConvo;
   const origin = new URL(baseURL).origin;
   let emitStatus = () => {};
@@ -169,6 +170,8 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
           { id: "reply-1", shortcut: "/hours", title: "Business hours", body: "We are open from 9 am to 5 pm." },
           { id: "reply-2", shortcut: "/location", title: "Store location", body: "The shop is on Main Street." },
           { id: "reply-3", shortcut: "/welcome", title: "Welcome sequence", body: "First in saved order.", additionalMessages: ["Third in original order.", "Second in original order."] },
+          { id: "reply-personal", shortcut: "/personal", title: "Personal greeting", body: "Hi {{first_name}}. {{name}} at {{phone}}, this is {{agent_name}}. {{custom}}" },
+          { id: "reply-personal-sequence", shortcut: "/personal-sequence", title: "Personal sequence", body: "Hi {{name}}.", additionalMessages: ["We will call {{phone}}. — {{agent_name}}"] },
         ]);
       case `/api/v1/conversations/${openedConvo.id}/read`: {
         const count = openedConvo.unreadCount;
@@ -243,8 +246,9 @@ test("Home prioritizes the owner’s setup action, then Inbox after setup", asyn
   await expect(home.getByText(/5\s*\/\s*50/)).toBeVisible();
   completeOnboarding();
   await page.reload();
-  await expect(home.getByRole("heading", { name: "Setup checklist complete" })).toBeVisible();
-  await expect(home.getByText(/Number setup saved/)).toBeVisible();
+  const setup = home.getByRole("region", { name: "WhatsApp setup" });
+  await expect(setup.getByRole("heading", { name: "Setup checklist complete" })).toBeVisible();
+  await expect(setup.getByRole("link", { name: "WhatsApp settings" })).toHaveAttribute("href", "/whatsapp-settings");
   await expect(home.getByRole("link", { name: "Connect now" })).toHaveCount(0);
   await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
 });
@@ -313,6 +317,11 @@ test("An owner can assign and unassign a chat from Contact details", async ({ pa
 test("Open inbox scopes the list to the number row, and All chats clears the scope", async ({ page, baseURL }) => {
   const { queries } = await mockInbox(page, baseURL!);
   await page.goto("/whatsapp-settings");
+  const sections = page.getByRole("navigation", { name: "WhatsApp settings sections" });
+  await expect(sections.getByRole("link", { name: "Connection" })).toHaveAttribute("href", "#primary-connection");
+  await expect(sections.getByRole("link", { name: "Registration" })).toHaveCount(0);
+  await sections.getByRole("link", { name: "Manage numbers" }).click();
+  await expect(page).toHaveURL(/#whatsapp-numbers$/);
   const openInbox = page.getByRole("link", { name: "Open inbox", exact: true });
   await expect(openInbox).toHaveAttribute("href", `/inbox?number=${number.id}`);
   await openInbox.click();
@@ -407,6 +416,50 @@ test("Unread uses the number-scoped list, combines with search and clears after 
   expect(queries.every((query) => query.get("wabaNumberId") === number.id && query.get("includePrimaryFallback") === "true")).toBe(true);
 });
 
+test("Inbox assignment filters stay distinct and toolbar icons remain readable in both themes", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  const { queries } = await mockInbox(page, baseURL!);
+  await page.goto(`/inbox?number=${number.id}`);
+  await expect(page.getByRole("button", { name: /Support line contact/ })).toBeVisible();
+  const chatList = page.getByRole("complementary", { name: "Chat list" });
+  const assignments = chatList.getByRole("group", { name: "Assignment filters" });
+  const buttons = assignments.getByRole("button");
+  const mine = assignments.getByRole("button", { name: "Mine", exact: true });
+  const theme = chatList.getByRole("button", { name: "Toggle theme" });
+  const backgrounds = () => buttons.evaluateAll((items) => items.map((item) => getComputedStyle(item).backgroundColor));
+
+  await expect(buttons).toHaveText(["All", "Mine", "Unassigned", "Assigned"]);
+  await expect(assignments.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(assignments).toBeInViewport();
+  expect(await assignments.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
+  const light = await backgrounds();
+  expect(new Set(light).size).toBe(4);
+  await mine.press("Enter");
+  await expect(mine).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => queries.at(-1)?.get("assignment")).toBe("mine");
+  await expect(chatList.getByRole("group", { name: "Status filters" }).getByRole("button", { name: "All statuses" })).toHaveAttribute("aria-pressed", "true");
+  await theme.click();
+  await page.mouse.move(0, 0);
+  await expect(theme).toHaveAttribute("title", "Switch to light mode");
+  await expect(theme).toHaveCSS("background-color", "rgb(32, 44, 51)");
+  await expect(theme).toHaveCSS("color", "rgb(233, 237, 239)");
+  const dark = await backgrounds();
+  expect(new Set(dark).size).toBe(4);
+  expect(dark.every((background, index) => background !== light[index] && background !== "rgb(255, 255, 255)")).toBe(true);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(assignments).toBeInViewport();
+  expect(await assignments.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
+  const appearance = page.getByRole("button", { name: "Appearance", exact: true });
+  await expect(appearance).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(appearance).toHaveCSS("color", "rgb(180, 197, 187)");
+  await theme.click();
+  await page.mouse.move(0, 0);
+  await expect(theme).toHaveAttribute("title", "Switch to dark mode");
+  expect(await backgrounds()).toEqual(light);
+});
+
 test("Inbox keeps the latest server filter when an older request is delayed", async ({ page, baseURL }) => {
   const { queries } = await mockInbox(page, baseURL!);
   let releaseOpen = () => {};
@@ -481,6 +534,49 @@ test("Inbox Quick replies support slash selection and search without sending a m
   expect(sends).toEqual([]);
   await composer.press("Enter");
   await expect.poll(() => sends).toEqual([{ body: expected }]);
+});
+
+test("Inbox Quick reply variables follow the selected contact and logged-in operator", async ({ page, baseURL }) => {
+  await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
+  const { openedConvo, sends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2026-11-10T11:00:00Z");
+  openedConvo.agent = { id: "another-agent", name: "Assigned colleague" };
+  const resolvedSends: unknown[] = [];
+  await page.route("**/api/v1/conversations/resolved/messages", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    resolvedSends.push(route.request().postDataJSON());
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin },
+      json: { success: true, data: { messageId: "sent" } },
+    });
+  });
+  await page.goto(`/inbox?number=${number.id}`);
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  const choose = async (name: RegExp, shortcut: string) => {
+    await composer.fill(shortcut);
+    const reply = page.getByRole("button", { name });
+    await expect(reply).toBeVisible();
+    await reply.click();
+  };
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await choose(/Personal greeting.*Hi Support/, "/personal");
+  await expect(composer).toHaveValue("Hi Support. Support line contact at +12025550101, this is Operator. {{custom}}");
+  await choose(/Personal sequence/, "/personal-sequence");
+  const sequence = page.getByRole("region", { name: "Quick reply sequence" });
+  await expect(sequence.getByRole("textbox", { name: "Message 1", exact: true })).toHaveValue("Hi Support line contact.");
+  await expect(sequence.getByRole("textbox", { name: "Message 2", exact: true })).toHaveValue("We will call +12025550101. — Operator");
+  const backToChats = page.getByRole("button", { name: "Back to chats" });
+  if (await backToChats.isVisible()) await backToChats.click();
+  await page.getByRole("button", { name: /Resolved contact/ }).click();
+  await expect(sequence).toHaveCount(0);
+  await expect(composer).toHaveValue("");
+  await choose(/Personal greeting.*Hi Resolved/, "/personal");
+  const body = "Hi Resolved. Resolved contact at +12025550103, this is Operator. {{custom}}";
+  await expect(composer).toHaveValue(body);
+  expect(sends).toEqual([]);
+  expect(resolvedSends).toEqual([]);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => resolvedSends).toEqual([{ body }]);
+  expect(sends).toEqual([]);
 });
 
 test("Assigned Agent reviews and sends Quick reply messages in order with one request per click", async ({ page, baseURL }) => {

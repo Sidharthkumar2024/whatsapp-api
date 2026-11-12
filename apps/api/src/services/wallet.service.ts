@@ -2,6 +2,7 @@ import { Prisma, prisma } from "@nexaflow/db";
 import {
   ApiError,
   ErrorCodes,
+  TenantType,
   WalletBillingMode,
   WalletStatus,
   WalletTransactionDirection,
@@ -10,6 +11,7 @@ import {
 } from "@nexaflow/shared";
 
 type Tx = Prisma.TransactionClient;
+type WalletEntryPurpose = "standard" | "manual";
 const DEFAULT_WALLET_TYPE = WalletType.WHATSAPP_USAGE;
 const DEFAULT_CURRENCY = "INR";
 const DEFAULT_RATE_MICROS = 1_000_000n;
@@ -168,13 +170,22 @@ async function ensureWalletTx(
   tx: Tx,
   tenantId: string,
   walletType: WalletType = DEFAULT_WALLET_TYPE,
+  purpose: WalletEntryPurpose = "standard",
 ) {
+  const partnerOnly = purpose === "manual" && walletType === WalletType.PARTNER_CREDIT;
   const tenant = await tx.tenant.findUnique({
-    where: { id: tenantId },
+    where: {
+      id: tenantId,
+      ...(partnerOnly ? { type: TenantType.WHITE_LABEL, partnerModel: { not: null } } : {}),
+    },
     select: { id: true },
   });
   if (!tenant) {
-    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
+    throw new ApiError(
+      ErrorCodes.NOT_FOUND,
+      404,
+      partnerOnly ? "Partner not found." : "Tenant not found.",
+    );
   }
 
   const existing = await tx.wallet.findUnique({
@@ -198,12 +209,13 @@ async function ensureWalletTx(
   }
 }
 
-async function applyWalletEntryTx(tx: Tx, input: WalletEntryInput) {
+async function applyWalletEntryTx(tx: Tx, input: WalletEntryInput, purpose?: WalletEntryPurpose) {
   assertPositiveCredits(input.amountCredits);
   const wallet = await ensureWalletTx(
     tx,
     input.tenantId,
     input.walletType ?? DEFAULT_WALLET_TYPE,
+    purpose,
   );
 
   if (wallet.status !== WalletStatus.ACTIVE) {
@@ -302,8 +314,8 @@ export async function ensureWallet(
   throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 500, "Wallet unavailable.");
 }
 
-export async function adjustWallet(input: WalletEntryInput) {
-  return prisma.$transaction((tx) => applyWalletEntryTx(tx, input), {
+export async function adjustWallet(input: WalletEntryInput, purpose?: WalletEntryPurpose) {
+  return prisma.$transaction((tx) => applyWalletEntryTx(tx, input, purpose), {
     isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
   });
 }
@@ -390,8 +402,8 @@ export async function transferWalletCredits(input: {
   return prisma.$transaction(
     async (tx) => {
       const walletType = input.walletType ?? DEFAULT_WALLET_TYPE;
-      const fromWallet = await ensureWalletTx(tx, input.fromTenantId, walletType);
-      const toWallet = await ensureWalletTx(tx, input.toTenantId, walletType);
+      const fromWallet = await ensureWalletTx(tx, input.fromTenantId, walletType, "manual");
+      const toWallet = await ensureWalletTx(tx, input.toTenantId, walletType, "manual");
 
       const out = await applyWalletEntryTx(tx, {
         tenantId: input.fromTenantId,

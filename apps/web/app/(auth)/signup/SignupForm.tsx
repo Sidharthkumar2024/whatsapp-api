@@ -1,20 +1,35 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { signup, ApiClientError } from "../../../src/lib/api";
-import type { BillingIntent } from "../../../src/lib/billingIntent";
+import { billingIntentHref, type BillingIntent } from "../../../src/lib/billingIntent";
+import { consumeGoogleSignupIntent, getGoogleSignupAvailability, googleSignupBillingIntent, saveGoogleSignupIntent } from "../../../src/lib/googleLogin";
 import { useI18n } from "../../../src/i18n/I18nProvider";
+import { GoogleAuthIcon } from "../GoogleAuthIcon";
 import { PasswordInput } from "../PasswordInput";
 
+const GOOGLE_SIGNUP_ERRORS: Record<string, string> = {
+  google_signup_unavailable: "Google signup is currently unavailable.",
+  google_disabled: "Google signup is currently unavailable.",
+  google_denied: "Google signup was cancelled.",
+  google_state: "Your Google signup expired. Please try again.",
+  google_unverified: "Your Google email address isn't verified.",
+  google_domain: "Your Google account's domain isn't allowed here.",
+  google_email_challenge: "Create your account using the email form to verify this address.",
+  google_verification_failed: "Google signup could not be verified. Please try again.",
+};
+
 export function SignupForm({
-  billingIntent,
-  signInHref,
+  billingIntent: requestedIntent,
+  signInHref: loginPath,
   pricingHref,
+  googleErrorCode,
 }: {
   billingIntent: BillingIntent;
   signInHref: string;
   pricingHref: string;
+  googleErrorCode?: string;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState("");
@@ -24,6 +39,31 @@ export function SignupForm({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [googleLoginOrigin, setGoogleLoginOrigin] = useState<string | null>(null);
+  const [recoveredIntent, setRecoveredIntent] = useState<BillingIntent | null>(null);
+  const googleError = googleErrorCode && Object.prototype.hasOwnProperty.call(GOOGLE_SIGNUP_ERRORS, googleErrorCode)
+    ? GOOGLE_SIGNUP_ERRORS[googleErrorCode] : null;
+  const billingIntent = googleError && !requestedIntent.billing && !requestedIntent.plan
+    ? recoveredIntent ?? requestedIntent : requestedIntent;
+  const signInHref = billingIntentHref(loginPath, billingIntent);
+  const googleIntent = googleSignupBillingIntent(billingIntent);
+  const googleSignupHref = googleLoginOrigin
+    ? new URL(billingIntentHref("/login/google-signup", googleIntent), googleLoginOrigin).href : null;
+
+  useEffect(() => {
+    if (googleError) {
+      const saved = consumeGoogleSignupIntent();
+      if (saved) setRecoveredIntent(saved);
+    }
+  }, [googleError]);
+
+  useEffect(() => {
+    let active = true;
+    void getGoogleSignupAvailability("signup").then((availability) => {
+      if (active) setGoogleLoginOrigin(availability?.webOrigin ?? null);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -93,6 +133,17 @@ export function SignupForm({
           Verify your email to access your account. You can request a paid upgrade in Subscription after signing in.
         </p>
       </div>
+
+      {googleError && (
+        <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{googleError}</p>
+      )}
+      {googleSignupHref && (
+        <a href={googleSignupHref} referrerPolicy="no-referrer" onClick={() => saveGoogleSignupIntent(googleIntent)}
+          className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#80937b] bg-white px-4 py-2.5 text-sm font-semibold text-[#39483a] hover:bg-[#f5f8ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
+          <GoogleAuthIcon />
+          Create account with Google
+        </a>
+      )}
 
       <form onSubmit={onSubmit} className="mt-6 space-y-4">
         <div>

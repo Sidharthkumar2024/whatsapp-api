@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FlaskConical, Save } from "lucide-react";
+import { FlaskConical, Save, Search } from "lucide-react";
 import {
   ReactFlow,
   Controls,
@@ -24,7 +24,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { api } from "../lib/api";
-import { syncNodeRoutingFromEdges } from "../lib/flowRouting";
+import { removeNodeRoutingReferences, switchBranchHandle, switchNextHandle, syncNodeRoutingFromEdges } from "../lib/flowRouting";
 
 /**
  * Visual editor for NexaFlow Flows.
@@ -142,7 +142,7 @@ const NODE_PILL_STYLES: Record<string, string> = {
   AI_AGENT: "bg-gradient-to-r from-violet-700 to-fuchsia-600 text-white",
 };
 
-interface ReplyOutput { key: string; label: string }
+interface BranchOutput { key: string; label: string }
 
 function isReplyBranchNode(node: NexaNode) {
   return node.type === "BUTTONS" && node.config.waitForButtonReply === true;
@@ -152,7 +152,7 @@ function configuredButtons(config: NexaNode["config"]): { id?: string; title?: s
   return Array.isArray(config.buttons) ? config.buttons.filter((button) => button && typeof button === "object") : [];
 }
 
-function replyOutputs(node: NexaNode): ReplyOutput[] | undefined {
+function replyOutputs(node: NexaNode): BranchOutput[] | undefined {
   if (!isReplyBranchNode(node)) return;
   return [
     ...configuredButtons(node.config).slice(0, 3).flatMap((button, index) => typeof button.id === "string" && button.id
@@ -162,13 +162,23 @@ function replyOutputs(node: NexaNode): ReplyOutput[] | undefined {
   ];
 }
 
+function branchOutputs(node: NexaNode): BranchOutput[] | undefined {
+  if (node.type !== "SWITCH") return replyOutputs(node);
+  return [
+    ...Object.keys(node.branches ?? {}).filter((key) => key !== "default")
+      .map((key) => ({ key: switchBranchHandle(key), label: key || "Empty value" })),
+    { key: switchBranchHandle("default"), label: "Default" },
+    ...(node.next ? [{ key: switchNextHandle, label: "Legacy next step" }] : []),
+  ];
+}
+
 function NexaNodeCard({
   id,
   data,
   selected,
 }: {
   id: string;
-  data: { label: string; type: string; isEntry?: boolean; subtitle?: string; outputs?: ReplyOutput[] };
+  data: { label: string; type: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[] };
   selected: boolean;
 }) {
   const updateNodeInternals = useUpdateNodeInternals();
@@ -245,7 +255,7 @@ interface EditorPosition {
 }
 
 function canSetNext(node: NexaNode) {
-  return node.type !== "END" && node.type !== "LINK_BOT" &&
+  return node.type !== "END" && node.type !== "LINK_BOT" && node.type !== "SWITCH" &&
     !isReplyBranchNode(node) &&
     !(node.branches && Object.keys(node.branches).length > 0) &&
     !(node.type === "CONDITION" && node.config.default !== undefined);
@@ -331,14 +341,14 @@ function toRFNodes(nexaNodes: NexaNode[]): RFNode[] {
       type: n.type,
       isEntry: n.isEntry,
       subtitle: makeSubtitle(n),
-      outputs: replyOutputs(n),
+      outputs: branchOutputs(n),
     },
   }));
 }
 
 function toRFEdges(nexaEdges: NexaEdge[], nexaNodes: NexaNode[]): RFEdge[] {
-  const replyNodes = new Set(nexaNodes.filter(isReplyBranchNode).map(({ id }) => id));
-  const explicit = nexaEdges.filter((edge) => !replyNodes.has(edge.from)).map((e, idx) => ({
+  const branchNodes = new Set(nexaNodes.filter((node) => node.type === "SWITCH" || isReplyBranchNode(node)).map(({ id }) => id));
+  const explicit = nexaEdges.filter((edge) => !branchNodes.has(edge.from)).map((e, idx) => ({
     id: `e_${idx}_${e.from}_${e.to}`,
     source: e.from,
     target: e.to,
@@ -349,6 +359,22 @@ function toRFEdges(nexaEdges: NexaEdge[], nexaNodes: NexaNode[]): RFEdge[] {
   // edges show their wiring.
   const implicit: RFEdge[] = [];
   for (const n of nexaNodes) {
+    if (n.type === "SWITCH") {
+      const routes = [
+        ...Object.entries(n.branches ?? {}).map(([key, target]) => [switchBranchHandle(key), target]),
+        ...(n.next ? [[switchNextHandle, n.next]] : []),
+      ];
+      for (const [handle, target] of routes) {
+        implicit.push({
+          id: `branch_${n.id}_${handle}`,
+          source: n.id,
+          sourceHandle: handle,
+          target,
+          markerEnd: { type: MarkerType.ArrowClosed },
+        });
+      }
+      continue;
+    }
     if (isReplyBranchNode(n)) {
       for (const output of replyOutputs(n) ?? []) {
         const target = n.branches?.[output.key];
@@ -426,6 +452,7 @@ export function FlowEditor({
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [paletteQuery, setPaletteQuery] = useState("");
+  const [stepQuery, setStepQuery] = useState("");
   const [addingAfterId, setAddingAfterId] = useState<string | null>(null);
   const [configDraft, setConfigDraft] = useState("{}");
   const [configValid, setConfigValid] = useState(true);
@@ -441,6 +468,8 @@ export function FlowEditor({
   const savingRef = useRef(false);
   const canvasRef = useRef<HTMLDivElement>(null);
   const paletteSearchRef = useRef<HTMLInputElement>(null);
+  const findStepDialogRef = useRef<HTMLDialogElement>(null);
+  const findStepInputRef = useRef<HTMLInputElement>(null);
   const previewDialogRef = useRef<HTMLDialogElement>(null);
   const [agentOptions, setAgentOptions] = useState<AiAgentOption[]>([]);
   const [agentLoadError, setAgentLoadError] = useState<string | null>(null);
@@ -455,6 +484,16 @@ export function FlowEditor({
   const selectedNextId = selectedNode ? rfEdges.find((edge) => edge.source === selectedNode.id)?.target ?? "" : "";
   const query = paletteQuery.trim().toLowerCase();
   const visibleNodeTypes = availableNodeTypes.filter((node) => `${node.label} ${node.type}`.toLowerCase().includes(query));
+  const matchingSteps = useMemo(() => {
+    const search = stepQuery.trim().toLowerCase();
+    const actionLabels = new Map(availableNodeTypes.map(({ type, label }) => [type, label]));
+    return nexaNodes.map((node) => ({
+      node,
+      label: actionLabels.get(node.type) ?? node.type,
+      subtitle: makeSubtitle(node),
+    })).filter(({ node, label, subtitle }) => [node.id, node.type, label, subtitle, node.config.text, node.config.body]
+      .some((value) => typeof value === "string" && value.toLowerCase().includes(search)));
+  }, [availableNodeTypes, nexaNodes, stepQuery]);
   const markDirty = useCallback(() => {
     revision.current += 1;
     setDirty(true);
@@ -511,6 +550,7 @@ export function FlowEditor({
       string,
       unknown
     >;
+    if (selectedNode.type === "SWITCH") delete cleanConfig.branches;
     setConfigDraft(JSON.stringify(cleanConfig, null, 2));
     setConfigValid(true);
   }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -519,13 +559,19 @@ export function FlowEditor({
     setRfNodes((nodes) => applyNodeChanges(changes, nodes));
     const removed = new Set(changes.flatMap((change) => change.type === "remove" ? [change.id] : []));
     if (removed.size > 0) {
-      setNexaNodes((nodes) => nodes.filter((node) => !removed.has(node.id)));
+      const remaining = removeNodeRoutingReferences(nexaNodes, removed);
+      setNexaNodes(remaining);
+      const switches = new Map(remaining.filter((node) => node.type === "SWITCH").map((node) => [node.id, node]));
+      setRfNodes((nodes) => nodes.map((node) => {
+        const switchNode = switches.get(node.id);
+        return switchNode ? { ...node, data: { ...node.data, outputs: branchOutputs(switchNode) } } : node;
+      }));
       setRfEdges((edges) => edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)));
       setSelectedId((id) => id && removed.has(id) ? null : id);
       setAddingAfterId((id) => id && removed.has(id) ? null : id);
     }
     if (removed.size > 0 || changes.some((change) => change.type === "position")) markDirty();
-  }, [markDirty]);
+  }, [markDirty, nexaNodes]);
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => {
     setRfEdges((edges) => applyEdgeChanges(changes, edges));
@@ -535,7 +581,7 @@ export function FlowEditor({
   const isValidConnection = useCallback((connection: Connection | RFEdge) => {
     const source = nexaNodes.find((node) => node.id === connection.source);
     if (!source || connection.source === connection.target) return false;
-    const outputs = replyOutputs(source);
+    const outputs = branchOutputs(source);
     return outputs ? outputs.some(({ key }) => key === connection.sourceHandle) : canSetNext(source);
   }, [nexaNodes]);
 
@@ -642,10 +688,7 @@ export function FlowEditor({
                                     : type === "WAIT_FOR_REPLY"
                                       ? {}
                                       : type === "SWITCH"
-                                        ? {
-                                            field: "triggerText",
-                                            branches: { default: "" },
-                                          }
+                                        ? { field: "triggerText" }
                                         : type === "FILTER"
                                           ? { requireTag: "" }
                                           : type === "SEND_FORM"
@@ -684,7 +727,7 @@ export function FlowEditor({
             type,
             isEntry: newNode.isEntry,
             subtitle: makeSubtitle(newNode),
-            outputs: replyOutputs(newNode),
+            outputs: branchOutputs(newNode),
           },
         },
       ]);
@@ -710,12 +753,21 @@ export function FlowEditor({
     setSelectedId(node.id);
   }, []);
 
+  function parseConfigObject(raw: string): Record<string, unknown> | null {
+    try {
+      const value: unknown = JSON.parse(raw);
+      return value !== null && typeof value === "object" && !Array.isArray(value)
+        ? value as Record<string, unknown>
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
   function applyConfig() {
     if (!selectedNode) return;
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(configDraft) as Record<string, unknown>;
-    } catch {
+    const parsed = parseConfigObject(configDraft);
+    if (!parsed) {
       setConfigValid(false);
       return;
     }
@@ -731,6 +783,7 @@ export function FlowEditor({
     if (!selectedNode) return;
     const nextCleanConfig = { ...config };
     delete nextCleanConfig._editor;
+    if (selectedNode.type === "SWITCH") delete nextCleanConfig.branches;
     const nextNode = {
       ...selectedNode,
       config: { ...nextCleanConfig, _editor: selectedNode.config._editor },
@@ -741,26 +794,29 @@ export function FlowEditor({
         (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
       if (!outputs && isReplyBranchNode(selectedNode)) delete nextNode.branches;
     }
+    updateNode(nextNode);
+    setConfigDraft(JSON.stringify(nextCleanConfig, null, 2));
+    setConfigValid(true);
+  }
 
+  function updateNode(nextNode: NexaNode) {
     setNexaNodes((prev) =>
-      prev.map((n) => (n.id === selectedNode.id ? nextNode : n)),
+      prev.map((n) => (n.id === nextNode.id ? nextNode : n)),
     );
     setRfNodes((prev) =>
       prev.map((rn) =>
-        rn.id === selectedNode.id
+        rn.id === nextNode.id
           ? {
               ...rn,
               data: {
                 ...(rn.data as object),
                 subtitle: makeSubtitle(nextNode),
-                outputs,
+                outputs: branchOutputs(nextNode),
               },
             }
           : rn,
       ),
     );
-    setConfigDraft(JSON.stringify(nextCleanConfig, null, 2));
-    setConfigValid(true);
     markDirty();
   }
 
@@ -807,6 +863,15 @@ export function FlowEditor({
       return { ...node, next: undefined, branches };
     });
     return { nodes, edges };
+  }
+
+  function focusCanvasStep(id: string) {
+    setAddingAfterId(null);
+    setSelectedId(id);
+    setRfNodes((nodes) => nodes.map((node) => node.selected === (node.id === id) ? node : { ...node, selected: node.id === id }));
+    setRfEdges((edges) => edges.map((edge) => edge.selected ? { ...edge, selected: false } : edge));
+    findStepDialogRef.current?.close();
+    void rfInstance?.fitView({ nodes: [{ id }], maxZoom: 1 });
   }
 
   async function handleSave() {
@@ -954,6 +1019,20 @@ export function FlowEditor({
           )}
           <button
             type="button"
+            aria-label="Find a step"
+            title="Find a step"
+            disabled={rfNodes.length === 0}
+            onClick={() => {
+              setStepQuery("");
+              findStepDialogRef.current?.showModal();
+              findStepInputRef.current?.focus();
+            }}
+            className="nx-workspace-button px-2"
+          >
+            <Search aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
             aria-label="Test chatbot"
             disabled={!configValid || rfNodes.length === 0}
             onClick={() => {
@@ -974,6 +1053,44 @@ export function FlowEditor({
           </button>
           {publishAction?.(dirty || saving, getDefinition)}
         </div>
+        <dialog
+          ref={findStepDialogRef}
+          aria-labelledby="chatbot-find-step-title"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.currentTarget.close();
+          }}
+          className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="chatbot-find-step-title" className="font-semibold">Find a step</h2>
+            <button type="button" onClick={() => findStepDialogRef.current?.close()} className="nx-workspace-button">Close</button>
+          </div>
+          <input
+            ref={findStepInputRef}
+            type="search"
+            aria-label="Search canvas steps"
+            placeholder="Search by action, step ID or message"
+            value={stepQuery}
+            onChange={(event) => setStepQuery(event.target.value)}
+            className="nx-workspace-field mt-3 w-full"
+          />
+          {matchingSteps.length ? (
+            <ul className="mt-3 space-y-1">
+              {matchingSteps.map(({ node, label, subtitle }) => (
+                <li key={node.id}>
+                  <button type="button" onClick={() => focusCanvasStep(node.id)}
+                    className="block w-full rounded-md border border-slate-200 px-3 py-2 text-start text-sm hover:bg-slate-50">
+                    <span className="font-semibold">{label}</span>
+                    <span className="ms-2 text-xs text-slate-500">{node.id}</span>
+                    {subtitle && <span className="mt-0.5 block truncate text-xs text-slate-600">{subtitle}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <p role="status" className="mt-3 text-sm text-slate-600">No steps match your search.</p>}
+        </dialog>
         <dialog
           ref={previewDialogRef}
           aria-labelledby="chatbot-preview-title"
@@ -1142,6 +1259,59 @@ export function FlowEditor({
               </div>
             )}
 
+            {selectedNode.type === "SWITCH" && (
+              <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+                <h3 className="text-xs font-semibold text-slate-900">Switch paths</h3>
+                <label className="block text-xs font-medium text-slate-700">
+                  Variable to match
+                  <input
+                    value={typeof selectedNode.config.field === "string" ? selectedNode.config.field : ""}
+                    placeholder="triggerText"
+                    onChange={(event) => patchSelectedConfig({ field: event.target.value || undefined })}
+                    className={fieldInput}
+                  />
+                </label>
+                <p className="text-xs text-slate-600">Match the whole value, ignoring case. Choose a next step or connect an output on the canvas.</p>
+                {"branches" in selectedNode.config && (
+                  <p className="text-xs text-amber-800">Older config-only branches were inactive. Use these controls to add their paths.</p>
+                )}
+                {branchOutputs(selectedNode)?.map((output) => {
+                  const target = rfEdges.find((edge) => edge.source === selectedNode.id && edge.sourceHandle === output.key)?.target ?? "";
+                  const emptyLabel = output.key === switchNextHandle ? "Finish this path" :
+                    output.key === switchBranchHandle("default") ? (selectedNode.next ? "Use the legacy next step" : "Finish this path") : "Use the default route";
+                  return (
+                    <label key={output.key} className="block text-xs font-medium text-slate-700">
+                      {output.key === switchNextHandle ? output.label : `${output.label} next step`}
+                      <select
+                        value={target}
+                        onChange={(event) => {
+                          const destination = event.target.value;
+                          setRfEdges((edges) => connectNext(edges, selectedNode.id, destination, output.key));
+                          markDirty();
+                        }}
+                        className={fieldInput}
+                      >
+                        <option value="">{emptyLabel}</option>
+                        {target && !nexaNodes.some((node) => node.id === target) && <option value={target}>Missing step · {target}</option>}
+                        {nexaNodes.filter((node) => node.id !== selectedNode.id || node.id === target).map((node) => (
+                          <option key={node.id} value={node.id}>{node.type} · {makeSubtitle(node) || node.id}</option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                })}
+                <SwitchCaseForm
+                  key={selectedNode.id}
+                  nodes={nexaNodes.filter((node) => node.id !== selectedNode.id)}
+                  cases={selectedNode.branches ?? {}}
+                  addCase={(key, target) => {
+                    updateNode({ ...selectedNode, branches: { ...selectedNode.branches, [key]: target } });
+                    setRfEdges((edges) => connectNext(edges, selectedNode.id, target, switchBranchHandle(key)));
+                  }}
+                />
+              </div>
+            )}
+
             {selectedNode.type === "WAIT_FOR_REPLY" && (
               <div className="space-y-3 rounded-md border border-rose-200 bg-rose-50 p-3">
                 <label className="block text-xs font-medium text-slate-700">
@@ -1299,11 +1469,12 @@ export function FlowEditor({
               </label>
               <textarea
                 aria-label="Advanced raw config JSON"
+                aria-invalid={!configValid}
                 rows={12}
                 value={configDraft}
                 onChange={(e) => {
                   setConfigDraft(e.target.value);
-                  setConfigValid(true);
+                  setConfigValid(parseConfigObject(e.target.value) !== null);
                 }}
                 onBlur={applyConfig}
                 spellCheck={false}
@@ -1313,7 +1484,7 @@ export function FlowEditor({
               />
               {!configValid && (
                 <p className="mt-1 text-[11px] text-red-600">
-                  Invalid JSON — fix before blurring out.
+                  Enter a valid JSON object.
                 </p>
               )}
               <button
@@ -1343,6 +1514,53 @@ export function FlowEditor({
   );
 }
 
+function SwitchCaseForm({ nodes, cases, addCase }: {
+  nodes: NexaNode[];
+  cases: Record<string, string>;
+  addCase: (key: string, target: string) => void;
+}) {
+  const [value, setValue] = useState("");
+  const [target, setTarget] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <form className="space-y-2 border-t border-slate-200 pt-2" onSubmit={(event) => {
+      event.preventDefault();
+      const key = value.toLowerCase();
+      if (!key.trim() || !nodes.some((node) => node.id === target)) return;
+      if (key === "default") {
+        setError("Use the Default path for this value.");
+        return;
+      }
+      if (key === "__proto__" || Object.prototype.hasOwnProperty.call(cases, key)) {
+        setError("Choose a different case value.");
+        return;
+      }
+      addCase(key, target);
+      setValue("");
+      setTarget("");
+      setError(null);
+    }}>
+      <label className="block text-xs font-medium text-slate-700">
+        Case value
+        <input value={value} maxLength={80} onChange={(event) => { setValue(event.target.value); setError(null); }} className={fieldInput} />
+      </label>
+      <label className="block text-xs font-medium text-slate-700">
+        New case next step
+        <select value={target} onChange={(event) => setTarget(event.target.value)} className={fieldInput}>
+          <option value="">Choose a step</option>
+          {nodes.map((node) => <option key={node.id} value={node.id}>{node.type} · {makeSubtitle(node) || node.id}</option>)}
+        </select>
+      </label>
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      <button type="submit" disabled={!value.trim() || !target}
+        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium disabled:opacity-50">
+        Add case
+      </button>
+    </form>
+  );
+}
+
 function ConfigHint({ type }: { type: string }) {
   const hint = (() => {
     switch (type) {
@@ -1358,6 +1576,8 @@ function ConfigHint({ type }: { type: string }) {
         return '{ "seconds": 60 }';
       case "CONDITION":
         return '{ "rules": [{"path":"triggerText","op":"contains","value":"book","goto":"nodeId"}], "default": "nodeId" }';
+      case "SWITCH":
+        return '{ "field": "triggerText" }';
       case "WEBHOOK":
         return '{ "url": "https://…", "method": "POST", "headers": {}, "body": {} }';
       case "AI_RESPONSE":

@@ -1,8 +1,7 @@
 "use client";
 
 // NexaFlow — SuperAdmin Partners overview ("Partners Wallet Management").
-// Read-only table: wallet balance + org counts per partner. Backed by
-// GET /api/v1/admin/partner-overview.
+// Partner balances and org counts, with manual credits for finance operators.
 
 import { useEffect, useMemo, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -25,7 +24,10 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 export default function PartnerOverviewPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  const platformRole = user?.platformRole ?? "OWNER";
+  const canAddCredits = user?.role === "SUPER_ADMIN" &&
+    (platformRole === "OWNER" || platformRole === "FINANCE");
   const [rows, setRows] = useState<PartnerRow[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -62,7 +64,7 @@ export default function PartnerOverviewPage() {
   );
 
   async function submitCredit() {
-    if (!creditTarget) return;
+    if (!canAddCredits || !creditTarget) return;
     const n = Number(amount);
     if (!Number.isInteger(n) || n <= 0) {
       setErr("Enter a positive whole number of credits.");
@@ -122,7 +124,7 @@ export default function PartnerOverviewPage() {
           <p className="text-sm font-medium text-emerald-700">Super Admin</p>
           <h1 className="text-2xl font-semibold text-slate-950">Partners Wallet Management</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">
-            Wallet balance and org footprint for every partner. Top-ups are handled from the partner&apos;s wallet.
+            Wallet balance and organization count for every partner.
           </p>
         </div>
         <button
@@ -169,7 +171,7 @@ export default function PartnerOverviewPage() {
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3 text-right">Wallet balance</th>
                 <th className="px-4 py-3 text-right">Total orgs</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+                {canAddCredits && <th className="px-4 py-3 text-right">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
@@ -179,14 +181,16 @@ export default function PartnerOverviewPage() {
                   <td className="px-4 py-3 text-slate-600">{TYPE_LABELS[r.type] ?? r.type}</td>
                   <td className="px-4 py-3 text-right font-semibold text-slate-900">{r.walletBalance.toLocaleString()}</td>
                   <td className="px-4 py-3 text-right text-slate-700">{r.totalOrgs}</td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => { setCreditTarget(r); setAmount(""); setReason(""); setErr(null); }}
-                      className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      Add credits
-                    </button>
-                  </td>
+                  {canAddCredits && (
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        onClick={() => { setCreditTarget(r); setAmount(""); setReason(""); setErr(null); }}
+                        className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Add credits
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -194,7 +198,7 @@ export default function PartnerOverviewPage() {
         )}
       </div>
 
-      {creditTarget && (
+      {canAddCredits && creditTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
             <h2 className="text-base font-semibold text-slate-950">Add credits</h2>

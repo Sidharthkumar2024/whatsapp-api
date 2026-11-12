@@ -4,10 +4,19 @@ import { ApiError, UserRole } from "@nexaflow/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import router from "./flows.routes";
 
-const mocks = vi.hoisted(() => ({ findFlow: vi.fn() }));
+const mocks = vi.hoisted(() => ({ findFlow: vi.fn(), updateFlow: vi.fn() }));
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
-  prisma: { chatbotFlow: { findFirst: mocks.findFlow } },
+  prisma: {
+    chatbotFlow: { findFirst: mocks.findFlow },
+    $transaction: async (run: (tx: unknown) => Promise<unknown>) => run({
+      chatbotFlow: {
+        updateMany: async () => ({ count: 1 }),
+        findFirst: mocks.findFlow,
+        update: mocks.updateFlow,
+      },
+    }),
+  },
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
@@ -26,9 +35,22 @@ let server: Server;
 let url: string;
 
 beforeAll(async () => {
-  mocks.findFlow.mockImplementation(async ({ where }) =>
-    where.tenantId === "tenant-a" ? { nodes: JSON.stringify(savedNodes), edges: null } : null,
-  );
+  mocks.findFlow.mockImplementation(async ({ where }) => {
+    if (where.tenantId !== "tenant-a") return null;
+    if (where.id === "flow-with-deleted-timeout") {
+      return {
+        id: where.id,
+        isActive: false,
+        isPublished: true,
+        nodes: JSON.stringify([
+          { id: "start", type: "START", next: "wait" },
+          { id: "wait", type: "WAIT_FOR_REPLY", config: { timeoutSeconds: 60, timeoutNodeId: "deleted" } },
+        ]),
+        edges: null,
+      };
+    }
+    return { nodes: JSON.stringify(savedNodes), edges: null };
+  });
   const app = express();
   app.use(express.json(), (req, _res, next) => {
     Object.assign(req, {
@@ -45,13 +67,13 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Flow HTTP fixture did not start.");
-  url = `http://127.0.0.1:${address.port}/flows/flow-a/test-run`;
+  url = `http://127.0.0.1:${address.port}/flows`;
 });
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 function testRun(body: Record<string, unknown>, tenant = "tenant-a", role: UserRole = UserRole.BUSINESS_ADMIN) {
-  return fetch(url, {
+  return fetch(`${url}/flow-a/test-run`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-test-tenant": tenant, "x-test-role": role },
     body: JSON.stringify(body),
@@ -92,6 +114,67 @@ describe("test a chatbot draft", () => {
     expect(await response.json()).toEqual({ error: 'Node "start" .next references unknown id "reply".' });
   });
 
+  it.each([
+    { type: "WAIT_FOR_REPLY", config: { timeoutSeconds: 60, timeoutNodeId: "deleted" }, field: "timeoutNodeId" },
+    { type: "CONDITION", config: { default: "deleted" }, field: "default" },
+    { type: "CONDITION", config: { rules: [{ path: "triggerText", op: "exists", goto: "deleted" }] }, field: "rules[0].goto" },
+  ])("rejects a deleted $field target on $type", async ({ type, config, field }) => {
+    const response = await testRun({ definition: { nodes: [
+      { id: "start", type: "START", next: "route" },
+      { id: "route", type, config },
+    ] } });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: `Node "route" config.${field} references unknown id "deleted".` });
+  });
+
+  it("allows a blank target in a draft and checks only the routes Switch uses", async () => {
+    const response = await testRun({ definition: { nodes: [
+      { id: "start", type: "START", next: "route" },
+      { id: "route", type: "CONDITION", config: {
+        default: "", rules: [{ path: "triggerText", op: "exists", goto: "" }],
+      } },
+      { id: "wait", type: "WAIT_FOR_REPLY", config: { timeoutSeconds: 60, timeoutNodeId: "" } },
+      { id: "switch", type: "SWITCH", branches: { default: "wait" }, config: { branches: { default: "legacy-value" } } },
+    ] } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { status: "COMPLETED" } });
+  });
+
+  it("previews Switch matches and fallbacks while ignoring legacy config branches", async () => {
+    const destinations = [
+      { id: "matched", type: "MESSAGE", config: { text: "Matched branch" } },
+      { id: "otherwise", type: "MESSAGE", config: { text: "Default branch" } },
+      { id: "legacy", type: "MESSAGE", config: { text: "Legacy next" } },
+    ];
+    const switchNode = {
+      id: "route", type: "SWITCH", next: "legacy",
+      config: { field: "contact.intent", branches: { sales: "ignored", default: "ignored" } },
+    };
+    for (const [intent, branches, destination] of [
+      ["SaLeS", { sales: "matched", default: "otherwise" }, "matched"],
+      ["constructor", { sales: "matched", default: "otherwise" }, "otherwise"],
+      ["sales", undefined, "legacy"],
+    ] as const) {
+      const response = await testRun({ vars: { contact: { intent } }, definition: { nodes: [
+        { id: "start", type: "START", next: "route" },
+        { ...switchNode, branches },
+        ...destinations,
+      ] } });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: { status: "COMPLETED", steps: [{ nodeId: "start" }, { nodeId: "route" }, { nodeId: destination }] },
+      });
+    }
+
+    const response = await testRun({ definition: { nodes: [
+      { id: "start", type: "START", next: "route" },
+      { ...switchNode, branches: { sales: "deleted" } },
+      ...destinations,
+    ] } });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Node "route" branch "sales" → unknown id "deleted".' });
+  });
+
   it("previews individual taps and typed replies from the unsaved graph", async () => {
     const definition = { nodes: [
       { id: "start", type: "START", next: "prompt" },
@@ -122,5 +205,21 @@ describe("test a chatbot draft", () => {
     const malformed = structuredClone(definition);
     malformed.nodes[1].branches = { ...malformed.nodes[1].branches!, "button:foreign": "typed" } as typeof malformed.nodes[1]["branches"];
     expect((await testRun({ definition: malformed })).status).toBe(400);
+  });
+});
+
+describe("saved chatbot routing", () => {
+  it.each([
+    { method: "POST", path: "/publish", body: {} },
+    { method: "PATCH", path: "", body: { isActive: true } },
+  ])("blocks $method $path when the saved timeout target is missing", async ({ method, path, body }) => {
+    const response = await fetch(`${url}/flow-with-deleted-timeout${path}`, {
+      method,
+      headers: { "content-type": "application/json", "x-test-tenant": "tenant-a" },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Node "wait" config.timeoutNodeId references unknown id "deleted".' });
+    expect(mocks.updateFlow).not.toHaveBeenCalled();
   });
 });

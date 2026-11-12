@@ -12,6 +12,7 @@ import {
   getBranding,
   updateBranding,
   resetBrandingField,
+  resetBrandingTheme,
   generateBrandingCss,
 } from "../services/whitelabel.service";
 import {
@@ -60,6 +61,10 @@ const resetFieldSchema = z.object({
     "customCss",
   ]),
 });
+const resetBrandingSchema = z.union([
+  resetFieldSchema,
+  z.object({ scope: z.literal("theme") }).strict(),
+]);
 
 // ============================================================================
 // MIDDLEWARE
@@ -152,13 +157,15 @@ router.put("/", async (req: RequestWithAuth, res, next) => {
 /**
  * POST /api/v1/partner/whitelabel/reset
  *
- * Reset a specific branding field to default
+ * Reset one branding field, or reset the theme colors and font family together.
  */
 router.post("/reset", async (req: RequestWithAuth, res, next) => {
   try {
-    const body = resetFieldSchema.parse(req.body);
+    const body = resetBrandingSchema.parse(req.body);
 
-    const updated = await resetBrandingField(req.tenantId!, body.field as any);
+    const updated = "field" in body
+      ? await resetBrandingField(req.tenantId!, body.field)
+      : await resetBrandingTheme(req.tenantId!);
 
     // Audit log
     await logAudit({
@@ -167,9 +174,7 @@ router.post("/reset", async (req: RequestWithAuth, res, next) => {
       action: "UPDATE",
       resource: "BRANDING",
       resourceId: updated.id,
-      newValues: {
-        resetField: body.field,
-      },
+      newValues: "field" in body ? { resetField: body.field } : { resetScope: body.scope },
       ...extractRequestMeta(req),
     });
 

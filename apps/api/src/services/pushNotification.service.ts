@@ -1,6 +1,11 @@
+import { createPrivateKey } from "node:crypto";
 import jwt from "jsonwebtoken";
-import { prisma, DevicePlatform } from "@nexaflow/db";
+import { prisma, DevicePlatform, type Prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { z } from "zod";
+import { splitOriginsEnabled } from "../lib/webOrigins";
 import { conversationViewerIds } from "./conversationAccess";
+import { isPlatformSessionActive } from "./platformSession.service";
 
 // ----------------------------------------------------------------------------
 // FCM HTTP v1 push notifications.
@@ -39,6 +44,21 @@ const TOKEN_REFRESH_BUFFER_MS = 60_000; // refresh 1 min early
 let cachedToken: CachedToken | null = null;
 let serviceAccount: ServiceAccount | null | undefined; // undefined = unread
 
+const firebaseWebConfigSchema = z.object({
+  apiKey: z.string().trim().min(1),
+  projectId: z.string().trim().min(1),
+  messagingSenderId: z.string().trim().regex(/^\d+$/),
+  appId: z.string().trim().min(1),
+});
+
+type WebPushConfig = { enabled: false } | {
+  enabled: true;
+  firebaseConfig: z.infer<typeof firebaseWebConfigSchema>;
+  vapidKey: string;
+};
+
+let webPushConfig: WebPushConfig | undefined;
+
 function readServiceAccount(): ServiceAccount | null {
   if (serviceAccount !== undefined) return serviceAccount;
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
@@ -64,14 +84,32 @@ function readServiceAccount(): ServiceAccount | null {
     parsed.private_key = parsed.private_key.replace(/\\n/g, "\n");
     serviceAccount = parsed;
     return serviceAccount;
-  } catch (err) {
-    console.warn(
-      "[push] FIREBASE_SERVICE_ACCOUNT_JSON failed to parse:",
-      (err as Error).message,
-    );
+  } catch {
+    console.warn("[push] FIREBASE_SERVICE_ACCOUNT_JSON failed to parse.");
     serviceAccount = null;
     return null;
   }
+}
+
+export function getWebPushConfig(): WebPushConfig {
+  if (webPushConfig) return webPushConfig;
+  webPushConfig = { enabled: false };
+  const raw = process.env.FIREBASE_WEB_CONFIG_JSON;
+  const vapidKey = process.env.FIREBASE_WEB_VAPID_KEY?.trim().replace(/=$/, "");
+  if (!raw || !vapidKey || !/^[A-Za-z0-9_-]{87}$/.test(vapidKey)) return webPushConfig;
+  if (Buffer.from(vapidKey, "base64url")[0] !== 4) return webPushConfig;
+
+  try {
+    // Return only the allowed public Web SDK fields, even if the JSON has extra keys.
+    const firebaseConfig = firebaseWebConfigSchema.parse(JSON.parse(raw));
+    const sender = readServiceAccount();
+    if (sender?.project_id === firebaseConfig.projectId && createPrivateKey(sender.private_key).asymmetricKeyType === "rsa") {
+      webPushConfig = { enabled: true, firebaseConfig, vapidKey };
+    }
+  } catch {
+    // A partial or invalid browser setup should leave existing native push usable.
+  }
+  return webPushConfig;
 }
 
 async function getAccessToken(): Promise<string | null> {
@@ -148,12 +186,37 @@ interface SendResult {
   prunedTokens: number;
 }
 
+const webMessageData = {
+  kind: "nexaflow-browser-notification",
+  type: "message",
+  title: "Nexa Flow",
+  body: "You have a new WhatsApp message.",
+};
+
+const deviceTokenSelect = { id: true, fcmToken: true, platform: true, userId: true, platformSessionId: true } as const;
+type DeviceToken = Prisma.UserDeviceGetPayload<{ select: typeof deviceTokenSelect }>;
+
 async function sendOne(
   accessToken: string,
   projectId: string,
   fcmToken: string,
   payload: PushPayload,
+  web: boolean,
 ): Promise<"sent" | "invalid-token" | "error"> {
+  // Web notifications can be visible on a shared device or lock screen. Use
+  // a data-only payload so the browser worker can show one generic alert.
+  const content = web ? {
+    data: webMessageData,
+    webpush: { headers: { TTL: "300" } },
+  } : {
+    notification: { title: payload.title, body: payload.body },
+    data: payload.data,
+    android: { priority: "high" },
+    apns: {
+      headers: { "apns-priority": "10" },
+      payload: { aps: { sound: "default" } },
+    },
+  };
   const resp = await fetch(
     `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
     {
@@ -162,18 +225,7 @@ async function sendOne(
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        message: {
-          token: fcmToken,
-          notification: { title: payload.title, body: payload.body },
-          data: payload.data,
-          android: { priority: "high" },
-          apns: {
-            headers: { "apns-priority": "10" },
-            payload: { aps: { sound: "default" } },
-          },
-        },
-      }),
+      body: JSON.stringify({ message: { token: fcmToken, ...content } }),
     },
   );
   if (resp.ok) return "sent";
@@ -195,30 +247,37 @@ async function sendOne(
 }
 
 async function fanout(
-  tokens: Array<{ id: string; fcmToken: string }>,
+  tokens: DeviceToken[],
   payload: PushPayload,
+  includeBrowser = false,
 ): Promise<SendResult> {
-  const accessToken = await getAccessToken();
+  const eligible = tokens.filter(({ platform }) => platform !== DevicePlatform.WEB || (includeBrowser && getWebPushConfig().enabled));
+  if (!eligible.length) return { delivered: 0, failed: 0, prunedTokens: 0 };
+  const requireBrowserSession = splitOriginsEnabled();
   const sa = readServiceAccount();
-  if (!accessToken || !sa) {
-    return { delivered: 0, failed: 0, prunedTokens: 0 };
-  }
+  if (!sa) return { delivered: 0, failed: 0, prunedTokens: 0 };
+  let accessToken: string | null = null;
   let delivered = 0;
   let failed = 0;
-  const invalidIds: string[] = [];
-  for (const t of tokens) {
-    const result = await sendOne(accessToken, sa.project_id, t.fcmToken, payload);
+  const invalidDevices: DeviceToken[] = [];
+  for (const t of eligible) {
+    const web = t.platform === DevicePlatform.WEB;
+    // Also suppress expired sessions and rows left behind if logout cleanup failed.
+    if (web && (t.platformSessionId
+      ? !await isPlatformSessionActive(t.platformSessionId, t.userId).catch(() => false)
+      : requireBrowserSession)) continue;
+    accessToken ??= await getAccessToken();
+    if (!accessToken) break;
+    const result = await sendOne(accessToken, sa.project_id, t.fcmToken, payload, web)
+      .catch(() => "error" as const);
     if (result === "sent") delivered += 1;
-    else if (result === "invalid-token") invalidIds.push(t.id);
+    else if (result === "invalid-token") invalidDevices.push(t);
     else failed += 1;
   }
-  if (invalidIds.length > 0) {
-    // Prune stale tokens so we don't keep wasting RPCs on uninstalled apps.
-    await prisma.userDevice
-      .deleteMany({ where: { id: { in: invalidIds } } })
-      .catch(() => undefined);
-  }
-  return { delivered, failed, prunedTokens: invalidIds.length };
+  const pruned = invalidDevices.length > 0
+    ? await prisma.userDevice.deleteMany({ where: { OR: invalidDevices } }).catch(() => null)
+    : null;
+  return { delivered, failed, prunedTokens: pruned?.count ?? 0 };
 }
 
 // ----------------------------------------------------------------------------
@@ -231,7 +290,7 @@ export async function sendToUser(
 ): Promise<SendResult> {
   const devices = await prisma.userDevice.findMany({
     where: { userId },
-    select: { id: true, fcmToken: true },
+    select: deviceTokenSelect,
   });
   return fanout(devices, payload);
 }
@@ -247,7 +306,7 @@ export async function sendToTenant(
 ): Promise<SendResult> {
   const devices = await prisma.userDevice.findMany({
     where: { tenantId },
-    select: { id: true, fcmToken: true },
+    select: deviceTokenSelect,
   });
   return fanout(devices, payload);
 }
@@ -261,9 +320,9 @@ export async function sendToConversationViewers(
   if (userIds.length === 0) return { delivered: 0, failed: 0, prunedTokens: 0 };
   const devices = await prisma.userDevice.findMany({
     where: { tenantId, userId: { in: userIds } },
-    select: { id: true, fcmToken: true },
+    select: deviceTokenSelect,
   });
-  return fanout(devices, payload);
+  return fanout(devices, payload, payload.data?.type === "message");
 }
 
 // ----------------------------------------------------------------------------
@@ -276,30 +335,37 @@ export async function registerDevice(args: {
   fcmToken: string;
   platform?: DevicePlatform;
   label?: string;
+  platformSessionId?: string;
 }) {
   const trimmed = args.fcmToken.trim();
   if (!trimmed) {
     throw new Error("fcmToken required");
   }
-  return prisma.userDevice.upsert({
+  const platform = args.platform ?? DevicePlatform.ANDROID;
+  const binding = {
+    userId: args.userId,
+    tenantId: args.tenantId,
+    platform,
+    platformSessionId: platform === DevicePlatform.WEB ? args.platformSessionId ?? null : null,
+    label: args.label ?? null,
+    lastSeenAt: new Date(),
+  };
+  // Rebind the token if a device signs in with a new user or browser session.
+  const writeBinding = (db: Pick<Prisma.TransactionClient, "userDevice">) => db.userDevice.upsert({
     where: { fcmToken: trimmed },
-    create: {
-      userId: args.userId,
-      tenantId: args.tenantId,
-      fcmToken: trimmed,
-      platform: args.platform ?? DevicePlatform.ANDROID,
-      label: args.label ?? null,
-      lastSeenAt: new Date(),
-    },
-    update: {
-      // If a token migrates to a new user (rare — app reinstall + new
-      // login), update userId so we don't fan out push to the wrong user.
-      userId: args.userId,
-      tenantId: args.tenantId,
-      platform: args.platform ?? DevicePlatform.ANDROID,
-      label: args.label ?? null,
-      lastSeenAt: new Date(),
-    },
+    create: { fcmToken: trimmed, ...binding },
+    update: binding,
+  });
+  const { platformSessionId } = binding;
+  if (!platformSessionId) return writeBinding(prisma);
+  return prisma.$transaction(async (tx) => {
+    const device = await writeBinding(tx);
+    // Roll back a late write from an ended session, including an upsert that
+    // would otherwise overwrite a newer browser's binding for the same token.
+    if (!await isPlatformSessionActive(platformSessionId, args.userId)) {
+      throw new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Browser session has expired.");
+    }
+    return device;
   });
 }
 
@@ -308,8 +374,28 @@ export async function unregisterDevice(args: {
   fcmToken: string;
 }): Promise<void> {
   await prisma.userDevice.deleteMany({
-    where: { userId: args.userId, fcmToken: args.fcmToken.trim() },
+    where: { userId: args.userId, fcmToken: args.fcmToken.trim(), platformSessionId: null },
   });
+}
+
+interface BrowserDeviceScope {
+  userId: string;
+  tenantId: string;
+  fcmToken: string;
+  platformSessionId?: string;
+}
+
+function browserDeviceWhere({ userId, tenantId, fcmToken, platformSessionId }: BrowserDeviceScope) {
+  return { userId, tenantId, fcmToken, platform: DevicePlatform.WEB, platformSessionId: platformSessionId ?? null };
+}
+
+export async function isWebPushDeviceRegistered(scope: BrowserDeviceScope): Promise<boolean> {
+  return Boolean(await prisma.userDevice.findFirst({ where: browserDeviceWhere(scope), select: { id: true } }));
+}
+
+export async function unregisterWebPushDevice(scope: BrowserDeviceScope): Promise<number> {
+  const { count } = await prisma.userDevice.deleteMany({ where: browserDeviceWhere(scope) });
+  return count;
 }
 
 export async function listUserDevices(userId: string) {

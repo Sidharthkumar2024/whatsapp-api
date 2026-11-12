@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   findConversation: vi.fn(),
   listConversations: vi.fn(),
   listAgentConversations: vi.fn(),
+  countConversations: vi.fn(),
   updateConversation: vi.fn(),
   findNumber: vi.fn(),
   findUsers: vi.fn(),
@@ -39,7 +40,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
     conversation: {
       findFirst: mocks.findConversation,
       findMany: mocks.listAgentConversations,
-      count: vi.fn().mockResolvedValue(0),
+      count: mocks.countConversations,
       update: mocks.updateConversation,
     },
     message: { findFirst: mocks.findLatestInbound, updateMany: mocks.markRead },
@@ -112,6 +113,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.listConversations.mockResolvedValue([]);
   mocks.listAgentConversations.mockResolvedValue([]);
+  mocks.countConversations.mockResolvedValue(0);
   mocks.findNumber.mockResolvedValue(null);
   mocks.findLatestInbound.mockResolvedValue(null);
   mocks.markRead.mockResolvedValue({ count: 0 });
@@ -175,6 +177,21 @@ describe("number inbox routing", () => {
 });
 
 describe("inbox assignment and status filters", () => {
+  it.each([UserRole.BUSINESS_ADMIN, UserRole.AGENT])("counts unread WhatsApp chats in the %s scope", async (role) => {
+    mocks.countConversations.mockResolvedValueOnce(3);
+    const response = await fetch(`${base}/unread-count`, { headers: { "x-test-role": role } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: { count: 3 } });
+    const [query] = mocks.countConversations.mock.calls[0]!;
+    expect(query.where).toEqual({
+      tenantId: "tenant-a",
+      ...(role === UserRole.AGENT && { agentId: "agent-a" }),
+      channel: "WHATSAPP",
+      OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: expect.any(Date) } }],
+      messages: { some: { direction: "INBOUND", readAt: null } },
+    });
+  });
+
   it.each([["true", true], ["false", false]])("filters assigned chats with isActive=%s before taking the page", async (status, isActive) => {
     const response = await fetch(`${base}?assignment=assigned&isActive=${status}&limit=50`, {
       headers: { "x-test-role": UserRole.BUSINESS_ADMIN },
@@ -497,7 +514,7 @@ describe("conversation notifications", () => {
       expect(mocks.findUsers.mock.calls[0][0].where.OR).toHaveLength(1);
       expect(mocks.findDevices).toHaveBeenCalledWith({
         where: { tenantId: "tenant-a", userId: { in: ["lead"] } },
-        select: { id: true, fcmToken: true },
+        select: { id: true, fcmToken: true, platform: true, userId: true, platformSessionId: true },
       });
       await sendToConversationViewers("tenant-a", "other-tenant", { title: "Message", body: "Text" });
       expect(mocks.findDevices).toHaveBeenCalledOnce();

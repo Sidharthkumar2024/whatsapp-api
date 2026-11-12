@@ -6,11 +6,20 @@
 // content only — no backend calls beyond what DashboardShell needs.
 
 import { useState } from "react";
+import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { API_BASE } from "../../src/lib/api";
 
 const BASE = `${API_BASE}/api/public/v1`;
+const VERIFY_WEBHOOK = `import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function verifyWebhook(rawBody, signature, secret) {
+  if (typeof signature !== "string" || !/^sha256=[a-f0-9]{64}$/.test(signature)) return false;
+  const digest = createHmac("sha256", secret).update(rawBody).digest("hex");
+  const expected = Buffer.from("sha256=" + digest, "ascii");
+  return timingSafeEqual(expected, Buffer.from(signature, "ascii"));
+}`;
 
 type Param = { name: string; type: string; required?: boolean; note: string };
 
@@ -25,8 +34,9 @@ interface EndpointSpec {
   response: string;
 }
 
-const GROUPS: { group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
+const GROUPS: { id: string; group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
   {
+    id: "status",
     group: "Status",
     blurb: "Health + key introspection.",
     endpoints: [
@@ -38,12 +48,13 @@ const GROUPS: { group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
         curl: `curl ${BASE}/status \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY"`,
         response: `{
   "success": true,
-  "data": { "ok": true, "tenantId": "…", "apiKeyName": "…", "timestamp": "…" }
+  "data": { "ok": true, "tenantId": "…", "apiKeyId": "…", "apiKeyName": "…", "timestamp": "…" }
 }`,
       },
     ],
   },
   {
+    id: "contacts",
     group: "Contacts",
     blurb: "Create and manage the people in your CRM.",
     endpoints: [
@@ -62,10 +73,8 @@ const GROUPS: { group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
         curl: `curl "${BASE}/contacts?limit=20&search=priya" \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY"`,
         response: `{
   "success": true,
-  "data": {
-    "items": [ { "id": "…", "name": "Priya", "phoneNumber": "+91…", "tags": ["vip"] } ],
-    "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
-  }
+  "data": [ { "id": "…", "name": "Priya", "phoneNumber": "+91…", "tags": ["vip"] } ],
+  "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
 }`,
       },
       {
@@ -109,6 +118,7 @@ const GROUPS: { group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
     ],
   },
   {
+    id: "leads",
     group: "Leads",
     blurb: "Track sales opportunities against contacts.",
     endpoints: [
@@ -123,8 +133,16 @@ const GROUPS: { group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
           { name: "status", type: "enum", note: "Lead status filter." },
           { name: "contactId", type: "string", note: "Leads for one contact." },
         ],
-        curl: `curl "${BASE}/leads?status=OPEN" \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY"`,
-        response: `{ "success": true, "data": { "items": [ … ], "pagination": { … } } }`,
+        curl: `curl "${BASE}/leads?status=NEW" \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY"`,
+        response: `{ "success": true, "data": [ … ], "pagination": { … } }`,
+      },
+      {
+        method: "GET",
+        path: "/leads/:id",
+        title: "Get a lead",
+        desc: "Fetch one lead and its contact.",
+        curl: `curl "${BASE}/leads/LEAD_ID" \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY"`,
+        response: `{ "success": true, "data": { "id": "…", "title": "Annual plan", "status": "NEW" } }`,
       },
       {
         method: "POST",
@@ -152,12 +170,13 @@ const GROUPS: { group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
           { name: "value", type: "number|null", note: "Update deal value." },
           { name: "probability", type: "number|null", note: "0–1." },
         ],
-        curl: `curl -X PATCH ${BASE}/leads/LEAD_ID \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"status":"WON"}'`,
-        response: `{ "success": true, "data": { "id": "…", "status": "WON" } }`,
+        curl: `curl -X PATCH ${BASE}/leads/LEAD_ID \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"status":"CLOSED_WON"}'`,
+        response: `{ "success": true, "data": { "id": "…", "status": "CLOSED_WON" } }`,
       },
     ],
   },
   {
+    id: "conversations",
     group: "Conversations",
     blurb: "Read WhatsApp conversation threads.",
     endpoints: [
@@ -170,22 +189,23 @@ const GROUPS: { group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
           { name: "page", type: "int", note: "Default 1." },
           { name: "limit", type: "int", note: "1–200, default 50." },
           { name: "contactId", type: "string", note: "One contact's conversations." },
-          { name: "active", type: "boolean", note: "Only open conversations." },
+          { name: "active", type: "boolean", note: "Pass true to return only active conversations." },
         ],
         curl: `curl "${BASE}/conversations?active=true" \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY"`,
-        response: `{ "success": true, "data": { "items": [ … ], "pagination": { … } } }`,
+        response: `{ "success": true, "data": [ … ], "pagination": { … } }`,
       },
       {
         method: "GET",
         path: "/conversations/:id/messages",
         title: "List messages",
-        desc: "Messages in a conversation, oldest first.",
+        desc: "Messages in a conversation, newest first.",
         curl: `curl ${BASE}/conversations/CONVERSATION_ID/messages \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY"`,
-        response: `{ "success": true, "data": { "items": [ { "direction": "INBOUND", "content": "hi" } ], "pagination": { … } } }`,
+        response: `{ "success": true, "data": [ { "direction": "INBOUND", "content": "hi" } ], "pagination": { … } }`,
       },
     ],
   },
   {
+    id: "messaging-and-flows",
     group: "Messaging & Flows",
     blurb: "Send template messages and start chatbot flows.",
     endpoints: [
@@ -202,7 +222,7 @@ const GROUPS: { group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
           { name: "name", type: "string", note: "Display name if the number is new." },
         ],
         curl: `curl -X POST ${BASE}/messages/template \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"phoneNumber":"+919876543210","templateName":"order_update","languageCode":"en","bodyParams":["#1234","shipped"]}'`,
-        response: `{ "success": true, "data": { "messageId": "…", "metaMessageId": "wamid.…" } }`,
+        response: `{ "success": true, "data": { "messageId": "…", "metaMessageId": "wamid.…", "contactId": "…", "conversationId": "…" } }`,
       },
       {
         method: "POST",
@@ -216,7 +236,22 @@ const GROUPS: { group: string; blurb: string; endpoints: EndpointSpec[] }[] = [
           { name: "vars", type: "object", note: "Initial flow variables." },
         ],
         curl: `curl -X POST ${BASE}/flows/trigger \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"flowId":"…","phoneNumber":"+919876543210","vars":{"coupon":"SAVE10"}}'`,
-        response: `{ "success": true, "data": { "flowRunId": "…", "contactId": "…" } }`,
+        response: `{ "success": true, "data": { "runId": "…" } }`,
+      },
+      {
+        method: "POST",
+        path: "/flows/webhook",
+        title: "Queue a flow from an incoming webhook",
+        desc: "Queue a published flow for an existing contact. The first acceptance returns 202. Retrying the same event for the same contact and target returns 200 with the original run ID.",
+        body: [
+          { name: "eventId", type: "string", required: true, note: "Stable source event ID. Reuse it on retries." },
+          { name: "contactId", type: "string", required: true, note: "Existing contact ID in your workspace." },
+          { name: "triggerName", type: "string", note: "The active trigger's exact name, or use flowId." },
+          { name: "flowId", type: "string", note: "Active flow ID, or use triggerName." },
+          { name: "vars", type: "object", note: "Initial variables. The stored context is limited to 16 KiB." },
+        ],
+        curl: `curl -X POST ${BASE}/flows/webhook \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"eventId":"booking-101","contactId":"ckv89xei00001siv2n7bfqwgg","triggerName":"new_booking"}'`,
+        response: `{ "success": true, "data": { "runId": "webhook_…", "duplicate": false } }`,
       },
     ],
   },
@@ -236,27 +271,32 @@ function methodColor(m: string): string {
 }
 
 function CodeBlock({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopyState("copied");
+    } catch {
+      setCopyState("error");
+    }
+  }
+
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <button
         type="button"
-        onClick={() => {
-          try {
-            void navigator.clipboard?.writeText(code);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1200);
-          } catch {
-            /* clipboard unavailable — ignore */
-          }
-        }}
+        onClick={() => void copy()}
         className="absolute right-2 top-2 rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
       >
-        {copied ? "Copied" : "Copy"}
+        {copyState === "copied" ? "Copied" : "Copy"}
       </button>
-      <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 text-[12.5px] leading-relaxed text-slate-100">
+      <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 pt-9 text-[12.5px] leading-relaxed text-slate-100">
         <code>{code}</code>
       </pre>
+      <span role="status" className={copyState === "error" ? "mt-1 block text-xs text-slate-600" : "sr-only"}>
+        {copyState === "copied" ? "Copied to clipboard." : copyState === "error" ? "Clipboard unavailable. Select the code to copy it manually." : ""}
+      </span>
     </div>
   );
 }
@@ -302,26 +342,37 @@ export default function ApiDocsPage() {
   return (
     <DashboardShell user={user} signOut={signOut}>
       <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">API reference</h1>
+        <p className="text-sm font-semibold text-[#5147c3]">Developer</p>
+        <h1 className="nx-display mt-1 text-3xl font-semibold tracking-tight text-slate-950">API reference</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-600">
           Programmatic access to contacts, leads, conversations, template
-          messaging, and chatbot flows. Create and manage keys under{" "}
-          <a href="/developer" className="font-medium text-indigo-600 hover:underline">
-            Developer → API keys
-          </a>
-          .
+          messaging and chatbot flows. Try the read-only API key check before sending a message.
         </p>
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-[#5147c3]">
+          {user.role === "BUSINESS_ADMIN" && <Link href="/developer" className="hover:underline">Manage API keys and download OpenAPI</Link>}
+          <Link href="/docs#api" className="hover:underline">Integration quickstart</Link>
+          <Link href="/docs#incoming-webhook" className="hover:underline">Incoming webhook guide</Link>
+        </div>
       </header>
 
+      <nav aria-label="API reference sections" className="mb-6 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm">
+        <a href="#authentication" className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">Authentication</a>
+        {GROUPS.map(({ id, group }) => (
+          <a key={id} href={`#${id}`} className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">{group}</a>
+        ))}
+        <a href="#outgoing-webhooks" className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">Outgoing webhooks</a>
+      </nav>
+
       {/* Getting started */}
-      <section className="mb-8 grid gap-4 lg:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+      <section id="authentication" aria-label="Authentication" className="mb-8 grid scroll-mt-24 gap-4 lg:grid-cols-2">
+        <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-semibold text-slate-900">Base URL</h2>
+          <p className="mt-1 text-sm text-slate-600">Append the endpoint path to this base URL.</p>
           <div className="mt-2">
             <CodeBlock code={BASE} />
           </div>
         </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-sm font-semibold text-slate-900">Authentication</h2>
           <p className="mt-1 text-sm text-slate-600">
             Send your key on every request, using either header:
@@ -345,7 +396,7 @@ export default function ApiDocsPage() {
             </code>
             . Errors return{" "}
             <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">
-              {`{ "success": false, "error": "…" }`}
+              {`{ "success": false, "error": { "code": "…", "message": "…" } }`}
             </code>{" "}
             with an appropriate HTTP status.
           </li>
@@ -356,7 +407,7 @@ export default function ApiDocsPage() {
             <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">limit</code>{" "}
             (max 200) and return{" "}
             <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">
-              {`{ items, pagination }`}
+              {`{ "success": true, "data": […], "pagination": { … } }`}
             </code>
             .
           </li>
@@ -366,9 +417,9 @@ export default function ApiDocsPage() {
 
       {/* Endpoints */}
       {GROUPS.map((g) => (
-        <section key={g.group} className="mb-8">
+        <section key={g.id} id={g.id} aria-labelledby={`api-${g.id}-heading`} className="mb-8 scroll-mt-24">
           <div className="mb-3">
-            <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+            <h2 id={`api-${g.id}-heading`} className="text-lg font-semibold tracking-tight text-slate-900">
               {g.group}
             </h2>
             <p className="text-sm text-slate-500">{g.blurb}</p>
@@ -392,13 +443,13 @@ export default function ApiDocsPage() {
                 {e.query && <ParamTable title="Query parameters" params={e.query} />}
                 {e.body && <ParamTable title="Body parameters" params={e.body} />}
                 <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                  <div>
+                  <div className="min-w-0">
                     <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Example request
                     </div>
                     <CodeBlock code={e.curl} />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Example response
                     </div>
@@ -410,6 +461,20 @@ export default function ApiDocsPage() {
           </div>
         </section>
       ))}
+
+      <section id="outgoing-webhooks" aria-labelledby="outgoing-webhooks-heading" className="mb-8 scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <h2 id="outgoing-webhooks-heading" className="text-lg font-semibold text-slate-950">Outgoing webhooks</h2>
+        <p className="mt-2 text-sm text-slate-600">
+          Subscribe a public HTTPS URL to platform events. Save the signing secret when you create the subscription and verify
+          the raw request body against the <code>X-NexaFlow-Signature</code> header before parsing JSON. The payload contains
+          <code className="ml-1">event</code>, <code>tenantId</code>, <code>occurredAt</code> and <code>data</code>.
+        </p>
+        <p className="mt-2 text-sm text-slate-600">A failed delivery may be retried. Make event handling safe to repeat.</p>
+        {user.role === "BUSINESS_ADMIN" && <Link href="/webhooks" className="mt-3 inline-block text-sm font-semibold text-[#5147c3] hover:underline">Manage outgoing webhooks and delivery logs</Link>}
+        <div className="mt-3">
+          <CodeBlock code={VERIFY_WEBHOOK} />
+        </div>
+      </section>
     </DashboardShell>
   );
 }

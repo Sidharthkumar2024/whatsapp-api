@@ -34,7 +34,7 @@ interface NumberHealth {
   reason: "missing_credentials" | "meta_unavailable" | "disabled" | null;
 }
 
-type HealthCheck =
+export type HealthCheck =
   | { state: "checking" }
   | { state: "result"; data: NumberHealth }
   | { state: "error"; message: string };
@@ -47,6 +47,10 @@ const fieldClass = "mt-1.5 block w-full rounded-lg border border-slate-300 bg-wh
 
 function numberPath(id: string) {
   return `${numbersPath}/${encodeURIComponent(id)}`;
+}
+
+export function fetchNumberHealth(id: string, signal?: AbortSignal) {
+  return api.get<NumberHealth>(`${numberPath(id)}/health`, { cache: "no-store", signal });
 }
 
 function numberName(number: WabaNumber) {
@@ -69,7 +73,7 @@ function matchesNumber(number: WabaNumber, query: string) {
     Boolean(number.displayPhoneNumber?.replace(/\D/g, "").includes(digits));
 }
 
-function HealthResult({ check }: { check: HealthCheck }) {
+export function HealthResult({ check }: { check: HealthCheck }) {
   if (check.state === "checking") return <p role="status" className="text-xs text-slate-600">Checking Meta health…</p>;
   if (check.state === "error") return <p role="alert" className="text-xs text-red-700">{check.message}</p>;
 
@@ -226,7 +230,7 @@ export function WabaNumbersPanel() {
     if (health[key]?.state === "checking") return;
     setHealth((current) => ({ ...current, [key]: { state: "checking" } }));
     try {
-      const data = await api.get<NumberHealth>(`${numberPath(number.id)}/health`, { cache: "no-store" });
+      const data = await fetchNumberHealth(number.id);
       setHealth((current) => ({ ...current, [key]: { state: "result", data } }));
     } catch (err) {
       setHealth((current) => ({

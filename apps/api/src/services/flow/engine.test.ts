@@ -387,6 +387,22 @@ describe("executeFlowRun — reply deadlines", () => {
     expect(JSON.parse(run.trail).at(-1).nodeId).toBe("follow-up");
   });
 
+  it("does not count reply and timeout records against the node limit", async () => {
+    const run = dueWait();
+    const at = "2026-01-01T00:00:00.000Z";
+    run.trail = JSON.stringify([
+      ...Array.from({ length: 47 }, () => ({ nodeId: "start", type: "START", at })),
+      { nodeId: "prompt", type: "BUTTONS", at, result: { waiting: true } },
+      { nodeId: "prompt", type: "BUTTONS", at, result: { reply: "button", buttonId: "yes" } },
+      ...JSON.parse(run.trail),
+    ]);
+
+    await executeFlowRun(run.id, true);
+
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.trail).at(-1).nodeId).toBe("follow-up");
+  });
+
   it("uses a reply already persisted before the deadline, even if resume is delayed", async () => {
     const run = dueWait();
     mocks.inbound.mockResolvedValue({ content: "I can attend" });
@@ -564,6 +580,22 @@ describe("executeFlowRun — DELAY suspend + resume", () => {
     expect(trail.map((t) => t.nodeId)).toEqual(["start", "wait", "end"]);
   });
 
+  it("completes after a terminal delay without re-entering the flow", async () => {
+    const run = seedRun(seedFlow([
+      { id: "start", type: "START", next: "wait" },
+      { id: "wait", type: "DELAY", config: { seconds: 120 } },
+    ]));
+    await executeFlowRun(run.id);
+    expect(run).toMatchObject({ status: "WAITING", currentNodeId: null });
+    const trail = run.trail;
+
+    run.status = "RUNNING";
+    run.resumeAt = new Date(0);
+    await executeFlowRun(run.id, true);
+
+    expect(run).toMatchObject({ status: "COMPLETED", currentNodeId: null, resumeAt: null, trail });
+  });
+
   it("does not re-execute a run that already finished", async () => {
     const flowId = seedFlow(nodes);
     const run = seedRun(flowId, { status: "COMPLETED", trail: '["sentinel"]' });
@@ -663,6 +695,25 @@ describe("executeFlowRun — safety rails", () => {
 
     expect(run.status).toBe("FAILED");
     expect(String(run.error)).toContain("guard");
+  });
+
+  it("enforces the same node limit across repeated delays", async () => {
+    const run = seedRun(seedFlow([
+      { id: "start", type: "START", next: "wait" },
+      { id: "wait", type: "DELAY", next: "start", config: { seconds: 1 } },
+    ]));
+    await executeFlowRun(run.id);
+
+    for (let segment = 1; segment <= 25; segment += 1) {
+      expect(run.status).toBe("WAITING");
+      run.status = "RUNNING";
+      run.resumeAt = new Date(0);
+      await executeFlowRun(run.id, true);
+    }
+
+    expect(run).toMatchObject({ status: "FAILED", resumeAt: null });
+    expect(run.error).toContain("50-node guard");
+    expect(JSON.parse(run.trail)).toHaveLength(50);
   });
 
   it("fails a run pointing at a missing node", async () => {

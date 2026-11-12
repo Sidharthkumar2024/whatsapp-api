@@ -1,8 +1,7 @@
 // ============================================================================
 // SuperAdmin Partners overview (admin console "Partners Wallet Management").
-// Read-only: lists every partner with wallet balance + org counts. SUPER_ADMIN
-// only. No mutations here — credit top-ups live in the existing wallet/recharge
-// routes.
+// Super Admin operators can view the report. Manual credits require the
+// platform finance capability and a configured partner account.
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";
@@ -35,22 +34,27 @@ const creditSchema = z.object({
 router.post("/:tenantId/credit", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const { amountCredits, reason } = creditSchema.parse(req.body);
-    const { wallet } = await adjustWallet({
+    const { wallet, transaction } = await adjustWallet({
       tenantId: req.params.tenantId,
       walletType: WalletType.PARTNER_CREDIT,
       actorUserId: req.userId,
       type: WalletTransactionType.MANUAL_ADJUSTMENT,
       direction: WalletTransactionDirection.CREDIT,
       amountCredits,
-      reason: reason.trim(),
-    });
+      reason,
+    }, "manual");
     await logAudit({
       tenantId: req.params.tenantId,
       userId: req.userId!,
       action: "UPDATE",
       resource: "Wallet",
       resourceId: wallet.id,
-      newValues: { manualCredit: amountCredits, reason: reason.trim(), balanceAfter: wallet.balanceCredits },
+      newValues: {
+        transactionId: transaction.id,
+        manualCredit: amountCredits,
+        reason,
+        balanceAfter: wallet.balanceCredits,
+      },
       ...extractRequestMeta(req),
     });
     res.json({ success: true, data: { tenantId: req.params.tenantId, balanceCredits: wallet.balanceCredits } });

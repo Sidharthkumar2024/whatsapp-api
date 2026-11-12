@@ -1,8 +1,10 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, RolePermissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/rbac";
+import { getUserFeatures } from "../services/features.service";
+import { getHomeAnalytics } from "../services/homeAnalytics.service";
 import {
   analyticsSummaryToCsvRows,
   csvRowsToString,
@@ -51,6 +53,26 @@ router.get(
     }
   },
 );
+
+const homeQuery = z.object({ wabaNumberId: z.string().trim().min(1).max(40).optional() });
+router.get("/home", requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD), async (req: RequestWithAuth, res, next) => {
+  try {
+    if (!req.tenantId || !req.userId || !req.userRole) {
+      throw new ApiError(ErrorCodes.MULTI_TENANT_VIOLATION, 400, "Tenant context required for Home analytics.");
+    }
+    const { wabaNumberId } = homeQuery.parse(req.query);
+    const permissions = RolePermissions[req.userRole];
+    if (wabaNumberId && !permissions.includes(Permissions.WABA_CONFIGURE)) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Your role cannot select a WhatsApp number for Home analytics.");
+    }
+    const canReadCampaigns = permissions.includes(Permissions.CAMPAIGN_CREATE) && permissions.includes(Permissions.CONTACT_READ) &&
+      (await getUserFeatures(req.tenantId, req.userId)).campaigns;
+    const data = await getHomeAnalytics(req.tenantId, { wabaNumberId, canReadCampaigns });
+    res.set("Cache-Control", "private, no-store").json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get(
   "/report-schedule",

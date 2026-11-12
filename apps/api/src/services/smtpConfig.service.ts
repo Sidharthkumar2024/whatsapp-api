@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { prisma } from "@nexaflow/db";
 import { encryptToken, decryptToken } from "../lib/tokenCrypto";
+import { escapeEmailHtml, renderAuthEmailHtml } from "./email.service";
 
 // =====================================================================
 // SuperAdmin "Email / SMTP — Platform Configuration". Single-row platform
@@ -10,9 +11,13 @@ import { encryptToken, decryptToken } from "../lib/tokenCrypto";
 // =====================================================================
 
 const CONFIG_ID = "default";
-const DEFAULT_OTP_SUBJECT = "Your NexaFlow verification code";
-const DEFAULT_OTP_TEMPLATE =
+const LEGACY_OTP_SUBJECT = "Your NexaFlow verification code";
+const LEGACY_OTP_TEMPLATE =
   "Your verification code is {{code}}. It expires in {{minutes}} minutes. If you did not request this, ignore this email.";
+const DEFAULT_OTP_SUBJECT = "Your Nexa Flow verification code";
+const OTP_EXPIRY = "This code expires in {{minutes}} minutes.";
+const OTP_NOTICE = "Keep this code private. If you didn't request it, you can ignore this email.";
+const DEFAULT_OTP_TEMPLATE = `Your Nexa Flow verification code is {{code}}.\n\n${OTP_EXPIRY} ${OTP_NOTICE}`;
 
 export interface SmtpConfigInput {
   host?: string;
@@ -81,25 +86,37 @@ export function normalizeSmtpInput(input: SmtpConfigInput): {
 }
 
 /**
- * Pure: render the 2FA OTP email from the admin template. Substitutes
- * {{code}} / {{minutes}} / {{appName}}; returns subject + text + a minimal
- * html wrapper (passes through html templates untouched). Exported for tests.
+ * Render the configured 2FA email. Recognize the original stored default so
+ * existing accounts get the branded layout while custom templates are retained.
  */
 export function renderOtpEmail(
   template: { subject: string; body: string },
   vars: { code: string; minutes?: number; appName?: string },
 ): { subject: string; text: string; html: string } {
-  const subst = (s: string) =>
-    s
-      .replace(/\{\{\s*code\s*\}\}/g, vars.code)
-      .replace(/\{\{\s*minutes\s*\}\}/g, String(vars.minutes ?? 10))
-      .replace(/\{\{\s*appName\s*\}\}/g, vars.appName ?? "NexaFlow");
-  const subject = subst(template.subject).trim() || DEFAULT_OTP_SUBJECT;
-  const body = subst(template.body || DEFAULT_OTP_TEMPLATE);
-  const html = body.includes("<")
-    ? body
-    : `<p>${body.replace(/\n/g, "<br/>")}</p>`;
-  return { subject, text: body, html };
+  const values = { code: vars.code, minutes: String(vars.minutes ?? 10), appName: vars.appName ?? "NexaFlow" };
+  const substitute = (source: string, html = false) => source.replace(
+    /\{\{\s*(code|minutes|appName)\s*\}\}/g,
+    (_match, key: keyof typeof values) => html ? escapeEmailHtml(values[key]) : values[key],
+  );
+  const defaultBody = !template.body || template.body === DEFAULT_OTP_TEMPLATE || template.body === LEGACY_OTP_TEMPLATE;
+  const subjectTemplate = defaultBody && template.subject === LEGACY_OTP_SUBJECT ? DEFAULT_OTP_SUBJECT : template.subject;
+  const subject = substitute(subjectTemplate).trim() || DEFAULT_OTP_SUBJECT;
+  const text = substitute(defaultBody ? DEFAULT_OTP_TEMPLATE : template.body);
+  if (defaultBody) {
+    return {
+      subject,
+      text,
+      html: renderAuthEmailHtml("Your one-time verification code", `
+        <p>Use this code to continue your Nexa Flow security check.</p>
+        <p style="display:inline-block;margin:0;padding:12px 18px;background:#ecfdf5;color:#065f46;border-radius:6px;font-size:24px;font-weight:bold;letter-spacing:4px">${escapeEmailHtml(vars.code)}</p>
+        <p>${substitute(OTP_EXPIRY, true)} ${OTP_NOTICE}</p>
+      `),
+    };
+  }
+  const html = template.body.includes("<")
+    ? substitute(template.body, true)
+    : `<p>${escapeEmailHtml(text).replace(/\n/g, "<br/>")}</p>`;
+  return { subject, text, html };
 }
 
 interface ConfigRow {

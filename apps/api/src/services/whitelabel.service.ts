@@ -23,6 +23,13 @@ export interface BrandingInput {
   customCss?: string;
 }
 
+const THEME_DEFAULTS = {
+  primaryColor: "#0066cc",
+  secondaryColor: "#f0f0f0",
+  accentColor: "#ff6600",
+  fontFamily: "Inter",
+};
+
 /**
  * Get branding for a tenant
  * - Returns default branding if none exists
@@ -38,10 +45,7 @@ export async function getBranding(tenantId: string) {
     branding = await prisma.branding.create({
       data: {
         tenantId,
-        primaryColor: "#0066cc",
-        secondaryColor: "#f0f0f0",
-        accentColor: "#ff6600",
-        fontFamily: "Inter",
+        ...THEME_DEFAULTS,
       },
     });
   }
@@ -151,14 +155,11 @@ export async function resetBrandingField(
   // Ensure branding record exists
   await getBranding(tenantId);
 
-  const defaults: Record<keyof BrandingInput, any> = {
+  const defaults: Record<keyof BrandingInput, string | null> = {
     logoUrl: null,
     logoSquareUrl: null,
     faviconUrl: null,
-    primaryColor: "#0066cc",
-    secondaryColor: "#f0f0f0",
-    accentColor: "#ff6600",
-    fontFamily: "Inter",
+    ...THEME_DEFAULTS,
     fontUrl: null,
     customCss: null,
   };
@@ -171,6 +172,14 @@ export async function resetBrandingField(
   });
 
   return updated;
+}
+
+export function resetBrandingTheme(tenantId: string) {
+  return prisma.branding.upsert({
+    where: { tenantId },
+    create: { tenantId, ...THEME_DEFAULTS },
+    update: THEME_DEFAULTS,
+  });
 }
 
 /**

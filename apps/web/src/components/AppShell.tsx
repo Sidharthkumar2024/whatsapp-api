@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthUserPublic } from "@nexaflow/shared";
 import { SignInNotice } from "./SignInNotice";
-import { platformAppHref } from "../lib/platformOrigins";
+import { inboxDestination, platformAppHref } from "../lib/platformOrigins";
 import {
   api,
   fetchCurrencySettings,
@@ -81,6 +81,10 @@ import { LocaleSwitcher } from "./LocaleSwitcher";
 import { CurrencySwitcher } from "./CurrencySwitcher";
 import { GlobalAnnouncement } from "./GlobalAnnouncement";
 import { useI18n } from "../i18n/I18nProvider";
+import { HEADER_ICON_ACTION, HeaderInbox, HeaderNotifications, UserMenu } from "./HeaderAccountActions";
+import { HeaderPageHelp } from "./HeaderPageHelp";
+import { HeaderWhatsAppNumbers } from "./HeaderWhatsAppNumbers";
+import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
 
 type RoleName =
   | "SUPER_ADMIN"
@@ -107,7 +111,7 @@ interface AppNavSection {
 const BUSINESS_ROLES: RoleName[] = ["BUSINESS_ADMIN", "TEAM_LEAD"];
 const INBOX_ROLES: RoleName[] = ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"];
 const WORKSPACE_SIDEBAR_ACTION = "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[#9bb8ac] hover:bg-[#20382e] hover:text-white";
-const WORKSPACE_TOPBAR_ACTION = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#dce6e1] bg-white text-[#456458] transition hover:bg-[#edf6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b8560]";
+const WORKSPACE_TOPBAR_ACTION = HEADER_ICON_ACTION;
 const ALL_DASHBOARD_ROLES: RoleName[] = [
   "SUPER_ADMIN",
   "WHITE_LABEL_ADMIN",
@@ -163,7 +167,7 @@ const BUSINESS_NAV_GROUPS = [
     ],
   },
   {
-    label: "Workspace",
+    label: "Account",
     items: [
       { href: "/whatsapp-settings", label: "WhatsApp setup" },
       { href: "/settings/teams", label: "Team" },
@@ -1532,6 +1536,9 @@ export function Topbar({
 }) {
   const { t } = useI18n();
   const workspace = BUSINESS_ROLES.includes(user.role);
+  const pathname = usePathname() ?? "/";
+  const inbox = inboxDestination(user.role, true);
+  const canOpenSupport = user.role === "BUSINESS_ADMIN" && navItems.some(({ href }) => href === "/dashboard/support");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchDialog = useRef<HTMLDialogElement>(null);
@@ -1549,10 +1556,10 @@ export function Topbar({
     if (!query) return uniqueItems.slice(0, 10);
     return uniqueItems
       .filter((item) =>
-        `${item.label} ${item.href}`.toLowerCase().includes(query),
+        `${item.label} ${translatedNavLabel(t, item.label)} ${item.href}`.toLowerCase().includes(query),
       )
       .slice(0, 10);
-  }, [navItems, searchQuery]);
+  }, [navItems, searchQuery, t]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1573,7 +1580,7 @@ export function Topbar({
 
   return (
     <header className={cn("sticky top-0 z-20 border-b", workspace ? "h-14 border-[#dce6e1] bg-white" : "border-[#e4e4eb] bg-white/88 backdrop-blur-xl")}>
-      <div className={cn("flex items-center", workspace ? "h-full gap-2 px-4 sm:px-5" : "h-16 gap-3 px-4 sm:px-6 lg:px-8")}>
+      <div className={cn("flex items-center", workspace ? "h-full gap-1 px-3 sm:gap-2 sm:px-5" : "h-16 gap-3 px-4 sm:px-6 lg:px-8")}>
         <button
           type="button"
           onClick={onOpenMenu}
@@ -1613,16 +1620,23 @@ export function Topbar({
           </kbd>
         </button>
 
-        {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD" || user.role === "AGENT") && (
-          <Link
-            href={platformAppHref("/notifications")}
-            aria-label="Notifications"
-            title="Notifications"
-            className={workspace ? WORKSPACE_TOPBAR_ACTION : "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#626572] transition hover:border-[#cbc9ec] hover:bg-[#f8f8fb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6]"}
-          >
-            <Bell aria-hidden="true" className="h-4 w-4" />
+        {workspace && <HeaderWhatsAppNumbers user={user} className={WORKSPACE_TOPBAR_ACTION} onHome={pathname === "/dashboard"} />}
+
+        {workspace && inbox && (
+          <HeaderInbox key={`inbox:${user.tenantId}:${user.id}`} user={user} href={inbox} className={cn(WORKSPACE_TOPBAR_ACTION, "max-md:hidden")} />
+        )}
+
+        {canOpenSupport && (
+          <Link href={platformAppHref("/dashboard/support#support-guides-heading")} aria-label="Ask Nexa Flow" title="Ask Nexa Flow" className={cn(WORKSPACE_TOPBAR_ACTION, "max-md:hidden")}>
+            <Sparkles aria-hidden="true" className="h-4 w-4" />
           </Link>
         )}
+
+        {workspace && <HeaderPageHelp pathname={pathname} canOpenSupport={canOpenSupport} />}
+
+        {INBOX_ROLES.includes(user.role) && <PortalAppearance />}
+
+        {INBOX_ROLES.includes(user.role) && <HeaderNotifications key={`${user.tenantId}:${user.id}`} user={user} />}
 
         {user.role === "WHITE_LABEL_ADMIN" && (
           <>
@@ -1659,7 +1673,7 @@ export function Topbar({
           className="hidden w-[5.75rem] md:inline-flex"
         />
 
-        <UserMenu user={user} signOut={signOut} workspace={workspace} />
+        <UserMenu user={user} signOut={signOut} workspace={workspace} allowedAccountLinks={workspace ? navItems.map(({ href }) => href) : undefined} />
       </div>
 
       <dialog
@@ -1729,55 +1743,6 @@ export function Topbar({
   );
 }
 
-export function UserMenu({
-  user,
-  signOut,
-  workspace,
-}: {
-  user: AuthUserPublic;
-  signOut: () => void;
-  workspace?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-label="Open profile menu"
-        aria-expanded={open}
-        className={workspace ? WORKSPACE_TOPBAR_ACTION : "inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#5c5c68] shadow-sm hover:bg-[#f4f4f8]"}
-      >
-        {workspace ? (
-          <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded-full bg-[#e3f3eb] text-xs font-bold text-[#126248]">
-            {user.name.slice(0, 1).toUpperCase()}
-          </span>
-        ) : <UserCircle className="h-5 w-5" />}
-      </button>
-
-      {open && (
-        <div className={cn("absolute right-0 mt-2 w-64 border bg-white p-2 shadow-[0_24px_70px_rgba(18,18,26,.16)]", workspace ? "rounded-[10px] border-[#dce6e1]" : "rounded-2xl border-[#e4e4eb]")}>
-          <div className="px-3 py-2">
-            <div className="truncate text-sm font-semibold text-slate-950">
-              {user.name}
-            </div>
-            <div className="truncate text-xs text-slate-500">{user.email}</div>
-          </div>
-          <button
-            type="button"
-            onClick={signOut}
-            className="mt-1 flex h-9 w-full items-center gap-2 rounded-lg px-3 text-sm font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-950"
-          >
-            <LogOut className="h-4 w-4" />
-            Log out
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function BottomNav({
   items,
   activeHref,
@@ -1837,6 +1802,8 @@ export function AppShell({
 }) {
   const { t, configureLanguages } = useI18n();
   const workspace = BUSINESS_ROLES.includes(user.role);
+  const customerAppearance = INBOX_ROLES.includes(user.role);
+  const appearance = usePortalAppearance();
   const pathname = usePathname() ?? "/";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1998,7 +1965,8 @@ export function AppShell({
 
   return (
     <div
-      className={cn("min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]")}
+      className={cn("min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]", customerAppearance && appearance.dark && "dark")}
+      data-portal-appearance={customerAppearance ? (appearance.dark ? "dark" : "light") : undefined}
       data-active-href={activeHref ?? ""}
     >
       <ImpersonationBanner />

@@ -67,6 +67,76 @@ test("The business owner keeps the account, integration, and support access cont
   await expect(nav.getByRole("link", { name: "Customer support access", exact: true })).toBeVisible();
 });
 
+test("Shopify setup shows supported order triggers and opens a credential-free OAuth dialog", async ({ page, baseURL }) => {
+  let oauthRequests = 0;
+  await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, { pathname }, reply) => {
+    if (pathname === "/api/v1/integrations/catalog") {
+      return reply([{
+        provider: "SHOPIFY", name: "Shopify", category: "ecommerce", authType: "oauth",
+        description: "Order events", supportedDirections: ["IMPORT"], codeComplete: true,
+      }]);
+    }
+    if (pathname === "/api/v1/integrations") return reply([]);
+    if (pathname === "/api/v1/integrations/oauth/readiness") return reply({ SHOPIFY: false });
+    if (pathname === "/api/v1/integrations/oauth/start" && request.method() === "POST") {
+      oauthRequests += 1;
+      return reply({});
+    }
+    return undefined;
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard/integrations");
+  await expect(page.getByText("Shopify order created", { exact: true })).toBeVisible();
+  await expect(page.getByText("Shopify order paid", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Flow Builder" })).toHaveAttribute("href", "/flows");
+  const connect = page.getByRole("button", { name: "Connect", exact: true });
+  await connect.click();
+  const dialog = page.getByRole("dialog", { name: "Connect Shopify" });
+  await expect(dialog.getByLabel("Shopify store domain")).toBeFocused();
+  await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Continue with Shopify" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(connect).toBeFocused();
+  expect(oauthRequests).toBe(0);
+});
+
+test("Quick replies insert variables at the caret and save the unexpanded text", async ({ page, baseURL }) => {
+  const writes: unknown[] = [];
+  await workspaceFixture(page, baseURL, "TEAM_LEAD", (request, { pathname }, reply) => {
+    if (pathname !== "/api/v1/canned-replies") return;
+    if (request.method() === "POST") {
+      const draft = request.postDataJSON();
+      writes.push(draft);
+      return reply({ id: "reply-personal", ...draft }, 201);
+    }
+    return reply([]);
+  });
+  await page.goto("/canned-replies");
+  await page.getByRole("button", { name: "+ New reply", exact: true }).click();
+  await page.getByLabel("Shortcut", { exact: true }).fill("/personal");
+  await page.getByLabel("Title", { exact: true }).fill("Personal greeting");
+  const first = page.getByRole("textbox", { name: "Message 1", exact: true });
+  await first.fill("Hi there, this is {{agent_name}}.");
+  await first.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(3, 8));
+  await page.getByRole("button", { name: "Insert {{first_name}} in message 1", exact: true }).click();
+  await expect(first).toBeFocused();
+  await expect(first).toHaveValue("Hi {{first_name}}, this is {{agent_name}}.");
+  expect(await first.evaluate((input: HTMLTextAreaElement) => input.selectionStart)).toBe("Hi {{first_name}}".length);
+
+  await page.getByRole("button", { name: "Add message", exact: true }).click();
+  await page.getByRole("textbox", { name: "Message 2", exact: true }).fill("{{name}} at {{phone}}: {{custom}}.");
+  const preview = page.getByRole("region", { name: "Sample preview" });
+  await expect(preview).toContainText("Hi Asha, this is Ravi.");
+  await expect(preview).toContainText("Asha Sharma at +12025550101: {{custom}}.");
+  expect(writes).toEqual([]);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => writes).toEqual([{
+    shortcut: "/personal", title: "Personal greeting", body: "Hi {{first_name}}, this is {{agent_name}}.",
+    additionalMessages: ["{{name}} at {{phone}}: {{custom}}."],
+  }]);
+});
+
 test("Quick replies search, order and edit preserve the separate create draft", async ({ page, baseURL }) => {
   const path = "/api/v1/canned-replies";
   let replies = [
@@ -479,9 +549,10 @@ test("Team Lead can change the report window and sees the returned team totals",
     }
   });
   await page.goto("/reports/overview");
-  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox reports", exact: true })).toBeVisible();
   await expect(page.getByText("8", { exact: true })).toBeVisible();
-  await page.locator('a[href="/reports/team"]').click();
+  await page.getByRole("navigation", { name: "Report sections" }).getByRole("link", { name: "Team", exact: true }).click();
+  await expect(page).toHaveURL(/\/reports\/team$/, { timeout: 15000 });
   const row = page.getByRole("row").filter({ hasText: "Care Fixture" });
   await expect(row.getByRole("cell", { name: "4", exact: true })).toBeVisible();
   await page.locator("select").filter({ has: page.getByRole("option", { name: "Last 30 days" }) }).selectOption("30");
@@ -535,7 +606,7 @@ test("Inbox Reports CSV downloads the selected date range and number and retries
   await inboxPicker.selectOption("sales");
   await expect(supportRow).toHaveCount(0);
   await expect(row.getByRole("cell", { name: "5", exact: true })).toBeVisible();
-  await page.getByRole("combobox", { name: "Report date range" }).selectOption("30");
+  await page.getByRole("button", { name: "Last 30 days", exact: true }).click();
   try {
     await expect(exportButton).toBeDisabled();
     await expect(row).toHaveCount(0);

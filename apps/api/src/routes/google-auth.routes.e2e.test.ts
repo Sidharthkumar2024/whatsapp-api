@@ -6,7 +6,7 @@ process.env.JWT_SECRET ??= "test_jwt_secret_32_chars_minimum_value";
 
 const fixture = vi.hoisted(() => {
   const user = (id: string, tenantId: string) => ({
-    id, tenantId, email: "same@example.test", password: "test-password-hash",
+    id, tenantId, name: "Demo Owner", email: "same@example.test", password: "test-password-hash",
     role: "BUSINESS_ADMIN", status: "ACTIVE", tenant: { status: "ACTIVE" },
     twoFactorEnabled: false, twoFactorMethod: "TOTP",
   });
@@ -20,6 +20,9 @@ const fixture = vi.hoisted(() => {
     verify: vi.fn(),
     sendOtp: vi.fn(),
     audit: vi.fn(),
+    provision: vi.fn(),
+    sendEmail: vi.fn(),
+    notifyLogin: vi.fn(),
   };
 });
 
@@ -52,9 +55,18 @@ vi.mock("../middleware/auth", () => ({
 }));
 vi.mock("../services/audit.service", () => ({ logAudit: fixture.audit, extractRequestMeta: () => ({}) }));
 vi.mock("../services/auth.service", () => ({
-  authService: { comparePassword: async (password: string) => password === "current-password" },
+  authService: {
+    comparePassword: async (password: string) => password === "current-password",
+    hashPassword: async (password: string) => `hash:${password}`,
+  },
+}));
+vi.mock("../services/directSignup.service", () => ({ provisionDirectWorkspace: fixture.provision }));
+vi.mock("../services/email.service", async (original) => ({
+  ...await original<typeof import("../services/email.service")>(),
+  sendEmail: fixture.sendEmail,
 }));
 vi.mock("../services/twoFactor.service", () => ({ maybeSendLoginOtp: fixture.sendOtp, verifyUserToken: fixture.verify }));
+vi.mock("../services/whatsappNotification.service", () => ({ notifyLogin: fixture.notifyLogin }));
 vi.mock("../services/googleLogin.service", async (original) => ({
   ...await original<typeof import("../services/googleLogin.service")>(),
   getActiveGoogleLoginCreds: async () => ({ clientId: "login-client", clientSecret: "fake", allowedDomains: "" }),
@@ -115,6 +127,7 @@ afterAll(async () => {
 beforeEach(() => {
   vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "false");
   vi.stubEnv("API_URL", "http://localhost:3201");
+  vi.stubEnv("GOOGLE_SIGNUP_ENABLED", "false");
   fixture.accounts.clear();
   fixture.redis.clear();
   fixture.exchange.mockReset().mockResolvedValue({
@@ -124,6 +137,12 @@ beforeEach(() => {
   fixture.verify.mockReset().mockImplementation(async (_id: string, code: string) => code === "123456");
   fixture.sendOtp.mockReset().mockResolvedValue(true);
   fixture.audit.mockReset();
+  fixture.provision.mockReset().mockResolvedValue({
+    kind: "created",
+    user: { id: "new-owner", tenantId: "new-tenant", email: "new-owner@gmail.com", name: "New owner" },
+  });
+  fixture.sendEmail.mockReset().mockResolvedValue(undefined);
+  fixture.notifyLogin.mockReset().mockResolvedValue({ outcome: "disabled" });
   fixture.userA.twoFactorEnabled = false;
   fixture.userB.twoFactorEnabled = false;
   fixture.userB.twoFactorMethod = "TOTP";
@@ -145,6 +164,9 @@ async function startLogin() {
   if (response.status !== 303) throw new Error(await response.text());
   return response;
 }
+
+const startSignup = () =>
+  fetch(base + "/signup/start?" + new URLSearchParams({ challenge }), { redirect: "manual", headers: apiHostHeader() });
 
 function callback(start: Response, withCookie = true) {
   const auth = new URL(start.headers.get("location")!);
@@ -170,6 +192,80 @@ async function link(bearer: string) {
   return handoff(await callback(start));
 }
 
+describe("Google workspace signup", () => {
+  const origin = "http://localhost:3202";
+  const signupBody = { companyName: "New workspace", selectedPlanName: "Growth" };
+  const googleIdentity = { sub: "new-google-sub", email: "new-owner@gmail.com", emailVerified: true, name: "New owner", picture: null };
+
+  it("defaults off while linked login remains available", async () => {
+    const enabled = await fetch(base + "/enabled", { headers: apiHostHeader() });
+    expect((await enabled.json()).data).toMatchObject({ enabled: true, signupEnabled: false, signupOrigin: origin });
+    expect((await startSignup()).headers.get("location")).toBe(`${origin}/signup?error=google_signup_unavailable`);
+    expect((await post("/signup/complete", { ...signupBody, verifier }, undefined, { Origin: origin })).status).toBe(403);
+    expect(fixture.provision).not.toHaveBeenCalled();
+  });
+
+  it("exchanges a separate signup proof once, only on the canonical host and only after company details", async () => {
+    vi.stubEnv("GOOGLE_SIGNUP_ENABLED", "true");
+    fixture.exchange.mockResolvedValue(googleIdentity);
+    const start = await startSignup();
+    expect(start.status).toBe(303);
+    const result = await callback(start);
+    const fragment = new URL(result.headers.get("location")!).hash;
+    expect(new URLSearchParams(fragment.slice(1)).get("signup")).toBe("1");
+    const proof = handoff(result);
+    expect(fixture.provision).not.toHaveBeenCalled();
+    expect((await post("/complete", proof)).status).toBe(401);
+    expect((await post("/signup/complete", { ...proof, ...signupBody }, undefined, { Origin: "http://other.example" })).status).toBe(401);
+    expect((await post("/signup/complete", { ...proof, ...signupBody, verifier: "B".repeat(43) }, undefined, { Origin: origin })).status).toBe(401);
+    const completed = await post("/signup/complete", { ...proof, ...signupBody, email: "spoof@example.test" }, undefined, { Origin: origin });
+    expect(completed.status).toBe(200);
+    expect((await completed.json()).data).toMatchObject({ accessToken: "local-access", refreshToken: "local-refresh" });
+    expect(fixture.provision).toHaveBeenCalledWith(expect.objectContaining({
+      email: googleIdentity.email, name: googleIdentity.name, ...signupBody,
+      google: { subject: googleIdentity.sub, picture: null }, passwordHash: expect.stringMatching(/^hash:.{43}$/),
+    }));
+    expect(fixture.issue).toHaveBeenCalledWith("new-owner", "BUSINESS_ADMIN", "new-tenant");
+    expect((await post("/signup/complete", { ...proof, ...signupBody }, undefined, { Origin: origin })).status).toBe(401);
+    expect(fixture.provision).toHaveBeenCalledTimes(1);
+    expect(fixture.sendEmail).toHaveBeenCalledTimes(1);
+    expect(fixture.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      to: googleIdentity.email,
+      text: expect.stringContaining(signupBody.companyName),
+    }));
+  });
+
+  it("requires Google to be authoritative for the verified email", async () => {
+    vi.stubEnv("GOOGLE_SIGNUP_ENABLED", "true");
+    fixture.exchange.mockResolvedValue({ ...googleIdentity, email: "new-owner@example.test" });
+    const blocked = await callback(await startSignup());
+    expect(blocked.headers.get("location")).toBe(`${origin}/signup?error=google_email_challenge`);
+    expect(fixture.provision).not.toHaveBeenCalled();
+    fixture.exchange.mockResolvedValue({ ...googleIdentity, email: "new-owner@example.test", hostedDomain: "example.test" });
+    expect(new URL((await callback(await startSignup())).headers.get("location")!).pathname).toBe("/auth/google/callback");
+  });
+
+  it("puts the hosted signup proof in a dedicated secure cookie and completes only on Login", async () => {
+    vi.stubEnv("GOOGLE_SIGNUP_ENABLED", "true");
+    vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
+    vi.stubEnv("API_URL", NEXADLY_ORIGINS.api);
+    fixture.exchange.mockResolvedValue(googleIdentity);
+    const enabled = await fetch(base + "/enabled", { headers: apiHostHeader() });
+    expect((await enabled.json()).data).toMatchObject({ signupEnabled: true, signupOrigin: NEXADLY_ORIGINS.signup, webOrigin: NEXADLY_ORIGINS.login });
+    const redirect = await callback(await startSignup());
+    expect(redirect.headers.get("location")).toBe(`${NEXADLY_ORIGINS.login}/auth/google/callback?signup=1`);
+    const signupCookie = redirect.headers.getSetCookie().find((value) => value.startsWith("__Host-nexadly-google-signup="))!;
+    expect(signupCookie).toContain("Max-Age=600");
+    expect(signupCookie).toContain("HttpOnly");
+    expect(signupCookie).toContain("Secure");
+    expect(signupCookie).toContain("SameSite=Strict");
+    const Cookie = signupCookie.split(";")[0];
+    const payload = { ...signupBody, verifier };
+    expect((await post("/signup/complete", payload, undefined, { Cookie, Origin: NEXADLY_ORIGINS.signup })).status).toBe(401);
+    expect((await post("/signup/complete", payload, undefined, { Cookie, Origin: NEXADLY_ORIGINS.login })).status).toBe(200);
+  });
+});
+
 describe("Google sign-in over HTTP", () => {
   it("requires the same browser and consumes Google state and local handoff once", async () => {
     fixture.accounts.set("google_oidc:google-sub", { id: "confirmed", userId: fixture.userB.id });
@@ -184,6 +280,10 @@ describe("Google sign-in over HTTP", () => {
     expect((await post("/complete", result)).status).toBe(401);
     expect(fixture.issue).toHaveBeenCalledTimes(1);
     expect(fixture.issue).toHaveBeenCalledWith("user-b", "BUSINESS_ADMIN", "tenant-b");
+    expect(fixture.notifyLogin).toHaveBeenCalledTimes(1);
+    expect(fixture.notifyLogin).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "user-b", tenantId: "tenant-b", name: "Demo Owner", at: expect.any(Date),
+    }));
   });
 
   it("rejects legacy and unlinked Google accounts even with an existing matching email", async () => {
@@ -224,10 +324,13 @@ describe("Google sign-in over HTTP", () => {
     const { data } = await complete.json();
     expect(data).toEqual({ pendingToken: expect.any(String), method: "TOTP" });
     expect(fixture.issue).not.toHaveBeenCalled();
+    expect(fixture.notifyLogin).not.toHaveBeenCalled();
     expect((await post("/2fa-verify", { pendingToken: data.pendingToken, code: "000000" })).status).toBe(401);
+    expect(fixture.notifyLogin).not.toHaveBeenCalled();
     expect((await post("/2fa-verify", { pendingToken: data.pendingToken, code: "123456" })).status).toBe(200);
     expect((await post("/2fa-verify", { pendingToken: data.pendingToken, code: "123456" })).status).toBe(401);
     expect(fixture.issue).toHaveBeenCalledTimes(1);
+    expect(fixture.notifyLogin).toHaveBeenCalledTimes(1);
     expect(fixture.verify).toHaveBeenCalledWith("user-b", "123456", "TOTP");
   });
 

@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { QUICK_REPLY_VARIABLES, renderQuickReply } from "../../src/lib/quickReplyVariables";
 import { useAutoSave } from "../../src/hooks/useAutoSave";
 import { useI18n } from "../../src/i18n/I18nProvider";
 
@@ -34,6 +35,8 @@ type ReplyDraft = ReplyFields | SequenceDraft;
 type Editor = { kind: "create" } | { kind: "edit"; id: string; draft: SequenceDraft };
 
 const MAX_REPLY_MESSAGES = 5;
+const MAX_MESSAGE_LENGTH = 1024;
+const SAMPLE_CONTEXT = { contactName: "Asha Sharma", contactPhone: "+12025550101", agentName: "Ravi" };
 const emptyDraft: SequenceDraft = { shortcut: "/", title: "", messages: [{ id: 0, text: "" }] };
 const messageActionClass = "inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-40";
 
@@ -81,7 +84,7 @@ export default function CannedRepliesPage() {
   const shortcutInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const listRequest = useRef<AbortController | null>(null);
-  const messageToFocus = useRef<number | null>(null);
+  const messageToFocus = useRef<{ id: number; caret?: number } | null>(null);
   const editing = editor?.kind === "edit" ? editor : null;
   const editorKey = editing?.id ?? editor?.kind;
   const form = editing?.draft ?? toSequenceDraft(createForm);
@@ -118,9 +121,13 @@ export default function CannedRepliesPage() {
   }, [editorKey]);
 
   useEffect(() => {
-    if (messageToFocus.current === null) return;
-    document.getElementById(messageInputId(messageToFocus.current))?.focus();
+    const focus = messageToFocus.current;
+    if (!focus) return;
     messageToFocus.current = null;
+    const input = document.getElementById(messageInputId(focus.id));
+    if (!(input instanceof HTMLTextAreaElement)) return;
+    input.focus();
+    if (focus.caret !== undefined) input.setSelectionRange(focus.caret, focus.caret);
   }, [form.messages]);
 
   function openEditor(next: Editor | null) {
@@ -134,9 +141,23 @@ export default function CannedRepliesPage() {
     else setCreateForm(draft);
   }
 
-  function updateMessages(messages: DraftMessage[], focus: number) {
-    messageToFocus.current = focus;
+  function updateMessages(messages: DraftMessage[], id: number, caret?: number) {
+    messageToFocus.current = { id, caret };
     updateForm({ messages });
+  }
+
+  function insertVariable(id: number, token: string) {
+    const input = document.getElementById(messageInputId(id));
+    if (!(input instanceof HTMLTextAreaElement)) return;
+    const { selectionStart, selectionEnd, value } = input;
+    const text = `${value.slice(0, selectionStart)}${token}${value.slice(selectionEnd)}`;
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      setErr(t("cannedReplies.messageTooLong", { max: MAX_MESSAGE_LENGTH }));
+      input.focus();
+      return;
+    }
+    setErr(null);
+    updateMessages(form.messages.map((message) => message.id === id ? { ...message, text } : message), id, selectionStart + token.length);
   }
 
   function addMessage() {
@@ -315,7 +336,7 @@ export default function CannedRepliesPage() {
               {busy ? t("cannedReplies.saving") : t("cannedReplies.save")}
             </button>
           </div>
-          <fieldset disabled={busy} className="min-w-0 space-y-3 md:col-span-3">
+          <fieldset disabled={busy} className="min-w-0 space-y-3 md:col-span-2">
             <legend className="text-sm font-semibold text-slate-900">{t("cannedReplies.messages")}</legend>
             {form.messages.map(({ id, text }, index) => {
               const number = index + 1;
@@ -343,7 +364,7 @@ export default function CannedRepliesPage() {
                   <textarea
                     id={messageInputId(id)}
                     required
-                    maxLength={1024}
+                    maxLength={MAX_MESSAGE_LENGTH}
                     rows={3}
                     value={text}
                     onChange={(e) => updateForm({
@@ -352,6 +373,16 @@ export default function CannedRepliesPage() {
                     placeholder={index === 0 ? t("cannedReplies.phBody") : undefined}
                     className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                   />
+                  <div role="group" aria-label={t("cannedReplies.messageVariables", { number })} className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {QUICK_REPLY_VARIABLES.map((key) => {
+                      const variable = `{{${key}}}`;
+                      return <button key={key} type="button" onClick={() => insertVariable(id, variable)}
+                        aria-label={t("cannedReplies.insertVariable", { variable, number })}
+                        className="rounded-md border border-slate-200 px-2 py-1 font-mono text-xs text-slate-700 hover:bg-slate-100">
+                        {variable}
+                      </button>;
+                    })}
+                  </div>
                 </div>
               );
             })}
@@ -370,6 +401,20 @@ export default function CannedRepliesPage() {
               </span>
             </div>
           </fieldset>
+          <section aria-labelledby="quick-reply-sample-title" className="min-w-0 self-start rounded-lg bg-[#edf6f1] p-4">
+            <h2 id="quick-reply-sample-title" className="text-sm font-semibold text-slate-900">{t("cannedReplies.samplePreview")}</h2>
+            <p className="mt-1 text-xs text-slate-600">{t("cannedReplies.sampleHint")}</p>
+            <ol className="mt-3 space-y-2">
+              {form.messages.map(({ id, text }, index) => (
+                <li key={id} className="rounded-lg bg-white p-3">
+                  <p className="text-xs font-medium text-slate-600">{t("cannedReplies.message", { number: index + 1 })}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-900">
+                    {renderQuickReply(text, SAMPLE_CONTEXT) || t("cannedReplies.sampleEmpty")}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </section>
         </form>
       )}
 

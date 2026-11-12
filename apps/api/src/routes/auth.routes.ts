@@ -6,12 +6,9 @@ import {
   ErrorCodes,
   UserRole,
   UserStatus,
-  TenantType,
-  TenantStatus,
   AuthTokens,
   AuthUserPublic,
   PlanName,
-  SubscriptionStatus,
 } from "@nexaflow/shared";
 import { authService } from "../services/auth.service";
 import {
@@ -43,6 +40,7 @@ import { notifyLogin } from "../services/whatsappNotification.service";
 import { recordLoginFailureSignal } from "../services/securitySignal.service";
 import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
 import { captureException } from "../lib/observability";
+import { normalizeRequestedPlanName, provisionDirectWorkspace } from "../services/directSignup.service";
 
 const router = Router();
 
@@ -195,29 +193,6 @@ async function sendFreshVerificationEmail(
   }
 }
 
-function planPeriodEnd(start: Date, billingCycle: string): Date {
-  const end = new Date(start);
-  if (billingCycle.toLowerCase().includes("annual")) {
-    end.setFullYear(end.getFullYear() + 1);
-    return end;
-  }
-  end.setMonth(end.getMonth() + 1);
-  return end;
-}
-
-function normalizeRequestedPlanName(
-  value: string | undefined,
-): PlanName | null {
-  if (!value) return null;
-  const normalized = value
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "_");
-  return Object.values(PlanName).includes(normalized as PlanName)
-    ? (normalized as PlanName)
-    : null;
-}
-
 async function recoverSignupPlanIntent(user: { id: string; tenantId: string | null }): Promise<PlanName | null> {
   if (!user.tenantId) return null;
 
@@ -255,123 +230,25 @@ router.post(
       const { email, password, name, companyName, selectedPlanName } =
         parseBody(signupSchema, req.body);
 
-      const existing = await prisma.user.findFirst({
-        where: { email: email.toLowerCase() },
-      });
-      if (existing) {
-        if (
-          existing.status === UserStatus.PENDING_EMAIL_VERIFICATION &&
-          existing.tenantId
-        ) {
-          const planIntent = normalizeRequestedPlanName(selectedPlanName)
-            ?? await recoverSignupPlanIntent(existing);
-          await sendFreshVerificationEmail(existing, planIntent);
-          res.status(200).json({
-            success: true,
-            data: {
-              user: toPublicUser(existing),
-              message:
-                "Account already exists but is not verified. We sent a fresh verification link.",
-            },
-          });
-          return;
-        }
-        throw new ApiError(
-          ErrorCodes.CONFLICT,
-          409,
-          "An account with this email already exists.",
-        );
-      }
-
       const passwordHash = await authService.hashPassword(password);
-
-      const { tenant, user, freePlan, requestedPlan, subscription } =
-        await prisma.$transaction(async (tx) => {
-          const freePlan = await tx.plan.findFirst({
-            where: { name: PlanName.STARTER, priceInPaisa: 0 },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          });
-          if (!freePlan) {
-            throw new ApiError(
-              ErrorCodes.INTERNAL_SERVER_ERROR,
-              503,
-              "Free account signup is temporarily unavailable.",
-            );
-          }
-          const requestedPlanEnum =
-            normalizeRequestedPlanName(selectedPlanName);
-          const requestedPlan = selectedPlanName
-            ? await tx.plan.findFirst({
-                where: {
-                  OR: [
-                    { id: selectedPlanName },
-                    ...(requestedPlanEnum ? [{ name: requestedPlanEnum }] : []),
-                    {
-                      displayName: {
-                        equals: selectedPlanName,
-                        mode: "insensitive",
-                      },
-                    },
-                  ],
-                },
-              })
-            : null;
-
-          const tenant = await tx.tenant.create({
-            data: {
-              name: companyName,
-              type: TenantType.DIRECT,
-              status: TenantStatus.ACTIVE,
-              messageQuotaPerMonth: freePlan.messageQuota,
-              contactLimit: freePlan.contactLimit,
-              agentLimit: freePlan.agentLimit,
-              aiCreditsPerMonth: freePlan.aiCreditsPerMonth,
-              campaignLimit: freePlan.campaignLimit,
-            },
-          });
-          const user = await tx.user.create({
-            data: {
-              email: email.toLowerCase(),
-              name,
-              password: passwordHash,
-              role: UserRole.BUSINESS_ADMIN,
-              status: UserStatus.PENDING_EMAIL_VERIFICATION,
-              tenantId: tenant.id,
-            },
-          });
-          const subscriptionStart = new Date();
-          const subscription = await tx.subscription.create({
-            data: {
-              tenantId: tenant.id,
-              planId: freePlan.id,
-              status: SubscriptionStatus.ACTIVE,
-              currentPeriodStart: subscriptionStart,
-              currentPeriodEnd: planPeriodEnd(subscriptionStart, freePlan.billingCycle),
-            },
-          });
-          return { tenant, user, freePlan, requestedPlan, subscription };
-        });
-
-      const meta = extractRequestMeta(req);
-      await logAudit({
-        tenantId: tenant.id,
-        userId: user.id,
-        action: "SIGNUP",
-        resource: "User",
-        resourceId: user.id,
-        newValues: {
-          email: user.email,
-          role: user.role,
-          requestedPlan: requestedPlan?.name ?? selectedPlanName ?? null,
-          selectedPlan: {
-            id: freePlan.id,
-            name: freePlan.name,
-            displayName: freePlan.displayName,
-          },
-          subscriptionId: subscription.id,
-        },
-        ...meta,
+      const signup = await provisionDirectWorkspace({
+        email, name, companyName, passwordHash, selectedPlanName,
+        meta: extractRequestMeta(req),
       });
+      if (signup.kind === "pending") {
+        const planIntent = normalizeRequestedPlanName(selectedPlanName)
+          ?? await recoverSignupPlanIntent(signup.user);
+        await sendFreshVerificationEmail(signup.user, planIntent);
+        res.status(200).json({
+          success: true,
+          data: {
+            user: toPublicUser(signup.user),
+            message: "Account already exists but is not verified. We sent a fresh verification link.",
+          },
+        });
+        return;
+      }
+      const { user, freePlan, requestedPlan } = signup;
 
       await sendFreshVerificationEmail(user, normalizeRequestedPlanName(requestedPlan?.name));
 

@@ -1,15 +1,16 @@
-import { api, fetchMeFull, saveSignInTokens, tokenStore } from "./api";
+import { platformOriginsFor, type AuthTokens } from "@nexaflow/shared";
+import { API_BASE, api, fetchMeFull, saveSignInTokens, tokenStore } from "./api";
 import type { BillingIntent } from "./billingIntent";
 import { PRODUCT_NAME } from "./brand";
-import type { AuthTokens } from "@nexaflow/shared";
 import { signInDestination } from "../hooks/useAuth";
 
 const FLOW_KEY = "nx_google_login_flow";
 const TWO_FACTOR_KEY = "nx_google_login_2fa";
+const SIGNUP_INTENT_KEY = "nx_google_signup_intent";
 
 interface BrowserFlow {
   verifier: string;
-  mode: "login" | "link";
+  mode: "login" | "link" | "signup";
   billingIntent: BillingIntent;
   inboxRequested?: boolean;
 }
@@ -19,14 +20,60 @@ export interface GoogleTwoFactor {
   method: "EMAIL" | "TOTP";
 }
 
-export async function getGoogleLoginAvailability(mode: BrowserFlow["mode"] = "login"): Promise<string | null> {
-  const { enabled, startUrl, webOrigin, linkOrigin } = await api.get<{
-    enabled: boolean;
-    startUrl: string;
-    webOrigin: string;
-    linkOrigin?: string;
-  }>("/api/v1/auth/google/enabled", { auth: false, cache: "no-store" });
+interface GoogleAvailability {
+  enabled: boolean;
+  startUrl: string;
+  webOrigin: string;
+  linkOrigin?: string;
+  signupEnabled?: boolean;
+  signupOrigin?: string;
+}
+
+function readGoogleAvailability() {
+  return api.get<GoogleAvailability>("/api/v1/auth/google/enabled", { auth: false, cache: "no-store" });
+}
+
+export async function getGoogleLoginAvailability(mode: "login" | "link" = "login"): Promise<string | null> {
+  const { enabled, startUrl, webOrigin, linkOrigin } = await readGoogleAvailability();
   return enabled && (mode === "link" ? linkOrigin ?? webOrigin : webOrigin) === window.location.origin ? startUrl : null;
+}
+
+export async function getGoogleSignupAvailability(page: "signup" | "login") {
+  const { signupEnabled, signupOrigin, webOrigin, startUrl } = await readGoogleAvailability();
+  const currentOrigin = window.location.origin;
+  if (!signupEnabled || currentOrigin !== (page === "signup" ? signupOrigin : webOrigin)) return null;
+  const platform = platformOriginsFor(currentOrigin);
+  if (webOrigin !== (platform?.login ?? currentOrigin) || signupOrigin !== (platform?.signup ?? currentOrigin)) return null;
+
+  const start = new URL(startUrl);
+  if (start.origin !== (platform?.api ?? new URL(API_BASE).origin) || start.username || start.password ||
+      start.search || start.hash || start.pathname !== "/api/v1/auth/google") return null;
+  return { startUrl, webOrigin };
+}
+
+export function googleSignupBillingIntent(intent: BillingIntent): BillingIntent {
+  const plan = intent.billing ? intent.plan?.trim() : null;
+  return { billing: intent.billing, plan: plan && plan.length <= 80 ? plan : null };
+}
+
+export function saveGoogleSignupIntent(intent: BillingIntent) {
+  try {
+    window.sessionStorage.setItem(SIGNUP_INTENT_KEY, JSON.stringify({ intent, expiresAt: Date.now() + 10 * 60_000 }));
+  } catch {
+    // Storage restrictions should not prevent opening Google.
+  }
+}
+
+export function consumeGoogleSignupIntent(): BillingIntent | null {
+  try {
+    const raw = window.sessionStorage.getItem(SIGNUP_INTENT_KEY);
+    window.sessionStorage.removeItem(SIGNUP_INTENT_KEY);
+    if (!raw) return null;
+    const { intent, expiresAt } = JSON.parse(raw) as { intent: BillingIntent; expiresAt: number };
+    return expiresAt > Date.now() ? googleSignupBillingIntent(intent) : null;
+  } catch {
+    return null;
+  }
 }
 
 function base64Url(bytes: Uint8Array) {

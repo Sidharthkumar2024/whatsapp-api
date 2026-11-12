@@ -37,7 +37,7 @@ import {
 } from "../services/campaign.service";
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
 import { requireFeature } from "../services/features.service";
-import { campaignReportCsv, findCampaignReport, listCampaignReportAttempts } from "../services/campaignReport.service";
+import { campaignReportCsv, findCampaignReport, getCampaignDeliverySummary, listCampaignReportAttempts } from "../services/campaignReport.service";
 import {
   ComplianceScope,
   enforceCompliance,
@@ -134,6 +134,16 @@ const reportFilters = z.object({
 });
 const reportPage = reportFilters.extend({ after: z.string().cuid().optional() });
 const requireCampaignReport = requirePermission(Permissions.CAMPAIGN_CREATE, Permissions.CONTACT_READ);
+
+router.get("/delivery-summary", requireCampaignReport, async (req: RequestWithAuth, res, next) => {
+  try {
+    const { after } = z.object({ after: z.string().cuid().optional() }).parse(req.query);
+    const data = await getCampaignDeliverySummary(req.tenantId!, after);
+    res.set("Cache-Control", "private, no-store").json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get("/:id/report", requireCampaignReport, async (req: RequestWithAuth, res, next) => {
   try {

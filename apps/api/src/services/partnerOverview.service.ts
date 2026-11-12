@@ -1,4 +1,5 @@
 import { prisma } from "@nexaflow/db";
+import { TenantType } from "@nexaflow/shared";
 
 // =====================================================================
 // SuperAdmin Partners overview (admin console "Partners Wallet Management").
@@ -52,7 +53,7 @@ export function summarizePartners(rows: PartnerAggregateInput[]): PartnerOvervie
 /** Load every partner (Tenant with a partnerModel) and build the overview. */
 export async function listPartnerOverview(): Promise<PartnerOverviewRow[]> {
   const partners = await prisma.tenant.findMany({
-    where: { partnerModel: { not: null } },
+    where: { type: TenantType.WHITE_LABEL, partnerModel: { not: null } },
     select: {
       id: true,
       name: true,

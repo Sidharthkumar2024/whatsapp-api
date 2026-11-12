@@ -16,6 +16,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { ArrowLeft, Check, ChevronDown, MessageSquare, Plus } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -97,6 +99,7 @@ const LANGUAGES = [
   { code: "en_US", label: "English (US)" },
   { code: "en_GB", label: "English (UK)" },
   { code: "hi", label: "Hindi" },
+  { code: "gu", label: "Gujarati" },
   { code: "es_ES", label: "Spanish (Spain)" },
   { code: "es", label: "Spanish" },
   { code: "pt_BR", label: "Portuguese (Brazil)" },
@@ -212,8 +215,6 @@ export default function CreateTemplatePage() {
   const authBody = addSecurity ? `${AUTH_BASE} For your security, do not share this code.` : AUTH_BASE;
   const authFooter = addExpiry ? `This code expires in ${expiryMinutes} minutes.` : "";
 
-  const [btnMenuOpen, setBtnMenuOpen] = useState(false);
-  const [cardBtnMenuOpen, setCardBtnMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -290,7 +291,6 @@ export default function CreateTemplatePage() {
 
   // --- Buttons --------------------------------------------------------------
   function addButton(type: ButtonType) {
-    setBtnMenuOpen(false);
     setErr(null);
     if (buttons.length >= 10) return setErr("A template can have at most 10 buttons.");
     if (type === "PHONE_NUMBER" && buttons.some((b) => b.type === "PHONE_NUMBER"))
@@ -505,21 +505,22 @@ export default function CreateTemplatePage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <nav className="mb-1 text-xs text-slate-400">
-            <Link href="/templates" className="hover:text-slate-600">
-              WhatsApp Templates
+          <nav aria-label="Template navigation" className="mb-2 text-xs">
+            <Link href="/templates" className="inline-flex items-center gap-1.5 font-semibold text-[var(--nx-muted)] hover:text-[var(--nx-text)]">
+              <ArrowLeft size={14} aria-hidden="true" />
+              WhatsApp templates
             </Link>{" "}
-            / <span className="text-slate-600">Create Template</span>
           </nav>
-          <h1 className="text-2xl font-semibold tracking-tight">Create Template</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Create Template</h1>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">Build a WhatsApp message and preview it before saving a draft.</p>
         </div>
         <StepBadge step={step} />
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {err}
         </div>
       )}
@@ -543,10 +544,14 @@ export default function CreateTemplatePage() {
           previewBody={presetBody(category, templateType)}
         />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[1fr,360px]">
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.6fr)]">
           {/* Builder */}
-          <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="grid gap-3 sm:grid-cols-2">
+          <section aria-label="Message editor" className="nx-surface min-w-0 space-y-5 p-4 sm:p-6">
+            <div className="border-b border-[var(--nx-border)] pb-4">
+              <h2 className="text-base font-semibold text-[var(--nx-text)]">Message details</h2>
+              <p className="mt-1 text-xs text-[var(--nx-muted)]">{category === "AUTHENTICATION" ? "Authentication" : category === "UTILITY" ? "Utility" : "Marketing"} · {types.find((type) => type.id === templateType)?.label}</p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-xs font-medium text-slate-700">
                 Template Name
                 <input
@@ -554,7 +559,7 @@ export default function CreateTemplatePage() {
                   maxLength={512}
                   onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
                   placeholder="ramadan_sale_2026"
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field mt-1.5 min-h-10 w-full font-mono"
                 />
                 <span className="mt-0.5 block text-[10px] text-slate-400">
                   Lowercase letters, digits, underscores.
@@ -565,7 +570,7 @@ export default function CreateTemplatePage() {
                 <select
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field mt-1.5 min-h-10 w-full"
                 >
                   {LANGUAGES.map((l) => (
                     <option key={l.code} value={l.code}>
@@ -611,17 +616,17 @@ export default function CreateTemplatePage() {
 
             {/* Header (standard templates only) */}
             {isStandard && (
-            <div className="rounded-md border border-slate-100 bg-slate-50/60 p-3">
+            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700">Header</span>
                 <span className="text-[10px] text-slate-400">Optional</span>
               </div>
-              <div className="mt-2 grid gap-2 sm:grid-cols-[140px,1fr]">
+              <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(140px,0.35fr)_minmax(0,1fr)]">
                 <select
                   aria-label="Header type"
                   value={headerType}
                   onChange={(e) => setHeaderType(e.target.value as HeaderType)}
-                  className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                  className="nx-workspace-field min-h-10 w-full"
                 >
                   {HEADER_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -636,15 +641,16 @@ export default function CreateTemplatePage() {
                     value={headerText}
                     onChange={(e) => setHeaderText(e.target.value)}
                     placeholder="Big news from {{1}}"
-                    className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                    className="nx-workspace-field min-h-10 w-full"
                   />
                 )}
                 {headerType !== "NONE" && headerType !== "TEXT" && (
                   <input
+                    aria-label="Header sample media URL"
                     value={headerMediaUrl}
                     onChange={(e) => setHeaderMediaUrl(e.target.value)}
                     placeholder={`https://… sample ${headerType.toLowerCase()} URL (optional)`}
-                    className="rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                    className="nx-workspace-field min-h-10 w-full"
                   />
                 )}
               </div>
@@ -654,7 +660,7 @@ export default function CreateTemplatePage() {
             {/* Body (hidden for authentication — body is the fixed OTP format) */}
             {!isAuth && (
             <div>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700">Body</span>
                 <div className="flex items-center gap-1">
                   <FmtBtn label="B" title="Bold" onClick={() => wrapSelection("*")} bold />
@@ -664,7 +670,7 @@ export default function CreateTemplatePage() {
                   <button
                     type="button"
                     onClick={addVariable}
-                    className="ml-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 hover:bg-emerald-100"
+                    className="nx-workspace-button min-h-8 text-xs"
                   >
                     + Add Variable
                   </button>
@@ -677,7 +683,7 @@ export default function CreateTemplatePage() {
                 maxLength={1024}
                 value={bodyText}
                 onChange={(e) => setBodyText(e.target.value)}
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
+                className="nx-workspace-field mt-1.5 w-full py-2.5"
               />
               <span className="mt-0.5 block text-right text-[10px] text-slate-400">
                 {bodyText.length} / 1024
@@ -747,7 +753,7 @@ export default function CreateTemplatePage() {
                             max={90}
                             value={expiryMinutes}
                             onChange={(e) => setExpiryMinutes(Math.max(1, Math.min(90, Number(e.target.value) || 1)))}
-                            className="w-16 rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                            className="nx-workspace-field w-20"
                           />
                           <span className="text-[10px] text-slate-400">minutes</span>
                         </span>
@@ -769,7 +775,7 @@ export default function CreateTemplatePage() {
                       maxLength={25}
                       value={otpButtonText}
                       onChange={(e) => setOtpButtonText(e.target.value)}
-                      className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                      className="nx-workspace-field mt-1.5 min-h-10 w-full"
                     />
                   </label>
                 </div>
@@ -826,7 +832,7 @@ export default function CreateTemplatePage() {
                     <select
                       value={card.headerType}
                       onChange={(e) => updateCard(activeIdx, { headerType: e.target.value as HeaderType })}
-                      className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                      className="nx-workspace-field mt-1.5 min-h-10 w-full"
                     >
                       {(["NONE", "IMAGE", "VIDEO"] as HeaderType[]).map((h) => (
                         <option key={h} value={h}>
@@ -839,7 +845,7 @@ export default function CreateTemplatePage() {
                         value={card.headerMediaUrl}
                         onChange={(e) => updateCard(activeIdx, { headerMediaUrl: e.target.value })}
                         placeholder={`https://… sample ${card.headerType.toLowerCase()} URL`}
-                        className="mt-1.5 w-full rounded border border-slate-200 px-2 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                        className="nx-workspace-field mt-1.5 w-full"
                       />
                     )}
                   </div>
@@ -861,7 +867,7 @@ export default function CreateTemplatePage() {
                       value={card.bodyText}
                       onChange={(e) => updateCard(activeIdx, { bodyText: e.target.value })}
                       placeholder="Enter the text for this card"
-                      className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                      className="nx-workspace-field mt-1.5 w-full py-2"
                     />
                     <span className="block text-right text-[10px] text-slate-400">{card.bodyText.length} / 160</span>
                   </div>
@@ -883,7 +889,7 @@ export default function CreateTemplatePage() {
                               updateCard(activeIdx, { samples: { ...card.samples, [n]: e.target.value } })
                             }
                             placeholder="sample"
-                            className="flex-1 rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                            className="nx-workspace-field flex-1"
                           />
                         </label>
                       ))}
@@ -895,34 +901,11 @@ export default function CreateTemplatePage() {
                 <div className="mt-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-semibold text-slate-600">Card buttons</span>
-                    <div className="relative">
-                      <button
-                        type="button"
-                        disabled={card.buttons.length >= 2}
-                        onClick={() => setCardBtnMenuOpen((o) => !o)}
-                        className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                      >
-                        + Add a button
-                      </button>
-                      {cardBtnMenuOpen && card.buttons.length < 2 && (
-                        <div className="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg">
-                          {BUTTON_MENU.filter((m) => ["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(m.type)).map((m) => (
-                            <button
-                              key={m.type}
-                              type="button"
-                              onClick={() => {
-                                addCardButton(activeIdx, m.type);
-                                setCardBtnMenuOpen(false);
-                              }}
-                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-                            >
-                              <span>{m.icon}</span>
-                              {m.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                    <AddButtonMenu
+                      options={BUTTON_MENU.filter((item) => ["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(item.type))}
+                      disabled={card.buttons.length >= 2}
+                      onAdd={(type) => addCardButton(activeIdx, type)}
+                    />
                   </div>
                   {card.buttons.length > 0 && (
                     <ul className="mt-1.5 space-y-1.5">
@@ -947,14 +930,14 @@ export default function CreateTemplatePage() {
                               value={b.text}
                               onChange={(e) => updateCardButton(activeIdx, b.id, { text: e.target.value })}
                               placeholder="Button label"
-                              className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                              className="nx-workspace-field w-full"
                             />
                             {b.type === "URL" && (
                               <input
                                 value={b.url ?? ""}
                                 onChange={(e) => updateCardButton(activeIdx, b.id, { url: e.target.value })}
                                 placeholder="https://example.com"
-                                className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                                className="nx-workspace-field w-full"
                               />
                             )}
                             {b.type === "PHONE_NUMBER" && (
@@ -962,7 +945,7 @@ export default function CreateTemplatePage() {
                                 value={b.phoneNumber ?? ""}
                                 onChange={(e) => updateCardButton(activeIdx, b.id, { phoneNumber: e.target.value })}
                                 placeholder="+919812345678"
-                                className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                                className="nx-workspace-field w-full"
                               />
                             )}
                           </div>
@@ -983,7 +966,7 @@ export default function CreateTemplatePage() {
                 value={footerText}
                 onChange={(e) => setFooterText(e.target.value)}
                 placeholder="Reply STOP to opt out"
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                className="nx-workspace-field mt-1.5 min-h-10 w-full"
               />
               <span className="mt-0.5 block text-right text-[10px] text-slate-400">
                 {footerText.length} / 60
@@ -1020,7 +1003,7 @@ export default function CreateTemplatePage() {
                     <select
                       disabled
                       value="OPEN_ORDER_DETAILS"
-                      className="mt-1 w-full rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm text-slate-500"
+                      className="nx-workspace-field mt-1.5 min-h-10 w-full disabled:opacity-70"
                     >
                       <option value="OPEN_ORDER_DETAILS">Open order details</option>
                     </select>
@@ -1032,7 +1015,7 @@ export default function CreateTemplatePage() {
                       value={orderButtonText}
                       onChange={(e) => setOrderButtonText(e.target.value)}
                       placeholder="Review and Pay"
-                      className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                      className="nx-workspace-field mt-1.5 min-h-10 w-full"
                     />
                   </label>
                 </div>
@@ -1041,33 +1024,10 @@ export default function CreateTemplatePage() {
 
             {/* Buttons (standard templates only) */}
             {isStandard && (
-            <div className="rounded-md border border-slate-100 bg-slate-50/60 p-3">
+            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700">Buttons</span>
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setBtnMenuOpen((o) => !o)}
-                    className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                  >
-                    + Add a button
-                  </button>
-                  {btnMenuOpen && (
-                    <div className="absolute right-0 z-20 mt-1 w-56 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg">
-                      {BUTTON_MENU.map((m) => (
-                        <button
-                          key={m.type}
-                          type="button"
-                          onClick={() => addButton(m.type)}
-                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-                        >
-                          <span>{m.icon}</span>
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <AddButtonMenu options={BUTTON_MENU} onAdd={addButton} />
               </div>
 
               {buttons.length === 0 ? (
@@ -1098,14 +1058,14 @@ export default function CreateTemplatePage() {
                           value={b.text}
                           onChange={(e) => updateButton(b.id, { text: e.target.value })}
                           placeholder="Button label"
-                          className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                          className="nx-workspace-field w-full"
                         />
                         {b.type === "URL" && (
                           <input
                             value={b.url ?? ""}
                             onChange={(e) => updateButton(b.id, { url: e.target.value })}
                             placeholder="https://example.com"
-                            className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                            className="nx-workspace-field w-full"
                           />
                         )}
                         {b.type === "PHONE_NUMBER" && (
@@ -1113,7 +1073,7 @@ export default function CreateTemplatePage() {
                             value={b.phoneNumber ?? ""}
                             onChange={(e) => updateButton(b.id, { phoneNumber: e.target.value })}
                             placeholder="+919812345678"
-                            className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                            className="nx-workspace-field w-full"
                           />
                         )}
                         {b.type === "COPY_CODE" && (
@@ -1122,7 +1082,7 @@ export default function CreateTemplatePage() {
                             value={b.offerCode ?? ""}
                             onChange={(e) => updateButton(b.id, { offerCode: e.target.value })}
                             placeholder="SAVE20"
-                            className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                            className="nx-workspace-field w-full"
                           />
                         )}
                         {b.type === "FLOW" && (
@@ -1130,7 +1090,7 @@ export default function CreateTemplatePage() {
                             value={b.flowId ?? ""}
                             onChange={(e) => updateButton(b.id, { flowId: e.target.value })}
                             placeholder="Flow ID (optional)"
-                            className="rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                            className="nx-workspace-field w-full"
                           />
                         )}
                       </div>
@@ -1157,7 +1117,7 @@ export default function CreateTemplatePage() {
                         onChange={(e) => setHeaderSample(e.target.value)}
                         maxLength={200}
                         placeholder="sample"
-                        className="flex-1 rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                        className="nx-workspace-field flex-1"
                       />
                     </label>
                   )}
@@ -1168,7 +1128,7 @@ export default function CreateTemplatePage() {
                         value={samples[n] ?? ""}
                         onChange={(e) => setSamples((s) => ({ ...s, [n]: e.target.value }))}
                         placeholder="sample"
-                        className="flex-1 rounded border border-slate-200 px-2 py-1 text-xs focus:border-emerald-500 focus:outline-none"
+                        className="nx-workspace-field flex-1"
                       />
                     </label>
                   ))}
@@ -1180,7 +1140,7 @@ export default function CreateTemplatePage() {
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="nx-workspace-button"
+                className="nx-workspace-button min-h-10 px-4"
               >
                 ← Back
               </button>
@@ -1188,7 +1148,7 @@ export default function CreateTemplatePage() {
                 type="button"
                 onClick={() => void submit()}
                 disabled={busy}
-                className="nx-workspace-button nx-workspace-button-primary"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
               >
                 {busy ? "Saving…" : "Save draft"}
               </button>
@@ -1196,7 +1156,7 @@ export default function CreateTemplatePage() {
           </section>
 
           {/* Live phone preview */}
-          <aside className="lg:sticky lg:top-4 lg:self-start">
+          <aside className="min-w-0 xl:sticky xl:top-20">
             <PhonePreview
               headerType={isStandard ? headerType : "NONE"}
               headerText={headerVariable && headerSample.trim()
@@ -1242,14 +1202,15 @@ function Step1({
     { id: "AUTHENTICATION", label: "Authentication", desc: "One-time passcodes and verification." },
   ];
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr,360px]">
-      <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.6fr)]">
+      <section aria-label="Template type" className="nx-surface min-w-0 p-4 sm:p-6">
         <h2 className="text-sm font-semibold text-slate-800">Category</h2>
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
           {cats.map((c) => (
             <button
               key={c.id}
               type="button"
+              aria-pressed={category === c.id}
               onClick={() => onCategory(c.id)}
               className={`rounded-lg border p-3 text-left transition ${
                 category === c.id
@@ -1270,6 +1231,7 @@ function Step1({
               key={t.id}
               type="button"
               disabled={!t.enabled}
+              aria-pressed={templateType === t.id}
               onClick={() => t.enabled && onType(t.id)}
               className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left transition ${
                 templateType === t.id
@@ -1305,21 +1267,21 @@ function Step1({
           <button
             type="button"
             onClick={onCancel}
-            className="nx-workspace-button"
+            className="nx-workspace-button min-h-10 px-4"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onContinue}
-            className="nx-workspace-button nx-workspace-button-primary"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
           >
             Continue
           </button>
         </div>
       </section>
 
-      <aside className="lg:sticky lg:top-4 lg:self-start">
+      <aside className="min-w-0 xl:sticky xl:top-20">
         <PhonePreview
           headerType="NONE"
           headerText=""
@@ -1337,25 +1299,52 @@ function Step1({
 // ===========================================================================
 function StepBadge({ step }: { step: 1 | 2 }) {
   return (
-    <div className="flex items-center gap-2 text-xs">
-      {[1, 2].map((s) => (
-        <div key={s} className="flex items-center gap-2">
+    <ol aria-label="Template creation steps" className="flex items-center gap-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 text-xs">
+      {([1, 2] as const).map((s) => (
+        <li key={s} aria-current={step === s ? "step" : undefined} className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 ${step === s ? "bg-emerald-50 font-semibold text-emerald-800" : "text-[var(--nx-muted)]"}`}>
           <span
-            className={`grid h-6 w-6 place-items-center rounded-full text-[11px] font-semibold ${
-              step >= (s as 1 | 2)
-                ? "bg-emerald-600 text-white"
-                : "bg-slate-200 text-slate-500"
+            className={`grid size-5 place-items-center rounded-full text-[11px] font-semibold ${
+              step >= s ? "bg-[#087456] text-white" : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"
             }`}
           >
-            {s}
+            {step > s ? <Check size={12} aria-hidden="true" /> : s}
           </span>
-          <span className={step === s ? "font-medium text-slate-700" : "text-slate-400"}>
-            {s === 1 ? "Type" : "Compose"}
-          </span>
-          {s === 1 && <span className="text-slate-300">———</span>}
-        </div>
+          {s === 1 ? "Type" : "Compose"}
+        </li>
       ))}
-    </div>
+    </ol>
+  );
+}
+
+function AddButtonMenu({
+  options,
+  disabled,
+  onAdd,
+}: {
+  options: typeof BUTTON_MENU;
+  disabled?: boolean;
+  onAdd: (type: ButtonType) => void;
+}) {
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger type="button" disabled={disabled} className="nx-workspace-button min-h-9">
+        <Plus size={15} aria-hidden="true" />
+        Add a button
+        <ChevronDown size={13} aria-hidden="true" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end" sideOffset={6} className="z-50 min-w-48 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 text-[var(--nx-text)] shadow-lg">
+        {options.map((option) => (
+          <DropdownMenu.Item
+            key={option.type}
+            onSelect={() => onAdd(option.type)}
+            className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm outline-none data-highlighted:bg-emerald-50 data-highlighted:text-emerald-800"
+          >
+            <span aria-hidden="true">{option.icon}</span>
+            {option.label}
+          </DropdownMenu.Item>
+        ))}
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
   );
 }
 
@@ -1381,7 +1370,8 @@ function FmtBtn({
       type="button"
       title={title}
       onClick={onClick}
-      className={`h-6 w-7 rounded border border-slate-200 bg-white text-[11px] text-slate-700 hover:bg-slate-100 ${
+      aria-label={title}
+      className={`nx-workspace-button min-h-8 min-w-8 px-1.5 text-xs ${
         bold ? "font-bold" : ""
       } ${italic ? "italic" : ""} ${strike ? "line-through" : ""} ${mono ? "font-mono" : ""}`}
     >
@@ -1411,11 +1401,17 @@ function PhonePreview({
     DOCUMENT: "📄  Document",
   };
   return (
-    <section aria-label="Phone preview" className="rounded-xl border border-slate-200 bg-slate-100 p-4 shadow-sm">
-      <div className="mb-2 text-center text-[10px] font-medium uppercase tracking-wide text-slate-400">
-        Preview
+    <section aria-label="Phone preview" className="nx-surface p-4 sm:p-5">
+      <div className="mb-4 flex items-center gap-3">
+        <span className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
+          <MessageSquare size={17} aria-hidden="true" />
+        </span>
+        <div>
+          <h2 className="text-sm font-semibold text-[var(--nx-text)]">Live preview</h2>
+          <p className="mt-0.5 text-xs text-[var(--nx-muted)]">Sample message</p>
+        </div>
       </div>
-      <div className="mx-auto max-w-xs rounded-2xl bg-[#e5ddd5] p-3">
+      <div className="mx-auto max-w-sm rounded-2xl bg-[#e5ddd5] p-4 dark:bg-[#242e2b]">
         <div className="rounded-lg rounded-tl-none bg-white p-2.5 shadow-sm">
           {headerType === "TEXT" && headerText.trim() && (
             <div className="mb-1 text-sm font-semibold text-slate-900">{headerText}</div>

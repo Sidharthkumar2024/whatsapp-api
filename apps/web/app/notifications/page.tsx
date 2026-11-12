@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { refreshHeaderNotifications } from "../../src/components/HeaderAccountActions";
+import { BrowserPushSettings } from "../../src/components/BrowserPushSettings";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface NotificationItem {
@@ -71,6 +73,7 @@ export default function NotificationsPage() {
     setUnread((u) => Math.max(0, u - 1));
     try {
       await api.post(`/api/v1/notifications/${id}/read`, {});
+      refreshHeaderNotifications();
     } catch {
       void load();
     }
@@ -80,6 +83,7 @@ export default function NotificationsPage() {
     setBusy(true);
     try {
       await api.post(`/api/v1/notifications/read-all`, {});
+      refreshHeaderNotifications();
       await load();
     } catch (e) {
       setErr(
@@ -97,6 +101,7 @@ export default function NotificationsPage() {
   }
 
   const shown = unreadOnly ? items.filter((n) => !n.read) : items;
+  const showBrowserSettings = user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD" || user.role === "AGENT";
 
   return (
     <DashboardShell user={user} signOut={signOut}>
@@ -129,6 +134,8 @@ export default function NotificationsPage() {
           </button>
         </div>
       </header>
+
+      {showBrowserSettings && <BrowserPushSettings key={`${user.tenantId}:${user.id}`} user={user} />}
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

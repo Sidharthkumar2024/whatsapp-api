@@ -4,19 +4,27 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 process.env.JWT_SECRET ??= "local-platform-test-secret-for-signing-jwt";
 
+type DeviceBinding = { id: string; userId: string; platform: string; platformSessionId: string | null };
+
 const fixture = vi.hoisted(() => ({
   values: new Map<string, string>(),
   refreshIds: new Set<string>(),
   disconnected: vi.fn(),
+  devices: [] as DeviceBinding[],
+  deleteDevices: vi.fn(),
   user: {
     id: "user-1", tenantId: "tenant-1", role: "BUSINESS_ADMIN",
     status: "ACTIVE", tenant: { status: "ACTIVE" },
   },
 }));
 
-vi.mock("@nexaflow/db", () => ({ prisma: { user: {
-  findUnique: async ({ where }: { where: { id: string } }) => where.id === fixture.user.id ? fixture.user : null,
-} } }));
+vi.mock("@nexaflow/db", () => ({
+  DevicePlatform: { WEB: "WEB" },
+  prisma: {
+    user: { findUnique: async ({ where }: { where: { id: string } }) => where.id === fixture.user.id ? fixture.user : null },
+    userDevice: { deleteMany: fixture.deleteDevices },
+  },
+}));
 vi.mock("../lib/redis", () => ({
   getRedis: async () => ({
     get: async (key: string) => fixture.values.get(key) ?? null,
@@ -63,6 +71,14 @@ beforeEach(() => {
   fixture.values.clear();
   fixture.refreshIds.clear();
   fixture.disconnected.mockReset();
+  fixture.devices = [];
+  fixture.deleteDevices.mockReset().mockImplementation(async ({ where }: { where: Omit<DeviceBinding, "id"> }) => {
+    const count = fixture.devices.length;
+    fixture.devices = fixture.devices.filter((device) => (
+      device.userId !== where.userId || device.platform !== where.platform || device.platformSessionId !== where.platformSessionId
+    ));
+    return { count: count - fixture.devices.length };
+  });
   fixture.user.tenant.status = "ACTIVE";
 });
 
@@ -101,17 +117,44 @@ describe("split platform session", () => {
     expect(inbox.status).toBe(200);
     const { data } = await inbox.json();
     expect(Object.keys(data)).toEqual(["accessToken"]);
-    expect(authService.verifyAccessToken(data.accessToken)).toMatchObject({
+    const access = authService.verifyAccessToken(data.accessToken);
+    expect(access).toMatchObject({
       userId: fixture.user.id, role: UserRole.BUSINESS_ADMIN, tenantId: fixture.user.tenantId,
       platformSessionId: expect.any(String),
     });
+    fixture.devices = [
+      { id: "whatsapp-origin", userId: fixture.user.id, platform: "WEB", platformSessionId: access.platformSessionId! },
+      { id: "same-token-new-session", userId: fixture.user.id, platform: "WEB", platformSessionId: "different-session" },
+      { id: "native-device", userId: fixture.user.id, platform: "ANDROID", platformSessionId: null },
+      { id: "other-user", userId: "other-user", platform: "WEB", platformSessionId: access.platformSessionId! },
+    ];
     const privateResource = () => fetch(base + "/private", { headers: { Authorization: "Bearer " + data.accessToken } });
     expect((await privateResource()).status).toBe(204);
-    expect((await post("logout", NEXTEDLY_ORIGINS.whatsapp, { Cookie })).status).toBe(200);
+    expect((await post("logout", NEXTEDLY_ORIGINS.inbox, { Cookie })).status).toBe(200);
+    expect(fixture.deleteDevices).toHaveBeenCalledWith({
+      where: { userId: fixture.user.id, platform: "WEB", platformSessionId: access.platformSessionId },
+    });
+    expect(fixture.devices.map(({ id }) => id)).toEqual(["same-token-new-session", "native-device", "other-user"]);
     expect(fixture.refreshIds.has(tokens.jti)).toBe(false);
     expect(fixture.disconnected).toHaveBeenCalledTimes(1);
     expect((await post("access", NEXTEDLY_ORIGINS.inbox, { Cookie })).status).toBe(401);
     expect((await privateResource()).status).toBe(401);
+  });
+
+  it("clears the replaced browser session's device binding at the next login", async () => {
+    const first = activeTokens();
+    const oldSession = await post("establish", NEXTEDLY_ORIGINS.login, { Authorization: first.Authorization }, { refreshToken: first.refreshToken });
+    const Cookie = oldSession.headers.get("set-cookie")!.split(";")[0];
+    const { data: oldAccess } = await oldSession.json();
+    const { platformSessionId } = authService.verifyAccessToken(oldAccess.accessToken);
+    fixture.devices = [{ id: "old-browser", userId: fixture.user.id, platform: "WEB", platformSessionId: platformSessionId! }];
+
+    const next = activeTokens();
+    const newSession = await post("establish", NEXTEDLY_ORIGINS.login, { Authorization: next.Authorization, Cookie }, { refreshToken: next.refreshToken });
+    expect(newSession.status).toBe(200);
+    expect(fixture.devices).toEqual([]);
+    expect(fixture.refreshIds.has(first.jti)).toBe(false);
+    expect(fixture.refreshIds.has(next.jti)).toBe(true);
   });
 
   it("refuses unrelated or public-only origins and an incorrect API host", async () => {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { billingIntentHref, readBillingIntentFromSearchParams } from "../../../src/lib/billingIntent";
+import { readBillingIntentFromSearchParams } from "../../../src/lib/billingIntent";
 import { loginHref, whatsappHref } from "../../../src/lib/platformOrigins";
 import { SignupForm } from "./SignupForm";
 
@@ -18,8 +18,9 @@ export default async function SignupPage({
   return (
     <SignupForm
       billingIntent={billingIntent}
-      signInHref={loginHref(billingIntentHref("/login", billingIntent), origin)}
+      signInHref={loginHref("/login", origin)}
       pricingHref={whatsappHref("/pricing", origin)}
+      googleErrorCode={typeof resolvedSearchParams.error === "string" ? resolvedSearchParams.error : undefined}
     />
   );
 }

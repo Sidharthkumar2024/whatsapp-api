@@ -93,6 +93,21 @@ button {
   font: inherit;
 }
 
+.nx-portal-appearance-trigger {
+  @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#dce6e1] bg-white text-[#456458] transition hover:bg-[#edf6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b8560];
+}
+
+.nx-portal-appearance-menu {
+  background: var(--nx-surface);
+  color: var(--nx-text);
+}
+
+.nx-portal-appearance-option:hover,
+.nx-portal-appearance-option[aria-pressed="true"] {
+  background: var(--nx-live-soft);
+  color: var(--ag-green-strong);
+}
+
 button:not(:disabled) {
   cursor: pointer;
 }
@@ -302,7 +317,13 @@ button:disabled {
   outline: none;
 }
 
-.nx-auth-card button[type="submit"] {
+.nx-auth-card a {
+  color: #34571b;
+  font-weight: 600;
+}
+
+.nx-auth-card button[type="submit"],
+.nx-auth-card a.nx-auth-primary-link {
   min-height: 48px;
   border-radius: 12px;
   background: #34571b;
@@ -311,19 +332,147 @@ button:disabled {
   transition: background 160ms ease;
 }
 
-.nx-auth-card button[type="submit"]:hover:not(:disabled) {
-  background: #274313;
+.nx-auth-card a.nx-auth-primary-link {
+  color: #fff;
 }
 
-.nx-auth-card a {
-  color: #34571b;
-  font-weight: 600;
+.nx-auth-card button[type="submit"]:hover:not(:disabled),
+.nx-auth-card a.nx-auth-primary-link:hover {
+  background: #274313;
 }
 
 .nx-auth-card a:focus-visible,
 .nx-auth-card button:focus-visible {
   outline: 2px solid #34571b;
   outline-offset: 3px;
+}
+
+/* Authenticated customer and Agent surfaces share these colors. Portaled
+   header menus opt into the same palette while their shell is mounted. */
+[data-portal-appearance="dark"],
+body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
+  color-scheme: dark;
+  --nx-ink: #f1f6f3;
+  --nx-canvas: #111a17;
+  --nx-surface: #1b2923;
+  --nx-surface-raised: #24352d;
+  --nx-border: #34493e;
+  --nx-border-strong: #496355;
+  --nx-text: #e8f1ec;
+  --nx-muted: #b4c5bb;
+  --nx-subtle: #9cb1a5;
+  --nx-brand-soft: #30304c;
+  --nx-live-soft: #203c30;
+  --nx-warning-soft: #44341d;
+  --ag-border-soft: var(--nx-border);
+  --ag-green-strong: #8dd9b7;
+  background-color: var(--nx-surface);
+  color: var(--nx-text);
+}
+
+[data-portal-appearance="dark"] {
+  background-color: var(--nx-canvas);
+}
+
+/* Older views still use literal light utility colors. Explicit dark utilities
+   (for example, the WhatsApp Inbox) retain their higher specificity. */
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.bg-white, [class~="bg-white/80"], [class~="bg-white/88"], [class~="bg-white/90"], [class~="bg-white/95"],
+      [class~="bg-[#ffffff]"], [class~="bg-[#fbfbfd]"], .nx-surface, .nx-table-shell,
+      .nx-workspace-field, .nx-input, .nx-button-secondary, .nx-portal-appearance-trigger) {
+  background-color: var(--nx-surface);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is([class~="bg-[#f7f7fa]"], .bg-gray-50, .bg-slate-50, .bg-zinc-50, .bg-neutral-50) {
+  background-color: var(--nx-canvas);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.bg-slate-100, .bg-gray-100, .bg-zinc-100, .bg-neutral-100, [class~="bg-[#f4f4f8]"],
+      [class~="bg-[#f6f8f7]"], [class~="bg-[#f8f8fb]"], [class~="bg-[#edf1ef]"],
+      .nx-workspace-tabs, .nx-workspace-button:not(:where(.nx-workspace-button-primary))) {
+  background-color: var(--nx-surface-raised);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.bg-emerald-50, .bg-emerald-100, .bg-green-50, .bg-green-100, [class~="bg-[#e3f3eb]"],
+      [class~="bg-[#e9f5ef]"], [class~="bg-[#e9f8f1]"], [class~="bg-[#f5f8ef]"], [class~="bg-[#eaf3e0]"]) {
+  background-color: var(--nx-live-soft);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.bg-indigo-50, .bg-indigo-100, .bg-violet-50, .bg-violet-100, .bg-blue-50, .bg-blue-100, [class~="bg-[#eeedff]"]) {
+  background-color: var(--nx-brand-soft);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.bg-amber-50, .bg-amber-100, .bg-yellow-50, .bg-yellow-100, .bg-orange-50, .bg-orange-100) {
+  background-color: var(--nx-warning-soft);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.bg-red-50, .bg-red-100, .bg-rose-50, .bg-rose-100) {
+  background-color: #422a32;
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.text-slate-950, .text-slate-900, .text-slate-800, .text-slate-700, .text-gray-900, .text-gray-800,
+      .text-gray-700, .text-zinc-900, .text-neutral-900, [class~="text-[#17171f]"], [class~="text-[#182333]"],
+      [class~="text-[#17372a]"], [class~="text-[#0f1f1a]"], [class~="text-[#17271b]"],
+      .nx-workspace-field, .nx-input, .nx-button-secondary, .nx-workspace-button:not(:where(.nx-workspace-button-primary))) {
+  color: var(--nx-text);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.text-slate-600, .text-slate-500, .text-slate-400, .text-gray-600, .text-gray-500, .text-gray-400,
+      [class~="text-[#456458]"], [class~="text-[#6c6c78]"], [class~="text-[#777783]"], [class~="text-[#8b8b97]"],
+      [class~="text-[#9696a3]"], [class~="text-[#687789]"], [class~="text-[#7b8998]"], [class~="text-[#475940]"],
+      [class~="text-[#526053]"], .nx-workspace-tab, .nx-portal-appearance-trigger) {
+  color: var(--nx-muted);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.text-emerald-700, .text-emerald-800, .text-green-700, .text-green-800, [class~="text-[#0f7a57]"],
+      [class~="text-[#126248]"], [class~="text-[#076248]"], [class~="text-[#34571b]"], [class~="text-[#0b8560]"]) {
+  color: var(--ag-green-strong);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.text-indigo-600, .text-indigo-700, .text-blue-600, .text-blue-700, [class~="text-[#5c52d6]"], [class~="text-[#5147c3]"]) {
+  color: #bcb6ff;
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.text-red-600, .text-red-700, .text-red-800, .text-rose-700, .text-rose-800) {
+  color: #fca5ad;
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-orange-700) {
+  color: #f3c982;
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.border-slate-100, .border-slate-200, .border-slate-300, .border-gray-100, .border-gray-200,
+      [class~="border-[#e4e4eb]"], [class~="border-[#dce6e1]"], [class~="border-[#e3e8e6]"],
+      [class~="border-[#e3eaf2]"], [class~="border-[#e3eae6]"], [class~="border-[#dedee7]"],
+      [class~="border-[#dce8d3]"], .nx-workspace-field, .nx-input, .nx-portal-appearance-trigger) {
+  border-color: var(--nx-border);
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is([class~="hover:bg-white"], [class~="hover:bg-slate-50"], [class~="hover:bg-slate-100"],
+      [class~="hover:bg-[#edf6f1]"], [class~="hover:bg-[#f4f4f8]"], .nx-portal-appearance-trigger,
+      .nx-workspace-button:not(:where(.nx-workspace-button-primary))):hover,
+:where([data-portal-appearance="dark"]) .nx-workspace-tab:is([aria-pressed="true"], [aria-selected="true"]) {
+  background-color: var(--nx-surface-raised);
+  color: var(--nx-text);
+}
+
+:where([data-portal-appearance="dark"]) :is(.nx-input, .nx-workspace-field):focus {
+  background-color: var(--nx-surface);
+  border-color: var(--ag-green-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -2,6 +2,80 @@ import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow/shared";
 import { csvEscape } from "./analyticsExport.service";
 
+const REPORT_DAYS = 30;
+const MS_PER_DAY = 86_400_000;
+const CAMPAIGN_SUMMARY_PAGE_SIZE = 25;
+
+interface CampaignDay {
+  day: string;
+  sent: bigint;
+  delivered: bigint;
+  read: bigint;
+}
+
+export async function getCampaignDeliverySummary(tenantId: string, after?: string, now = new Date()) {
+  const cursor = after ? await prisma.campaign.findFirst({
+    where: { tenantId, id: after },
+    select: { id: true, createdAt: true },
+  }) : null;
+  if (after && !cursor) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign page not found.");
+
+  const today = new Date(now);
+  today.setUTCHours(0, 0, 0, 0);
+  const since = new Date(today.getTime() - (REPORT_DAYS - 1) * MS_PER_DAY);
+  // Bound parameters are timestamptz. Stored timestamps use UTC wall time.
+  const [aggregate, campaigns, activity] = await Promise.all([
+    prisma.campaign.aggregate({
+      where: { tenantId },
+      _sum: { sentCount: true, deliveredCount: true, readCount: true, failedCount: true },
+    }),
+    prisma.campaign.findMany({
+      where: { tenantId, ...(cursor && {
+        OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }],
+      }) },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: CAMPAIGN_SUMMARY_PAGE_SIZE + 1,
+      select: {
+        id: true, name: true, status: true, createdAt: true, totalContacts: true,
+        sentCount: true, deliveredCount: true, readCount: true, failedCount: true,
+      },
+    }),
+    prisma.$queryRaw<CampaignDay[]>`
+      SELECT to_char(m."createdAt", 'YYYY-MM-DD') AS day,
+        COUNT(*) FILTER (WHERE m."status" IN ('SENT', 'DELIVERED', 'READ')) AS sent,
+        COUNT(*) FILTER (WHERE m."status" IN ('DELIVERED', 'READ')) AS delivered,
+        COUNT(*) FILTER (WHERE m."status" = 'READ') AS read
+      FROM "Message" m
+      JOIN "Campaign" campaign ON campaign."id" = m."campaignId" AND campaign."tenantId" = ${tenantId}
+      JOIN "Conversation" c ON c."id" = m."conversationId" AND c."tenantId" = ${tenantId}
+      JOIN "Contact" contact ON contact."id" = c."contactId" AND contact."tenantId" = ${tenantId}
+      WHERE m."direction" = 'OUTBOUND'
+        AND m."createdAt" >= (${since}::timestamptz AT TIME ZONE 'UTC')
+        AND m."createdAt" < (${now}::timestamptz AT TIME ZONE 'UTC')
+      GROUP BY 1
+    `,
+  ]);
+
+  const byDay = new Map(activity.map((row) => [row.day, row]));
+  const days = Array.from({ length: REPORT_DAYS }, (_, index) => {
+    const day = new Date(since.getTime() + index * MS_PER_DAY).toISOString().slice(0, 10);
+    const row = byDay.get(day);
+    return { day, sent: Number(row?.sent ?? 0), delivered: Number(row?.delivered ?? 0), read: Number(row?.read ?? 0) };
+  });
+  return {
+    totals: {
+      sent: aggregate._sum.sentCount ?? 0,
+      delivered: aggregate._sum.deliveredCount ?? 0,
+      read: aggregate._sum.readCount ?? 0,
+      failed: aggregate._sum.failedCount ?? 0,
+    },
+    period: { from: since.toISOString(), through: now.toISOString(), timeZone: "UTC" as const },
+    days,
+    campaigns: campaigns.slice(0, CAMPAIGN_SUMMARY_PAGE_SIZE),
+    next: campaigns.length > CAMPAIGN_SUMMARY_PAGE_SIZE ? campaigns[CAMPAIGN_SUMMARY_PAGE_SIZE - 1].id : null,
+  };
+}
+
 interface ReportFilters {
   status?: MessageStatus;
   search?: string;

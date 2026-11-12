@@ -16,8 +16,10 @@ import {
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import {
   PartnerCapabilities,
+  PlatformCapabilities,
   requirePartnerCapability,
   requirePermission,
+  requirePlatformCapability,
 } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
@@ -99,6 +101,15 @@ router.use(
   requirePermission(Permissions.WALLET_VIEW),
   requirePartnerCapability(PartnerCapabilities.FINANCE_MANAGE),
 );
+
+const requireFinanceCapability = requirePlatformCapability(PlatformCapabilities.FINANCE_MUTATE);
+
+function requirePartnerWalletFinance(req: RequestWithAuth, res: Response, next: NextFunction) {
+  if (req.body?.walletType === WalletType.PARTNER_CREDIT) {
+    return requireFinanceCapability(req, res, next);
+  }
+  next();
+}
 
 async function assertTenantAccess(req: RequestWithAuth, tenantId: string) {
   const tenant = await prisma.tenant.findUnique({
@@ -361,6 +372,7 @@ router.patch(
 router.post(
   "/:tenantId/adjust",
   requirePermission(Permissions.WALLET_MANAGE),
+  requirePartnerWalletFinance,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await assertTenantAccess(req, req.params.tenantId);
@@ -369,7 +381,7 @@ router.post(
         ...body,
         tenantId: req.params.tenantId,
         actorUserId: req.userId,
-      });
+      }, "manual");
 
       await logAudit({
         tenantId: req.params.tenantId,
@@ -397,6 +409,7 @@ router.post(
 router.post(
   "/transfer",
   requirePermission(Permissions.WALLET_MANAGE),
+  requirePartnerWalletFinance,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = transferSchema.parse(req.body);

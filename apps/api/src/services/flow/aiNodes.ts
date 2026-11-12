@@ -255,24 +255,29 @@ const waitForReplyHandler: NodeHandler = {
   },
 };
 
+export function evaluateSwitch(node: FlowNode, vars: Record<string, unknown>, triggerText?: string) {
+  const field = getConfig<string>(node, "field", "triggerText");
+  let value: unknown = { ...vars, triggerText };
+  for (const part of field.split(".")) {
+    if (value && typeof value === "object" && part in value) {
+      value = (value as Record<string, unknown>)[part];
+    } else {
+      value = undefined;
+      break;
+    }
+  }
+  const key = String(value ?? "").toLowerCase();
+  const target = node.branches && Object.prototype.hasOwnProperty.call(node.branches, key)
+    ? node.branches[key]
+    : undefined;
+  return { nextNodeId: target ?? node.branches?.default ?? node.next ?? null, trail: { field, key } };
+}
+
 const switchHandler: NodeHandler = {
   type: "SWITCH",
   label: "Switch",
   async run(node, ctx): Promise<NodeRunResult> {
-    const field = getConfig<string>(node, "field", "triggerText");
-    const parts = field.split(".");
-    let cur: unknown = { ...ctx.vars, triggerText: ctx.triggerText };
-    for (const p of parts) {
-      if (cur && typeof cur === "object" && p in (cur as Record<string, unknown>)) {
-        cur = (cur as Record<string, unknown>)[p];
-      } else {
-        cur = undefined;
-        break;
-      }
-    }
-    const key = String(cur ?? "").toLowerCase();
-    const goto = node.branches?.[key] ?? node.branches?.default ?? node.next ?? null;
-    return { nextNodeId: goto, trail: { field, key } };
+    return evaluateSwitch(node, ctx.vars, ctx.triggerText);
   },
 };
 

@@ -220,6 +220,20 @@ describe("createForm / updateForm / setFormStatus", () => {
     expect(mocks.sync).not.toHaveBeenCalled();
   });
 
+  it("keeps a legacy draft editable when two questions would share a response key", async () => {
+    const form = formStore(dbForm({ questions: [
+      { ...questions[0], id: "first-name", label: "First name" },
+      { ...questions[0], id: "first_name", label: "Full name" },
+    ] }));
+
+    await expect(setFormStatus("t1", "f1", true)).rejects.toThrow(/shares a response key/);
+    expect(form().status).toBe("DRAFT");
+    expect(mocks.sync).not.toHaveBeenCalled();
+
+    await updateForm("t1", "f1", { questions });
+    await expect(setFormStatus("t1", "f1", true)).resolves.toMatchObject({ status: "PUBLISHED" });
+  });
+
   it("refuses to publish an invalid form", async () => {
     const form = formStore(dbForm({ questions: [] }));
     await expect(setFormStatus("t1", "f1", true)).rejects.toThrow(/at least one question/i);

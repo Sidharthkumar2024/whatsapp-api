@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { DevicePlatform, prisma } from "@nexaflow/db";
 import { getRedis, isRefreshTokenActive, revokeRefreshToken } from "../lib/redis";
 import { splitBrowserNamespace } from "../lib/webOrigins";
 
@@ -58,4 +59,9 @@ export async function endPlatformSession(id: string, preservedRefreshId?: string
   if (!value) return;
   const session = JSON.parse(value) as SessionRecord;
   if (session.refreshId !== preservedRefreshId) await revokeRefreshToken(session.refreshId);
+  // The shared API session covers all portal origins. Match the old binding
+  // so a token registered to a newer session while logging out survives.
+  await prisma.userDevice.deleteMany({
+    where: { userId: session.userId, platform: DevicePlatform.WEB, platformSessionId: id },
+  }).catch(() => console.warn("[push] Could not remove browser devices for the ended session."));
 }

@@ -6,6 +6,8 @@
 // it's then required at login. English-first; localisation is a follow-up.
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
+import { GoogleAuthIcon } from "../(auth)/GoogleAuthIcon";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -58,7 +60,11 @@ const GOOGLE_LINK_ERRORS: Record<string, string> = {
 interface EnrollmentChallenge {
   secret: string;
   otpauthUrl: string;
+  qrCodeDataUrl?: string | null;
 }
+
+const securityLink = "nx-workspace-button min-h-10";
+const codeField = "nx-workspace-field mt-1 block w-44 py-2 font-mono text-lg tracking-widest";
 
 export default function SecurityPage() {
   const { user, features, loading, signOut } = useAuth({ required: true });
@@ -69,9 +75,10 @@ export default function SecurityPage() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [emailEnrolling, setEmailEnrolling] = useState(false);
+  const [disabling, setDisabling] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
-  const [googleAvailable, setGoogleAvailable] = useState(false);
+  const [googleAvailable, setGoogleAvailable] = useState<boolean | null>(null);
   const [linkGoogle, setLinkGoogle] = useState(false);
   const [googlePassword, setGooglePassword] = useState("");
   const [googleNotice, setGoogleNotice] = useState<string | null>(null);
@@ -144,7 +151,7 @@ export default function SecurityPage() {
     void refresh();
     void loadAccounts();
     void loadActivity();
-    void getGoogleLoginAvailability("link").then((url) => setGoogleAvailable(Boolean(url))).catch(() => undefined);
+    void getGoogleLoginAvailability("link").then((url) => setGoogleAvailable(Boolean(url))).catch(() => setGoogleAvailable(false));
   }, [user]);
 
   useEffect(() => {
@@ -261,27 +268,35 @@ export default function SecurityPage() {
     }
   }
 
-  async function disable() {
-    // Email method: mail a fresh code first so the user has one to enter.
+  async function beginDisable() {
+    setCode("");
+    setErr(null);
+    setNotice(null);
+    setDisabling(true);
     if (status?.method === "EMAIL") {
+      setBusy(true);
       try {
         await api.post("/api/v1/2fa/email/send-code", {});
-      } catch {
-        // ignore — a previously emailed code may still be valid
+        setNotice("We emailed you a code to turn off two-factor authentication.");
+      } catch (e) {
+        setErr(e instanceof ApiClientError ? e.message : "Unable to send a new code. You can use an unexpired code or a recovery code.");
+      } finally {
+        setBusy(false);
       }
     }
-    const token = window.prompt(
-      status?.method === "EMAIL"
-        ? "We emailed you a code. Enter it to disable two-factor authentication:"
-        : "Enter a current 6-digit code to disable two-factor authentication:",
-    );
-    if (!token) return;
+  }
+
+  async function disable(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setBusy(true);
     setErr(null);
     setNotice(null);
     try {
-      const next = await api.post<TwoFactorStatus>("/api/v1/2fa/disable", { token: token.trim() });
+      const next = await api.post<TwoFactorStatus>("/api/v1/2fa/disable", { token: code.trim() });
       setStatus(next);
+      setDisabling(false);
+      setCode("");
+      setRecoveryCodes(null);
       setNotice("Two-factor authentication has been disabled.");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to disable two-factor.");
@@ -297,37 +312,41 @@ export default function SecurityPage() {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <div className="mb-6">
-        <p className="text-sm font-medium text-emerald-700">Security</p>
-        <h1 className="text-2xl font-semibold text-slate-950">Two-factor authentication</h1>
+        <h1 className="text-2xl font-semibold text-slate-950">Security</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          Add a second step at login — using an authenticator app (Google Authenticator,
-          Authy, 1Password) or a one-time code emailed to you.
+          Manage how you sign in and review activity on your Nexa Flow account.
         </p>
+        <nav aria-label="Security shortcuts" className="mt-4 flex flex-wrap gap-2">
+          <a href="#connected-accounts" className={securityLink}><GoogleAuthIcon /> Google sign-in</a>
+          <a href="#two-factor-authentication" className={securityLink}>Two-factor authentication</a>
+          {user.tenantId && <Link href="/settings/whatsapp-notifications#sign-in-alerts" className={securityLink}>WhatsApp sign-in alerts</Link>}
+        </nav>
       </div>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {err}
         </div>
       )}
       {notice && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           {notice}
         </div>
       )}
 
-      <section className="max-w-xl rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+      <section id="two-factor-authentication" aria-labelledby="two-factor-heading" className="max-w-xl scroll-mt-24 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex items-center justify-between">
           <div>
-            <div className="font-semibold text-slate-950">Status</div>
+            <h2 id="two-factor-heading" className="font-semibold text-slate-950">Two-factor authentication</h2>
             <p className="mt-1 text-sm text-slate-500">
-              {status?.enabled
+              {!status ? "Your two-factor status has not loaded."
+                : status.enabled
                 ? status.method === "EMAIL"
                   ? "Enabled — an emailed code is required at every login."
                   : "Enabled — an authenticator code is required at every login."
-                : status?.pending
+                : status.pending
                   ? "Enrolment started but not yet confirmed."
-                  : "Not enabled."}
+                  : "Add a second step with an authenticator app or an emailed code."}
             </p>
           </div>
           <span
@@ -337,7 +356,7 @@ export default function SecurityPage() {
                 : "bg-slate-100 text-slate-600"
             }`}
           >
-            {status?.enabled ? "ON" : "OFF"}
+            {status ? (status.enabled ? "ON" : "OFF") : "—"}
           </span>
         </div>
 
@@ -398,7 +417,7 @@ export default function SecurityPage() {
           </div>
         )}
 
-        {!status?.enabled && !challenge && !emailEnrolling && (
+        {status && !status.enabled && !challenge && !emailEnrolling && (
           <div className="mt-5 flex flex-wrap gap-2">
             <button
               type="button"
@@ -419,10 +438,10 @@ export default function SecurityPage() {
           </div>
         )}
 
-        {status?.enabled && (
+        {status?.enabled && !disabling && (
           <button
             type="button"
-            onClick={() => void disable()}
+            onClick={() => void beginDisable()}
             disabled={busy}
             className="mt-5 rounded-md border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
           >
@@ -430,21 +449,37 @@ export default function SecurityPage() {
           </button>
         )}
 
+        {disabling && (
+          <form onSubmit={disable} className="mt-5 border-t border-slate-100 pt-5">
+            <label className="block text-sm font-medium text-slate-700">
+              Current {status?.method === "EMAIL" ? "email" : "authenticator"} code or recovery code
+              <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" minLength={6} maxLength={32} required className={codeField} />
+            </label>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="submit" disabled={busy || code.trim().length < 6} className="rounded-md border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+                {busy ? "Working..." : "Confirm & disable"}
+              </button>
+              <button type="button" disabled={busy} onClick={() => { setDisabling(false); setCode(""); setErr(null); setNotice(null); }} className={securityLink}>Cancel</button>
+            </div>
+          </form>
+        )}
+
         {challenge && (
           <div className="mt-5 border-t border-slate-100 pt-5">
-            <div className="text-sm font-semibold text-slate-950">1. Add this secret to your app</div>
-            <p className="mt-1 text-xs text-slate-500">
-              Enter this key manually, or use the setup link below.
-            </p>
-            <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-sm tracking-widest text-slate-900 break-all">
-              {challenge.secret}
-            </div>
-            <a
-              href={challenge.otpauthUrl}
-              className="mt-2 inline-block text-xs font-semibold text-emerald-700 underline break-all"
-            >
-              otpauth setup link
-            </a>
+            <h3 className="text-sm font-semibold text-slate-950">{challenge.qrCodeDataUrl ? "1. Scan the QR code" : "1. Add the setup key to your app"}</h3>
+            {challenge.qrCodeDataUrl && <>
+              <p className="mt-1 text-xs text-slate-500">Use Google Authenticator, Authy, 1Password or another authenticator app.</p>
+              <img src={challenge.qrCodeDataUrl} width={192} height={192} alt="Authenticator setup QR code" className="mt-3 rounded-lg border border-slate-200" />
+            </>}
+            <details open={challenge.qrCodeDataUrl ? undefined : true} className="mt-3">
+              <summary className="cursor-pointer text-sm font-medium text-slate-700">Set up manually</summary>
+              <p className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-sm tracking-widest text-slate-900 break-all">
+                {challenge.secret}
+              </p>
+              <a href={challenge.otpauthUrl} className="mt-2 inline-block text-xs font-semibold text-emerald-700 underline">
+                Open in authenticator app
+              </a>
+            </details>
 
             <form onSubmit={confirmEnroll} className="mt-4">
               <label className="block text-sm font-medium text-slate-700">
@@ -453,16 +488,17 @@ export default function SecurityPage() {
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   pattern="\d{6}"
                   maxLength={6}
                   required
-                  className="mt-1 w-40 rounded-md border border-slate-300 px-3 py-2 font-mono text-lg tracking-widest outline-none focus:border-slate-900"
+                  className={codeField}
                 />
               </label>
               <div className="mt-4 flex gap-2">
                 <button
                   type="submit"
-                  disabled={busy || code.trim().length !== 6}
+                  disabled={busy || !/^\d{6}$/.test(code)}
                   className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {busy ? "Verifying..." : "Confirm & enable"}
@@ -534,10 +570,10 @@ export default function SecurityPage() {
         )}
       </section>
 
-      <section className="mt-6 max-w-xl rounded-md border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="font-semibold text-slate-950">Connected accounts</div>
+      <section id="connected-accounts" aria-labelledby="connected-accounts-heading" className="mt-6 max-w-xl scroll-mt-24 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 id="connected-accounts-heading" className="font-semibold text-slate-950">Connected accounts</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Single sign-on providers linked to your account.
+          Connect Google to use it the next time you sign in.
         </p>
         {googleNotice && <p role="status" className="mt-3 text-sm text-emerald-800">{googleNotice}</p>}
         {googleError && <p role="alert" className="mt-3 text-sm text-red-700">{googleError}</p>}
@@ -548,7 +584,7 @@ export default function SecurityPage() {
             {accounts.map((a) => (
               <li key={a.id} className="flex items-center justify-between py-3">
                 <div>
-                  <div className="text-sm font-medium capitalize text-slate-900">{a.provider}</div>
+                  <div className="flex items-center gap-2 text-sm font-medium capitalize text-slate-900">{a.provider === "google" && <GoogleAuthIcon />}{a.provider}</div>
                   <div className="text-xs text-slate-500">
                     {a.email ?? "—"} · linked {new Date(a.linkedAt).toLocaleDateString()}
                     {a.requiresReconnect && " · Reconnect to enable sign-in"}
@@ -566,8 +602,10 @@ export default function SecurityPage() {
             ))}
           </ul>
         )}
-        {googleAvailable && !accounts.some((a) => a.provider === "google" && !a.requiresReconnect) && (
-          linkGoogle ? (
+        {!accounts.some((a) => a.provider === "google" && !a.requiresReconnect) && (
+          googleAvailable === null ? <p role="status" className="mt-3 text-sm text-slate-500">Checking Google sign-in availability…</p>
+            : !googleAvailable ? <p className="mt-3 text-sm text-slate-500">Google sign-in is unavailable here.</p>
+            : linkGoogle ? (
             <form onSubmit={connectGoogle} className="mt-4 space-y-3">
               <p className="text-sm text-slate-600">Confirm your current password and choose the Google account that uses {user.email}.</p>
               <label htmlFor="google-current-password" className="block text-sm font-medium text-slate-700">Current password</label>
@@ -581,7 +619,8 @@ export default function SecurityPage() {
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
               />
               <div className="flex gap-3">
-                <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                <button type="submit" disabled={busy} className={securityLink}>
+                  <GoogleAuthIcon />
                   {busy ? "Opening Google…" : "Continue to Google"}
                 </button>
                 <button type="button" disabled={busy} onClick={() => { setLinkGoogle(false); setGooglePassword(""); }} className="text-sm text-slate-700">
@@ -590,8 +629,9 @@ export default function SecurityPage() {
               </div>
             </form>
           ) : (
-            <button type="button" disabled={busy} onClick={() => setLinkGoogle(true)} className="mt-4 rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-              Connect Google
+            <button type="button" disabled={busy} onClick={() => setLinkGoogle(true)} className={`mt-4 ${securityLink}`}>
+              <GoogleAuthIcon />
+              {accounts.some((a) => a.provider === "google") ? "Reconnect Google" : "Connect Google"}
             </button>
           )
         )}

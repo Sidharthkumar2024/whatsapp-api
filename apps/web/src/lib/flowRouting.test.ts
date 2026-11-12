@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   removeNodeRoutingReferences,
+  switchBranchHandle,
+  switchNextHandle,
   syncNodeRoutingFromEdges,
   type FlowRoutingEdge,
   type FlowRoutingNode,
@@ -76,6 +78,27 @@ describe("syncNodeRoutingFromEdges", () => {
       { id: "reply", type: "MESSAGE" },
     ]);
   });
+
+  it("round-trips only explicit switch routes and the existing fallback", () => {
+    const nodes: TestNode[] = [
+      { id: "switch", type: "SWITCH", config: { field: "triggerText", branches: { ignored: "reply" } }, next: "legacy", branches: { sales: "reply" } },
+      { id: "reply", type: "MESSAGE" },
+      { id: "legacy", type: "END" },
+    ];
+    const edges: FlowRoutingEdge[] = [
+      { from: "switch", to: "legacy", label: switchNextHandle },
+      { from: "switch", to: "reply", label: switchBranchHandle("sales") },
+      { from: "switch", to: "legacy", label: switchBranchHandle("default") },
+      { from: "switch", to: "reply", label: switchBranchHandle("ignored") },
+      { from: "switch", to: "reply" },
+    ];
+    expect(syncNodeRoutingFromEdges(nodes, edges)[0]).toEqual({
+      id: "switch", type: "SWITCH", config: { field: "triggerText" }, next: "legacy", branches: { sales: "reply", default: "legacy" },
+    });
+    expect(syncNodeRoutingFromEdges(nodes, edges.slice(2))[0]).toEqual({
+      id: "switch", type: "SWITCH", config: { field: "triggerText" }, branches: { default: "legacy" },
+    });
+  });
 });
 
 describe("removeNodeRoutingReferences", () => {
@@ -90,6 +113,23 @@ describe("removeNodeRoutingReferences", () => {
     expect(removeNodeRoutingReferences(nodes, "reply")).toEqual([
       { id: "start", type: "START" },
       { id: "branch", type: "CONDITION", branches: { no: "done" } },
+      { id: "done", type: "END" },
+    ]);
+  });
+
+  it("clears deleted timeout and condition targets while keeping other routes", () => {
+    const retainedRule = { path: "triggerText", op: "contains", value: "book", goto: "done" };
+    const nodes: TestNode[] = [
+      { id: "wait", type: "WAIT_FOR_REPLY", next: "done", config: { timeoutSeconds: 60, timeoutNodeId: "expired" } },
+      { id: "check", type: "CONDITION", config: { rules: [{ ...retainedRule, goto: "other" }, retainedRule], default: "expired" } },
+      { id: "expired", type: "MESSAGE" },
+      { id: "other", type: "MESSAGE" },
+      { id: "done", type: "END" },
+    ];
+
+    expect(removeNodeRoutingReferences(nodes, new Set(["expired", "other"]))).toEqual([
+      { id: "wait", type: "WAIT_FOR_REPLY", next: "done", config: { timeoutSeconds: 60, timeoutNodeId: "" } },
+      { id: "check", type: "CONDITION", config: { rules: [retainedRule], default: "" } },
       { id: "done", type: "END" },
     ]);
   });

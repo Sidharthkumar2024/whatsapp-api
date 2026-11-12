@@ -210,6 +210,27 @@ router.get(
 );
 
 router.get(
+  "/unread-count",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const count = await prisma.conversation.count({
+        where: {
+          tenantId: req.tenantId!,
+          ...conversationAssignmentScope(req.userRole, req.userId),
+          channel: "WHATSAPP",
+          OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }],
+          messages: { some: { direction: "INBOUND", readAt: null } },
+        },
+      });
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: { count } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
   "/",
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {

@@ -50,7 +50,7 @@ function VerifyEmailInner() {
       {state === "ok" && (
         <Link
           href={loginHref(billingIntentHref("/login", billingIntent))}
-          className="mt-6 inline-block rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          className="nx-auth-primary-link mt-6 inline-flex items-center px-4 text-sm"
         >
           {t("auth.verify.continueLogin")}
         </Link>

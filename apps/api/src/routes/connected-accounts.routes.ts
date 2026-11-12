@@ -1,7 +1,8 @@
 // ============================================================================
 // Connected (OAuth/SSO) accounts — self-service. A signed-in user can list
 // the providers they've linked (e.g. Google) and unlink any of them. Tokens
-// are never returned. Unlinking is safe: every user also has a password.
+// are never returned. Google-created accounts need a local password before
+// disconnecting the provider they use to sign in.
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";

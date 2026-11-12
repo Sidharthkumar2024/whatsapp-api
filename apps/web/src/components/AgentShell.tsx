@@ -20,6 +20,8 @@ import { api } from "../lib/api";
 import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
 import { platformAppHref } from "../lib/platformOrigins";
 import { SignInNotice } from "./SignInNotice";
+import { HeaderNotifications, UserMenu } from "./HeaderAccountActions";
+import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
 
 const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/agent/home", label: "My Queue", icon: LayoutDashboard },
@@ -54,6 +56,7 @@ export function AgentShell({
   features?: Record<string, boolean> | null;
 }) {
   const pathname = usePathname() ?? "/";
+  const appearance = usePortalAppearance();
 
   useEffect(() => {
     const heartbeat = () => {
@@ -72,7 +75,7 @@ export function AgentShell({
   }, [user.id]);
 
   return (
-    <div className="flex min-h-full bg-[#f7f7fa]">
+    <div className={`flex min-h-full bg-[#f7f7fa]${appearance.dark ? " dark" : ""}`} data-portal-appearance={appearance.dark ? "dark" : "light"}>
       <SignInNotice />
       <aside className="hidden w-64 shrink-0 border-r border-[#e3eaf2] bg-white md:flex md:flex-col">
         <div className="flex h-16 items-center border-b border-[#e3eaf2] px-4">
@@ -130,33 +133,23 @@ export function AgentShell({
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 hidden h-16 items-center justify-between border-b border-[#e4e4eb] bg-white/90 px-6 backdrop-blur-xl md:flex">
-          <div>
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-[#e4e4eb] bg-white/95 px-4 backdrop-blur md:h-16 md:px-6">
+          <div className="min-w-0 md:hidden"><AgentBrand /></div>
+          <div className="hidden md:block">
             <p className="nx-mono text-[8.5px] font-semibold text-[#8b8b97]">
               Agent portal
             </p>
             <p className="mt-0.5 text-sm font-bold text-[#17171f]">Your live work queue</p>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-1.5 text-xs font-semibold text-[#0f7a57]">
+          <div className="flex shrink-0 items-center gap-2 md:gap-3">
+            <span className="hidden items-center gap-2 rounded-full border border-[#ccecdf] bg-[#e9f8f1] px-3 py-1.5 text-xs font-semibold text-[#0f7a57] md:inline-flex">
               <Activity className="h-3.5 w-3.5" aria-hidden="true" />
               Available
             </span>
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#5c52d6] text-xs font-bold text-white">
-              {user.name.slice(0, 1).toUpperCase()}
-            </span>
+            <PortalAppearance />
+            <HeaderNotifications key={`${user.tenantId}:${user.id}`} user={user} />
+            <UserMenu user={user} signOut={signOut} workspace />
           </div>
-        </header>
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[#e4e4eb] bg-white/95 px-4 backdrop-blur md:hidden">
-          <AgentBrand />
-          <button
-            type="button"
-            onClick={signOut}
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-950"
-            aria-label="Sign out"
-          >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-          </button>
         </header>
         <main className="overflow-auto bg-[#f7f7fa] p-4 pb-24 md:p-6 md:pb-6">
           {children}

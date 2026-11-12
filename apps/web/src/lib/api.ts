@@ -269,6 +269,11 @@ export async function signup(payload: {
 }
 
 export async function logout(): Promise<void> {
+  if (typeof window !== "undefined" && "serviceWorker" in navigator && "caches" in window) {
+    await import("./browserPush")
+      .then(({ disableBrowserPushForSignOut }) => disableBrowserPushForSignOut())
+      .catch(() => undefined);
+  }
   if (isPlatformSessionOrigin()) {
     await api.post("/api/v1/auth/platform-session/logout", {}, { auth: false, credentials: "include" });
   } else {

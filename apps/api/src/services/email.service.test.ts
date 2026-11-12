@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sendEmail } from "./email.service";
+import { buildPasswordResetEmail, buildVerifyEmailEmail, buildWelcomeEmail, sendEmail } from "./email.service";
 
 const mocks = vi.hoisted(() => ({ getActiveSmtpCreds: vi.fn(), sendMail: vi.fn() }));
 vi.mock("nodemailer", () => ({ default: { createTransport: () => ({ sendMail: mocks.sendMail }) } }));
@@ -52,5 +52,40 @@ describe("authentication email delivery", () => {
     await expect(sendEmail(otp)).rejects.toThrow("Authentication email transport is unavailable.");
     expect(log).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("account email templates", () => {
+  it.each([
+    { build: buildVerifyEmailEmail, route: "verify-email", expiry: "24 hours" },
+    { build: buildPasswordResetEmail, route: "reset-password", expiry: "30 minutes" },
+  ])("preserves the $route link and expiry in text and HTML", ({ build, route, expiry }) => {
+    const url = `https://example.test/${route}?token=example&plan="GROWTH"`;
+    const result = build("user@example.test", url);
+    expect(result.text).toContain(url);
+    expect(result.text).toContain(expiry);
+    expect(result.html).toContain(expiry);
+    expect(result.html).toContain("Nexa Flow by Nexadly");
+    expect(result.html).toContain(`href="https://example.test/${route}?token=example&amp;plan=&quot;GROWTH&quot;"`);
+  });
+
+  it("thanks the new account owner and escapes their names while retaining setup links", () => {
+    const result = buildWelcomeEmail({
+      to: "user@example.test",
+      recipientName: '<img src="x">',
+      tenantName: "A & B's Salon",
+      appUrl: "https://whatsapp.example.test/",
+    });
+    expect(result.subject).toBe("Thanks for signing up for Nexa Flow");
+    expect(result.text).toContain("A & B's Salon");
+    expect(result.html).toContain("&lt;img src=&quot;x&quot;&gt;");
+    expect(result.html).toContain("A &amp; B&#39;s Salon");
+    expect(result.html).not.toContain("<img");
+    for (const route of ["whatsapp-settings", "contacts", "ai-agents", "onboarding", "dashboard/support"]) {
+      const url = `https://whatsapp.example.test/${route}`;
+      expect(result.text).toContain(url);
+      expect(result.html).toContain(`href="${url}"`);
+    }
+    expect(result.html).not.toContain("Reply to this email");
   });
 });

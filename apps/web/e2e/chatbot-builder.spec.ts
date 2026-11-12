@@ -9,6 +9,7 @@ interface FixtureNode {
     text?: string;
     body?: string;
     buttons?: { id: string; title: string }[];
+    timeoutNodeId?: string;
     _editor: { position: { x: number; y: number }; note?: string };
   };
 }
@@ -16,6 +17,13 @@ interface FixtureNode {
 interface Definition {
   nodes: FixtureNode[];
   edges: Array<{ from: string; to: string; label?: string }>;
+}
+
+interface FixtureSettings {
+  timeoutMinutes: number;
+  fallbackMessage: string | null;
+  trigger: string;
+  triggerKeywords: string[];
 }
 
 async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<void>) {
@@ -31,13 +39,15 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
   let draft: Definition | null = null;
   let revision = 0;
   const versions: Array<{ version: number; definition: Definition; kind: string; note: string | null; sourceVersion: number | null }> = [];
-  const settings = { timeoutMinutes: 5, fallbackMessage: null, trigger: "keyword", triggerKeywords: ["support"] };
+  let settings: FixtureSettings = { timeoutMinutes: 5, fallbackMessage: null, trigger: "keyword", triggerKeywords: ["support"] };
+  let draftSettings: FixtureSettings | null = null;
   const detail = () => ({
     id: "builder-fixture", name: "Support bot", description: null, isActive: isPublished,
-    isPublished, ...settings, definition, draft: draft && { ...settings, definition: draft },
+    isPublished, ...settings, definition, draft: draft && { ...(draftSettings ?? settings), definition: draft },
     runtimeVersion: versions.length || null, editRevision: revision,
   });
   const saves: Definition[] = [];
+  const settingsSaves: FixtureSettings[] = [];
   const tests: Array<{ triggerText: string; definition: Definition; replies?: { kind: string; buttonId?: string; text?: string }[] }> = [];
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-chatbot-access"));
   await page.route("**/*", async (route) => {
@@ -67,6 +77,8 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
           { type: "START", label: "Start" },
           { type: "MESSAGE", label: "Send WhatsApp message" },
           { type: "BUTTONS", label: "Send reply buttons" },
+          { type: "WAIT_FOR_REPLY", label: "Wait for reply" },
+          { type: "SWITCH", label: "Switch" },
           { type: "END", label: "End" },
         ]);
       case "/api/v1/flows/builder-fixture":
@@ -78,16 +90,25 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
         }
         return success(detail());
       case "/api/v1/flows/builder-fixture/draft": {
-        const saved: Definition = request.postDataJSON().definition;
-        draft = saved;
+        const body = request.postDataJSON();
+        if (body.definition) {
+          draft = body.definition;
+          saves.push(body.definition);
+        } else {
+          draft ??= definition;
+          const { timeoutMinutes, fallbackMessage, trigger, triggerKeywords } = body;
+          draftSettings = { timeoutMinutes, fallbackMessage, trigger, triggerKeywords };
+          settingsSaves.push(draftSettings);
+        }
         revision += 1;
-        saves.push(saved);
-        if (saves.length === 1) await holdFirstSave;
+        if (saves.length + settingsSaves.length === 1) await holdFirstSave;
         return success(detail());
       }
       case "/api/v1/flows/builder-fixture/publish":
         definition = draft ?? definition;
         draft = null;
+        settings = draftSettings ?? settings;
+        draftSettings = null;
         revision += 1;
         isPublished = true;
         versions.push({ version: versions.length + 1, definition, kind: "PUBLISH", note: request.postDataJSON().note, sourceVersion: null });
@@ -130,7 +151,7 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
       }
     }
   });
-  return { saves, tests };
+  return { saves, settingsSaves, tests };
 }
 
 async function centerOf(locator: Locator) {
@@ -149,6 +170,104 @@ async function drag(page: Page, source: Locator, destination: { x: number; y: nu
 }
 
 test.use({ viewport: { width: 1600, height: 1150 } });
+
+test("Find a step selects and centers a matching canvas node without editing the draft", async ({ page, baseURL }) => {
+  const { saves, tests } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  const find = canvas.getByRole("button", { name: "Find a step" });
+  await find.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Find a step" });
+  const search = dialog.getByRole("searchbox", { name: "Search canvas steps" });
+  await expect(search).toBeFocused();
+  await search.fill("missing step");
+  await expect(dialog.getByRole("status")).toHaveText("No steps match your search.");
+  await search.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(find).toBeFocused();
+
+  await find.press("Enter");
+  await expect(search).toHaveValue("");
+  await search.fill("WELCOME");
+  const result = dialog.getByRole("button", { name: /Send WhatsApp message.*reply.*Welcome/ });
+  await search.press("Tab");
+  await expect(result).toBeFocused();
+  const viewport = canvas.locator(".react-flow__viewport");
+  const previousTransform = await viewport.evaluate((element) => getComputedStyle(element).transform);
+  await result.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(canvas.getByTestId("rf__node-reply")).toHaveClass(/\bselected\b/);
+  await expect(page.getByLabel("Message text")).toHaveValue("Welcome");
+  await expect.poll(() => viewport.evaluate((element) => getComputedStyle(element).transform)).not.toBe(previousTransform);
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(saves).toEqual([]);
+  expect(tests).toEqual([]);
+});
+
+test("draft settings preserve edits made while the previous save is pending", async ({ page, baseURL }) => {
+  let allowFirstSave!: () => void;
+  const firstSave = new Promise<void>((resolve) => { allowFirstSave = resolve; });
+  const { settingsSaves } = await mockBuilder(page, baseURL!, firstSave);
+  await page.goto("/flows/builder-fixture/edit");
+  await page.getByText("Trigger settings", { exact: true }).click();
+  const keywords = page.getByLabel("Keywords (comma-separated)");
+  const save = page.getByRole("button", { name: "Save settings" });
+  await keywords.fill("sales, billing");
+  try {
+    await save.click();
+    await expect.poll(() => settingsSaves.length).toBe(1);
+    await keywords.fill("sales, billing, support");
+  } finally {
+    allowFirstSave();
+  }
+  await expect(page.getByText("Draft settings saved.")).toBeVisible();
+  await expect(keywords).toHaveValue("sales, billing, support");
+  const publish = page.getByRole("button", { name: "Publish", exact: true });
+  await expect(publish).toBeDisabled();
+  await save.click();
+  await expect(publish).toBeEnabled();
+  expect(settingsSaves.map((settings) => settings.triggerKeywords)).toEqual([
+    ["sales", "billing"], ["sales", "billing", "support"],
+  ]);
+});
+
+test("advanced configuration rejects non-object JSON without replacing node values", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  await canvas.getByTestId("rf__node-reply").click();
+  const raw = page.getByLabel("Advanced raw config JSON");
+  await raw.fill("null");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByText("Enter a valid JSON object.")).toBeVisible();
+  await expect(page.getByLabel("Message text")).toHaveValue("Welcome");
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+
+  await raw.fill('{"text":"Corrected welcome"}');
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByLabel("Message text")).toHaveValue("Corrected welcome");
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(saves[0].nodes.find((node) => node.id === "reply")?.config.text).toBe("Corrected welcome");
+});
+
+test("deleting the no-reply target clears the saved timeout route", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  await page.getByRole("button", { name: "WAIT_FOR_REPLY Wait for reply" }).click();
+  const timeoutTarget = page.getByLabel("If there is no reply");
+  await timeoutTarget.selectOption("reply");
+  await canvas.getByTestId("rf__node-reply").click();
+  await page.getByRole("button", { name: "Delete node" }).click();
+  await canvas.locator(".react-flow__node").filter({ hasText: "WAIT_FOR_REPLY" }).click();
+  await expect(timeoutTarget).toHaveValue("");
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(saves[0].nodes.find((node) => node.type === "WAIT_FOR_REPLY")?.config.timeoutNodeId).toBe("");
+  expect(saves[0].nodes.some((node) => node.id === "reply")).toBe(false);
+});
 
 test("reply buttons have independent canvas outputs, saved paths and interactive preview", async ({ page, baseURL }) => {
   const { saves, tests } = await mockBuilder(page, baseURL!);
@@ -197,6 +316,36 @@ test("reply buttons have independent canvas outputs, saved paths and interactive
   await preview.getByRole("button", { name: "Send test reply" }).click();
   await expect(preview.getByText("Welcome")).toBeVisible();
   expect(tests.at(-1)?.replies).toEqual([{ nodeId: savedPrompt.id, kind: "text", text: "Sales" }]);
+});
+
+test("Switch cases and default wiring save as branches and survive reload", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Add next step" }).click();
+  await page.getByRole("button", { name: "SWITCH Switch" }).click();
+  await page.getByLabel("Variable to match").fill("contact.intent");
+  await page.getByLabel("Case value").fill("SaLeS");
+  await page.getByLabel("New case next step").selectOption("reply");
+  await page.getByRole("button", { name: "Add case" }).click();
+  await expect(page.getByRole("combobox", { name: "sales next step", exact: true })).toHaveValue("reply");
+  const switchNode = canvas.locator(".react-flow__node").filter({ hasText: "SWITCH" });
+  const reply = canvas.getByTestId("rf__node-reply");
+  await drag(page, switchNode.getByLabel("Connect Default"), await centerOf(reply.locator(".react-flow__handle.target")));
+  await expect(page.getByLabel("Default next step")).toHaveValue("reply");
+  await expect(canvas.locator(".react-flow__edge")).toHaveCount(3);
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(saves[0].nodes.find((node) => node.type === "SWITCH")).toMatchObject({
+    config: { field: "contact.intent" }, branches: { sales: "reply", default: "reply" },
+  });
+  expect(saves[0].nodes.find((node) => node.type === "SWITCH")?.config).not.toHaveProperty("branches");
+  await page.reload();
+  await expect(canvas.locator(".react-flow__edge")).toHaveCount(3);
+  await switchNode.click();
+  await expect(page.getByRole("combobox", { name: "sales next step", exact: true })).toHaveValue("reply");
+  await expect(page.getByLabel("Default next step")).toHaveValue("reply");
 });
 
 test("canvas drop, movement, and wiring survive save and reload", async ({ page, baseURL }) => {

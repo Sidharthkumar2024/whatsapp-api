@@ -192,7 +192,11 @@ export default function TemplatesPage() {
   }
 
   useEffect(() => {
-    if (user) void refresh(new URLSearchParams(window.location.search).get("draft"));
+    if (user) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("view") === "library") setStarterLibraryOpen(true);
+      void refresh(params.get("draft"));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
