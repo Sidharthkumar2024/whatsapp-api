@@ -1614,3 +1614,42 @@ Format:
   - Not built: "team chats" visibility, giving a role more than its base,
     agent name on outgoing messages, session rules, per-agent number access,
     and hiding menu items for removed abilities (the server still refuses).
+
+## ADR-074 — Orders from WhatsApp carts, Packed/Delivered with customer updates, template copy by language
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-183)
+- **Context**: Customers can send a cart from a business's WhatsApp catalog,
+  but those carts were only shown as "[order]" text. Orders stopped at
+  Shipped, and nothing told the customer when an order moved. Templates
+  could only be written one language at a time from scratch.
+- **Decision**:
+  - **Statuses.** `OrderStatus` gains `PACKED` and `DELIVERED`. Moves:
+    Placed → Confirmed / Paid / Cancelled; Confirmed → Paid / Packed /
+    Cancelled (cash on delivery); Paid → Packed / Shipped / Cancelled;
+    Packed → Shipped / Cancelled; Shipped → Delivered. Delivered and
+    Cancelled are final; nothing can be cancelled after shipping.
+  - **Carts.** An inbound `order` message becomes a PLACED order with
+    `source = WHATSAPP_CART`, after the message is saved once. Lines keep the
+    SKU (`OrderItem.retailerId`), take the title from this tenant's catalog
+    product when the SKU matches, and use the price WhatsApp showed. A unique
+    `Order.sourceMessageId` means a replayed webhook returns the same order.
+    The inbox shows "🛒 Sent a cart: N items, INR total".
+  - **Customer updates.** `PATCH /commerce/orders/:id` takes
+    `notifyCustomer` (and an optional `message` with `{ref}`). The message
+    goes through `sendConversationReply`, so opt-out, compliance, wallet,
+    throttle and debit-after-success all apply. It is sent only inside the
+    24-hour window; otherwise the response says why nothing was sent
+    (`no_contact`, `no_chat`, `opted_out`, `window_closed`, `send_failed`).
+    `Order.notifiedStatus/notifiedAt` record what the customer was last told.
+  - **Template copy.** `POST /templates/:id/clone { language, headerText?,
+    bodyText?, footerText? }` makes a DRAFT with the same name in another
+    language (Meta treats each language as its own template). Same-language
+    and existing-language copies are refused; content rules still apply.
+- **Consequences**:
+  - Additive migration `20261113020000_orders_cart_statuses` (enum values
+    added, nullable columns, one unique index).
+  - Status updates outside the 24-hour window need an approved utility
+    template; that is not built yet.
+  - Not built: limited-time-offer templates (countdown + coupon), and
+    catalog tab parity on the Orders page.

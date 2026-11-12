@@ -28,6 +28,7 @@ import {
   getOrder,
   listOrders,
   setOrderStatus,
+  notifyOrderStatus,
 } from "../services/order.service";
 
 const router = Router();
@@ -163,7 +164,9 @@ const createOrderSchema = z.object({
   items: z.array(orderItemSchema).min(1).max(100),
 });
 const orderStatusSchema = z.object({
-  status: z.enum(["PLACED", "CONFIRMED", "PAID", "SHIPPED", "CANCELLED"]),
+  status: z.enum(["PLACED", "CONFIRMED", "PAID", "PACKED", "SHIPPED", "DELIVERED", "CANCELLED"]),
+  notifyCustomer: z.boolean().optional(),
+  message: z.string().trim().min(1).max(1000).optional(),
   paymentRef: z.string().trim().max(200).nullable().optional(),
 });
 
@@ -206,16 +209,19 @@ router.patch("/orders/:id", async (req: RequestWithAuth, res: Response, next: Ne
   try {
     const body = orderStatusSchema.parse(req.body);
     const order = await setOrderStatus(req.tenantId!, req.params.id, body.status, body.paymentRef);
+    const notification = body.notifyCustomer
+      ? await notifyOrderStatus({ tenantId: req.tenantId!, orderId: order.id, actorUserId: req.userId, message: body.message })
+      : undefined;
     await logAudit({
       tenantId: req.tenantId!,
       userId: req.userId!,
       action: "UPDATE",
       resource: "Order",
       resourceId: order.id,
-      newValues: { status: order.status },
+      newValues: { status: order.status, customerNotified: notification?.sent ?? false },
       ...extractRequestMeta(req),
     });
-    res.json({ success: true, data: order });
+    res.json({ success: true, data: { ...order, notification } });
   } catch (err) {
     next(err);
   }

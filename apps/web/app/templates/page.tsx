@@ -29,6 +29,7 @@ interface Template {
   category: string;
   templateType: string | null;
   language: string;
+  headerType?: string | null;
   headerText: string | null;
   bodyText: string;
   footerText: string | null;
@@ -122,6 +123,7 @@ export default function TemplatesPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [clone, setClone] = useState<{ language: string; headerText: string; bodyText: string; footerText: string } | null>(null);
 
   // AI panel state
   const [aiOpen, setAiOpen] = useState(false);
@@ -325,6 +327,29 @@ export default function TemplatesPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Delete failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Copy into another language as a new draft (ADR-074).
+  async function cloneTemplate(source: Template) {
+    if (!clone) return;
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const created = await api.post<Template>(`/api/v1/templates/${source.id}/clone`, {
+        language: clone.language.trim(),
+        headerText: clone.headerText.trim() || undefined,
+        bodyText: clone.bodyText.trim() || undefined,
+        footerText: clone.footerText.trim() || undefined,
+      });
+      setClone(null);
+      setNotice(`Copied to ${created.language} as a draft. Check the text and button labels, then submit it to Meta.`);
+      await refresh(created.id);
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Copy failed.");
     } finally {
       setBusy(false);
     }
@@ -777,7 +802,48 @@ export default function TemplatesPage() {
                 >
                   Delete template
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setClone(clone ? null : { language: "", headerText: selected.headerText ?? "", bodyText: selected.bodyText, footerText: selected.footerText ?? "" })}
+                  disabled={busy}
+                  className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Copy to another language
+                </button>
               </div>}
+              {canManageTemplates && clone && (
+                <form
+                  onSubmit={(e) => { e.preventDefault(); void cloneTemplate(selected); }}
+                  className="mt-3 space-y-2 rounded-md border border-slate-200 p-3"
+                >
+                  <p className="text-xs text-slate-500">
+                    WhatsApp keeps each language as its own template under the same name. Type the translation here, or copy it as is and edit before submitting.
+                  </p>
+                  <label className="block text-xs font-semibold text-slate-600">Language code
+                    <input required value={clone.language} placeholder="e.g. hi, gu, en_GB" pattern="[a-z]{2,3}(_[A-Z]{2})?"
+                      onChange={(e) => setClone({ ...clone, language: e.target.value })}
+                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+                  </label>
+                  {selected.headerType === "TEXT" && (
+                    <label className="block text-xs font-semibold text-slate-600">Header
+                      <input maxLength={60} value={clone.headerText} onChange={(e) => setClone({ ...clone, headerText: e.target.value })}
+                        className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+                    </label>
+                  )}
+                  <label className="block text-xs font-semibold text-slate-600">Body
+                    <textarea rows={4} maxLength={1024} value={clone.bodyText} onChange={(e) => setClone({ ...clone, bodyText: e.target.value })}
+                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-600">Footer
+                    <input maxLength={60} value={clone.footerText} onChange={(e) => setClone({ ...clone, footerText: e.target.value })}
+                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+                  </label>
+                  <div className="flex gap-2">
+                    <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary">Create copy</button>
+                    <button type="button" onClick={() => setClone(null)} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs">Cancel</button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
         </section>}

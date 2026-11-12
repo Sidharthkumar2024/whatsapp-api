@@ -6098,7 +6098,9 @@ enum OrderStatus {
   PLACED
   CONFIRMED
   PAID
+  PACKED
   SHIPPED
+  DELIVERED
   CANCELLED
 }
 
@@ -6112,6 +6114,14 @@ model Order {
   total      Int         @default(0) // minor units
   note       String?
   paymentRef String?
+  // MANUAL | WHATSAPP_CART (a cart the customer sent from the catalog, ADR-074)
+  source          String      @default("MANUAL")
+  // Provider id of the cart message; unique so a replayed webhook can't make a second order.
+  sourceMessageId String?     @unique
+  metaCatalogId   String?
+  // Last status the customer was told about, and when.
+  notifiedStatus  String?
+  notifiedAt      DateTime?
   items      OrderItem[]
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
@@ -6124,6 +6134,8 @@ model OrderItem {
   orderId   String
   order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId String?
+  // Catalog SKU for items that came from a WhatsApp cart.
+  retailerId String?
   title     String
   unitPrice Int // minor units
   quantity  Int     @default(1)

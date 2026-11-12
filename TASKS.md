@@ -190,7 +190,7 @@ T-170, T-177, T-180 → T-171–T-174 → T-175, T-176 → rest.
 - **T-180 — Quick replies v2** — P1, M. Rich types, number scope, per-reply send mode, CSV import/export.
 - **T-181 — AI governance** — P1, M. Monthly + per-conversation caps with handoff, named providers, usage by bot/provider, key activity log, tenant keys in bot runtime.
 - **T-182 — Inbox polish** — P1, S. Pending status, 2 h bot pause, inbox auto-assign switch.
-- **T-183 — Templates + commerce** — P2, M. Limited-time offer, catalog/MPM templates, clone to language, Packed/Delivered with customer notification.
+- **T-183 — Templates + commerce** — P2, M. **Slice 1 done 2026-11-13 (ADR-074): carts become orders, Packed/Delivered with customer updates, copy template to another language.** Remaining: Limited-time offer, catalog/MPM templates, clone to language, Packed/Delivered with customer notification.
 - **T-184 — WhatsApp Flows import + starters** — P2, S.
 - **T-185 — Passkeys, trusted devices, referral** — P2, M. Security review required.
 - **T-186 — Integrations: Sheets per-row send, webhook → template, Razorpay link webhook** — P1, M.

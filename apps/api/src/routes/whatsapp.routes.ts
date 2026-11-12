@@ -37,7 +37,7 @@ import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
 import type { ButtonReply } from "../services/flow/buttonReply";
 import { extractInboundReply } from "../services/flow/inboundReply";
-import { describeInbound, extractInboundLocation } from "../services/whatsappInboundParse.service";
+import { describeInbound, extractInboundCart, extractInboundLocation } from "../services/whatsappInboundParse.service";
 import {
   extractInboundMedia,
   downloadWhatsAppMedia,
@@ -548,6 +548,13 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           });
           if (!inboundMessage) {
             continue;
+          }
+          // A cart sent from the catalog becomes an order (once per message, ADR-074).
+          const cart = extractInboundCart(msg);
+          if (cart && msg.id) {
+            void import("../services/order.service")
+              .then(({ createOrderFromCart }) => createOrderFromCart({ tenantId: tenant.id, contactId: contact.id, messageId: msg.id!, cart }))
+              .catch((error) => console.warn("[whatsapp-cart] order not created", error instanceof Error ? error.message : error));
           }
           // Consent bookkeeping: STOP is saved above with the message; anything
           // else may carry an opt-in (START, widget consent, opt-in link) or be

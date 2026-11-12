@@ -131,6 +131,62 @@ router.post(
 
 const updateDraftSchema = createSchema.pick({ bodyText: true, footerText: true, samples: true });
 
+// POST /templates/:id/clone — copy a template into another language as a new
+// DRAFT (ADR-074). Meta treats each language as its own template under the
+// same name. The translated texts are optional; anything not given is copied
+// and must be translated before submitting.
+const cloneSchema = z.object({
+  language: z.string().trim().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "Use a language code like hi or en_US."),
+  headerText: z.string().max(60).optional(),
+  bodyText: z.string().min(1).max(1024).optional(),
+  footerText: z.string().max(60).optional(),
+});
+router.post(
+  "/:id/clone",
+  requirePermission(Permissions.TEMPLATE_SUBMIT),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const body = cloneSchema.parse(req.body);
+      const source = await prisma.whatsAppTemplate.findFirst({ where: { id: req.params.id, tenantId: req.tenantId } });
+      if (!source) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
+      if (source.language === body.language) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Pick a different language.");
+      const dup = await prisma.whatsAppTemplate.findFirst({ where: { tenantId: req.tenantId, name: source.name, language: body.language }, select: { id: true } });
+      if (dup) throw new ApiError(ErrorCodes.CONFLICT, 409, "This template already exists in that language.");
+      const headerText = source.headerType === "TEXT" ? body.headerText ?? source.headerText : source.headerText;
+      const bodyText = body.bodyText ?? source.bodyText;
+      const footerText = body.footerText ?? source.footerText;
+      assertTemplateContentPolicy({ headerType: normalizeHeaderType(source.headerType ?? "NONE"), headerText, bodyText, footerText });
+      const template = await prisma.whatsAppTemplate.create({
+        data: {
+          tenantId: req.tenantId!,
+          name: source.name,
+          category: source.category,
+          templateType: source.templateType,
+          catalogFormat: source.catalogFormat,
+          language: body.language,
+          headerType: source.headerType,
+          headerText,
+          headerMediaUrl: source.headerMediaUrl,
+          bodyText,
+          footerText,
+          buttons: source.buttons ?? undefined,
+          carousel: source.carousel ?? undefined,
+          samples: source.samples ?? undefined,
+          status: TemplateStatus.DRAFT,
+          variants: [],
+        },
+      });
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "WhatsAppTemplate", resourceId: template.id,
+        newValues: { clonedFrom: source.id, language: body.language }, ...extractRequestMeta(req),
+      });
+      res.status(201).json({ success: true, data: template });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 router.patch("/:id", requirePermission(Permissions.TEMPLATE_SUBMIT), async (req: RequestWithAuth, res, next) => {
   try {
     const body = updateDraftSchema.parse(req.body);

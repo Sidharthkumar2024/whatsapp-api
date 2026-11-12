@@ -1,7 +1,7 @@
 "use client";
 
-// Commerce orders — manual order entry + status pipeline. Inbound catalog orders
-// (from WhatsApp) and payment capture wire into the same model in later updates.
+// Commerce orders: manual entry, carts customers send from the WhatsApp catalog
+// (ADR-074), and a status pipeline that can message the customer on each change.
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -16,7 +16,15 @@ interface Order {
   subtotal: number;
   total: number;
   itemCount: number;
+  source: string;
+  notifiedStatus: string | null;
   createdAt: string;
+}
+
+interface Notification {
+  sent: boolean;
+  reason?: string;
+  detail?: string;
 }
 
 interface Line {
@@ -31,14 +39,38 @@ interface OrderContact {
   phoneNumber: string;
 }
 
-const STATUSES = ["PLACED", "CONFIRMED", "PAID", "SHIPPED", "CANCELLED"] as const;
+const STATUSES = ["PLACED", "CONFIRMED", "PAID", "PACKED", "SHIPPED", "DELIVERED", "CANCELLED"] as const;
+const STATUS_LABEL: Record<string, string> = {
+  PLACED: "New", CONFIRMED: "Confirmed", PAID: "Paid", PACKED: "Packed", SHIPPED: "Shipped", DELIVERED: "Delivered", CANCELLED: "Cancelled",
+};
+// Mirrors the server's allowed moves so the picker only offers valid next steps.
+const NEXT: Record<string, string[]> = {
+  PLACED: ["CONFIRMED", "PAID", "CANCELLED"],
+  CONFIRMED: ["PAID", "PACKED", "CANCELLED"],
+  PAID: ["PACKED", "SHIPPED", "CANCELLED"],
+  PACKED: ["SHIPPED", "CANCELLED"],
+  SHIPPED: ["DELIVERED"],
+  DELIVERED: [],
+  CANCELLED: [],
+};
+const NOT_SENT: Record<string, string> = {
+  no_contact: "this order has no contact",
+  no_chat: "this customer has no WhatsApp chat yet",
+  opted_out: "the customer has opted out",
+  window_closed: "the customer hasn't messaged in the last 24 hours",
+  no_message: "there is no message for this status",
+  send_failed: "sending failed",
+};
 const STATUS_STYLES: Record<string, string> = {
   PLACED: "bg-slate-100 text-slate-600",
   CONFIRMED: "bg-indigo-50 text-indigo-700",
   PAID: "bg-emerald-50 text-emerald-700",
+  PACKED: "bg-amber-50 text-amber-800",
   SHIPPED: "bg-blue-50 text-blue-700",
+  DELIVERED: "bg-emerald-50 text-emerald-700",
   CANCELLED: "bg-red-50 text-red-700",
 };
+const ref = (id: string) => `#${id.slice(-6).toUpperCase()}`;
 const money = (minor: number, currency: string) => `${(minor / 100).toFixed(2)} ${currency}`;
 
 export default function OrdersPage() {
@@ -57,6 +89,9 @@ export default function OrdersPage() {
   const [searchingContacts, setSearchingContacts] = useState(false);
   const [lines, setLines] = useState<Line[]>([{ title: "", priceMajor: "", qty: "1" }]);
   const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState<string>("ALL");
+  const [notify, setNotify] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function refresh() {
     try {
@@ -153,8 +188,11 @@ export default function OrdersPage() {
   }
 
   async function setStatus(id: string, status: string) {
+    setNotice(null);
     try {
-      await api.patch(`/api/v1/commerce/orders/${id}`, { status });
+      const updated = await api.patch<Order & { notification?: Notification }>(`/api/v1/commerce/orders/${id}`, { status, notifyCustomer: notify });
+      const n = updated.notification;
+      setNotice(`Order ${ref(id)} is now ${STATUS_LABEL[status].toLowerCase()}.${n ? (n.sent ? " The customer was told on WhatsApp." : ` The customer wasn't messaged: ${NOT_SENT[n.reason ?? ""] ?? "unknown reason"}${n.detail ? ` (${n.detail})` : ""}.`) : ""}`);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to update order.");
@@ -197,6 +235,7 @@ export default function OrdersPage() {
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
+      {notice && <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
 
       {creating && (
         <div className="mb-6 rounded-lg border border-slate-200 bg-white p-5">
@@ -311,7 +350,26 @@ export default function OrdersPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" className="flex flex-wrap gap-1.5">
+          {["ALL", ...STATUSES].map((s) => {
+            const count = s === "ALL" ? orders.length : orders.filter((o) => o.status === s).length;
+            return (
+              <button key={s} role="tab" type="button" aria-selected={filter === s} onClick={() => setFilter(s)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${filter === s ? "bg-slate-900 text-white" : "border border-slate-300 text-slate-700"}`}>
+                {s === "ALL" ? "All" : STATUS_LABEL[s]} {count}
+              </button>
+            );
+          })}
+        </div>
+        <label className="flex items-center gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+          Message the customer on WhatsApp when I change a status
+        </label>
+      </div>
+      <p className="mb-3 text-xs text-slate-500">Carts customers send from your WhatsApp catalog appear here as new orders. Status messages go out only if the customer messaged you in the last 24 hours.</p>
+
+      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
@@ -324,9 +382,13 @@ export default function OrdersPage() {
             </tr>
           </thead>
           <tbody>
-            {orders.map((o) => (
+            {orders.filter((o) => filter === "ALL" || o.status === filter).map((o) => (
               <tr key={o.id} className="border-t border-slate-100">
-                <td className="px-4 py-2 font-mono text-xs text-slate-500">{o.id.slice(-8)}</td>
+                <td className="px-4 py-2">
+                  <span className="font-mono text-xs text-slate-600">{ref(o.id)}</span>
+                  {o.source === "WHATSAPP_CART" && <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">WhatsApp cart</span>}
+                  {o.notifiedStatus && <span className="block text-[11px] text-slate-500">Customer told: {STATUS_LABEL[o.notifiedStatus]?.toLowerCase() ?? o.notifiedStatus}</span>}
+                </td>
                 <td className="px-4 py-2 text-slate-600">{o.itemCount}</td>
                 <td className="px-4 py-2 text-right tabular-nums text-slate-900">
                   {money(o.total, o.currency)}
@@ -339,9 +401,9 @@ export default function OrdersPage() {
                       STATUS_STYLES[o.status] ?? "bg-slate-100 text-slate-600"
                     }`}
                   >
-                    {STATUSES.map((s) => (
+                    {[o.status, ...(NEXT[o.status] ?? [])].map((s) => (
                       <option key={s} value={s}>
-                        {s.toLowerCase()}
+                        {STATUS_LABEL[s] ?? s}
                       </option>
                     ))}
                   </select>
