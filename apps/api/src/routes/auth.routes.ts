@@ -1,3 +1,4 @@
+import { clearTrustedDevices, createTrustedDevice, recordLoginEvent, useTrustedDevice, type SignInMethod } from "../services/signInSecurity.service";
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -56,6 +57,10 @@ const loginSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters"),
   // Optional TOTP code; required only when the account has 2FA enabled.
   twoFactorCode: z.string().trim().max(32).optional(),
+  // Trusted devices (ADR-079): a token from an earlier "trust this device",
+  // and whether to trust this browser after a successful two-step sign-in.
+  trustedDeviceToken: z.string().trim().max(200).optional(),
+  rememberDevice: z.boolean().optional(),
 });
 
 const signupSchema = z.object({
@@ -367,7 +372,7 @@ router.post(
   "/login",
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { email, password, twoFactorCode } = parseBody(
+      const { email, password, twoFactorCode, trustedDeviceToken, rememberDevice } = parseBody(
         loginSchema,
         req.body,
       );
@@ -435,6 +440,7 @@ router.post(
           reason: "PASSWORD",
           userAgent: meta.userAgent,
         }).catch(() => undefined);
+        await recordLoginEvent({ userId: user.id, tenantId: user.tenantId, ok: false, method: "password", reason: "password", req });
         throw invalidCredentials;
       }
 
@@ -465,11 +471,25 @@ router.post(
 
       // Two-factor gate: accounts with 2FA enabled must supply a valid TOTP
       // code. Accounts without 2FA (the default) pass straight through.
-      if (user.twoFactorEnabled) {
+      let method: SignInMethod = "password";
+      let newDevice: { token: string; expiresAt: Date } | null = null;
+      // A trusted browser (ADR-079) skips the code — the password was
+      // already checked above. Without a code, an invalid or expired token
+      // falls through to the normal two-step prompt.
+      if (user.twoFactorEnabled && !twoFactorCode && await useTrustedDevice(user.id, trustedDeviceToken)) {
+        method = "trusted_device";
+      } else if (user.twoFactorEnabled) {
         const codeValid = twoFactorCode
           ? await verifyUserToken(user.id, twoFactorCode)
           : false;
         const gate = gateTwoFactor(true, twoFactorCode, codeValid);
+        if (gate === "invalid_code") {
+          await recordLoginEvent({ userId: user.id, tenantId: user.tenantId, ok: false, method: "password_2fa", reason: "two_factor", req });
+        }
+        if (gate === "ok") {
+          method = "password_2fa";
+          if (rememberDevice) newDevice = await createTrustedDevice(user.id, req.get("user-agent"));
+        }
         if (gate !== "ok") {
           void recordLoginFailureSignal({
             ipAddress: meta.ipAddress,
@@ -504,6 +524,7 @@ router.post(
         where: { id: user.id },
         data: { lastLoginAt: loginAt },
       });
+      await recordLoginEvent({ userId: user.id, tenantId: user.tenantId, ok: true, method, req });
 
       if (user.tenantId) {
         await logAudit({
@@ -530,7 +551,11 @@ router.post(
 
       res.json({
         success: true,
-        data: { ...tokens, user: toPublicUser(user) },
+        data: {
+          ...tokens,
+          user: toPublicUser(user),
+          ...(newDevice ? { trustedDevice: { token: newDevice.token, expiresAt: newDevice.expiresAt.toISOString() } } : {}),
+        },
       });
     } catch (err) {
       next(err);
@@ -725,8 +750,10 @@ router.post(
         if (changed.count !== 1) throw invalidPasswordResetLink();
       });
 
-      // Drop cached auth context so the next request re-validates.
+      // Drop cached auth context so the next request re-validates, and stop
+      // trusting this user's browsers for two-step sign-in (ADR-079).
       await invalidateAuthContext(record.userId);
+      await clearTrustedDevices(record.userId);
 
       if (record.tenantId) {
         await logAudit({

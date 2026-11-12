@@ -33,20 +33,40 @@ interface ConnectedAccount {
   requiresReconnect?: boolean;
 }
 
+// Recent sign-ins and trusted devices (ADR-079).
 interface LoginActivity {
   id: string;
-  action: string;
-  ipAddress: string | null;
-  userAgent: string | null;
-  at: string;
+  ok: boolean;
+  method: string;
+  reason: string | null;
+  browser: string | null;
+  os: string | null;
+  city: string | null;
+  country: string | null;
+  ip: string | null;
+  createdAt: string;
 }
 
-const ACTIVITY_LABELS: Record<string, string> = {
-  LOGIN: "Signed in",
-  LOGIN_FAILED: "Failed sign-in",
-  LOGIN_THROTTLED: "Sign-in throttled",
-  LOGOUT: "Signed out",
+interface TrustedDevice {
+  id: string;
+  label: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+}
+
+const METHOD_LABELS: Record<string, string> = {
+  password: "Password",
+  password_2fa: "Password and code",
+  trusted_device: "Password on a trusted device",
+  google: "Google",
+  google_2fa: "Google and code",
 };
+
+function activityTitle(a: LoginActivity) {
+  if (a.ok) return `Signed in · ${METHOD_LABELS[a.method] ?? a.method}`;
+  return a.reason === "two_factor" ? "Failed sign-in · wrong code" : "Failed sign-in · wrong password";
+}
 
 const GOOGLE_LINK_ERRORS: Record<string, string> = {
   google_disabled: "Google sign-in is currently unavailable.",
@@ -84,6 +104,7 @@ export default function SecurityPage() {
   const [googleNotice, setGoogleNotice] = useState<string | null>(null);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [activity, setActivity] = useState<LoginActivity[]>([]);
+  const [devices, setDevices] = useState<TrustedDevice[]>([]);
 
   async function refresh() {
     try {
@@ -104,9 +125,26 @@ export default function SecurityPage() {
 
   async function loadActivity() {
     try {
-      setActivity(await api.get<LoginActivity[]>("/api/v1/auth/login-activity"));
+      const [events, trusted] = await Promise.all([
+        api.get<LoginActivity[]>("/api/v1/security/sign-ins?limit=30"),
+        api.get<TrustedDevice[]>("/api/v1/security/trusted-devices"),
+      ]);
+      setActivity(events);
+      setDevices(trusted);
     } catch {
-      // non-fatal — leave the list empty
+      // non-fatal — leave the lists empty
+    }
+  }
+
+  async function removeDevice(id: string | null) {
+    if (id === null && !window.confirm("Stop trusting all devices? Each will ask for a code at the next sign-in.")) return;
+    setErr(null);
+    try {
+      await api.delete(id ? `/api/v1/security/trusted-devices/${id}` : "/api/v1/security/trusted-devices");
+      setNotice(id ? "Device removed. It will ask for a code at the next sign-in." : "All trusted devices removed.");
+      await loadActivity();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Unable to remove the device.");
     }
   }
 
@@ -637,6 +675,39 @@ export default function SecurityPage() {
         )}
       </section>
 
+      <section id="trusted-devices" aria-labelledby="trusted-devices-heading" className="mt-6 max-w-xl scroll-mt-24 rounded-md border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="trusted-devices-heading" className="font-semibold text-slate-950">Trusted devices</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Browsers that skip the two-step code for 30 days. They still need your password.
+              All are removed when you change your password or turn off two-step sign-in.
+            </p>
+          </div>
+          {devices.length > 1 && (
+            <button type="button" onClick={() => void removeDevice(null)} className="shrink-0 rounded-md border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Remove all</button>
+          )}
+        </div>
+        {devices.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">No trusted devices. Tick &quot;Trust this device&quot; when you enter a code at sign-in.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-100">
+            {devices.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-900">{d.label}</div>
+                  <div className="text-xs text-slate-500">
+                    Trusted {new Date(d.createdAt).toLocaleDateString()} · until {new Date(d.expiresAt).toLocaleDateString()}
+                    {d.lastUsedAt ? ` · last used ${new Date(d.lastUsedAt).toLocaleDateString()}` : ""}
+                  </div>
+                </div>
+                <button type="button" onClick={() => void removeDevice(d.id)} className="shrink-0 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Remove</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {activity.length > 0 && (
         <section className="mt-6 max-w-xl rounded-md border border-slate-200 bg-white p-5 shadow-sm">
           <div className="font-semibold text-slate-950">Recent sign-in activity</div>
@@ -648,16 +719,15 @@ export default function SecurityPage() {
             {activity.map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-slate-900">
-                    {ACTIVITY_LABELS[a.action] ?? a.action}
+                  <div className={`text-sm font-medium ${a.ok ? "text-slate-900" : "text-red-700"}`}>
+                    {activityTitle(a)}
                   </div>
                   <div className="truncate text-xs text-slate-500">
-                    {a.ipAddress ?? "unknown IP"}
-                    {a.userAgent ? ` · ${a.userAgent}` : ""}
+                    {[a.browser && a.os ? `${a.browser} on ${a.os}` : a.browser ?? a.os, [a.city, a.country].filter(Boolean).join(", "), a.ip].filter(Boolean).join(" · ") || "Unknown device"}
                   </div>
                 </div>
-                <time className="shrink-0 text-xs text-slate-400" dateTime={a.at}>
-                  {new Date(a.at).toLocaleString()}
+                <time className="shrink-0 text-xs text-slate-400" dateTime={a.createdAt}>
+                  {new Date(a.createdAt).toLocaleString()}
                 </time>
               </li>
             ))}

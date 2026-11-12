@@ -76,6 +76,7 @@ export function LoginForm({
   const [password, setPassword] = useState("");
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorCode, setTwoFactorCode] = useState("");
+  const [rememberDevice, setRememberDevice] = useState(false);
   const [error, setError] = useState<LoginError | null>(null);
   const [resendDone, setResendDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,7 +118,7 @@ export function LoginForm({
     setResendDone(null);
     setBusy(true);
     try {
-      const { user } = await login(email.trim(), password, twoFactorCode.trim() || undefined);
+      const { user } = await login(email.trim(), password, twoFactorCode.trim() || undefined, { rememberDevice });
       navigatePlatform(signInDestination(user, billingIntent, openInbox), router.push);
     } catch (err) {
       if (err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED") setTwoFactorRequired(true);
@@ -224,6 +225,10 @@ export function LoginForm({
             <input id="two-factor-code" autoComplete="one-time-code" value={twoFactorCode}
               onChange={(e) => setTwoFactorCode(e.target.value)} required maxLength={32}
               className="mt-1.5 block w-full px-3 py-2.5 text-base sm:text-sm" />
+            <label className="mt-2 flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={rememberDevice} onChange={(e) => setRememberDevice(e.target.checked)} />
+              Trust this device for 30 days (don&apos;t ask for a code here)
+            </label>
           </div>
         )}
         <div>

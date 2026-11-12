@@ -1,3 +1,4 @@
+import { recordLoginEvent } from "../services/signInSecurity.service";
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -307,6 +308,7 @@ async function finishSignIn(user: Awaited<ReturnType<typeof accountForSignIn>>, 
   const loginAt = new Date();
   const meta = extractRequestMeta(req);
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: loginAt } });
+  await recordLoginEvent({ userId: user.id, tenantId: user.tenantId, ok: true, method: user.twoFactorEnabled ? "google_2fa" : "google", req });
   await logAudit({
     tenantId: user.tenantId,
     userId: user.id,
@@ -479,6 +481,7 @@ router.post("/2fa-verify", async (req: Request, res: Response, next: NextFunctio
       throw new ApiError(ErrorCodes.TOO_MANY_REQUESTS, 429, "Too many verification attempts. Please try again later.");
     }
     if (!await verifyUserToken(user.id, code, user.twoFactorMethod)) {
+      await recordLoginEvent({ userId: user.id, tenantId: user.tenantId, ok: false, method: "google_2fa", reason: "two_factor", req });
       throw new ApiError(ErrorCodes.INVALID_CREDENTIALS, 401, "Invalid verification code.");
     }
     const consumed = await readGoogleLoginStep<ConfirmedIdentity>("2fa", pendingToken);

@@ -1793,3 +1793,37 @@ Format:
     (others record 0), so the monthly limit may undercount them.
   - Other AI features (copywriting, summaries, flow AI nodes) still use
     NexaFlow's keys. No retention limit on the key log yet.
+
+## ADR-079 — Trusted devices for two-step sign-in, and recent sign-ins
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-185)
+- **Context**: Users with two-step sign-in had to enter a code every time,
+  and the security page's sign-in list called an endpoint that did not
+  exist, so it was always empty.
+- **Decision**:
+  - **Trusted device.** After a correct two-step code, the user can tick
+    "Trust this device for 30 days". The server returns a random 32-byte
+    token once; only its SHA-256 hash is stored (`TrustedDevice`, max 10
+    per user, oldest dropped). On later sign-ins the browser sends the token;
+    if it is this user's, unexpired, and no code was typed, the code step is
+    skipped. The password is always checked first. A wrong, expired or
+    another user's token simply falls back to asking for the code (the
+    browser then forgets it). Covers password sign-in; Google sign-in with
+    two-step still asks for the code.
+  - **Removal.** All of a user's trusted devices are deleted when the
+    password is reset or changed, or two-step is turned off. This is not
+    best-effort: if it fails, the request fails. Users can remove one or all
+    under Security; support staff working inside an account cannot.
+  - **Recent sign-ins.** `LoginEvent` records successful sign-ins (method:
+    password, password and code, trusted device, Google, Google and code)
+    and failures for existing accounts (wrong password / wrong code), with
+    browser and OS from the user agent, and city / country only when
+    `TRUST_GEO_HEADERS=true` (the CDN sets them; otherwise clients could fake
+    them). Addresses are shown masked. Kept 90 days. `GET /security/sign-ins`
+    and `/security/trusted-devices` return only the caller's own records.
+- **Consequences**:
+  - Additive migration `20261113060000_trusted_devices_login_events`.
+  - Trusted-device tokens live in the browser's local storage, per email.
+  - Not built yet: passkeys (needs a WebAuthn library) and the customer
+    refer-and-earn link.

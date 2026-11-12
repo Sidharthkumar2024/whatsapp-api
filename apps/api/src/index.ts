@@ -170,6 +170,7 @@ import numberMigrationsRoutes from "./routes/number-migrations.routes";
 import secretVaultRoutes from "./routes/secret-vault.routes";
 import aiProvidersRoutes from "./routes/ai-providers.routes";
 import twoFactorRoutes from "./routes/two-factor.routes";
+import securityRoutes from "./routes/security.routes";
 import landingPagesRoutes from "./routes/landing-pages.routes";
 import integrationsRoutes from "./routes/integrations.routes";
 import callingRoutes, {
@@ -531,6 +532,7 @@ app.use("/api/v1/api-keys", apiKeysRoutes);
 app.use("/api/v1/secret-vault", secretVaultRoutes);
 app.use("/api/v1/ai-providers", aiProvidersRoutes);
 app.use("/api/v1/2fa", twoFactorRoutes);
+app.use("/api/v1/security", securityRoutes);
 app.use("/api/v1/landing-pages", landingPagesRoutes);
 app.use("/api/v1/integrations", integrationsRoutes);
 app.use("/api/v1/calling", callingRoutes);

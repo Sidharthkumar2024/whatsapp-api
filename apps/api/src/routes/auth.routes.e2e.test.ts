@@ -82,6 +82,8 @@ function resetFakeStore() {
   verificationTokens.clear();
   resetTokens.clear();
   auditLogRows.length = 0;
+  trustedDevices.length = 0;
+  loginEvents.length = 0;
   userSeq = 0;
   tenantSeq = 0;
   tokenSeq = 0;
@@ -223,7 +225,45 @@ const passwordResetTokenModel = {
   }),
 };
 
+// Trusted devices + sign-in events (ADR-079), in memory.
+interface FakeDevice { id: string; userId: string; tokenHash: string; label: string; createdAt: Date; expiresAt: Date; lastUsedAt: Date | null }
+const trustedDevices: FakeDevice[] = [];
+const loginEvents: Array<{ userId: string; ok: boolean; method: string; reason: string | null }> = [];
+const matchDevice = (d: FakeDevice, where: Record<string, any>) =>
+  (where.userId === undefined || d.userId === where.userId) &&
+  (where.tokenHash === undefined || d.tokenHash === where.tokenHash) &&
+  (where.id === undefined || (typeof where.id === "string" ? d.id === where.id : where.id.in.includes(d.id))) &&
+  (where.expiresAt?.gt === undefined || d.expiresAt > where.expiresAt.gt) &&
+  (where.expiresAt?.lte === undefined || d.expiresAt <= where.expiresAt.lte);
+const trustedDeviceModel = {
+  create: vi.fn(async ({ data }: { data: Omit<FakeDevice, "id" | "createdAt" | "lastUsedAt"> }) => {
+    const row = { id: `dev_${trustedDevices.length + 1}`, createdAt: new Date(), lastUsedAt: null, ...data };
+    trustedDevices.push(row);
+    return row;
+  }),
+  findMany: vi.fn(async ({ where }: { where: Record<string, any> }) => trustedDevices.filter((d) => matchDevice(d, where))),
+  updateMany: vi.fn(async ({ where, data }: { where: Record<string, any>; data: Partial<FakeDevice> }) => {
+    const rows = trustedDevices.filter((d) => matchDevice(d, where));
+    rows.forEach((d) => Object.assign(d, data));
+    return { count: rows.length };
+  }),
+  deleteMany: vi.fn(async ({ where }: { where: Record<string, any> }) => {
+    const before = trustedDevices.length;
+    for (let i = trustedDevices.length - 1; i >= 0; i -= 1) if (matchDevice(trustedDevices[i], where)) trustedDevices.splice(i, 1);
+    return { count: before - trustedDevices.length };
+  }),
+};
+const loginEventModel = {
+  create: vi.fn(async ({ data }: { data: { userId: string; ok: boolean; method: string; reason: string | null } }) => {
+    loginEvents.push({ userId: data.userId, ok: data.ok, method: data.method, reason: data.reason });
+    return data;
+  }),
+  deleteMany: vi.fn(async () => ({ count: 0 })),
+};
+
 const fakePrisma = {
+  trustedDevice: trustedDeviceModel,
+  loginEvent: loginEventModel,
   user: userModel,
   tenant: tenantModel,
   plan: planModel,
@@ -629,5 +669,75 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
     const res = await post("/logout", { refreshToken: "not-a-real-token" });
     expect(res.status).toBe(200);
     expect(res.json.success).toBe(true);
+  });
+});
+
+describe("trusted devices for two-step sign-in (ADR-079)", () => {
+  async function activeTwoStepUser(email = SIGNUP_BODY.email, password = "first-new-password") {
+    expect((await post("/signup", { ...SIGNUP_BODY, email })).status).toBe(201);
+    expect((await post("/request-password-reset", { email })).status).toBe(200);
+    const token = new URL(lastResetUrl!).searchParams.get("token");
+    expect((await post("/reset-password", { token, newPassword: password })).status).toBe(200);
+    const user = [...users.values()].find((u) => u.email === email)!;
+    user.twoFactorEnabled = true;
+    return { user, password };
+  }
+
+  beforeEach(async () => {
+    const tf = await import("../services/twoFactor.service");
+    vi.mocked(tf.gateTwoFactor).mockImplementation((enabled, code, valid) => (!enabled ? "not_required" : !code ? "code_required" : valid ? "ok" : "invalid_code"));
+    vi.mocked(tf.verifyUserToken).mockImplementation(async (_id: string, code: string) => code === "123456");
+  });
+
+  it("trusts a browser after a correct code, then skips only the code", async () => {
+    const { user, password } = await activeTwoStepUser();
+    const noCode = await post("/login", { email: user.email, password });
+    expect(noCode.json.error.code).toBe("TWO_FACTOR_REQUIRED");
+
+    const remembered = await post("/login", { email: user.email, password, twoFactorCode: "123456", rememberDevice: true });
+    expect(remembered.status).toBe(200);
+    const token = remembered.json.data.trustedDevice.token as string;
+    expect(token.length).toBeGreaterThanOrEqual(40);
+    expect(trustedDevices).toHaveLength(1);
+    expect(trustedDevices[0].tokenHash).not.toBe(token);
+    expect(trustedDevices[0].expiresAt.getTime() - Date.now()).toBeGreaterThan(29 * 86_400_000);
+
+    const trusted = await post("/login", { email: user.email, password, trustedDeviceToken: token });
+    expect(trusted.status).toBe(200);
+    expect(trusted.json.data.trustedDevice).toBeUndefined();
+    expect(loginEvents.at(-1)).toMatchObject({ ok: true, method: "trusted_device" });
+
+    // The password is still required on a trusted device.
+    const wrongPassword = await post("/login", { email: user.email, password: "not-the-password", trustedDeviceToken: token });
+    expect(wrongPassword.status).toBe(401);
+    expect(loginEvents.at(-1)).toMatchObject({ ok: false, reason: "password" });
+  });
+
+  it("asks for the code when the token is expired, unknown or another user's", async () => {
+    const a = await activeTwoStepUser("a@example.com");
+    const b = await activeTwoStepUser("b@example.com");
+    const tokenA = (await post("/login", { email: a.user.email, password: a.password, twoFactorCode: "123456", rememberDevice: true })).json.data.trustedDevice.token;
+    expect((await post("/login", { email: b.user.email, password: b.password, trustedDeviceToken: tokenA })).json.error.code).toBe("TWO_FACTOR_REQUIRED");
+    expect((await post("/login", { email: a.user.email, password: a.password, trustedDeviceToken: "x".repeat(43) })).json.error.code).toBe("TWO_FACTOR_REQUIRED");
+    trustedDevices[0].expiresAt = new Date(Date.now() - 1000);
+    expect((await post("/login", { email: a.user.email, password: a.password, trustedDeviceToken: tokenA })).json.error.code).toBe("TWO_FACTOR_REQUIRED");
+  });
+
+  it("records a wrong code and does not trust the browser", async () => {
+    const { user, password } = await activeTwoStepUser();
+    const bad = await post("/login", { email: user.email, password, twoFactorCode: "000000", rememberDevice: true });
+    expect(bad.status).toBe(401);
+    expect(trustedDevices).toHaveLength(0);
+    expect(loginEvents.at(-1)).toMatchObject({ ok: false, method: "password_2fa", reason: "two_factor" });
+  });
+
+  it("forgets every trusted browser when the password is reset", async () => {
+    const { user, password } = await activeTwoStepUser();
+    await post("/login", { email: user.email, password, twoFactorCode: "123456", rememberDevice: true });
+    expect(trustedDevices).toHaveLength(1);
+    expect((await post("/request-password-reset", { email: user.email })).status).toBe(200);
+    const token = new URL(lastResetUrl!).searchParams.get("token");
+    expect((await post("/reset-password", { token, newPassword: "brand-new-password" })).status).toBe(200);
+    expect(trustedDevices).toHaveLength(0);
   });
 });

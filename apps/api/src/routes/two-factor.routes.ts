@@ -1,3 +1,4 @@
+import { clearTrustedDevices } from "../services/signInSecurity.service";
 import { Router, Response, NextFunction } from "express";
 import QRCode from "qrcode";
 import { z } from "zod";
@@ -115,6 +116,8 @@ router.post("/disable", async (req: RequestWithAuth, res: Response, next: NextFu
   try {
     const { token } = codeOrRecoverySchema.parse(req.body);
     const data = await disable(req.userId!, token);
+    // Trusted devices only skip two-step; with it off they must go (ADR-079).
+    await clearTrustedDevices(req.userId!);
     await logAudit({
       tenantId: req.tenantId!,
       userId: req.userId!,

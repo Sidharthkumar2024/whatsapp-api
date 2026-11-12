@@ -1210,6 +1210,41 @@ enum UserStatus {
   DELETED
 }
 
+/// A browser the user chose to trust after a two-step sign-in (ADR-079).
+/// Skips the code (never the password) until expiresAt. Only a SHA-256 hash
+/// of the random token is stored.
+model TrustedDevice {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  label      String // e.g. "Chrome on macOS"
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  lastUsedAt DateTime?
+
+  @@index([userId, expiresAt])
+}
+
+/// Recent sign-in activity shown to the user (ADR-079).
+model LoginEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId  String?
+  ok        Boolean
+  method    String // password | password_2fa | trusted_device | google | google_2fa
+  reason    String? // why it failed: password | two_factor
+  ipAddress String?
+  browser   String?
+  os        String?
+  city      String?
+  country   String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
 // The second factor a user has chosen. TOTP = authenticator app (secret in
 // twoFactorSecret); EMAIL = one-time code mailed via the platform SMTP.
 enum TwoFactorMethod {
@@ -1252,6 +1287,8 @@ model User {
   emailOtpExpiresAt      DateTime?
   emailOtpAttempts       Int                     @default(0)
   twoFactorRecoveryCodes TwoFactorRecoveryCode[]
+  trustedDevices         TrustedDevice[]
+  loginEvents            LoginEvent[]
 
   // Multi-tenant scoping
   tenantId String?

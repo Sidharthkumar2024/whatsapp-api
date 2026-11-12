@@ -281,18 +281,61 @@ export interface LoginResult extends AuthTokens {
   user: AuthUserPublic;
 }
 
+// Trusted devices (ADR-079): the browser keeps one token per account that
+// lets it skip the two-step code for 30 days. Stored per email.
+const TRUSTED_DEVICE_KEY = "nx_trusted_devices";
+
+function readTrustedDevices(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(TRUSTED_DEVICE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeTrustedDevice(email: string, token: string | null) {
+  try {
+    const all = readTrustedDevices();
+    if (token) all[email] = token;
+    else delete all[email];
+    localStorage.setItem(TRUSTED_DEVICE_KEY, JSON.stringify(all));
+  } catch {
+    // Storage blocked: the user just gets asked for the code next time.
+  }
+}
+
 export async function login(
   email: string,
   password: string,
   twoFactorCode?: string,
+  options: { rememberDevice?: boolean } = {},
 ): Promise<LoginResult> {
-  const data = await api.post<LoginResult>(
-    "/api/v1/auth/login",
-    { email, password, ...(twoFactorCode && { twoFactorCode }) },
-    { auth: false },
-  );
-  await saveSignInTokens(data);
-  return data;
+  const key = email.trim().toLowerCase();
+  const trustedDeviceToken = twoFactorCode ? undefined : readTrustedDevices()[key];
+  let data: LoginResult & { trustedDevice?: { token: string } };
+  try {
+    data = await api.post<LoginResult & { trustedDevice?: { token: string } }>(
+      "/api/v1/auth/login",
+      {
+        email,
+        password,
+        ...(twoFactorCode && { twoFactorCode }),
+        ...(trustedDeviceToken && { trustedDeviceToken }),
+        ...(twoFactorCode && options.rememberDevice ? { rememberDevice: true } : {}),
+      },
+      { auth: false },
+    );
+  } catch (err) {
+    // The stored token was refused (expired or removed): forget it.
+    if (trustedDeviceToken && err instanceof ApiClientError && err.code === "TWO_FACTOR_REQUIRED") writeTrustedDevice(key, null);
+    throw err;
+  }
+  if (data.trustedDevice?.token) writeTrustedDevice(key, data.trustedDevice.token);
+  const { trustedDevice: _device, ...result } = data;
+  await saveSignInTokens(result);
+  return result;
 }
 
 export async function signup(payload: {

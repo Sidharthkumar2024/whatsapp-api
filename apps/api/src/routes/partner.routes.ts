@@ -1,3 +1,4 @@
+import { clearTrustedDevices } from "../services/signInSecurity.service";
 import crypto from "node:crypto";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
@@ -2819,6 +2820,7 @@ router.put(
         where: { id: userId! },
         data: { password: hashedPassword },
       });
+      await clearTrustedDevices(userId!);
 
       res.json({ success: true });
 
