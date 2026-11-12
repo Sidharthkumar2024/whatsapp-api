@@ -5,7 +5,7 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { Permissions } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import {
@@ -23,6 +23,8 @@ import {
   type FormQuestion,
 } from "../services/whatsappForm.service";
 import { buildFlowJson } from "../services/whatsappFlowJson";
+import { getFlowsConfig } from "../services/whatsappFlowsApi.service";
+import { fetchMetaFlowJson, flowJsonToForm, listMetaFlows } from "../services/whatsappFlowImport.service";
 import { sendFormMessage } from "../services/whatsappFormSend.service";
 import { listFormResponses } from "../services/whatsappFormResponse.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
@@ -66,6 +68,36 @@ const updateSchema = contentSchema.extend({
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, data: await listForms(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Import from Meta (ADR-076): list the account's flows, then copy one into a
+// new draft form. Declared before "/:id".
+router.get("/meta-flows", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const cfg = await getFlowsConfig(req.tenantId!);
+    res.json({ success: true, data: cfg ? { configured: true, flows: await listMetaFlows(cfg) } : { configured: false, flows: [] } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const importSchema = z.object({ metaFlowId: z.string().regex(/^\d{5,30}$/, "Choose a flow from the list.") });
+router.post("/import", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { metaFlowId } = importSchema.parse(req.body);
+    const cfg = await getFlowsConfig(req.tenantId!);
+    if (!cfg) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Connect WhatsApp before importing flows.");
+    const { name, json } = await fetchMetaFlowJson(cfg, metaFlowId);
+    const { screens, skipped } = flowJsonToForm(json);
+    const form = await createForm(req.tenantId!, { name, description: null, screens: screensSchema.parse(screens) });
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "WhatsAppForm", resourceId: form.id,
+      newValues: { importedFromMetaFlowId: metaFlowId, skipped: skipped.length }, ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: { form, skipped } });
   } catch (err) {
     next(err);
   }

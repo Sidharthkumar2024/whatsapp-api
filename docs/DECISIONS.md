@@ -1687,3 +1687,38 @@ Format:
   - Not built: sending offers from the inbox, flows or the public API, and a
     countdown in the builder's phone preview. Real delivery needs a
     connected number and Meta's approval of the template.
+
+## ADR-076 — Import WhatsApp Flows from Meta; more starter forms
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (T-184)
+- **Context**: Businesses that built flows in WhatsApp Manager could not
+  bring them into NexaFlow's form editor, and only four starter forms
+  existed.
+- **Decision**:
+  - **Import is a copy.** `GET /whatsapp-forms/meta-flows` lists the
+    connected account's flows; `POST /whatsapp-forms/import { metaFlowId }`
+    downloads the flow's Flow JSON and creates a new DRAFT form with no
+    `metaFlowId`. Publishing it creates its own flow on Meta with NexaFlow
+    field names, so responses map to its questions. The original flow is
+    never changed. Same permission as other form routes (`TEAM_MANAGE`);
+    audited.
+  - **Conversion** (`flowJsonToForm`, pure): text, email, number, phone and
+    password inputs, text areas, dates, radio / checkbox / dropdown with
+    fixed options, and text blocks (as captions); inputs inside the older
+    `Form` wrapper are read too. Footer labels become button labels. Screens
+    with nothing to fill in (e.g. "thank you") are dropped. Anything else
+    (images, opt-ins, conditionals, pickers, options loaded from data, data
+    from the business's own server) is left out and listed back to the user.
+    Limits: 10 screens, 50 fields; screen ids are made valid and unique.
+  - **Download safety.** The Flow JSON link Meta returns is fetched only if
+    it is https on a Meta host (fbsbx.com, fbcdn.net, facebook.com,
+    whatsapp.net), without redirects, with a 15 s timeout and a 1 MB cap.
+  - **Starters.** Eleven starters in our own wording (blank, appointment,
+    feedback, lead, event registration, quote, order, survey, recommend
+    score, callback, support), in `apps/web/src/lib/formStarters.ts` with a
+    test against the server's limits.
+- **Consequences**:
+  - No schema change.
+  - Not built: keeping an imported form linked to its original Meta flow,
+    and flows that load data from the business's server.

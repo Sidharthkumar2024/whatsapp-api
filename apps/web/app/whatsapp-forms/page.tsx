@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, FileCode2, GripVertical, LayoutTemplate, Plus, Send, Settings, Trash2 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
+import { FORM_STARTERS, type FormStarter } from "../../src/lib/formStarters";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 
@@ -106,67 +107,9 @@ function canMapContactField(question: Question, attribute: ContactAttribute) {
   return CONTACT_TARGET_TYPES[question.type]?.includes(attribute.type) ?? false;
 }
 
-interface FormStarter {
-  label: string;
-  summary: string;
-  name: string;
-  description?: string;
-  questions?: Omit<Question, "id">[];
-  screens?: Array<Omit<FormScreen, "questions"> & { questions: Omit<Question, "id">[] }>;
-}
-
 const MAX_SCREENS = 10;
 const MAX_FIELDS = 50;
 
-const FORM_STARTERS: FormStarter[] = [
-  {
-    label: "Blank form",
-    summary: "Add your own questions from scratch.",
-    name: "Untitled form",
-    questions: [],
-  },
-  {
-    label: "Appointment request",
-    summary: "Ask customers when they would like to visit.",
-    name: "Appointment request",
-    description: "Tell us what you would like to book. Our team will confirm availability.",
-    screens: [
-      {
-        id: "APPOINTMENT", title: "Appointment details", questions: [
-          { type: "SHORT_ANSWER", label: "Your name", required: true },
-          { type: "SHORT_ANSWER", label: "Service", required: true },
-        ],
-      },
-      {
-        id: "VISIT_TIME", title: "Choose a time", buttonLabel: "Request appointment", questions: [
-          { type: "DATE", label: "Preferred date", required: true },
-          { type: "DROPDOWN", label: "Preferred time", required: false, options: ["Morning", "Afternoon", "Evening"] },
-        ],
-      },
-    ],
-  },
-  {
-    label: "Customer feedback",
-    summary: "Collect a rating and an optional comment.",
-    name: "Customer feedback",
-    description: "Tell us how we did and what we could improve.",
-    questions: [
-      { type: "MULTIPLE_CHOICE", label: "Overall rating", required: true, options: ["Excellent", "Good", "Fair", "Poor"] },
-      { type: "PARAGRAPH", label: "Your feedback", required: false },
-    ],
-  },
-  {
-    label: "Lead enquiry",
-    summary: "Capture a potential customer’s contact details and enquiry.",
-    name: "Lead enquiry",
-    description: "Tell us what you need so our team can follow up.",
-    questions: [
-      { type: "SHORT_ANSWER", label: "Your name", required: true },
-      { type: "EMAIL", label: "Email address", required: false },
-      { type: "PARAGRAPH", label: "Your enquiry", required: true },
-    ],
-  },
-];
 
 function uid() {
   return Math.random().toString(36).slice(2, 10);
@@ -210,6 +153,9 @@ export default function WhatsAppFormsPage() {
   const [forms, setForms] = useState<Form[]>([]);
   const [editing, setEditing] = useState<Form | null>(null);
   const [showStarters, setShowStarters] = useState(false);
+  // Import from WhatsApp (ADR-076): flows in the connected account.
+  const [metaFlows, setMetaFlows] = useState<{ configured: boolean; flows: Array<{ id: string; name: string; status: string }> } | null>(null);
+  const [showImport, setShowImport] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
@@ -275,6 +221,41 @@ export default function WhatsAppFormsPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to create form.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openImport() {
+    const next = !showImport;
+    setShowImport(next);
+    setShowStarters(false);
+    if (!next) return;
+    setErr(null);
+    setMetaFlows(null);
+    try {
+      setMetaFlows(await api.get("/api/v1/whatsapp-forms/meta-flows"));
+    } catch (e) {
+      setShowImport(false);
+      setErr(e instanceof ApiClientError ? e.message : "Unable to load flows from WhatsApp.");
+    }
+  }
+
+  async function importFlow(metaFlowId: string) {
+    if (busy) return;
+    setErr(null);
+    setOk(null);
+    setBusy(true);
+    try {
+      const { form, skipped } = await api.post<{ form: Form; skipped: string[] }>("/api/v1/whatsapp-forms/import", { metaFlowId });
+      setShowImport(false);
+      openEditor(form);
+      setOk(skipped.length
+        ? `Imported as a new draft. Left out because the editor can't handle them: ${skipped.join("; ")}.`
+        : "Imported as a new draft. Publish it to use it; the original flow on WhatsApp is not changed.");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to import this flow.");
     } finally {
       setBusy(false);
     }
@@ -508,18 +489,63 @@ export default function WhatsAppFormsPage() {
                 Create interactive forms for customers to fill out in WhatsApp.
               </p>
             </div>
+            <div className="flex flex-wrap gap-2">
             <button
               type="button"
               aria-expanded={showStarters}
               aria-controls="whatsapp-form-starters"
-              onClick={() => setShowStarters(!showStarters)}
+              onClick={() => { setShowStarters(!showStarters); setShowImport(false); }}
               disabled={busy}
               className="nx-workspace-button nx-workspace-button-primary shrink-0"
             >
               <Plus size={15} aria-hidden="true" />
               New form
             </button>
+            <button
+              type="button"
+              aria-expanded={showImport}
+              aria-controls="whatsapp-form-import"
+              onClick={() => void openImport()}
+              disabled={busy}
+              className="nx-workspace-button shrink-0"
+            >
+              Import from WhatsApp
+            </button>
+            </div>
           </header>
+
+          {showImport && (
+            <section id="whatsapp-form-import" aria-busy={!metaFlows || busy} className="mb-4 rounded-2xl border border-[#e3e8e6] bg-white p-4">
+              <h2 className="font-semibold text-slate-900">Import a flow from WhatsApp</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Copies a flow from your WhatsApp account into a new draft you can edit here. The original flow on WhatsApp is not changed.
+              </p>
+              {!metaFlows ? (
+                <p className="mt-3 text-sm text-slate-500" role="status">Loading flows from WhatsApp…</p>
+              ) : !metaFlows.configured ? (
+                <p className="mt-3 text-sm text-slate-600">Connect your WhatsApp number on WhatsApp setup first.</p>
+              ) : metaFlows.flows.length === 0 ? (
+                <p className="mt-3 text-sm text-slate-600">No flows found in your WhatsApp account.</p>
+              ) : (
+                <ul className="mt-3 divide-y divide-slate-100">
+                  {metaFlows.flows.map((flow) => {
+                    const linked = forms.some((f) => f.metaFlowId === flow.id);
+                    return (
+                      <li key={flow.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <span className="min-w-0">
+                          <span className="block break-words text-sm font-semibold text-slate-900">{flow.name}</span>
+                          <span className="text-xs text-slate-500">{flow.status.toLowerCase()}{linked ? " · already made here" : ""}</span>
+                        </span>
+                        <button type="button" disabled={busy} onClick={() => void importFlow(flow.id)} className="nx-workspace-button min-h-9">
+                          Import
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
 
           {showStarters && (
             <section
