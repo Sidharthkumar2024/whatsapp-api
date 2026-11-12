@@ -1328,3 +1328,29 @@ Format:
   paid customer at the end.
 - **Consequences**: No schema change. The board has no pagination; it is
   capped at 2,000 partners.
+
+## ADR-067 — Super Admin trials board
+
+- **Status**: Accepted (2026-11-12)
+- **Context**: Partner trials now come from two places: sign-ups on a
+  partner's domain (ADR-065) and customers a partner adds. Nobody could see
+  them across partners, or how many turned into paid accounts.
+- **Decision**: `GET /api/v1/admin/trials?days=7|30|90|365` (platform READ,
+  read-only) lists partner-owned BUSINESS customers created in that period.
+  Each is classified by a pure `trialState` from its latest subscription and
+  whether it has an ACTIVATION charge:
+  - in trial;
+  - ending soon (≤ 2 days left);
+  - activated;
+  - lapsed (a trial that ended, including one the hourly job hasn't marked
+    EXPIRED yet).
+
+  Customers that never had a trial are left out. The source counts as "signed
+  up on the partner's site" when the customer has a `SIGNUP` audit row,
+  otherwise "added by partner". Conversion is activated ÷ (activated +
+  lapsed). Activation charges and sign-up audits are looked up in batches.
+  The page at `/trials` filters by state and partner and flags owners who
+  haven't verified their email.
+- **Consequences**: No schema change. Capped at 2,000 customers per period.
+  An activation is found through `PartnerAccountCharge`, so partners without
+  a tier (who are never charged) never show as "activated".
