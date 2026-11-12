@@ -54,6 +54,39 @@ would exceed a 15-minute review.
 | T-186 | Integrations | Google Sheets "send template per new row", incoming webhook → send template directly, Razorpay payment-link webhook with paid/failed/expired flow branches | M |
 | T-187 | Public site | Meta conversation-cost calculator, industries pages, compare page, new landing sections covering the above — original copy and design | M |
 
+## Status review (13 Nov 2026)
+
+Checked against the code and `docs/DECISIONS.md`. "Done" means built, tested and committed locally;
+none of it is pushed, and nothing that needs a live Meta / Razorpay / Google account has been tried
+for real.
+
+| Task | Status | Built (ADR) | Still missing |
+|---|---|---|---|
+| T-167 Appointments engine | Done | ADR-058 | — |
+| T-168 Book appointment step | Done | `BOOK_APPOINTMENT` step | — |
+| T-169 Auto reminders | Done (core) | ADR-059 | "Already paid" + reference on payment reminders, abandoned-cart recipe |
+| T-170 Sales pipeline v2 | Done | ADR-069 | Cancel stage automation when a deal moves |
+| T-171 Messaging steps | Done | audio, sticker, location, contact card, ask location | — |
+| T-172 Logic/data/team steps | Mostly | question, variable, tags, contact, go-to, A/B, randomizer, hours, note, notify, chat status, deal stage, assign, HTTP | Google Sheets "add row" step, "save WhatsApp number" step |
+| T-173 Flow editor tools | Done | undo/redo, copy/paste, tidy up, per-step stats | — |
+| T-174 Flow triggers + caps | Partly | contact date, no reply, payment failed | WooCommerce order triggers; per-chatbot caps on repeats/jumps (only a 50-step guard) |
+| T-175 Per-number pages | Slice 1 | ADR-072 | Display-name change, two-step PIN, read-receipt/typing settings, Flows key, CAPI dataset, move-to-provider wizard (all need live Meta) |
+| T-176 Custom roles + privacy | Slice 1 | ADR-073 | Agent name on outgoing messages, session rules, per-agent number access, "team chats" visibility, roles wider than their base |
+| T-177 Campaign gaps | Mostly | ADR-070 | "Show in inbox" toggle, Skipped tab, repeat-forever |
+| T-178 Developer webhooks v2 | Done | ADR-068 | — |
+| T-179 Opt-in capture | Done | ADR-068 | — |
+| T-180 Quick replies v2 | Done | ADR-071 | Media library/upload, "ask for location" reply |
+| T-181 AI governance | Done (2 slices) | ADR-077, 078 | Other AI features on own keys, per-chat cap for flow AI steps, more model prices |
+| T-182 Inbox polish | Done | ADR-068 | — |
+| T-183 Templates + commerce | Done (2 slices) | ADR-074, 075 | Offers from inbox/flows/API; order updates outside 24 h (needs a utility template) |
+| T-184 WhatsApp Flows | Done | ADR-076 | Keep an import linked to its Meta flow |
+| T-185 Security + referral | Done (3 slices) | ADR-079, 080, 081 | Refunds cancelling referral earnings; passkeys on partner domains |
+| T-186 Integrations | Done (3 slices) | ADR-082, 083, 084 | Write results back to the sheet |
+| T-187 Public site | Partly | Landing page rebuilt | Meta cost calculator, industry pages, compare page |
+| T-160 Android app | Not started | — | Inbox-first mobile app |
+
+Partner and Super Admin parity (outside this table) was built in ADR-060 to ADR-067.
+
 ## Suggested order
 
 1. T-182, T-179, T-178 (small, unblock compliance and API trust).
