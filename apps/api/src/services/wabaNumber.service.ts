@@ -33,6 +33,9 @@ export interface WabaNumberView {
   isPrimary: boolean;
   status: string;
   hasOwnToken: boolean;
+  /** Last quality rating and messaging limit seen at Meta (refreshed on the number page). */
+  qualityRating: string | null;
+  messagingLimitTier: string | null;
   createdAt: Date;
 }
 
@@ -57,6 +60,8 @@ function toView(n: {
   isPrimary: boolean;
   status: string;
   accessToken: string | null;
+  qualityRating?: string | null;
+  messagingLimitTier?: string | null;
   createdAt: Date;
 }): WabaNumberView {
   return {
@@ -68,6 +73,8 @@ function toView(n: {
     isPrimary: n.isPrimary,
     status: n.status,
     hasOwnToken: Boolean(n.accessToken),
+    qualityRating: n.qualityRating ?? null,
+    messagingLimitTier: n.messagingLimitTier ?? null,
     createdAt: n.createdAt,
   };
 }
@@ -465,4 +472,11 @@ export async function checkNumberHealth(tenantId: string, id: string): Promise<W
   }
 
   return { status: "available", checkedAt: new Date().toISOString(), ...metrics, reason: null };
+}
+
+/** Phone-number id and a usable token for one of the tenant's numbers (own token, else the primary's). */
+export async function resolveNumberCredentials(tenantId: string, id: string): Promise<{ phoneNumberId: string; accessToken: string | null; status: string } | null> {
+  const number = await findNumberIdentity(tenantId, id);
+  if (!number) return null;
+  return { phoneNumberId: number.phoneNumberId, accessToken: await resolveNumberAccessToken(tenantId, number), status: number.status };
 }

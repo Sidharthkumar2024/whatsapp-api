@@ -42,7 +42,7 @@ export function HomeNumberHealth({ numberId }: { numberId: string }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/whatsapp-settings#whatsapp-numbers" className="nx-workspace-button min-h-9">Manage numbers</Link>
+          <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-9">Manage numbers</Link>
           <button type="button" disabled={checking} onClick={() => void recheck()} className="nx-workspace-button min-h-9">
             <RefreshCw aria-hidden="true" size={15} />
             {checking ? "Checking…" : check ? "Recheck now" : "Check Meta health"}

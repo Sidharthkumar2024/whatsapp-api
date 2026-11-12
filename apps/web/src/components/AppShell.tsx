@@ -173,6 +173,7 @@ const BUSINESS_NAV_GROUPS = [
   {
     label: "Account",
     items: [
+      { href: "/whatsapp-numbers", label: "WhatsApp numbers" },
       { href: "/whatsapp-settings", label: "WhatsApp setup" },
       { href: "/settings/teams", label: "Team" },
       { href: "/dashboard/billing", label: "Billing" },
@@ -555,7 +556,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         product: "developer_hub",
       },
       {
-        href: "/whatsapp-settings",
+        href: "/whatsapp-numbers",
         label: "WhatsApp numbers",
         icon: Smartphone,
         roles: ["BUSINESS_ADMIN"],

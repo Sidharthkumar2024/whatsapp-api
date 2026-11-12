@@ -118,6 +118,9 @@ function WhatsAppNumberMenu({ className, onHome }: { className?: string; onHome:
               </p>
             )}
             <Popover.Close asChild>
+              <Link href={platformAppHref("/whatsapp-numbers")} className={itemClass}>Number health and settings</Link>
+            </Popover.Close>
+            <Popover.Close asChild>
               <Link href={platformAppHref("/whatsapp-settings")} className={itemClass}>
                 Add or manage numbers <Plus aria-hidden="true" className="h-4 w-4 shrink-0" />
               </Link>

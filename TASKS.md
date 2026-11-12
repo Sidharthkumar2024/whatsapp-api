@@ -182,7 +182,7 @@ T-170, T-177, T-180 → T-171–T-174 → T-175, T-176 → rest.
 - **T-172 — Flow nodes: logic/data/team batch** — P1, L (two PRs). Validated question, set variable, tag remove, update contact, go to step, sticky A/B, weighted randomizer, hours check, note, notify, chat status, move deal stage, team assign, HTTP mapping + error path, Sheets row.
 - **T-173 — Flow editor tools** — P2, M. Undo/redo, copy/paste, auto-layout, Check button, per-node stats.
 - **T-174 — Flow triggers + loop caps** — P1, M. Contact date field, no-reply, payment failed, Woo events; caps on steps/repeats/jumps per run.
-- **T-175 — Per-number management page** — P1, L (split). Overview/Profile/QR/Connection/Settings/Move tabs, quality history, read-receipt + typing policy, PIN, Flows key, CAPI dataset.
+- **T-175 — Per-number management page** — P1, L (split). **Slice 1 done 2026-11-13 (ADR-072): list, overview + quality/limit history, profile, link/QR, settings.** Remaining: Overview/Profile/QR/Connection/Settings/Move tabs, quality history, read-receipt + typing policy, PIN, Flows key, CAPI dataset.
 - **T-176 — Custom roles + privacy controls** — P1, L. Per-module permissions, visibility scope, phone masking + export block, agent signature, session rules, per-agent number access. Security review required.
 - **T-177 — Campaign gaps** — P1, M. CSV column→variable mapping, rule audience, monthly/yearly/end-date recurrence, tier warning, show-in-inbox, Skipped tab, 3-day replies.
 - **T-178 — Developer webhooks v2** — P0, M. `timestamp.body` HMAC + delivery-id, ~21 h retries, status/echo/opt-in/opt-out/reminder events, key bound to number, WINDOW_CLOSED 409, 120/min default. Keep old signature header during a deprecation window.

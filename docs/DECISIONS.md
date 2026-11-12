@@ -1535,3 +1535,35 @@ Format:
     longer used.
   - Not built: file upload or a media library for media steps (a link is
     required), and "ask for location".
+
+## ADR-072 — Per-number management: health history, WhatsApp profile, chat link
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-175)
+- **Context**: A business with several numbers had one shared setup page. It
+  could not see how one number's quality or daily limit had changed, edit
+  what customers see for that number in WhatsApp, or get a chat link for it.
+- **Decision**:
+  - **Pages.** `/whatsapp-numbers` lists every number, worst quality first.
+    `/whatsapp-numbers/[id]` has Overview, Profile, Links & QR and Settings.
+    Adding a number stays on WhatsApp setup.
+  - **Health history.** New table `WabaNumberHealthEvent` (tenantId,
+    wabaNumberId, kind `quality` | `limit`, previous, current). A row is
+    written only when a live health check returns a value different from the
+    stored one; the stored value is updated in the same transaction. No
+    background job: history grows when someone opens the number.
+  - **Profile.** `GET/PUT /whatsapp/numbers/:id/profile` reads and writes
+    Meta's `whatsapp_business_profile` with the number's own token (or the
+    primary's). Nothing is stored locally. A disconnected number, or one with
+    no token, never reaches Meta. Updates are audited as `WabaNumberProfile`.
+  - **Link.** `GET /whatsapp/numbers/:id/link` returns a chat link and QR
+    built on the fly; saved QR codes stay on the QR codes page.
+  - **Access.** All four routes need `WABA_CONFIGURE`; every lookup is by
+    `id` and the caller's `tenantId`.
+- **Consequences**:
+  - Additive migration `20261113000000_waba_number_health_events`.
+  - "Sent / failed (30 days)" comes from `ProviderHealthSample`, so it counts
+    provider calls for that number, not delivered messages.
+  - Not built (need live Meta testing): display-name change, two-step PIN,
+    read-receipt and typing settings, Flows encryption key, CAPI dataset,
+    and the move-to-another-provider wizard.

@@ -86,6 +86,7 @@ import {
 import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
 import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.service";
 import { handleInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
+import { getNumberLink, getNumberOverview, getNumberProfile, PROFILE_VERTICALS, updateNumberProfile } from "../services/numberManagement.service";
 
 const router = Router();
 
@@ -1113,6 +1114,55 @@ const updateNumberSchema = z.object({
   status: z.enum(["ACTIVE", "DISABLED"]).optional(),
   accessToken: z.string().trim().min(10).max(5000).nullable().optional(),
   clearAccessToken: z.boolean().optional(),
+});
+
+// ---- Per-number management: overview, business profile, chat link ----
+router.get("/numbers/:id/overview", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store").json({ success: true, data: await getNumberOverview(req.tenantId!, req.params.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/numbers/:id/profile", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store").json({ success: true, data: await getNumberProfile(req.tenantId!, req.params.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+const numberProfileSchema = z.object({
+  about: z.string().trim().min(1).max(139).optional(),
+  description: z.string().trim().max(512).optional(),
+  address: z.string().trim().max(256).optional(),
+  email: z.union([z.literal(""), z.string().trim().email().max(128)]).optional(),
+  websites: z.array(z.string().trim().url().max(256).refine((u) => /^https?:\/\//i.test(u), "Use an http(s) link.")).max(2).optional(),
+  vertical: z.enum(PROFILE_VERTICALS).optional(),
+}).strict();
+
+router.put("/numbers/:id/profile", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const body = numberProfileSchema.parse(req.body);
+    const profile = await updateNumberProfile(req.tenantId!, req.params.id, body);
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WabaNumberProfile", resourceId: req.params.id,
+      newValues: { fields: Object.keys(body) }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: profile });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/numbers/:id/link", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const message = typeof req.query.message === "string" ? req.query.message.slice(0, 1000) : undefined;
+    res.json({ success: true, data: await getNumberLink(req.tenantId!, req.params.id, message) });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.get("/numbers/capacity", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {

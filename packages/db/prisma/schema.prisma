@@ -379,12 +379,30 @@ model WabaNumber {
   status    String  @default("ACTIVE") // ACTIVE | DISABLED
 
   conversations Conversation[]
+  healthEvents  WabaNumberHealthEvent[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([tenantId])
   @@index([tenantId, status])
+}
+
+/// A change in a number's Meta quality rating or messaging limit, kept so the
+/// number page can show "was GREEN, now YELLOW". Written when a health check
+/// sees a value different from the last one stored.
+model WabaNumberHealthEvent {
+  id           String     @id @default(cuid())
+  tenantId     String
+  wabaNumberId String
+  wabaNumber   WabaNumber @relation(fields: [wabaNumberId], references: [id], onDelete: Cascade)
+  /// quality | limit
+  kind         String
+  previous     String?
+  current      String?
+  createdAt    DateTime   @default(now())
+
+  @@index([tenantId, wabaNumberId, createdAt])
 }
 
 enum ProductCategory {
