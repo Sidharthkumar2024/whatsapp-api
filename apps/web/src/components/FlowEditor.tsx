@@ -170,6 +170,7 @@ const NODE_PILL_STYLES: Record<string, string> = {
   MOVE_DEAL_STAGE: "bg-teal-700 text-white",
   ASK_QUESTION: "bg-indigo-500 text-white",
   ASK_LOCATION: "bg-lime-600 text-white",
+  BOOK_APPOINTMENT: "bg-emerald-700 text-white",
   WAIT_FOR_REPLY: "bg-rose-600 text-white",
   SWITCH: "bg-yellow-600 text-white",
   FILTER: "bg-stone-600 text-white",
@@ -206,6 +207,14 @@ function weightedPaths(config: NexaNode["config"]): { id: string; label?: string
 
 /** Steps with named outputs: reply buttons, A/B and random splits, business-hours check. */
 function replyOutputs(node: NexaNode): BranchOutput[] | undefined {
+  if (node.type === "BOOK_APPOINTMENT") {
+    return [
+      { key: "booked", label: "Booked" },
+      { key: "no_time", label: "No free time" },
+      { key: "gave_up", label: "Gave up" },
+      ...(Number(node.config.timeoutMinutes ?? 60) > 0 ? [{ key: "timeout", label: "No reply" }] : []),
+    ];
+  }
   if (node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION") {
     return [
       { key: "answered", label: "Answered" },
@@ -412,6 +421,7 @@ function makeSubtitle(node: NexaNode): string | undefined {
   if ((node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION") && typeof c.saveAs === "string" && c.saveAs) {
     return `→ {{${c.saveAs}}}${node.type === "ASK_QUESTION" && typeof c.answerType === "string" ? ` · ${c.answerType}` : ""}`;
   }
+  if (node.type === "BOOK_APPOINTMENT") return `next ${Number(c.days ?? 7)} days · holds, then confirms`;
   if (node.type === "SET_CHAT_STATUS") return c.status === "done" ? "Mark done" : "Mark open";
   if (node.type === "MOVE_DEAL_STAGE" && typeof c.status === "string") return `→ ${c.status}`;
   if (node.type === "ASSIGN") return c.mode === "team" ? "Team round-robin" : c.mode === "agent" ? "Specific agent" : "Next available agent";
@@ -834,6 +844,7 @@ export function FlowEditor({
         MOVE_DEAL_STAGE: { status: "QUALIFIED" },
         ASK_QUESTION: { question: "", answerType: "text", saveAs: "answer", retries: 2, retryMessage: "", timeoutSeconds: 0 },
         ASK_LOCATION: { question: "Please share your location.", saveAs: "location", retries: 1, retryMessage: "", timeoutSeconds: 0 },
+        BOOK_APPOINTMENT: { question: "Choose a time that suits you.", serviceId: "", days: 7, timeoutMinutes: 60 },
       };
       const defaultConfig: Record<string, unknown> = extraDefaults[type] ? { ...extraDefaults[type] } :
         type === "MESSAGE"
@@ -1028,7 +1039,7 @@ export function FlowEditor({
       config: { ...nextCleanConfig, _editor: selectedNode.config._editor },
     };
     const outputs = replyOutputs(nextNode);
-    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK"].includes(selectedNode.type)) {
+    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT"].includes(selectedNode.type)) {
       setRfEdges((edges) => edges.filter((edge) => edge.source !== nextNode.id ||
         (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
       if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK")) delete nextNode.branches;
@@ -2204,6 +2215,8 @@ function NodeConfigForm({
         </div>
       );
     }
+    case "BOOK_APPOINTMENT":
+      return <BookingStepForm config={config} patch={patch} />;
     case "ASK_QUESTION":
     case "ASK_LOCATION": {
       const answerType = str("answerType", "text");
@@ -2643,6 +2656,45 @@ function NodeConfigForm({
     default:
       return null;
   }
+}
+
+function BookingStepForm({
+  config,
+  patch,
+}: {
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const [services, setServices] = useState<Array<{ id: string; name: string; durationMinutes: number; isActive: boolean }>>([]);
+  useEffect(() => {
+    api.get<typeof services>("/api/v1/services").then((list) => setServices(list.filter((s) => s.isActive))).catch(() => setServices([]));
+  }, []);
+  const str = (k: string) => (typeof config[k] === "string" ? (config[k] as string) : "");
+  return (
+    <div className="space-y-2">
+      <p className="text-[11px] text-slate-500">
+        Offers up to 10 free times from Appointments → Availability, holds the chosen one while the customer confirms, then books it without double-booking.
+        Use {"{{appointment_day}}"}, {"{{appointment_time}}"} and {"{{appointment_service}}"} after Booked.
+      </p>
+      <label className="block text-xs font-medium text-slate-600">Message above the list
+        <textarea rows={2} value={str("question")} onChange={(e) => patch({ question: e.target.value })} className={fieldInput} />
+      </label>
+      <label className="block text-xs font-medium text-slate-600">Service
+        <select value={str("serviceId")} onChange={(e) => patch({ serviceId: e.target.value })} className={fieldInput}>
+          <option value="">Default service from Availability</option>
+          {services.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.durationMinutes} min</option>)}
+        </select>
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block text-xs font-medium text-slate-600">Offer days ahead
+          <input type="number" min={1} max={30} value={Number(config.days ?? 7)} onChange={(e) => patch({ days: Math.min(30, Math.max(1, Number(e.target.value) || 1)) })} className={fieldInput} />
+        </label>
+        <label className="block text-xs font-medium text-slate-600">No reply after (minutes, 0 = wait)
+          <input type="number" min={0} max={1440} value={Number(config.timeoutMinutes ?? 60)} onChange={(e) => patch({ timeoutMinutes: Math.min(1440, Math.max(0, Number(e.target.value) || 0)) })} className={fieldInput} />
+        </label>
+      </div>
+    </div>
+  );
 }
 
 function WebhookMappingFields({

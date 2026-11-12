@@ -24,6 +24,9 @@ export const MAX_RETRIES = 5;
 /** Steps that wait for a reply and validate it (handled in askResume.ts). */
 export const ASK_STEP_TYPES = new Set(["ASK_QUESTION", "ASK_LOCATION"]);
 
+/** Every step that waits for the customer's reply and decides its own outputs. */
+export const REPLY_STEP_TYPES = new Set([...ASK_STEP_TYPES, "BOOK_APPOINTMENT"]);
+
 export function readAnswerRules(config: Record<string, unknown>): AnswerRules {
   const kind = ANSWER_KINDS.includes(config.answerType as AnswerKind) ? (config.answerType as AnswerKind) : "text";
   const num = (key: string) => {

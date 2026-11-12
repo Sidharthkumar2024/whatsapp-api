@@ -2,7 +2,7 @@ import { Worker } from "bullmq";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { nodeRegistry } from "./nodes";
-import { ASK_STEP_TYPES } from "./askValidation";
+import { REPLY_STEP_TYPES } from "./askValidation";
 import { eligibleScheduledConversation, isInitialScheduledRun, isSchedulableFlow } from "./flowSchedule.service";
 import { ensureFlowRuntimeVersion, findFlowVersion } from "./flowVersions.service";
 import { CHATBOT_PAUSED_REASON, isConversationChatbotPaused } from "../chatbotPause.service";
@@ -147,12 +147,12 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     });
     return;
   }
-  const isReplyWait = (type: string | undefined) => type === "WAIT_FOR_REPLY" || (type !== undefined && ASK_STEP_TYPES.has(type));
+  const isReplyWait = (type: string | undefined) => type === "WAIT_FOR_REPLY" || (type !== undefined && REPLY_STEP_TYPES.has(type));
   if (resumeDue && run.resumeAt && isReplyWait(previousStep?.type) &&
       previousStep?.nodeId === currentNodeId && previousStep.result?.waiting === true) {
     const waitNode = nodeById.get(currentNodeId);
     // An ASK step that is still waiting at its deadline never got a valid answer.
-    const askTimedOut = waitNode !== undefined && ASK_STEP_TYPES.has(waitNode.type);
+    const askTimedOut = waitNode !== undefined && REPLY_STEP_TYPES.has(waitNode.type);
     const timeoutTarget = waitNode?.config?.timeoutNodeId;
     const eligible = flow.isActive !== false && (!run.contactId || await prisma.contact.findFirst({
       where: { id: run.contactId, tenantId: run.tenantId, optedOut: false },

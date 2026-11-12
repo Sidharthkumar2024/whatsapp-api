@@ -236,3 +236,30 @@ export async function deleteBookingBlock(tenantId: string, id: string): Promise<
   const result = await prisma.bookingBlock.deleteMany({ where: { id, tenantId } });
   return result.count > 0;
 }
+
+/**
+ * Turn a chat hold into a confirmed appointment. The hold must still be
+ * unexpired; the slot is re-checked (excluding the hold itself) under the
+ * booking lock, then the hold is removed.
+ */
+export async function confirmBookingHold(tenantId: string, input: { holdId: string; contactId: string; notes?: string | null }) {
+  return withBookingLock(tenantId, async (tx) => {
+    const hold = await tx.bookingHold.findFirst({ where: { id: input.holdId, tenantId, expiresAt: { gt: new Date() } } });
+    if (!hold) throw new ApiError(ErrorCodes.CONFLICT, 409, "The held time expired.");
+    if (!hold.serviceId) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a service for chat bookings.");
+    const service = await tx.service.findFirst({ where: { id: hold.serviceId, tenantId, isActive: true }, select: { id: true, name: true } });
+    if (!service) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Service not found.");
+    const contact = await tx.contact.findFirst({ where: { id: input.contactId, tenantId }, select: { id: true } });
+    if (!contact) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Contact not found.");
+    await assertSlotBookable(tx, tenantId, { startsAt: hold.startsAt, durationMinutes: hold.durationMinutes, excludeHoldId: hold.id });
+    const appointment = await tx.appointment.create({
+      data: {
+        tenantId, contactId: contact.id, serviceId: service.id, scheduledAt: hold.startsAt,
+        durationMinutes: hold.durationMinutes, status: "CONFIRMED", source: "WHATSAPP_FLOW", notes: input.notes ?? null,
+      },
+      select: { id: true, scheduledAt: true, durationMinutes: true },
+    });
+    await tx.bookingHold.delete({ where: { id: hold.id } });
+    return { ...appointment, serviceId: service.id, serviceName: service.name };
+  });
+}

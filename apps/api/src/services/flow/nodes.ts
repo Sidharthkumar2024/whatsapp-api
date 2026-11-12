@@ -1232,6 +1232,67 @@ const askLocationHandler: NodeHandler = {
   },
 };
 
+// BOOK_APPOINTMENT — offer free times as a list, hold the picked time, confirm
+// with buttons, then book under the booking lock. Replies are handled in
+// bookingResume.ts. Outputs: booked (or next), no_time, gave_up, timeout.
+export interface BookingOffer { startsAt: string; label: string }
+
+export function bookingSlotLabel(localDate: string, localTime: string): string {
+  const day = new Date(`${localDate}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  return `${day}, ${localTime}`.slice(0, 24);
+}
+
+/** Send up to 10 free times as a WhatsApp list. Exported for the reply handler. */
+export async function sendBookingTimes(node: FlowNode, ctx: FlowExecutionContext, offers: BookingOffer[], intro?: string): Promise<NodeRunResult> {
+  const body = (intro ?? interpolate(getConfig<string>(node, "question", ""), ctx.vars).trim()) || "Choose a time that suits you.";
+  const rows: InteractiveRow[] = offers.slice(0, 10).map((o) => ({ id: `book:${o.startsAt}`, title: o.label }));
+  return sendContentNode(node, ctx, {
+    nodeType: "BOOK_APPOINTMENT",
+    logContent: body,
+    trail: { offered: rows.length },
+    send: (sender) => sendWhatsAppList({ ...sender, body, buttonLabel: "See times", rows, sectionTitle: "Free times" }),
+  });
+}
+
+/** Ask the customer to confirm the held time. */
+export async function sendBookingConfirm(node: FlowNode, ctx: FlowExecutionContext, label: string, holdMinutes: number): Promise<NodeRunResult> {
+  const body = `${label} is held for you for ${holdMinutes} minutes. Shall I book it?`;
+  return sendContentNode(node, ctx, {
+    nodeType: "BOOK_APPOINTMENT",
+    logContent: body,
+    trail: { confirming: true },
+    send: (sender) => sendWhatsAppButtons({ ...sender, body, buttons: [{ id: "book:confirm", title: "Confirm" }, { id: "book:change", title: "Other time" }] }),
+  });
+}
+
+const bookAppointmentHandler: NodeHandler = {
+  type: "BOOK_APPOINTMENT",
+  label: "Book appointment",
+  async run(node, ctx): Promise<NodeRunResult> {
+    if (!ctx.contactId) return { nextNodeId: node.branches?.no_time ?? null, trail: { skipped: "no contact" } };
+    const { listFreeSlots } = await import("../booking.service");
+    const days = Math.min(30, Math.max(1, Number(getConfig<unknown>(node, "days", 7)) || 7));
+    const serviceId = getConfig<string>(node, "serviceId", "").trim() || null;
+    const { settings, slots } = await listFreeSlots(ctx.tenantId, { serviceId, days });
+    if (!settings.configured) throw new FlowRuntimeError("Save appointment availability before using Book appointment.", node.id);
+    if (!serviceId && !settings.defaultServiceId) throw new FlowRuntimeError("Choose a service on the step or a default service in Availability.", node.id);
+    if (!settings.selfBookingEnabled || slots.length === 0) {
+      return { nextNodeId: node.branches?.no_time ?? null, vars: { bookingOutcome: "no_time" }, trail: { noTime: true } };
+    }
+    const offers = slots.slice(0, 10).map((s) => ({ startsAt: s.startsAt, label: bookingSlotLabel(s.localDate, s.localTime) }));
+    const sent = await sendBookingTimes(node, ctx, offers);
+    if (sent.trail?.skipped) return sent;
+    const minutes = Number(getConfig<unknown>(node, "timeoutMinutes", 60)) || 0;
+    return {
+      nextNodeId: node.next ?? null,
+      waitForReply: true,
+      waitUntil: minutes > 0 ? new Date(Date.now() + Math.min(minutes, 1440) * 60_000) : undefined,
+      vars: { __booking: { stage: "choose", offers, serviceId, attempts: 0 } },
+      trail: { ...sent.trail, waiting: true },
+    };
+  },
+};
+
 // LINK_BOT — hand off the conversation to another bot (flow). The node just
 // emits the target id; the engine completes this run and starts the target
 // flow for the same contact (with a depth guard against handoff cycles).
@@ -1322,6 +1383,7 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   CONTACT_CARD: contactCardHandler,
   ASK_QUESTION: askQuestionHandler,
   ASK_LOCATION: askLocationHandler,
+  BOOK_APPOINTMENT: bookAppointmentHandler,
   BUTTONS: buttonsHandler,
   LIST: listHandler,
   CTA_URL: ctaUrlHandler,
@@ -1351,7 +1413,7 @@ const NODE_CATEGORIES: Record<string, string> = {
   API_CONTROLLED_MESSAGE: "Messages",
   START: "Logic", END: "Logic", CONDITION: "Logic", SWITCH: "Logic", FILTER: "Logic", DELAY: "Logic",
   WAIT_FOR_REPLY: "Logic", LINK_BOT: "Logic", GO_TO_STEP: "Logic", AB_SPLIT: "Logic", RANDOMIZER: "Logic",
-  BUSINESS_HOURS_CHECK: "Logic", ASK_QUESTION: "Logic", ASK_LOCATION: "Messages",
+  BUSINESS_HOURS_CHECK: "Logic", ASK_QUESTION: "Logic", ASK_LOCATION: "Messages", BOOK_APPOINTMENT: "Commerce",
   SET_VARIABLE: "Data", ADD_TAG: "Data", REMOVE_TAG: "Data", UPDATE_CONTACT: "Data", WEBHOOK: "Data",
   AGENT_TRANSFER: "Team", ASSIGN: "Team", ADD_NOTE: "Team", NOTIFY_AGENT: "Team", SET_CHAT_STATUS: "Team",
   AI_ROUTE_BEST_AGENT: "Team",
@@ -1413,6 +1475,8 @@ export function previewFlowNode(node: FlowNode, vars: Record<string, unknown>, t
       return { nextNodeId, paused: true, detail: `Asks: ${askQuestionText(node, vars)}` };
     case "ASK_LOCATION":
       return { nextNodeId, paused: true, detail: "Asks the customer to share their location." };
+    case "BOOK_APPOINTMENT":
+      return { nextNodeId, paused: true, detail: "Offers free appointment times, holds the chosen one and asks the customer to confirm." };
     case "WAIT_FOR_REPLY": {
       const seconds = getConfig<number>(node, "timeoutSeconds", 0);
       return { nextNodeId, paused: true, detail: seconds > 0

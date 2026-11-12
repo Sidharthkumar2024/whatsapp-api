@@ -144,6 +144,7 @@ function missingConfig(node: ToolNode): string | null {
 
 /** Named outputs a branching step should have connected. */
 function expectedOutputs(node: ToolNode): string[] {
+  if (node.type === "BOOK_APPOINTMENT") return ["booked", "no_time"];
   if (node.type === "BUSINESS_HOURS_CHECK") return ["open", "closed"];
   if (node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION") return ["answered"];
   if (node.type === "AB_SPLIT" || node.type === "RANDOMIZER") {

@@ -4,7 +4,8 @@ import { findFlowVersion } from "./flowVersions.service";
 import { isPromptButtonId, readWaitingButtonPrompt, routeButtonReply, waitsForButtonReply, type ButtonReply } from "./buttonReply";
 import type { FlowNode } from "./types";
 import { resumeAskRun, type InboundLocation } from "./askResume";
-import { ASK_STEP_TYPES } from "./askValidation";
+import { ASK_STEP_TYPES, REPLY_STEP_TYPES } from "./askValidation";
+import { resumeBookingRun } from "./bookingResume";
 
 const WAIT_NODE_TYPE = "WAIT_FOR_REPLY";
 
@@ -106,12 +107,28 @@ export async function resumeWaitingFlowRuns(args: {
         continue;
       }
       const waitNode = nodes.find((n) => n.id === run.currentNodeId);
-      if (!waitNode || (waitNode.type !== WAIT_NODE_TYPE && !ASK_STEP_TYPES.has(waitNode.type))) continue;
+      if (!waitNode || (waitNode.type !== WAIT_NODE_TYPE && !REPLY_STEP_TYPES.has(waitNode.type))) continue;
 
       let waitingStep: { nodeId?: string; result?: { waiting?: boolean } } | undefined;
       try { waitingStep = JSON.parse(run.trail).at(-1); } catch { continue; }
       if (waitingStep?.nodeId !== run.currentNodeId || waitingStep.result?.waiting !== true) continue;
 
+      if (waitNode.type === "BOOK_APPOINTMENT") {
+        if (!args.inboundText) continue;
+        // A reply to the booking step belongs to it; it does not start other bots.
+        const handled = await resumeBookingRun({
+          tenantId: args.tenantId,
+          contactId: args.contactId,
+          conversationId: args.conversationId,
+          run: { ...run, flowId: run.flowId },
+          node: waitNode,
+          text: args.inboundText,
+          receivedAt,
+          execute: (id) => executeFlowRun(id),
+        });
+        if (handled) return true;
+        continue;
+      }
       if (ASK_STEP_TYPES.has(waitNode.type)) {
         // A reply to a question belongs to that question; it does not start other bots.
         const handled = await resumeAskRun({
