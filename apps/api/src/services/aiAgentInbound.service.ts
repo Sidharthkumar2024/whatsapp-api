@@ -9,6 +9,7 @@ import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { dispatchAgentTool } from "./aiAgentTool.service";
 import { isConversationChatbotPaused } from "./chatbotPause.service";
 import { resolveChatbotSender } from "./chatbotSender.service";
+import { aiRepliesInChat, assertAiSpendAllowed, chatCapReached, handChatToTeam } from "./aiLimits.service";
 
 // T-052 slice 4: inbound auto-reply fallback.
 //
@@ -44,6 +45,8 @@ export type InboundAutoReplyReason =
   | "skipped_token_decrypt_failed"
   | "skipped_agent_escalated"
   | "skipped_agent_empty_reply"
+  | "skipped_ai_chat_limit"
+  | "skipped_ai_spend_limit"
   | "send_failed";
 
 export interface InboundAutoReplyResult {
@@ -63,6 +66,7 @@ export async function maybeRunDefaultAgentReply(
     where: { id: input.tenantId },
     select: {
       aiAgentAutoReply: true,
+      aiChatReplyCap: true,
       wabaPhoneNumber: true,
       wabaAccessToken: true,
     },
@@ -117,6 +121,23 @@ export async function maybeRunDefaultAgentReply(
   // synthesize from `text`.
   if (conversation.length === 0) {
     conversation.push({ role: "user", content: input.text });
+  }
+
+  // AI limits (ADR-077): too many AI replies in this chat, or the monthly
+  // spending limit reached → hand the chat to the team instead of replying.
+  if (tenant.aiChatReplyCap != null &&
+      chatCapReached(await aiRepliesInChat(input.tenantId, input.conversationId), tenant.aiChatReplyCap)) {
+    await handChatToTeam(input.tenantId, input.conversationId, "chat_limit");
+    return { fired: false, reason: "skipped_ai_chat_limit", agentId: agent.id };
+  }
+  try {
+    await assertAiSpendAllowed(input.tenantId);
+  } catch (err) {
+    if (err instanceof ApiError && err.statusCode === 402) {
+      await handChatToTeam(input.tenantId, input.conversationId, "monthly_limit");
+      return { fired: false, reason: "skipped_ai_spend_limit", agentId: agent.id };
+    }
+    throw err;
   }
 
   const runResult = await runAgent({

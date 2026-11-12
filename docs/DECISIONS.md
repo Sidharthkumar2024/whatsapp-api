@@ -1722,3 +1722,39 @@ Format:
   - No schema change.
   - Not built: keeping an imported form linked to its original Meta flow,
     and flows that load data from the business's server.
+
+## ADR-077 — AI limits: monthly spending limit and per-chat AI reply limit
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (first slice of T-181)
+- **Context**: A business had no way to cap what AI costs it in a month, and
+  the inbox AI bot could keep replying in one chat without end. Plans carry
+  `aiCreditsPerMonth`, but nothing enforced a spending limit.
+- **Decision**:
+  - **Settings** on `Tenant` (null = no limit): `aiMonthlyCapCents`
+    (same cents as `AiUsage.costInCents`, shown as USD) and
+    `aiChatReplyCap` (AI auto-replies per chat per 24 hours).
+    `GET/PUT /ai-usage/limits` (TEAM_MANAGE, audited). Saving clears
+    `aiCapAlertedMonth` so a raised limit can alert again.
+  - **Monthly limit.** `assertAiSpendAllowed` sums this calendar month's
+    (UTC) `AiUsage` cost and refuses with 402 once it reaches the limit,
+    before any provider call. It runs inside `assertCanAffordAi`, so both
+    AI entry points (`ai.service` and the AI agent runner) are covered
+    whether or not wallet billing is on. Business admins get one in-app
+    alert per month, claimed with a conditional update so parallel requests
+    can't alert twice. New index `AiUsage(tenantId, createdAt)`.
+  - **Per-chat limit and hand-off.** Before the inbox AI auto-reply runs,
+    it counts this chat's `aiGenerated` outbound messages in the last 24
+    hours. At the limit, or when the monthly limit is reached, the chat is
+    handed to the team: the bot pauses on that chat (until someone resumes
+    it) and admins / team leads get an alert linking to
+    `/inbox?conversation=<id>`; the inbox now opens that chat.
+  - **Usage page.** Month-to-date cost against the limit, the two settings,
+    cost per day (with a table view), and AI bots shown by name.
+- **Consequences**:
+  - Additive migration `20261113040000_ai_limits`.
+  - The spend check adds one aggregate query per AI call when a limit is set.
+  - Flow AI nodes stop at the monthly limit (the call fails) but have no
+    per-chat count yet.
+  - Not built: named providers (Groq, Mistral, OpenRouter, Azure), per-key
+    activity log, and the bot runtime using tenant keys.

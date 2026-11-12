@@ -162,6 +162,10 @@ model Tenant {
   // explicitly; flipping this on without a default agent set is a
   // no-op (the webhook checks both).
   aiAgentAutoReply Boolean @default(false)
+  // AI limits (ADR-077). Null = no limit. Cost is in the same cents as AiUsage.costInCents.
+  aiMonthlyCapCents   Int?
+  aiChatReplyCap      Int? // AI auto-replies per chat per 24 hours, then hand to the team
+  aiCapAlertedMonth   String? // "YYYY-MM" of the last monthly-limit alert, so it is sent once
 
   // AI Receptionist (Phase B differentiator) — one switch that composes
   // existing engines into an "AI employee". JSON shape:
@@ -3118,6 +3122,7 @@ model AiUsage {
   @@index([tenantId])
   @@index([model])
   @@index([createdAt])
+  @@index([tenantId, createdAt])
 }
 
 // ============================================================================

@@ -543,13 +543,16 @@ export function WhatsAppInbox({
   }
 
   // Deep link: /dashboard/inbox?contact=<id> opens that customer's latest chat
-  // once the list has loaded (used by "Open chat" on a deal).
+  // once the list has loaded (used by "Open chat" on a deal); ?conversation=<id>
+  // opens that chat (used by AI hand-off alerts).
   const deepLinked = useRef(false);
   useEffect(() => {
     if (deepLinked.current || convos.length === 0) return;
-    const contactId = new URLSearchParams(window.location.search).get("contact");
-    if (!contactId) { deepLinked.current = true; return; }
-    const match = convos.find((c) => c.contact.id === contactId);
+    const query = new URLSearchParams(window.location.search);
+    const contactId = query.get("contact");
+    const conversationId = query.get("conversation"); // e.g. from an AI hand-off alert
+    if (!contactId && !conversationId) { deepLinked.current = true; return; }
+    const match = conversationId ? convos.find((c) => c.id === conversationId) : convos.find((c) => c.contact.id === contactId);
     deepLinked.current = true;
     if (match) setSelection({ id: match.id, unread: (match.unreadCount ?? 0) > 0 });
   }, [convos]);

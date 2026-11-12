@@ -6,7 +6,10 @@ import { Router, Response, NextFunction } from "express";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { z } from "zod";
 import { getUsageReport } from "../services/aiUsageReport.service";
+import { AI_LIMIT_MAX_CAP_CENTS, AI_LIMIT_MAX_CHAT_REPLIES, getAiLimits, setAiLimits } from "../services/aiLimits.service";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE));
@@ -15,6 +18,30 @@ router.get("/report", async (req: RequestWithAuth, res: Response, next: NextFunc
   try {
     const sinceDays = Number(req.query.sinceDays) || 30;
     res.json({ success: true, data: await getUsageReport(req.tenantId!, sinceDays) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// AI limits (ADR-077). Reading and changing need TEAM_MANAGE (business admins).
+router.get("/limits", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await getAiLimits(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const limitsSchema = z.object({
+  monthlyCapCents: z.number().int().min(0).max(AI_LIMIT_MAX_CAP_CENTS).nullable(),
+  chatReplyCap: z.number().int().min(1).max(AI_LIMIT_MAX_CHAT_REPLIES).nullable(),
+});
+router.put("/limits", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const body = limitsSchema.parse(req.body);
+    const { before, after } = await setAiLimits(req.tenantId!, body);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "AiLimits", resourceId: req.tenantId!, oldValues: before ?? undefined, newValues: body, ...extractRequestMeta(req) });
+    res.json({ success: true, data: after });
   } catch (err) {
     next(err);
   }

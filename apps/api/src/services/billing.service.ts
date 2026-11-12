@@ -1,3 +1,4 @@
+import { assertAiSpendAllowed } from "./aiLimits.service";
 import { prisma } from "@nexaflow/db";
 import {
   ApiError,
@@ -334,6 +335,8 @@ export async function assertCanAffordAi(
   tenantId: string,
   feature?: string,
 ): Promise<void> {
+  // Monthly AI spending limit applies whether or not wallet billing is on (ADR-077).
+  await assertAiSpendAllowed(tenantId);
   if (!billingEnabled()) return;
 
   const cost = await resolveAiCostCredits(feature);

@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
   debitMessage: vi.fn(),
   decryptTokenIfNeeded: vi.fn(),
   dispatchAgentTool: vi.fn(),
+  aiReplies: vi.fn(),
+  assertSpend: vi.fn(),
+  handOff: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -54,6 +57,12 @@ vi.mock("../lib/tokenCrypto", () => ({
 }));
 vi.mock("./aiAgentTool.service", () => ({
   dispatchAgentTool: mocks.dispatchAgentTool,
+}));
+vi.mock("./aiLimits.service", () => ({
+  aiRepliesInChat: mocks.aiReplies,
+  assertAiSpendAllowed: mocks.assertSpend,
+  chatCapReached: (sent: number, cap: number | null | undefined) => cap != null && sent >= cap,
+  handChatToTeam: mocks.handOff,
 }));
 
 import { maybeRunDefaultAgentReply } from "./aiAgentInbound.service";
@@ -317,5 +326,34 @@ describe("maybeRunDefaultAgentReply — happy path", () => {
     expect(mocks.runAgent.mock.calls[0][0].conversation).toEqual([
       { role: "user", content: "what hours are you open?" },
     ]);
+  });
+});
+
+describe("AI limits (ADR-077)", () => {
+  it("hands the chat to the team after the per-chat AI reply limit", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ ...tenantOk, aiChatReplyCap: 3 });
+    mocks.aiReplies.mockResolvedValue(3);
+    const out = await maybeRunDefaultAgentReply(baseInput);
+    expect(out).toMatchObject({ fired: false, reason: "skipped_ai_chat_limit" });
+    expect(mocks.aiReplies).toHaveBeenCalledWith("tenant_1", "conv_1");
+    expect(mocks.handOff).toHaveBeenCalledWith("tenant_1", "conv_1", "chat_limit");
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+  });
+
+  it("hands the chat to the team when the monthly AI limit is reached", async () => {
+    const { ApiError, ErrorCodes } = await import("@nexaflow/shared");
+    mocks.assertSpend.mockRejectedValue(new ApiError(ErrorCodes.QUOTA_EXCEEDED, 402, "limit"));
+    const out = await maybeRunDefaultAgentReply(baseInput);
+    expect(out).toMatchObject({ fired: false, reason: "skipped_ai_spend_limit" });
+    expect(mocks.handOff).toHaveBeenCalledWith("tenant_1", "conv_1", "monthly_limit");
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+  });
+
+  it("does not count replies when there is no per-chat limit", async () => {
+    mocks.runAgent.mockResolvedValue({ reply: null, toolCalls: [], citations: [], escalated: true });
+    await maybeRunDefaultAgentReply(baseInput);
+    expect(mocks.aiReplies).not.toHaveBeenCalled();
+    expect(mocks.runAgent).toHaveBeenCalled();
   });
 });
