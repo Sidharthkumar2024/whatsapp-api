@@ -2,6 +2,7 @@ import { Worker } from "bullmq";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { nodeRegistry } from "./nodes";
+import { ASK_STEP_TYPES } from "./askValidation";
 import { eligibleScheduledConversation, isInitialScheduledRun, isSchedulableFlow } from "./flowSchedule.service";
 import { ensureFlowRuntimeVersion, findFlowVersion } from "./flowVersions.service";
 import { CHATBOT_PAUSED_REASON, isConversationChatbotPaused } from "../chatbotPause.service";
@@ -146,15 +147,18 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     });
     return;
   }
-  if (resumeDue && run.resumeAt && previousStep?.type === "WAIT_FOR_REPLY" &&
-      previousStep.nodeId === currentNodeId && previousStep.result?.waiting === true) {
+  const isReplyWait = (type: string | undefined) => type === "WAIT_FOR_REPLY" || (type !== undefined && ASK_STEP_TYPES.has(type));
+  if (resumeDue && run.resumeAt && isReplyWait(previousStep?.type) &&
+      previousStep?.nodeId === currentNodeId && previousStep.result?.waiting === true) {
     const waitNode = nodeById.get(currentNodeId);
+    // An ASK step that is still waiting at its deadline never got a valid answer.
+    const askTimedOut = waitNode !== undefined && ASK_STEP_TYPES.has(waitNode.type);
     const timeoutTarget = waitNode?.config?.timeoutNodeId;
     const eligible = flow.isActive !== false && (!run.contactId || await prisma.contact.findFirst({
       where: { id: run.contactId, tenantId: run.tenantId, optedOut: false },
       select: { id: true },
     }));
-    const recentInbound = eligible && run.conversationId && run.contactId
+    const recentInbound = eligible && !askTimedOut && run.conversationId && run.contactId
       ? await prisma.message.findFirst({
           where: {
             conversationId: run.conversationId,
@@ -174,7 +178,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
       waitOutcome: !eligible ? "cancelled" : recentInbound ? "reply" : "no_reply",
       ...(recentInbound && { lastReplyText: recentInbound.content, triggerText: recentInbound.content }),
     };
-    trail.push({ nodeId: previousStep.nodeId, type: "WAIT_FOR_REPLY", at: new Date().toISOString(), result: { outcome: vars.waitOutcome } });
+    trail.push({ nodeId: previousStep.nodeId, type: previousStep.type, at: new Date().toISOString(), result: { outcome: vars.waitOutcome } });
     if (!currentNodeId) {
       await persist({
         status: "COMPLETED", currentNodeId: null, resumeAt: null,
@@ -187,7 +191,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   // Only node executions spend the budget, not the outcome of a wait.
   let steps = trail.filter((step) => {
     if (step?.type === "BUTTONS") return !step.result?.reply && !step.result?.outcome;
-    return step?.type !== "WAIT_FOR_REPLY" || !step.result?.outcome;
+    return !isReplyWait(step?.type) || !step.result?.outcome;
   }).length;
   while (currentNodeId && steps < MAX_NODES_PER_RUN) {
     if (run.conversationId || run.contactId) {

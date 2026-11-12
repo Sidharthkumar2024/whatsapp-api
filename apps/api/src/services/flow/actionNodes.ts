@@ -37,6 +37,22 @@ function parseCustomFields(raw: string | null): Record<string, unknown> {
   }
 }
 
+/** Write one custom field on a contact in this tenant. Returns false when the contact or key is invalid. */
+export async function saveContactField(tenantId: string, contactId: string, key: string, value: string): Promise<boolean> {
+  if (!VARIABLE_NAME.test(key)) return false;
+  const contact = await prisma.contact.findFirst({
+    where: { id: contactId, tenantId },
+    select: { id: true, customFields: true },
+  });
+  if (!contact) return false;
+  const fields = { ...parseCustomFields(contact.customFields), [key]: value };
+  await prisma.contact.update({
+    where: { id: contact.id, tenantId },
+    data: { customFields: JSON.stringify(fields) },
+  });
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Weighted paths — shared by AB_SPLIT (sticky per contact) and RANDOMIZER.
 // ---------------------------------------------------------------------------
@@ -148,19 +164,7 @@ const setVariableHandler: NodeHandler = {
     }
     const value = text(node, "value", ctx);
     const saveToContact = cfg<unknown>(node, "saveToContact", false) === true;
-    if (saveToContact && ctx.contactId) {
-      const contact = await prisma.contact.findFirst({
-        where: { id: ctx.contactId, tenantId: ctx.tenantId },
-        select: { id: true, customFields: true },
-      });
-      if (contact) {
-        const fields = { ...parseCustomFields(contact.customFields), [name]: value };
-        await prisma.contact.update({
-          where: { id: contact.id, tenantId: ctx.tenantId },
-          data: { customFields: JSON.stringify(fields) },
-        });
-      }
-    }
+    if (saveToContact && ctx.contactId) await saveContactField(ctx.tenantId, ctx.contactId, name, value);
     return { nextNodeId: node.next ?? null, vars: { [name]: value }, trail: { saved: name, onContact: saveToContact } };
   },
 };

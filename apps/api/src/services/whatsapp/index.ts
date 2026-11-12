@@ -9,6 +9,7 @@ import type {
   SendLocationArgs,
   SendStickerArgs,
   SendContactsArgs,
+  SendLocationRequestArgs,
   SendReactionArgs,
   SendMediaArgs,
   SendMpmArgs,
@@ -542,6 +543,29 @@ export async function sendWhatsAppContacts(
             contacts: args.contacts,
           })
         : Promise.reject(new Error("This WhatsApp provider does not support contact cards.")),
+  });
+  return result.providerMessageId;
+}
+
+/** Ask for the customer's location. Providers without sendLocationRequest reject. */
+export async function sendWhatsAppLocationRequest(
+  args: SendLocationRequestArgs & ProviderSelector,
+): Promise<string> {
+  const result = await routedSend({
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
+    kind: WhatsAppSendKind.TEXT,
+    send: (provider) =>
+      provider.sendLocationRequest
+        ? provider.sendLocationRequest({
+            phoneNumberId: args.phoneNumberId,
+            accessToken: args.accessToken,
+            to: args.to,
+            body: args.body,
+          })
+        : Promise.reject(new Error("This WhatsApp provider does not support location requests.")),
   });
   return result.providerMessageId;
 }

@@ -14,6 +14,7 @@ import {
   sendWhatsAppLocation,
   sendWhatsAppSticker,
   sendWhatsAppContacts,
+  sendWhatsAppLocationRequest,
 } from "../whatsapp.service";
 import type {
   WhatsAppMediaKind,
@@ -39,6 +40,8 @@ import { parseFlowResponseJson, requestFlowUrl } from "./flowHttp";
 import { sendFormMessage } from "../whatsappFormSend.service";
 import { waitsForButtonReply } from "./buttonReply";
 import { interpolate } from "./interpolate";
+import { ASK_STEP_TYPES, MAX_RETRIES, readAnswerRules } from "./askValidation";
+export { ASK_STEP_TYPES };
 import { actionFlowNodeHandlers, previewActionNode } from "./actionNodes";
 
 // ----------------------------------------------------------------------------
@@ -453,6 +456,23 @@ interface WebhookConfig {
   timeoutMs?: number;
   /** Path to map the JSON response into. Default "webhookResponse". */
   responseVar?: string;
+  /** Copy fields from the JSON response into variables, e.g. {path: "data.status", var: "orderStatus"}. */
+  responseMappings?: Array<{ path?: string; var?: string }>;
+}
+
+const MAPPED_VAR = /^[A-Za-z_][A-Za-z0-9_]{0,40}$/;
+
+/** Pick mapped response fields. Exported for tests. */
+export function mapResponseFields(parsed: unknown, mappings: WebhookConfig["responseMappings"]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const mapping of Array.isArray(mappings) ? mappings.slice(0, 20) : []) {
+    const name = String(mapping?.var ?? "").trim();
+    const path = String(mapping?.path ?? "").trim();
+    if (!MAPPED_VAR.test(name) || !path) continue;
+    const value = getPath(parsed, path);
+    out[name] = value === undefined ? "" : value;
+  }
+  return out;
 }
 
 const webhookHandler: NodeHandler = {
@@ -493,16 +513,19 @@ const webhookHandler: NodeHandler = {
       });
       const parsed = res.contentType.includes("application/json") ? parseFlowResponseJson(res.body) : res.body;
       const varKey = cfg.responseVar ?? "webhookResponse";
+      const ok = res.status >= 200 && res.status < 300;
+      // Success/error outputs are optional; flows without them keep following `next`.
+      const target = ok ? node.branches?.success ?? node.next : node.branches?.error ?? node.next;
       return {
-        nextNodeId: node.next ?? null,
-        vars: { [varKey]: parsed, webhookStatus: res.status },
-        trail: { status: res.status, url },
+        nextNodeId: target ?? null,
+        vars: { [varKey]: parsed, webhookStatus: res.status, ...(ok ? mapResponseFields(parsed, cfg.responseMappings) : {}) },
+        trail: { status: res.status, url, outcome: ok ? "success" : "error" },
       };
     } catch (err) {
       return {
-        nextNodeId: node.next ?? null,
+        nextNodeId: node.branches?.error ?? node.next ?? null,
         vars: { webhookError: (err as Error).message },
-        trail: { error: (err as Error).message },
+        trail: { error: (err as Error).message, outcome: "error" },
       };
     } finally {
       clearTimeout(timer);
@@ -1138,6 +1161,77 @@ const paymentHandler: NodeHandler = {
   },
 };
 
+// ASK_QUESTION — send a question, wait for the reply, validate it and save it.
+// Replies are checked in flowWait.service (resumeWaitingFlowRuns). Outputs:
+// branches.answered (or next), branches.gave_up after the retries, and
+// branches.timeout when the wait expires.
+const ASK_MAX_TIMEOUT_SECONDS = 30 * 86400;
+
+function askTimeout(node: FlowNode): Date | undefined {
+  const seconds = Number(getConfig<unknown>(node, "timeoutSeconds", 0)) || 0;
+  if (!Number.isInteger(seconds) || seconds < 0 || seconds > ASK_MAX_TIMEOUT_SECONDS) {
+    throw new FlowRuntimeError("Reply timeout must be between 0 and 2592000 seconds.", node.id);
+  }
+  return seconds > 0 ? new Date(Date.now() + seconds * 1000) : undefined;
+}
+
+function askVariable(node: FlowNode): string {
+  const name = getConfig<string>(node, "saveAs", "").trim();
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(name)) {
+    throw new FlowRuntimeError("Ask steps need a variable name to save the answer in", node.id);
+  }
+  return name;
+}
+
+/** The text sent for an ASK_QUESTION, including numbered choices. Exported for the retry path. */
+export function askQuestionText(node: FlowNode, vars: Record<string, unknown>): string {
+  const question = interpolate(getConfig<string>(node, "question", ""), vars).trim();
+  const rules = readAnswerRules(node.config ?? {});
+  if (rules.kind !== "choice" || !rules.options?.length) return question;
+  return `${question}\n\n${rules.options.map((option, i) => `${i + 1}. ${option}`).join("\n")}`;
+}
+
+const askQuestionHandler: NodeHandler = {
+  type: "ASK_QUESTION",
+  label: "Ask question",
+  async run(node, ctx): Promise<NodeRunResult> {
+    askVariable(node);
+    const retries = Number(getConfig<unknown>(node, "retries", 2));
+    if (!Number.isInteger(retries) || retries < 0 || retries > MAX_RETRIES) {
+      throw new FlowRuntimeError(`Retries must be between 0 and ${MAX_RETRIES}`, node.id);
+    }
+    const text = askQuestionText(node, ctx.vars);
+    if (!text) throw new FlowRuntimeError("ASK_QUESTION node missing 'question' config", node.id);
+    const waitUntil = askTimeout(node);
+    const sent = await sendContentNode(node, ctx, {
+      nodeType: "ASK_QUESTION",
+      logContent: text,
+      trail: { asked: true },
+      send: (sender) => sendWhatsAppText({ ...sender, body: text }),
+    });
+    if (sent.trail?.skipped) return sent;
+    return { nextNodeId: node.next ?? null, waitForReply: true, waitUntil, vars: { askAttempts: 0 }, trail: { ...sent.trail, waiting: true } };
+  },
+};
+
+const askLocationHandler: NodeHandler = {
+  type: "ASK_LOCATION",
+  label: "Ask for location",
+  async run(node, ctx): Promise<NodeRunResult> {
+    askVariable(node);
+    const body = interpolate(getConfig<string>(node, "question", ""), ctx.vars).trim() || "Please share your location.";
+    const waitUntil = askTimeout(node);
+    const sent = await sendContentNode(node, ctx, {
+      nodeType: "ASK_LOCATION",
+      logContent: body,
+      trail: { asked: true },
+      send: (sender) => sendWhatsAppLocationRequest({ ...sender, body }),
+    });
+    if (sent.trail?.skipped) return sent;
+    return { nextNodeId: node.next ?? null, waitForReply: true, waitUntil, vars: { askAttempts: 0 }, trail: { ...sent.trail, waiting: true } };
+  },
+};
+
 // LINK_BOT — hand off the conversation to another bot (flow). The node just
 // emits the target id; the engine completes this run and starts the target
 // flow for the same contact (with a depth guard against handoff cycles).
@@ -1226,6 +1320,8 @@ export const nodeRegistry: Record<string, NodeHandler> = {
   STICKER: stickerHandler,
   LOCATION: locationHandler,
   CONTACT_CARD: contactCardHandler,
+  ASK_QUESTION: askQuestionHandler,
+  ASK_LOCATION: askLocationHandler,
   BUTTONS: buttonsHandler,
   LIST: listHandler,
   CTA_URL: ctaUrlHandler,
@@ -1255,7 +1351,7 @@ const NODE_CATEGORIES: Record<string, string> = {
   API_CONTROLLED_MESSAGE: "Messages",
   START: "Logic", END: "Logic", CONDITION: "Logic", SWITCH: "Logic", FILTER: "Logic", DELAY: "Logic",
   WAIT_FOR_REPLY: "Logic", LINK_BOT: "Logic", GO_TO_STEP: "Logic", AB_SPLIT: "Logic", RANDOMIZER: "Logic",
-  BUSINESS_HOURS_CHECK: "Logic",
+  BUSINESS_HOURS_CHECK: "Logic", ASK_QUESTION: "Logic", ASK_LOCATION: "Messages",
   SET_VARIABLE: "Data", ADD_TAG: "Data", REMOVE_TAG: "Data", UPDATE_CONTACT: "Data", WEBHOOK: "Data",
   AGENT_TRANSFER: "Team", ASSIGN: "Team", ADD_NOTE: "Team", NOTIFY_AGENT: "Team", SET_CHAT_STATUS: "Team",
   AI_ROUTE_BEST_AGENT: "Team",
@@ -1313,6 +1409,10 @@ export function previewFlowNode(node: FlowNode, vars: Record<string, unknown>, t
     }
     case "DELAY":
       return { nextNodeId, detail: `Would wait ${Math.max(1, getConfig<number>(node, "seconds", 60))} seconds.` };
+    case "ASK_QUESTION":
+      return { nextNodeId, paused: true, detail: `Asks: ${askQuestionText(node, vars)}` };
+    case "ASK_LOCATION":
+      return { nextNodeId, paused: true, detail: "Asks the customer to share their location." };
     case "WAIT_FOR_REPLY": {
       const seconds = getConfig<number>(node, "timeoutSeconds", 0);
       return { nextNodeId, paused: true, detail: seconds > 0

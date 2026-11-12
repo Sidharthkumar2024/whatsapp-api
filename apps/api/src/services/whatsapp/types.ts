@@ -257,6 +257,15 @@ export interface SendContactsArgs {
   contacts: ContactCard[];
 }
 
+export interface SendLocationRequestArgs {
+  phoneNumberId: string;
+  accessToken: string;
+  /** Recipient phone (E.164, no leading "+"). */
+  to: string;
+  /** Prompt shown above the "Send location" button. */
+  body: string;
+}
+
 export interface SendReactionArgs {
   phoneNumberId: string;
   accessToken: string;
@@ -286,6 +295,8 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendSticker?(args: SendStickerArgs, ctx?: SendContext): Promise<SendResult>;
   /** Optional: share one or more phone contacts. */
   sendContacts?(args: SendContactsArgs, ctx?: SendContext): Promise<SendResult>;
+  /** Optional: ask the customer to share their location. */
+  sendLocationRequest?(args: SendLocationRequestArgs, ctx?: SendContext): Promise<SendResult>;
   /** Optional: react to a message with an emoji. */
   sendReaction?(args: SendReactionArgs, ctx?: SendContext): Promise<SendResult>;
 }

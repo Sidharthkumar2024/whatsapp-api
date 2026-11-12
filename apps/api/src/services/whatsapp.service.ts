@@ -10,6 +10,7 @@ export {
   sendWhatsAppLocation,
   sendWhatsAppSticker,
   sendWhatsAppContacts,
+  sendWhatsAppLocationRequest,
   sendWhatsAppReaction,
   sendWhatsAppButtons,
   sendWhatsAppList,

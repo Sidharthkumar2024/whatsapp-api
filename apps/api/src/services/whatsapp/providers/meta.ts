@@ -13,6 +13,7 @@ import type {
   SendReactionArgs,
   SendStickerArgs,
   SendContactsArgs,
+  SendLocationRequestArgs,
   SendOrderDetailsArgs,
   SendResult,
   SendTemplateArgs,
@@ -179,6 +180,22 @@ export const metaProvider: WhatsAppProvider = {
       to: args.to,
       type: "contacts",
       contacts,
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendLocationRequest(args: SendLocationRequestArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: args.to,
+      type: "interactive",
+      interactive: {
+        type: "location_request_message",
+        body: { text: args.body },
+        action: { name: "send_location" },
+      },
     });
     return { providerMessageId: unwrapMessageId(res) };
   },

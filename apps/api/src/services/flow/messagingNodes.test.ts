@@ -22,3 +22,37 @@ describe("new messaging steps", () => {
       .rejects.toThrow(/at least one contact/);
   });
 });
+
+describe("HTTP request response mapping", () => {
+  it("copies mapped fields and ignores unsafe names", async () => {
+    const { mapResponseFields } = await import("./nodes");
+    expect(mapResponseFields({ data: { status: "shipped", eta: 3 } }, [
+      { path: "data.status", var: "orderStatus" },
+      { path: "data.missing", var: "gone" },
+      { path: "data.eta", var: "bad name" },
+    ])).toEqual({ orderStatus: "shipped", gone: "" });
+  });
+});
+
+describe("ask steps", () => {
+  it("require a variable name and a question", async () => {
+    await expect(nodeRegistry.ASK_QUESTION.run(node("ASK_QUESTION", { question: "Email?" }), ctx)).rejects.toThrow(/variable/);
+    await expect(nodeRegistry.ASK_QUESTION.run(node("ASK_QUESTION", { saveAs: "email", retries: 9, question: "Email?" }), ctx)).rejects.toThrow(/Retries/);
+    await expect(nodeRegistry.ASK_LOCATION.run(node("ASK_LOCATION", { saveAs: "x", timeoutSeconds: -1 }), ctx)).rejects.toThrow(/timeout/);
+  });
+});
+
+describe("simulator with ask steps", () => {
+  it("pauses at the question and shows numbered options", async () => {
+    const { simulateFlow } = await import("./simulator");
+    const nodes = [
+      { id: "s", type: "START", isEntry: true, config: {}, next: "v" },
+      { id: "v", type: "SET_VARIABLE", config: { name: "who", value: "Asha" }, next: "q" },
+      { id: "q", type: "ASK_QUESTION", config: { question: "Hi {{who}}, which service?", answerType: "choice", options: ["Haircut", "Spa"], saveAs: "service" }, branches: { answered: "e" } },
+      { id: "e", type: "END", config: {} },
+    ];
+    const preview = simulateFlow({ nodes: JSON.stringify(nodes), edges: null }, { triggerText: "hi" });
+    expect(preview.status).toBe("PAUSED");
+    expect(preview.steps.at(-1)?.detail).toBe("Asks: Hi Asha, which service?\n\n1. Haircut\n2. Spa");
+  });
+});

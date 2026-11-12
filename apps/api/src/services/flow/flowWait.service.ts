@@ -3,6 +3,8 @@ import { executeFlowRun } from "./engine";
 import { findFlowVersion } from "./flowVersions.service";
 import { isPromptButtonId, readWaitingButtonPrompt, routeButtonReply, waitsForButtonReply, type ButtonReply } from "./buttonReply";
 import type { FlowNode } from "./types";
+import { resumeAskRun, type InboundLocation } from "./askResume";
+import { ASK_STEP_TYPES } from "./askValidation";
 
 const WAIT_NODE_TYPE = "WAIT_FOR_REPLY";
 
@@ -17,6 +19,8 @@ export async function resumeWaitingFlowRuns(args: {
   inboundText: string;
   reply?: ButtonReply;
   inboundAt?: Date;
+  /** Present when the customer shared a location pin. */
+  location?: InboundLocation;
 }): Promise<boolean> {
   const receivedAt = new Date();
   const reply = args.reply;
@@ -95,18 +99,36 @@ export async function resumeWaitingFlowRuns(args: {
       });
       if (!flow || !run.currentNodeId) continue;
 
-      let nodes: Array<{ id: string; type: string; next?: string }>;
+      let nodes: FlowNode[];
       try {
-        nodes = JSON.parse(flow.nodes) as Array<{ id: string; type: string; next?: string }>;
+        nodes = JSON.parse(flow.nodes) as FlowNode[];
       } catch {
         continue;
       }
       const waitNode = nodes.find((n) => n.id === run.currentNodeId);
-      if (waitNode?.type !== WAIT_NODE_TYPE) continue;
+      if (!waitNode || (waitNode.type !== WAIT_NODE_TYPE && !ASK_STEP_TYPES.has(waitNode.type))) continue;
 
       let waitingStep: { nodeId?: string; result?: { waiting?: boolean } } | undefined;
       try { waitingStep = JSON.parse(run.trail).at(-1); } catch { continue; }
       if (waitingStep?.nodeId !== run.currentNodeId || waitingStep.result?.waiting !== true) continue;
+
+      if (ASK_STEP_TYPES.has(waitNode.type)) {
+        // A reply to a question belongs to that question; it does not start other bots.
+        const handled = await resumeAskRun({
+          tenantId: args.tenantId,
+          contactId: args.contactId,
+          conversationId: args.conversationId,
+          run: { ...run, flowId: run.flowId },
+          node: waitNode,
+          text: args.inboundText,
+          location: args.location,
+          receivedAt,
+          execute: (id) => executeFlowRun(id),
+        });
+        if (handled) return true;
+        continue;
+      }
+      if (args.location && !args.inboundText) continue;
 
       let vars: Record<string, unknown> = {};
       try {

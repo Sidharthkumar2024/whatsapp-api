@@ -37,7 +37,7 @@ import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
 import type { ButtonReply } from "../services/flow/buttonReply";
 import { extractInboundReply } from "../services/flow/inboundReply";
-import { describeInbound } from "../services/whatsappInboundParse.service";
+import { describeInbound, extractInboundLocation } from "../services/whatsappInboundParse.service";
 import {
   extractInboundMedia,
   downloadWhatsAppMedia,
@@ -665,7 +665,9 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               ? { kind: "text", text: msg.text.body }
               : undefined;
           const replyText = reply?.kind === "button" ? reply.buttonId : flowReplyText;
-          if ((replyText || inboundMessage.isFirstMessage) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
+          // A shared pin can answer a waiting "Ask for location" step. It never starts other bots.
+          const sharedLocation = msg.type === "location" ? extractInboundLocation(msg) ?? undefined : undefined;
+          if ((replyText || inboundMessage.isFirstMessage || sharedLocation) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
             const freshContact = await prisma.contact.findFirst({
               where: { id: contact.id, tenantId: tenant.id },
               select: { optedOut: true },
@@ -673,14 +675,16 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             if (freshContact && !freshContact.optedOut) {
               const timestamp = Number(msg.timestamp);
               void (async () => {
-                if (replyText && await resumeWaitingFlowRuns({
+                if ((replyText || sharedLocation) && await resumeWaitingFlowRuns({
                   tenantId: tenant.id,
                   contactId: contact.id,
                   conversationId: conversation.id,
-                  inboundText: replyText,
+                  inboundText: replyText ?? "",
                   reply,
+                  location: sharedLocation,
                   inboundAt: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : inboundMessage.createdAt,
                 })) return;
+                if (!replyText && !inboundMessage.isFirstMessage) return;
                 await dispatchInboundMessageFlows({
                   tenantId: tenant.id,
                   contactId: contact.id,

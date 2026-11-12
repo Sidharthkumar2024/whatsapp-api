@@ -145,6 +145,8 @@ const NODE_PILL_STYLES: Record<string, string> = {
   NOTIFY_AGENT: "bg-red-500 text-white",
   SET_CHAT_STATUS: "bg-slate-500 text-white",
   MOVE_DEAL_STAGE: "bg-teal-700 text-white",
+  ASK_QUESTION: "bg-indigo-500 text-white",
+  ASK_LOCATION: "bg-lime-600 text-white",
   WAIT_FOR_REPLY: "bg-rose-600 text-white",
   SWITCH: "bg-yellow-600 text-white",
   FILTER: "bg-stone-600 text-white",
@@ -181,6 +183,16 @@ function weightedPaths(config: NexaNode["config"]): { id: string; label?: string
 
 /** Steps with named outputs: reply buttons, A/B and random splits, business-hours check. */
 function replyOutputs(node: NexaNode): BranchOutput[] | undefined {
+  if (node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION") {
+    return [
+      { key: "answered", label: "Answered" },
+      { key: "gave_up", label: "Gave up" },
+      ...(Number(node.config.timeoutSeconds) > 0 ? [{ key: "timeout", label: "No reply" }] : []),
+    ];
+  }
+  if (node.type === "WEBHOOK" && node.config.useErrorPath === true) {
+    return [{ key: "success", label: "Success" }, { key: "error", label: "Error" }];
+  }
   if (node.type === "BUSINESS_HOURS_CHECK") return [{ key: "open", label: "Open" }, { key: "closed", label: "Closed" }];
   if (node.type === "AB_SPLIT" || node.type === "RANDOMIZER") {
     return weightedPaths(node.config).slice(0, 10).map((path, index) => ({
@@ -368,6 +380,9 @@ function makeSubtitle(node: NexaNode): string | undefined {
   if (node.type === "SET_VARIABLE" && typeof c.name === "string") return `{{${c.name}}}`;
   if (node.type === "REMOVE_TAG" && typeof c.tag === "string") return `remove: ${c.tag}`;
   if (node.type === "ADD_NOTE" && typeof c.text === "string") return c.text.length > 50 ? `${c.text.slice(0, 50)}…` : c.text;
+  if ((node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION") && typeof c.saveAs === "string" && c.saveAs) {
+    return `→ {{${c.saveAs}}}${node.type === "ASK_QUESTION" && typeof c.answerType === "string" ? ` · ${c.answerType}` : ""}`;
+  }
   if (node.type === "SET_CHAT_STATUS") return c.status === "done" ? "Mark done" : "Mark open";
   if (node.type === "MOVE_DEAL_STAGE" && typeof c.status === "string") return `→ ${c.status}`;
   if (node.type === "ASSIGN") return c.mode === "team" ? "Team round-robin" : c.mode === "agent" ? "Specific agent" : "Next available agent";
@@ -660,6 +675,8 @@ export function FlowEditor({
         NOTIFY_AGENT: { title: "", body: "" },
         SET_CHAT_STATUS: { status: "done" },
         MOVE_DEAL_STAGE: { status: "QUALIFIED" },
+        ASK_QUESTION: { question: "", answerType: "text", saveAs: "answer", retries: 2, retryMessage: "", timeoutSeconds: 0 },
+        ASK_LOCATION: { question: "Please share your location.", saveAs: "location", retries: 1, retryMessage: "", timeoutSeconds: 0 },
       };
       const defaultConfig: Record<string, unknown> = extraDefaults[type] ? { ...extraDefaults[type] } :
         type === "MESSAGE"
@@ -854,10 +871,10 @@ export function FlowEditor({
       config: { ...nextCleanConfig, _editor: selectedNode.config._editor },
     };
     const outputs = replyOutputs(nextNode);
-    if (selectedNode.type === "BUTTONS" || selectedNode.type === "AB_SPLIT" || selectedNode.type === "RANDOMIZER") {
+    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK"].includes(selectedNode.type)) {
       setRfEdges((edges) => edges.filter((edge) => edge.source !== nextNode.id ||
         (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
-      if (!outputs && isReplyBranchNode(selectedNode)) delete nextNode.branches;
+      if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK")) delete nextNode.branches;
     }
     updateNode(nextNode);
     setConfigDraft(JSON.stringify(nextCleanConfig, null, 2));
@@ -1926,6 +1943,7 @@ function NodeConfigForm({
               ))}
             </select>
           </label>
+          <WebhookMappingFields config={config} patch={patch} />
         </div>
       );
     case "IMAGE":
@@ -1962,6 +1980,65 @@ function NodeConfigForm({
               />
             </label>
           )}
+        </div>
+      );
+    }
+    case "ASK_QUESTION":
+    case "ASK_LOCATION": {
+      const answerType = str("answerType", "text");
+      const options = Array.isArray(config.options) ? (config.options as string[]) : [];
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">{type === "ASK_LOCATION" ? "Message above the Send location button" : "Question"}
+            <textarea rows={3} value={str("question")} onChange={(e) => patch({ question: e.target.value })} placeholder={type === "ASK_LOCATION" ? "Please share your location." : "What is your email address?"} className={fieldInput} />
+          </label>
+          {type === "ASK_QUESTION" && (
+            <label className="block text-xs font-medium text-slate-600">Answer must be
+              <select value={answerType} onChange={(e) => patch({ answerType: e.target.value })} className={fieldInput}>
+                <option value="text">Any text</option>
+                <option value="number">A number</option>
+                <option value="email">An email address</option>
+                <option value="phone">A phone number</option>
+                <option value="date">A date (DD/MM/YYYY)</option>
+                <option value="choice">One of these options</option>
+              </select>
+            </label>
+          )}
+          {type === "ASK_QUESTION" && answerType === "choice" && (
+            <label className="block text-xs font-medium text-slate-600">Options (one per line; customers can reply with the number)
+              <textarea rows={3} value={options.join("\n")} onChange={(e) => patch({ options: e.target.value.split("\n").slice(0, 20) })} className={fieldInput} />
+            </label>
+          )}
+          {type === "ASK_QUESTION" && answerType === "number" && (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-xs font-medium text-slate-600">Minimum
+                <input type="number" value={String(config.min ?? "")} onChange={(e) => patch({ min: e.target.value === "" ? undefined : Number(e.target.value) })} className={fieldInput} />
+              </label>
+              <label className="block text-xs font-medium text-slate-600">Maximum
+                <input type="number" value={String(config.max ?? "")} onChange={(e) => patch({ max: e.target.value === "" ? undefined : Number(e.target.value) })} className={fieldInput} />
+              </label>
+            </div>
+          )}
+          <label className="block text-xs font-medium text-slate-600">Save the answer as variable
+            <input value={str("saveAs")} onChange={(e) => patch({ saveAs: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="email" className={fieldInput} />
+          </label>
+          {type === "ASK_QUESTION" && (
+            <label className="block text-xs font-medium text-slate-600">Also save on the contact as field (optional)
+              <input value={str("saveToContactField")} onChange={(e) => patch({ saveToContactField: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="email" className={fieldInput} />
+            </label>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block text-xs font-medium text-slate-600">Retries
+              <input type="number" min={0} max={5} value={num("retries", 2)} onChange={(e) => patch({ retries: Math.min(5, Math.max(0, Number(e.target.value) || 0)) })} className={fieldInput} />
+            </label>
+            <label className="block text-xs font-medium text-slate-600">No-reply timeout (minutes, 0 = wait)
+              <input type="number" min={0} value={Math.round(num("timeoutSeconds", 0) / 60)} onChange={(e) => patch({ timeoutSeconds: Math.min(43200, Math.max(0, Number(e.target.value) || 0)) * 60 })} className={fieldInput} />
+            </label>
+          </div>
+          <label className="block text-xs font-medium text-slate-600">Message when the answer is not valid (optional)
+            <input value={str("retryMessage")} onChange={(e) => patch({ retryMessage: e.target.value })} placeholder="Sorry, I didn't get that. Please try again." className={fieldInput} />
+          </label>
+          <p className="text-[10px] text-slate-500">Outputs: Answered, Gave up after the retries{num("timeoutSeconds", 0) > 0 ? ", and No reply" : ""}.</p>
         </div>
       );
     }
@@ -2345,6 +2422,39 @@ function NodeConfigForm({
     default:
       return null;
   }
+}
+
+function WebhookMappingFields({
+  config,
+  patch,
+}: {
+  config: Record<string, unknown>;
+  patch: (p: Record<string, unknown>) => void;
+}) {
+  const mappings = Array.isArray(config.responseMappings)
+    ? (config.responseMappings as Array<{ path?: string; var?: string }>)
+    : [];
+  const setMapping = (index: number, change: { path?: string; var?: string }) =>
+    patch({ responseMappings: mappings.map((m, i) => (i === index ? { ...m, ...change } : m)) });
+  return (
+    <div className="space-y-2 border-t border-slate-200 pt-2">
+      <p className="text-[11px] font-medium text-slate-600">Save response fields as variables</p>
+      {mappings.map((m, index) => (
+        <div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-1">
+          <input aria-label="Response path" value={m.path ?? ""} onChange={(e) => setMapping(index, { path: e.target.value })} placeholder="data.status" className={fieldInput} />
+          <input aria-label="Variable name" value={m.var ?? ""} onChange={(e) => setMapping(index, { var: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="orderStatus" className={fieldInput} />
+          <button type="button" onClick={() => patch({ responseMappings: mappings.filter((_, i) => i !== index) })} className="text-[11px] text-red-700 underline">Remove</button>
+        </div>
+      ))}
+      {mappings.length < 20 && (
+        <button type="button" onClick={() => patch({ responseMappings: [...mappings, { path: "", var: "" }] })} className="text-xs font-semibold text-emerald-800 underline">Add field</button>
+      )}
+      <label className="flex items-center gap-2 text-xs text-slate-600">
+        <input type="checkbox" checked={config.useErrorPath === true} onChange={(e) => patch({ useErrorPath: e.target.checked })} />
+        Separate Success and Error outputs (errors are non-2xx answers or no answer)
+      </label>
+    </div>
+  );
 }
 
 function ButtonsForm({
