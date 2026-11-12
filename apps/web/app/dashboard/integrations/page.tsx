@@ -368,6 +368,10 @@ export default function IntegrationsPage() {
             <Link href="/razorpay-payment-links" className="font-semibold text-emerald-800 underline">Razorpay payment links</Link>
             <span className="text-[var(--nx-muted)]"> — mark orders paid, cancelled or expired automatically and start your payment flows.</span>
           </p>
+          <p className="mt-1 text-sm">
+            <Link href="/sheet-rows" className="font-semibold text-emerald-800 underline">Google Sheets: message each new row</Link>
+            <span className="text-[var(--nx-muted)]"> — send a WhatsApp template whenever a row is added to a connected sheet.</span>
+          </p>
         </div>
       </header>
 

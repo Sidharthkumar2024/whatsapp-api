@@ -26,6 +26,7 @@ export const QueueNames = {
   DOMAIN_HEALTH: "domain-health",
   ANALYTICS_REPORTS: "analytics-reports",
   TEMPLATE_STATUS_SYNC: "template-status-sync",
+  SHEET_ROW_SEND: "sheet-row-send",
   SOCIAL_PUBLISH: "social-publish",
   SEARCH_INDEX: "search-index",
   DEMO_EXPIRY: "demo-expiry",
@@ -149,6 +150,11 @@ export function getWabaTokenExpiryQueue(): Queue<WabaTokenExpiryJobData> {
 
 export function getTemplateStatusSyncQueue(): Queue<TemplateStatusSyncJobData> {
   return makeQueue<TemplateStatusSyncJobData>(QueueNames.TEMPLATE_STATUS_SYNC);
+}
+
+/** Google Sheets "send a template for each new row" sweep (ADR-084). */
+export function getSheetRowSendQueue(): Queue<{ kind: "sweep" }> {
+  return makeQueue<{ kind: "sweep" }>(QueueNames.SHEET_ROW_SEND);
 }
 
 export function getSearchIndexQueue(): Queue<SearchIndexJobData> {

@@ -4873,6 +4873,25 @@ enum IntegrationProvider {
   RAZORPAY
 }
 
+/// A Google Sheets row handled by "send a template for each new row"
+/// (ADR-084). Created before sending, so each row content is sent once.
+model SheetRowSend {
+  id            String   @id @default(cuid())
+  tenantId      String
+  integrationId String
+  fingerprint   String // sha256 of the row's cells (not its position, so shifted rows aren't resent)
+  rowNumber     Int
+  phone         String? // masked
+  outcome       String // sending | sent | invalid_row | opted_out | not_sent
+  messageId     String?
+  detail        String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([integrationId, fingerprint])
+  @@index([integrationId, createdAt])
+}
+
 /// One delivery to an incoming webhook (ADR-082). The last 200 per webhook are kept.
 model IncomingWebhookEvent {
   id            String   @id @default(cuid())

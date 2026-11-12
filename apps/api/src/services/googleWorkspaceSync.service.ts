@@ -51,6 +51,18 @@ function rowValue(row: unknown[], index: number): string {
   return typeof value === "string" ? value.trim() : String(value ?? "").trim();
 }
 
+/** Raw cell values of the connected sheet (OAuth), for "send per new row" (ADR-084). */
+export async function readSheetValuesOAuth(tenantId: string, integrationId: string, range?: string): Promise<string[][]> {
+  const { token, config } = await getConnectorCredential(tenantId, integrationId);
+  const settings = sheetSettings({ ...config, ...(range ? { range } : {}) });
+  const body = await googleJson(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(settings.spreadsheetId)}/values/${encodeURIComponent(settings.range)}`,
+    token,
+  );
+  const values = Array.isArray(body.values) ? (body.values as unknown[][]) : [];
+  return values.map((row) => (Array.isArray(row) ? row.map((v) => (typeof v === "string" ? v : String(v ?? ""))) : []));
+}
+
 export async function syncGoogleSheetsOAuth(
   tenantId: string,
   integrationId: string,

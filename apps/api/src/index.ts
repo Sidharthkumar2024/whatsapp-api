@@ -172,6 +172,8 @@ import aiProvidersRoutes from "./routes/ai-providers.routes";
 import twoFactorRoutes from "./routes/two-factor.routes";
 import securityRoutes from "./routes/security.routes";
 import incomingWebhooksRoutes from "./routes/incoming-webhooks.routes";
+import sheetRowSendRoutes from "./routes/sheet-row-send.routes";
+import { startSheetRowSendWorker, stopSheetRowSendWorker } from "./services/sheetRowSend.service";
 import paymentLinkWebhookRoutes from "./routes/payment-link-webhook.routes";
 import { passkeyAuthRouter, passkeysRouter } from "./routes/passkeys.routes";
 import { adminReferralsRouter, referralsRouter } from "./routes/referrals.routes";
@@ -541,6 +543,7 @@ app.use("/api/v1/2fa", twoFactorRoutes);
 app.use("/api/v1/security", securityRoutes);
 app.use("/api/v1/passkeys", passkeysRouter);
 app.use("/api/v1/incoming-webhooks", incomingWebhooksRoutes);
+app.use("/api/v1/sheet-row-send", sheetRowSendRoutes);
 app.use("/api/v1/payment-link-webhook", paymentLinkWebhookRoutes);
 app.use("/api/v1/referrals", referralsRouter);
 app.use("/api/v1/admin/customer-referrals", adminReferralsRouter);
@@ -671,9 +674,11 @@ async function startWorkers(): Promise<void> {
   await startDemoExpiryWorker();
   await startAiVisibilityWorker();
   await startTemplateStatusSyncWorker();
+  await startSheetRowSendWorker();
 }
 
 function stopWorkers(): void {
+  stopSheetRowSendWorker();
   stopCampaignWorker();
   stopAppointmentWorker();
   stopFlowWorker();

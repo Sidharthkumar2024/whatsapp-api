@@ -1973,3 +1973,36 @@ Format:
   - Additive migration `20261113100000_razorpay_payment_link_webhook`.
   - The manual refresh still works and behaves exactly as before.
   - Not built: Google Sheets "send per new row".
+
+## ADR-084 — Google Sheets: send a template for each new row
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (third slice of T-186)
+- **Context**: Many businesses collect leads or orders in a Google Sheet
+  (often from a form) and want each new person messaged on WhatsApp.
+- **Decision**:
+  - **Settings** live on the existing GOOGLE_SHEETS integration
+    (`config.rowSend`): approved template (not a limited-time offer), the
+    column titles for phone, optional name and each variable (count must
+    match), and for Google sign-in an optional tab. The sheet is read the
+    same way as the contact import: Google sign-in or published CSV link.
+    `/api/v1/sheet-row-send` (feature `integrations` +
+    `INTEGRATION_MANAGE`, audited).
+  - **Existing rows are never sent.** Turning it on reads the sheet,
+    checks the columns, and records how many data rows exist; only rows
+    after that are considered. Progress never moves backwards.
+  - **At most once per row.** Each row is claimed in `SheetRowSend`
+    (unique per row content, not position) before sending, so two
+    workers, a lost cursor or shifted rows can't resend it. Two identical
+    rows count as one.
+  - **Sending** goes through `sendTemplateToPhone` (opt-out, compliance,
+    wallet, throttle; debit after WhatsApp accepts). Low wallet (402) or
+    throttle (429) stops the run and releases the row for next time;
+    other failures (no valid phone, empty value, opted out) are logged and
+    skipped.
+  - **Schedule.** A BullMQ job checks every 2 minutes, up to 50 rows per
+    sheet per run; "Check now" runs one sheet immediately.
+- **Consequences**:
+  - Additive migration `20261113110000_sheet_row_sends`.
+  - Not tested against a real Google account or published sheet locally.
+  - Results aren't written back to the sheet.

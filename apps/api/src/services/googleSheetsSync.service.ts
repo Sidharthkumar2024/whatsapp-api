@@ -81,7 +81,7 @@ function normalizePhone(raw: string): string | null {
   return `+${digits}`;
 }
 
-async function downloadCsv(url: string): Promise<string> {
+export async function downloadCsv(url: string): Promise<string> {
   const signal = AbortSignal.timeout(CSV_DOWNLOAD_TIMEOUT_MS);
   const options = { method: "GET", headers: {}, signal, maxResponseBytes: MAX_CSV_BYTES, redirect: "manual" as const };
   try {
