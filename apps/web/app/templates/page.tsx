@@ -374,7 +374,7 @@ function TemplatesWorkspace() {
     setErr(null);
     setNotice(null);
     try {
-      const copy = await api.post<Template>(`/api/v1/templates/${encodeURIComponent(copySource.id)}/clone`, { language: copyLanguage });
+      const copy = await api.post<Template>(`/api/v1/templates/${encodeURIComponent(copySource.id)}/clone`, { language: copyLanguage, translate: true });
       setTemplates((current) => [copy, ...current]);
       selectTemplate(copy);
       setStatusFilter("ALL");
@@ -383,7 +383,7 @@ function TemplatesWorkspace() {
       setSearch("");
       setListPage(1);
       setCopySource(null);
-      setNotice(`Draft copied to ${languageName(copy.language)}. Review and translate the copied message before publishing.`);
+      setNotice(`Draft translated to ${languageName(copy.language)}. Review it before publishing.`);
     } catch (error) {
       setCopyError(error instanceof ApiClientError ? error.message : "Could not copy the template.");
     } finally {
@@ -963,7 +963,7 @@ function TemplatesWorkspace() {
         className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-2xl backdrop:bg-slate-950/55">
         {copySource && <form onSubmit={copyTemplate} className="space-y-4 p-5">
           <h2 id="template-copy-title" className="text-lg font-semibold">Copy to another language</h2>
-          <p className="text-sm text-[var(--nx-muted)]">The draft keeps the same name and copies the current message. Translate it before publishing.</p>
+          <p className="text-sm text-[var(--nx-muted)]">Translate the message into the chosen language and save it as an editable draft with the same name.</p>
           <label className="grid gap-1.5 text-sm font-medium">
             New language
             <select value={copyLanguage} onChange={(event) => setCopyLanguage(event.target.value)} disabled={busy}
@@ -977,7 +977,7 @@ function TemplatesWorkspace() {
           {copyError && <p role="alert" className="text-sm text-red-700">{copyError}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" disabled={busy} onClick={() => setCopySource(null)} className="nx-workspace-button min-h-10">Cancel</button>
-            <button type="submit" disabled={!copyLanguage || busy} className="nx-workspace-button nx-workspace-button-primary min-h-10">Create language draft</button>
+            <button type="submit" disabled={!copyLanguage || busy} className="nx-workspace-button nx-workspace-button-primary min-h-10">{busy ? "Translating…" : "Translate and create draft"}</button>
           </div>
         </form>}
       </dialog>}

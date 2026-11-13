@@ -12,7 +12,7 @@ import { listContent, listPublished } from "../services/cms.service";
 const db = vi.hoisted(() => ({
   findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), transaction: vi.fn(),
   templateFind: vi.fn(), templateCreate: vi.fn(), templateUpdateMany: vi.fn(), templateFindOrThrow: vi.fn(), audit: vi.fn(),
-  messageGroupBy: vi.fn(),
+  messageGroupBy: vi.fn(), translate: vi.fn(),
   tenantFind: vi.fn(), gifCapability: vi.fn(), prepareMedia: vi.fn(),
 }));
 vi.mock("@nexaflow/db", async (original) => ({
@@ -40,7 +40,7 @@ vi.mock("../middleware/auth", () => ({
   requireTenantScope: (_req: RequestWithAuth, _res: Response, next: NextFunction) => next(),
 }));
 vi.mock("../services/audit.service", () => ({ logAudit: db.audit, extractRequestMeta: () => ({}) }));
-vi.mock("../services/ai.service", () => ({}));
+vi.mock("../services/ai.service", () => ({ runTenantLlmJson: db.translate }));
 vi.mock("../services/whatsappTemplateSync.service", () => ({}));
 vi.mock("../services/features.service", () => ({}));
 vi.mock("../services/templateMedia.service", () => ({ prepareMetaTemplateMedia: db.prepareMedia }));
@@ -171,6 +171,44 @@ describe("shared template starters", () => {
   });
 });
 
+describe("template language copies", () => {
+  const source = {
+    name: "order_ready", language: "en_US", category: "UTILITY", templateType: "CUSTOM",
+    headerType: "TEXT", headerText: "Order {{1}}", bodyText: "Your order is ready, {{1}}.",
+    footerText: "Thank you", buttons: [{ type: "URL", text: "View order", url: "https://example.test/order" }],
+  };
+  const clone = () => request("/templates/source/clone", UserRole.BUSINESS_ADMIN, {
+    method: "POST", body: { language: "es", translate: true },
+  });
+
+  it("creates a translated draft with the same variables and button destination", async () => {
+    db.templateFind.mockResolvedValueOnce(source).mockResolvedValue(null);
+    db.translate.mockResolvedValue({ texts: ["Tu pedido está listo, {{1}}.", "Pedido {{1}}", "Gracias", "Ver pedido"] });
+    db.templateCreate.mockResolvedValue({ id: "copy" });
+    expect((await clone()).status).toBe(201);
+    expect(db.templateCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
+      status: "DRAFT", language: "es", headerText: "Pedido {{1}}", bodyText: "Tu pedido está listo, {{1}}.",
+      footerText: "Gracias", buttons: [{ type: "URL", text: "Ver pedido", url: "https://example.test/order" }],
+    }) });
+  });
+
+  it("creates no draft when the translation drops a placeholder", async () => {
+    db.templateFind.mockResolvedValueOnce(source).mockResolvedValue(null);
+    db.translate.mockResolvedValue({ texts: ["Tu pedido está listo.", "Pedido {{1}}", "Gracias", "Ver pedido"] });
+    expect((await clone()).status).toBe(422);
+    expect(db.templateCreate).not.toHaveBeenCalled();
+  });
+
+  it.each(["APPROVED", "SUBMITTED"])("rejects editing a %s template", async (status) => {
+    db.templateFind.mockResolvedValue({ ...source, status });
+    const response = await request("/templates/source", UserRole.BUSINESS_ADMIN, {
+      method: "PATCH", body: { bodyText: "Updated body" },
+    });
+    expect(response.status).toBe(409);
+    expect(db.templateUpdateMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("template drafts", () => {
   const payload = {
     name: "account_login", category: "AUTHENTICATION", templateType: "OTP", language: "hi",
@@ -234,7 +272,7 @@ describe("template drafts", () => {
   });
 
   it("keeps OTP options and its footer when an older draft editor omits them", async () => {
-    db.templateFind.mockResolvedValue({ id: "saved-otp", ...payload });
+    db.templateFind.mockResolvedValue({ id: "saved-otp", ...payload, status: "DRAFT", metaTemplateId: null });
     db.templateUpdateMany.mockResolvedValue({ count: 1 });
     db.templateFindOrThrow.mockResolvedValue({ id: "saved-otp" });
     expect((await request("/templates/saved-otp", UserRole.BUSINESS_ADMIN, {

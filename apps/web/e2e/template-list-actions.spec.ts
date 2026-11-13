@@ -43,7 +43,7 @@ test("saved templates table supports scoped draft edits, analytics, language cop
     if (path === "/api/v1/templates/approved/clone" && request.method() === "POST") {
       const body = request.postDataJSON();
       writes.push({ method: "POST", path, body });
-      const copied = { ...base, id: "copy", language: body.language, status: "DRAFT", metaTemplateId: null };
+      const copied = { ...base, bodyText: "Hola {{1}}, tu pedido está listo.", id: "copy", language: body.language, status: "DRAFT", metaTemplateId: null };
       rows = [copied, ...rows];
       return success(copied);
     }
@@ -122,12 +122,12 @@ test("saved templates table supports scoped draft edits, analytics, language cop
   await approvedActions.click();
   await page.getByRole("menuitem", { name: "Copy to another language" }).click();
   const copy = page.getByRole("dialog", { name: "Copy to another language" });
-  await expect(copy).toContainText("copies the current message");
-  await copy.getByRole("combobox", { name: "New language" }).selectOption("gu");
-  await copy.getByRole("button", { name: "Create language draft" }).click();
-  await expect(detail).toContainText("Gujarati");
-  await expect(detail).toContainText(base.bodyText);
-  const copied = table.getByRole("row").filter({ hasText: "Gujarati" });
+  await expect(copy).toContainText("Translate the message");
+  await copy.getByRole("combobox", { name: "New language" }).selectOption("es");
+  await copy.getByRole("button", { name: "Translate and create draft" }).click();
+  await expect(detail).toContainText("Spanish");
+  await expect(detail).toContainText("Hola {{1}}, tu pedido está listo.");
+  const copied = table.getByRole("row").filter({ hasText: "Spanish" });
   await copied.getByRole("button", { name: /Actions for order_update/ }).click();
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("menuitem", { name: "Delete template" }).click();
@@ -135,7 +135,7 @@ test("saved templates table supports scoped draft edits, analytics, language cop
   expect(writes).toEqual([
     { method: "DELETE", path: "/api/v1/templates/sample-99" },
     { method: "PATCH", path: "/api/v1/templates/draft", body: { bodyText: "Hi {{1}}, collect order {{2}} today.", footerText: "Thank you", samples: { body: ["Asha", "108"], header: "108" } } },
-    { method: "POST", path: "/api/v1/templates/approved/clone", body: { language: "gu" } },
+    { method: "POST", path: "/api/v1/templates/approved/clone", body: { language: "es", translate: true } },
     { method: "DELETE", path: "/api/v1/templates/copy" },
   ]);
 });

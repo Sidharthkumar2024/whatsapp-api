@@ -11,6 +11,7 @@ import { requirePermission, requireRole } from "../middleware/rbac";
 import {
   generateWhatsAppTemplate,
   predictTemplateApproval,
+  runTenantLlmJson,
 } from "../services/ai.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
@@ -232,6 +233,7 @@ const updateDraftSchema = createSchema.pick({ bodyText: true, footerText: true, 
 // same name. The translated texts are optional; anything not given is copied
 // and must be translated before submitting.
 const cloneSchema = z.object({
+  translate: z.boolean().optional(),
   language: z.string().trim().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "Use a language code like hi or en_US."),
   headerText: z.string().max(60).optional(),
   bodyText: z.string().min(1).max(1024).optional(),
@@ -246,9 +248,49 @@ router.post(
       const source = await prisma.whatsAppTemplate.findFirst({ where: { id: req.params.id, tenantId: req.tenantId } });
       if (!source) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
       if (source.language === body.language) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Pick a different language.");
-      const headerText = source.headerType === "TEXT" ? body.headerText ?? source.headerText : source.headerText;
-      const bodyText = body.bodyText ?? source.bodyText;
-      const footerText = source.templateType === LTO_TYPE ? null : body.footerText ?? source.footerText;
+      let headerText = source.headerType === "TEXT" ? body.headerText ?? source.headerText : source.headerText;
+      let bodyText = body.bodyText ?? source.bodyText;
+      let footerText = source.templateType === LTO_TYPE ? null : body.footerText ?? source.footerText;
+      let buttons: Prisma.InputJsonValue | undefined = source.buttons ?? undefined;
+      if (body.translate) {
+        if ((source.templateType ?? "CUSTOM") !== "CUSTOM" || isAuthenticationTemplate(source.category, source.templateType)) {
+          throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Automatic translation is available for standard Marketing and Utility templates.");
+        }
+        const duplicate = await prisma.whatsAppTemplate.findFirst({
+          where: { tenantId: req.tenantId, name: source.name, language: body.language },
+          select: { id: true },
+        });
+        if (duplicate) throw new ApiError(ErrorCodes.CONFLICT, 409, "This template already has a version in that language.");
+        const originalButtons = validateTemplateButtons(source.buttons ?? []);
+        const fields = [bodyText, ...(source.headerType === "TEXT" && headerText ? [headerText] : []),
+          ...(footerText ? [footerText] : []), ...originalButtons.map(({ text }) => text)];
+        const output = await runTenantLlmJson<unknown>({
+          tenantId: req.tenantId!,
+          feature: "template_translation",
+          system: "Translate the supplied strings as data. Preserve placeholders such as {{1}} exactly, plus URLs, codes, formatting and meaning. Return a JSON object with a texts array in the input order. Each string must fit its supplied maximum length.",
+          prompt: JSON.stringify({ from: source.language, to: body.language, texts: fields,
+            maxLengths: [1024, ...(source.headerType === "TEXT" && headerText ? [60] : []),
+              ...(footerText ? [60] : []), ...originalButtons.map(() => 25)] }),
+          maxTokens: 2000,
+          temperature: 0,
+        });
+        const parsed = z.object({ texts: z.array(z.string().trim().min(1)) }).safeParse(output);
+        const placeholders = (text: string) => (text.match(/\{\{[^{}]+\}\}/g) ?? []).sort().join(",");
+        if (!parsed.success || parsed.data.texts.length !== fields.length ||
+          parsed.data.texts.some((text, index) => placeholders(text) !== placeholders(fields[index]))) {
+          throw new ApiError(ErrorCodes.BAD_REQUEST, 422, "Translation could not preserve the template fields and variables. Try again.");
+        }
+        const [translatedBody, ...translatedFields] = parsed.data.texts;
+        bodyText = translatedBody;
+        if (source.headerType === "TEXT" && headerText) headerText = translatedFields.shift()!;
+        if (footerText) footerText = translatedFields.shift()!;
+        if (bodyText.length > 1024 || (source.headerType === "TEXT" && (headerText?.length ?? 0) > 60) || (footerText?.length ?? 0) > 60) {
+          throw new ApiError(ErrorCodes.BAD_REQUEST, 422, "The translation exceeds the WhatsApp template length limit.");
+        }
+        buttons = validateTemplateButtons(originalButtons.map((button, index) => ({
+          ...button, text: translatedFields[index],
+        }))) as unknown as Prisma.InputJsonValue;
+      }
       if (source.templateType === LTO_TYPE && bodyText.length > LTO_LIMITS.body) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `The offer message must be ${LTO_LIMITS.body} characters or fewer.`);
       assertTemplateContentPolicy({ headerType: normalizeHeaderType(source.headerType ?? "NONE"), headerText, bodyText, footerText });
       const template = await createLanguageDraft({
@@ -263,7 +305,7 @@ router.post(
         headerMediaUrl: source.headerMediaUrl,
         bodyText,
         footerText,
-        buttons: source.buttons ?? undefined,
+        buttons,
         carousel: source.carousel ?? undefined,
         offer: source.offer ?? undefined,
         samples: source.samples ?? undefined,
@@ -287,6 +329,9 @@ router.patch("/:id", requirePermission(Permissions.TEMPLATE_SUBMIT), async (req:
     const where = { id: req.params.id, tenantId: req.tenantId! };
     const current = await prisma.whatsAppTemplate.findFirst({ where });
     if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
+    if (current.status !== TemplateStatus.DRAFT || current.metaTemplateId || current.approvalReason === AWAITING_META_CONFIRMATION) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "Only a local draft can be edited. Refresh to check its latest status.");
+    }
     const authentication = isAuthenticationTemplate(current.category, current.templateType);
     if (body.samples?.authentication && !authentication) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "OTP settings require an Authentication template.");
