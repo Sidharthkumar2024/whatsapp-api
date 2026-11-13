@@ -48,6 +48,7 @@ import {
   handleShopifyEvent,
   handleShiprocketTrackingEvent,
   handleWooEvent,
+  wooOrderTrigger,
   resolveIntegrationForEvent,
   verifyWebhookToken,
 } from "./integrationEvents.service";
@@ -234,11 +235,34 @@ describe("handleWooEvent", () => {
       },
     });
     expect(result).toMatchObject({ outcome: "processed", tag: "woo-order" });
+    // A new order now starts "WooCommerce new order" flows too (ADR-085).
     expect(mocks.flowRunCreateMany).toHaveBeenCalledWith({
-      data: [expect.objectContaining({
-        contactId: "c-1", status: "WAITING", context: expect.stringContaining('"triggerTag":"woo-order"'),
-      })],
+      data: [
+        expect.objectContaining({ flowId: "woo_order_created", contactId: "c-1", status: "WAITING" }),
+        expect.objectContaining({ flowId: "tag_added", contactId: "c-1", context: expect.stringContaining('"triggerTag":"woo-order"') }),
+      ],
     });
+    expect(mocks.linkCreateMany).toHaveBeenCalledWith({
+      data: { tenantId: base.tenantId, integrationId: base.integrationId, objectType: "woo_order_created", localId: "7", remoteId: "7" },
+      skipDuplicates: true,
+    });
+  });
+
+  it("starts order-completed flows once per order", async () => {
+    mocks.contactUpdateMany.mockResolvedValueOnce({ count: 0 });
+    await handleWooEvent({ ...base, topic: "order.updated", payload: { id: 7, status: "completed", billing: { phone: "+919888877777" } } });
+    expect(mocks.flowRunCreateMany.mock.calls[0][0].data).toEqual([expect.objectContaining({ flowId: "woo_order_completed" })]);
+    mocks.contactUpdateMany.mockResolvedValueOnce({ count: 0 });
+    mocks.linkCreateMany.mockResolvedValueOnce({ count: 0 });
+    await handleWooEvent({ ...base, topic: "order.updated", payload: { id: 7, status: "completed", billing: { phone: "+919888877777" } } });
+    expect(mocks.flowRunCreateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start order flows for other status updates", async () => {
+    mocks.contactUpdateMany.mockResolvedValueOnce({ count: 0 });
+    await handleWooEvent({ ...base, topic: "order.updated", payload: { id: 7, status: "processing", billing: { phone: "+919888877777" } } });
+    expect(mocks.linkCreateMany).not.toHaveBeenCalled();
+    expect(mocks.flowRunCreateMany).not.toHaveBeenCalled();
   });
 
   it("refines updated orders by status", async () => {
@@ -252,6 +276,7 @@ describe("handleWooEvent", () => {
 
   it("does not schedule another run when the same contact already has the tag", async () => {
     mocks.contactUpdateMany.mockResolvedValueOnce({ count: 0 });
+    mocks.linkCreateMany.mockResolvedValueOnce({ count: 0 }); // order already handled
     const result = await handleWooEvent({
       ...base,
       topic: "order.updated",
@@ -404,5 +429,14 @@ describe("resolveIntegrationForEvent", () => {
   it("returns null for unknown or inactive integrations", async () => {
     mocks.integrationFindFirst.mockResolvedValue(null);
     expect(await resolveIntegrationForEvent("nope", "SHOPIFY")).toBeNull();
+  });
+});
+
+describe("WooCommerce order triggers", () => {
+  it("maps new and completed orders only", () => {
+    expect(wooOrderTrigger("order.created", "pending")).toBe("woo_order_created");
+    expect(wooOrderTrigger("order.updated", "completed")).toBe("woo_order_completed");
+    expect(wooOrderTrigger("order.updated", "processing")).toBeUndefined();
+    expect(wooOrderTrigger("product.updated", "")).toBeUndefined();
   });
 });

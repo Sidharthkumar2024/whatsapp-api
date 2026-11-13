@@ -21,6 +21,49 @@ import {
 } from "../../lib/queue";
 
 export const MAX_NODES_PER_RUN = 50; // guard against runaway loops
+export const MAX_CHATBOT_JUMPS = 5;
+
+/** Per-chatbot loop limits (ADR-085). */
+export interface RunLimits {
+  maxSteps: number;
+  /** Times one step may run with no customer reply in between; null = no limit. */
+  maxStepVisits: number | null;
+  maxJumps: number;
+}
+
+/** Defaults given to new chatbots. */
+export const DEFAULT_RUN_LIMITS = { maxSteps: 50, maxStepVisits: 3, maxJumps: 5 } as const;
+
+/** Pure: read stored limits; missing (older chatbots) keeps the older behaviour. */
+export function readRunLimits(raw: unknown): RunLimits {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const int = (v: unknown, min: number, max: number, fallback: number | null) =>
+    typeof v === "number" && Number.isInteger(v) ? Math.min(Math.max(v, min), max) : fallback;
+  return {
+    maxSteps: int(r.maxSteps, 1, MAX_NODES_PER_RUN, MAX_NODES_PER_RUN)!,
+    maxStepVisits: int(r.maxStepVisits, 1, 20, null),
+    maxJumps: int(r.maxJumps, 0, MAX_CHATBOT_JUMPS, MAX_CHATBOT_JUMPS)!,
+  };
+}
+
+type TrailLike = { nodeId?: string; type?: string; result?: Record<string, unknown> };
+
+/** Pure: is this trail entry a customer's reply to a waiting step? */
+export function isReplyRecord(step: TrailLike, isReplyWait: (type: string | undefined) => boolean): boolean {
+  if (step?.type === "BUTTONS") return Boolean(step.result?.reply || step.result?.outcome);
+  return isReplyWait(step?.type) && Boolean(step.result?.outcome);
+}
+
+/** Pure: how many times this step ran since the customer last replied. */
+export function visitsSinceLastReply(trail: TrailLike[], nodeId: string, isReplyWait: (type: string | undefined) => boolean): number {
+  let visits = 0;
+  for (let i = trail.length - 1; i >= 0; i -= 1) {
+    const step = trail[i];
+    if (isReplyRecord(step, isReplyWait)) break;
+    if (step?.nodeId === nodeId) visits += 1;
+  }
+  return visits;
+}
 
 export function parseDefinition(flow: {
   nodes: string;
@@ -189,11 +232,9 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   }
   // The trail survives pauses and older runs already use these reply records.
   // Only node executions spend the budget, not the outcome of a wait.
-  let steps = trail.filter((step) => {
-    if (step?.type === "BUTTONS") return !step.result?.reply && !step.result?.outcome;
-    return !isReplyWait(step?.type) || !step.result?.outcome;
-  }).length;
-  while (currentNodeId && steps < MAX_NODES_PER_RUN) {
+  let steps = trail.filter((step) => !isReplyRecord(step, isReplyWait)).length;
+  const limits = readRunLimits(flow.runLimits);
+  while (currentNodeId && steps < limits.maxSteps) {
     if (run.conversationId || run.contactId) {
       if (await stopIfPaused()) return;
       const current = await prisma.flowRun.findUnique({
@@ -217,6 +258,17 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
         context: JSON.stringify(vars),
         completedAt: new Date(),
       });
+      return;
+    }
+
+    // Loop limit (ADR-085): the same step running again and again with no
+    // customer reply in between is a loop. Reply-wait steps are exempt —
+    // they can't loop without the customer.
+    if (limits.maxStepVisits !== null && !isReplyWait(node.type) && node.type !== "BUTTONS" &&
+        visitsSinceLastReply(trail, node.id, isReplyWait) >= limits.maxStepVisits) {
+      const error = `Step ran ${limits.maxStepVisits} times without a customer reply (possible loop)`;
+      trail.push({ nodeId: node.id, type: node.type, at: new Date().toISOString(), error });
+      await persist({ status: "FAILED", error, trail: JSON.stringify(trail), context: JSON.stringify(vars), completedAt: new Date() });
       return;
     }
 
@@ -302,7 +354,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
         if (finished.count === 0) return;
         const linkDepth =
           typeof vars.__linkDepth === "number" ? (vars.__linkDepth as number) : 0;
-        if (linkDepth < 5) {
+        if (linkDepth < limits.maxJumps) {
           try {
             await startFlowRun({
               tenantId: run.tenantId,
@@ -348,11 +400,11 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     }
   }
 
-  if (steps >= MAX_NODES_PER_RUN) {
+  if (steps >= limits.maxSteps) {
     await persist({
       status: "FAILED",
       resumeAt: null,
-      error: `Exceeded ${MAX_NODES_PER_RUN}-node guard (possible loop)`,
+      error: `Exceeded ${limits.maxSteps}-node guard (possible loop)`,
       trail: JSON.stringify(trail),
       context: JSON.stringify(vars),
       completedAt: new Date(),

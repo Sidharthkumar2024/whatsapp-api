@@ -63,6 +63,23 @@ export async function readSheetValuesOAuth(tenantId: string, integrationId: stri
   return values.map((row) => (Array.isArray(row) ? row.map((v) => (typeof v === "string" ? v : String(v ?? ""))) : []));
 }
 
+/**
+ * Append one row (flow step "Google Sheets: add row", ADR-085). RAW input so
+ * a customer's text like "=HYPERLINK(...)" is stored as text, not run as a
+ * formula.
+ */
+export async function appendSheetRowOAuth(tenantId: string, integrationId: string, tab: string | null, cells: string[]): Promise<void> {
+  const { token, config, provider } = await getConnectorCredential(tenantId, integrationId);
+  if (provider !== "GOOGLE_SHEETS") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "That connection isn't a Google sheet.");
+  const { spreadsheetId } = sheetSettings(config);
+  const range = tab?.trim() || "A1";
+  await googleJson(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+    token,
+    { method: "POST", body: JSON.stringify({ majorDimension: "ROWS", values: [cells] }) },
+  );
+}
+
 export async function syncGoogleSheetsOAuth(
   tenantId: string,
   integrationId: string,

@@ -373,7 +373,55 @@ const moveDealStageHandler: NodeHandler = {
   },
 };
 
+// Save WhatsApp number (ADR-085): the customer's number into a variable
+// (default whatsapp_number), optionally also on the contact.
+const saveWhatsAppNumberHandler: NodeHandler = {
+  type: "SAVE_WHATSAPP_NUMBER",
+  label: "Save WhatsApp number",
+  async run(node, ctx) {
+    const name = String(cfg(node, "name", "whatsapp_number")).trim() || "whatsapp_number";
+    if (!VARIABLE_NAME.test(name)) throw new FlowRuntimeError("Save WhatsApp number needs a variable name of letters, digits or underscores", node.id);
+    if (!ctx.contactId) return { nextNodeId: node.next ?? null, trail: { skipped: "no contact" } };
+    const contact = await prisma.contact.findFirst({ where: { id: ctx.contactId, tenantId: ctx.tenantId }, select: { phoneNumber: true } });
+    const phone = contact?.phoneNumber && /^\+?\d{7,15}$/.test(contact.phoneNumber) ? contact.phoneNumber : null;
+    if (!phone) return { nextNodeId: node.next ?? null, trail: { skipped: "no WhatsApp number" } };
+    const saveToContact = cfg<unknown>(node, "saveToContact", false) === true;
+    if (saveToContact) await saveContactField(ctx.tenantId, ctx.contactId, name, phone);
+    return { nextNodeId: node.next ?? null, vars: { [name]: phone }, trail: { saved: name, onContact: saveToContact } };
+  },
+};
+
+const SHEET_CELLS_MAX = 26;
+
+// Google Sheets: add row (ADR-085). Appends one row to a sheet connected
+// with Google sign-in; exits "success" or "error" (falls back to next).
+const sheetsAddRowHandler: NodeHandler = {
+  type: "SHEETS_ADD_ROW",
+  label: "Google Sheets: add row",
+  async run(node, ctx) {
+    const integrationId = String(cfg(node, "integrationId", "")).trim();
+    const tab = String(cfg(node, "tab", "")).trim().slice(0, 100) || null;
+    const raw = cfg<unknown>(node, "values", []);
+    const templates = Array.isArray(raw) ? raw.slice(0, SHEET_CELLS_MAX).map((v) => String(v ?? "")) : [];
+    const success = node.branches?.success ?? node.next ?? null;
+    const failure = node.branches?.error ?? node.next ?? null;
+    if (!integrationId || templates.length === 0) {
+      return { nextNodeId: failure, trail: { outcome: "error", reason: "Choose a sheet and at least one value." } };
+    }
+    const cells = templates.map((t) => interpolate(t, ctx.vars).slice(0, 5000));
+    try {
+      const { appendSheetRowOAuth } = await import("../googleWorkspaceSync.service");
+      await appendSheetRowOAuth(ctx.tenantId, integrationId, tab, cells);
+      return { nextNodeId: success, trail: { outcome: "success", cells: cells.length } };
+    } catch (err) {
+      return { nextNodeId: failure, trail: { outcome: "error", reason: err instanceof Error ? err.message.slice(0, 200) : "Sheet not updated" } };
+    }
+  },
+};
+
 export const actionFlowNodeHandlers: Record<string, NodeHandler> = {
+  SAVE_WHATSAPP_NUMBER: saveWhatsAppNumberHandler,
+  SHEETS_ADD_ROW: sheetsAddRowHandler,
   GO_TO_STEP: goToStepHandler,
   AB_SPLIT: abSplitHandler,
   RANDOMIZER: randomizerHandler,
@@ -423,6 +471,12 @@ export function previewActionNode(
       return { nextNodeId: node.next ?? null, detail: `Would add note: ${interpolate(String(cfg(node, "text", "")), vars)}` };
     case "SET_CHAT_STATUS":
       return { nextNodeId: node.next ?? null, detail: `Would mark the chat ${String(cfg(node, "status", "open"))}.` };
+    case "SAVE_WHATSAPP_NUMBER": {
+      const name = String(cfg(node, "name", "whatsapp_number")).trim() || "whatsapp_number";
+      return { nextNodeId: node.next ?? null, detail: `Would save the customer's WhatsApp number in {{${name}}}.` };
+    }
+    case "SHEETS_ADD_ROW":
+      return { nextNodeId: node.branches?.success ?? node.next ?? null, paused: true, detail: "Would add a row to your Google sheet. The preview follows the success path." };
     case "UPDATE_CONTACT":
     case "ASSIGN":
     case "NOTIFY_AGENT":

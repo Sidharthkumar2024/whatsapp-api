@@ -161,6 +161,8 @@ const NODE_PILL_STYLES: Record<string, string> = {
   RANDOMIZER: "bg-orange-700 text-white",
   BUSINESS_HOURS_CHECK: "bg-amber-500 text-white",
   SET_VARIABLE: "bg-stone-500 text-white",
+  SAVE_WHATSAPP_NUMBER: "bg-stone-500 text-white",
+  SHEETS_ADD_ROW: "bg-green-700 text-white",
   REMOVE_TAG: "bg-pink-700 text-white",
   UPDATE_CONTACT: "bg-teal-500 text-white",
   ASSIGN: "bg-cyan-500 text-white",
@@ -226,6 +228,7 @@ function replyOutputs(node: NexaNode): BranchOutput[] | undefined {
     return [{ key: "success", label: "Success" }, { key: "error", label: "Error" }];
   }
   if (node.type === "BUSINESS_HOURS_CHECK") return [{ key: "open", label: "Open" }, { key: "closed", label: "Closed" }];
+  if (node.type === "SHEETS_ADD_ROW") return [{ key: "success", label: "Added" }, { key: "error", label: "Failed" }];
   if (node.type === "AB_SPLIT" || node.type === "RANDOMIZER") {
     return weightedPaths(node.config).slice(0, 10).map((path, index) => ({
       key: `path:${path.id}`,
@@ -835,6 +838,8 @@ export function FlowEditor({
         RANDOMIZER: { paths: [{ id: "a", label: "Path 1", weight: 1 }, { id: "b", label: "Path 2", weight: 1 }] },
         BUSINESS_HOURS_CHECK: {},
         SET_VARIABLE: { name: "", value: "", saveToContact: false },
+        SAVE_WHATSAPP_NUMBER: { name: "whatsapp_number", saveToContact: false },
+        SHEETS_ADD_ROW: { integrationId: "", tab: "", values: ["{{whatsapp_number}}", ""] },
         REMOVE_TAG: { tag: "" },
         UPDATE_CONTACT: { name: "", email: "", fields: {} },
         ASSIGN: { mode: "next_available" },
@@ -2384,6 +2389,21 @@ function NodeConfigForm({
           </label>
         </div>
       );
+    case "SAVE_WHATSAPP_NUMBER":
+      return (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">Save in variable
+            <input value={str("name", "whatsapp_number")} onChange={(e) => patch({ name: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} className={fieldInput} />
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            <input type="checkbox" checked={config.saveToContact === true} onChange={(e) => patch({ saveToContact: e.target.checked })} />
+            Also save it on the contact as a custom field
+          </label>
+          <p className="text-xs text-slate-500">Saves the customer&apos;s WhatsApp number, e.g. to send to a sheet or another system.</p>
+        </div>
+      );
+    case "SHEETS_ADD_ROW":
+      return <SheetsAddRowFields config={config} patch={patch} />;
     case "REMOVE_TAG":
       return (
         <label className="block text-xs font-medium text-slate-600">Tag to remove
@@ -3001,6 +3021,40 @@ function PaymentForm({
       <p className="text-[10px] text-slate-400">
         Requires a payments-enabled WABA and a configured payment.
       </p>
+    </div>
+  );
+}
+
+/** Settings for "Google Sheets: add row" (ADR-085). */
+function SheetsAddRowFields({ config, patch }: { config: Record<string, unknown>; patch: (p: Record<string, unknown>) => void }) {
+  const [sheets, setSheets] = useState<Array<{ id: string; label: string; authMethod: string }> | null>(null);
+  useEffect(() => {
+    api.get<Array<{ id: string; label: string; authMethod: string }>>("/api/v1/sheet-row-send")
+      .then((rows) => setSheets(rows.filter((r) => r.authMethod === "OAUTH")))
+      .catch(() => setSheets([]));
+  }, []);
+  const values = Array.isArray(config.values) ? (config.values as unknown[]).map((v) => String(v ?? "")) : [];
+  const input = "mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-medium text-slate-600">Sheet
+        <select value={typeof config.integrationId === "string" ? config.integrationId : ""} onChange={(e) => patch({ integrationId: e.target.value })} className={input}>
+          <option value="">{sheets === null ? "Loading…" : sheets.length ? "Choose a sheet" : "No sheet connected with Google sign-in"}</option>
+          {(sheets ?? []).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
+      </label>
+      <label className="block text-xs font-medium text-slate-600">Tab (optional)
+        <input value={typeof config.tab === "string" ? config.tab : ""} onChange={(e) => patch({ tab: e.target.value })} placeholder="Leads" className={input} />
+      </label>
+      <p className="text-xs font-medium text-slate-600">Values for each column, left to right</p>
+      {values.map((v, i) => (
+        <div key={i} className="flex gap-1">
+          <input value={v} onChange={(e) => { const next = [...values]; next[i] = e.target.value; patch({ values: next }); }} placeholder={`Column ${String.fromCharCode(65 + i)}, e.g. {{name}}`} className={input} />
+          <button type="button" onClick={() => patch({ values: values.filter((_, j) => j !== i) })} className="mt-1 rounded border border-slate-300 px-2 text-xs" aria-label={`Remove column ${i + 1}`}>✕</button>
+        </div>
+      ))}
+      {values.length < 26 && <button type="button" onClick={() => patch({ values: [...values, ""] })} className="text-xs font-semibold text-emerald-800 underline">Add column</button>}
+      <p className="text-xs text-slate-500">Values are saved as plain text. Connect the sheet under Integrations with Google sign-in. Follows <strong>Added</strong> or <strong>Failed</strong>.</p>
     </div>
   );
 }

@@ -2006,3 +2006,33 @@ Format:
   - Additive migration `20261113110000_sheet_row_sends`.
   - Not tested against a real Google account or published sheet locally.
   - Results aren't written back to the sheet.
+
+## ADR-085 — Flow builder gaps: loop limits, WooCommerce order triggers, two new steps
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (closes T-172 and T-174)
+- **Decision**:
+  - **Loop limits per chatbot** (`ChatbotFlow.runLimits`): steps per run
+    (≤50), times one step may run with no customer reply in between, and
+    jumps to other chatbots (≤5). Repeats are counted since the customer's
+    last reply, so a menu the customer keeps using isn't a loop; reply-wait
+    steps are exempt. New chatbots get 50 / 3 / 5. Chatbots without the
+    setting keep the old behaviour (50 steps, 5 jumps, no per-step limit),
+    so nothing that works today starts failing. A live setting, saved with
+    `PATCH /flows/:id`, not part of drafts or versions.
+  - **WooCommerce order triggers**: `woo_order_created` (order.created)
+    and `woo_order_completed` (order.updated with status completed), each
+    claimed once per order in `IntegrationObjectLink` like Shopify's, in
+    the same transaction as the tag; paused chats get no run. Tag-based
+    flows work as before.
+  - **"Save WhatsApp number" step**: the contact's number (tenant-scoped
+    lookup) into a variable, default `whatsapp_number`, optionally on the
+    contact.
+  - **"Google Sheets: add row" step**: appends one row to a sheet
+    connected with Google sign-in (tenant-scoped credential), up to 26
+    columns of `{{variables}}`, written with `valueInputOption=RAW` so a
+    customer's text can't run as a formula. Exits Added / Failed.
+- **Consequences**:
+  - Additive migration `20261113120000_flow_run_limits`.
+  - The Sheets step needs Google sign-in (a published CSV link can't be
+    written to); not tried against a real sheet locally.

@@ -206,7 +206,7 @@ async function scheduleStoreFlows(
   input: StoreEventInput,
   contactId: string,
   tagged: boolean,
-  trigger?: "shopify_order_created" | "shopify_order_paid",
+  trigger?: "shopify_order_created" | "shopify_order_paid" | "woo_order_created" | "woo_order_completed",
 ) {
   const select = { id: true };
   const scope = { tenantId: input.tenantId, isActive: true };
@@ -334,6 +334,13 @@ export async function handleShopifyEvent(args: {
 // WooCommerce
 // ----------------------------------------------------------------------------
 
+/** Pure: which order trigger a Woo delivery fires, if any (ADR-085). */
+export function wooOrderTrigger(topic: string, status: string): "woo_order_created" | "woo_order_completed" | undefined {
+  if (topic === "order.created") return "woo_order_created";
+  if (topic === "order.updated" && status === "completed") return "woo_order_completed";
+  return undefined;
+}
+
 interface WooPayload {
   id?: number | string;
   number?: string;
@@ -394,6 +401,11 @@ export async function handleWooEvent(args: {
   };
   const phoneNumber = normalizeStorePhone(input.phone);
   if (!phoneNumber) return { outcome: "skipped_no_phone" };
+  // Order triggers (ADR-085): a new order, and an order marked completed.
+  // Each fires once per order, like Shopify's.
+  const wooTrigger = wooOrderTrigger(args.topic, status);
+  const wooOrderId = typeof args.payload.id === "number" || typeof args.payload.id === "string" ? String(args.payload.id) : "";
+  const orderKey = /^[1-9]\d{0,19}$/.test(wooOrderId) ? wooOrderId : null;
 
   return prisma.$transaction(async (tx) => {
     const { count: active } = await tx.integration.updateMany({
@@ -414,9 +426,18 @@ export async function handleWooEvent(args: {
       where: { id: contact.id, tenantId: input.tenantId, NOT: { tags: { has: input.tag } } },
       data: { tags: { push: input.tag } },
     });
-    // Preserve one run per newly applied tag and persist it with that tag.
-    if (tagged && !await isConversationChatbotPaused({ tenantId: input.tenantId, contactId: contact.id }, tx)) {
-      await scheduleStoreFlows(tx, input, contact.id, true);
+    let orderTrigger: "woo_order_created" | "woo_order_completed" | undefined;
+    if (wooTrigger && orderKey) {
+      const { count: claimed } = await tx.integrationObjectLink.createMany({
+        data: { tenantId: input.tenantId, integrationId: input.integrationId, objectType: wooTrigger, localId: orderKey, remoteId: orderKey },
+        skipDuplicates: true,
+      });
+      if (claimed) orderTrigger = wooTrigger;
+    }
+    // Preserve one run per newly applied tag (and per order event) and
+    // persist it with that tag.
+    if ((tagged || orderTrigger) && !await isConversationChatbotPaused({ tenantId: input.tenantId, contactId: contact.id }, tx)) {
+      await scheduleStoreFlows(tx, input, contact.id, tagged > 0, orderTrigger);
     }
     return { outcome: "processed", tag: input.tag, contactId: contact.id } as const;
   });

@@ -160,7 +160,7 @@ vi.mock("./flowHttp", async (importOriginal) => ({
 }));
 vi.mock("./aiNodes", () => ({ aiFlowNodeHandlers: {} }));
 
-import { executeFlowRun, startFlowRun } from "./engine";
+import { executeFlowRun, isReplyRecord, readRunLimits, startFlowRun, visitsSinceLastReply } from "./engine";
 import { simulateFlow } from "./simulator";
 
 function seedFlow(nodes: unknown[]): string {
@@ -729,3 +729,59 @@ describe("executeFlowRun — safety rails", () => {
     expect(String(run.error)).toContain("ghost");
   });
 });
+
+describe("loop limits (ADR-085)", () => {
+  const loop = [
+    { id: "start", type: "START", next: "set" },
+    { id: "set", type: "SET_VARIABLE", config: { name: "x", value: "1" }, next: "back" },
+    { id: "back", type: "GO_TO_STEP", config: { targetNodeId: "set" } },
+  ];
+  const seedWithLimits = (runLimits: unknown) => {
+    const id = seedFlow(loop);
+    (mocks.flows.get(id) as Record<string, unknown>).runLimits = runLimits;
+    return id;
+  };
+
+  it("keeps the older behaviour for chatbots without limits (50 steps)", async () => {
+    const run = seedRun(seedFlow(loop));
+    await executeFlowRun(run.id);
+    expect(run.status).toBe("FAILED");
+    expect(run.error).toMatch(/50-node guard/);
+  });
+
+  it("stops a step that repeats without a customer reply", async () => {
+    const run = seedRun(seedWithLimits({ maxSteps: 50, maxStepVisits: 3, maxJumps: 5 }));
+    await executeFlowRun(run.id);
+    expect(run.status).toBe("FAILED");
+    expect(run.error).toMatch(/ran 3 times without a customer reply/);
+    const trail = JSON.parse(run.trail) as Array<{ nodeId: string; error?: string }>;
+    expect(trail.filter((t) => t.nodeId === "set" && !t.error)).toHaveLength(3);
+  });
+
+  it("uses a lower steps-per-run limit", async () => {
+    const run = seedRun(seedWithLimits({ maxSteps: 7, maxStepVisits: null, maxJumps: 5 }));
+    await executeFlowRun(run.id);
+    expect(run.error).toMatch(/7-node guard/);
+  });
+});
+
+const isWait = (t?: string) => t === "WAIT_FOR_REPLY" || t === "ASK_QUESTION";
+describe("loop limit helpers", () => {
+  it("reads stored limits and keeps the older behaviour when missing", () => {
+    expect(readRunLimits(null)).toEqual({ maxSteps: 50, maxStepVisits: null, maxJumps: 5 });
+    expect(readRunLimits({ maxSteps: 500, maxStepVisits: 3, maxJumps: 9 })).toEqual({ maxSteps: 50, maxStepVisits: 3, maxJumps: 5 });
+    expect(readRunLimits({ maxSteps: "x", maxJumps: 0 })).toEqual({ maxSteps: 50, maxStepVisits: null, maxJumps: 0 });
+  });
+  it("counts visits only since the customer's last reply", () => {
+    const trail = [
+      { nodeId: "menu", type: "MESSAGE" },
+      { nodeId: "menu", type: "MESSAGE" },
+      { nodeId: "wait", type: "WAIT_FOR_REPLY", result: { outcome: "replied" } },
+      { nodeId: "menu", type: "MESSAGE" },
+    ];
+    expect(visitsSinceLastReply(trail, "menu", isWait)).toBe(1);
+    expect(isReplyRecord({ type: "BUTTONS", result: { reply: "yes" } }, isWait)).toBe(true);
+    expect(isReplyRecord({ type: "WAIT_FOR_REPLY" }, isWait)).toBe(false);
+  });
+});
+

@@ -1415,6 +1415,7 @@ const NODE_CATEGORIES: Record<string, string> = {
   WAIT_FOR_REPLY: "Logic", LINK_BOT: "Logic", GO_TO_STEP: "Logic", AB_SPLIT: "Logic", RANDOMIZER: "Logic",
   BUSINESS_HOURS_CHECK: "Logic", ASK_QUESTION: "Logic", ASK_LOCATION: "Messages", BOOK_APPOINTMENT: "Commerce",
   SET_VARIABLE: "Data", ADD_TAG: "Data", REMOVE_TAG: "Data", UPDATE_CONTACT: "Data", WEBHOOK: "Data",
+  SAVE_WHATSAPP_NUMBER: "Data", SHEETS_ADD_ROW: "Data",
   AGENT_TRANSFER: "Team", ASSIGN: "Team", ADD_NOTE: "Team", NOTIFY_AGENT: "Team", SET_CHAT_STATUS: "Team",
   AI_ROUTE_BEST_AGENT: "Team",
   CREATE_LEAD: "Sales", MOVE_DEAL_STAGE: "Sales",

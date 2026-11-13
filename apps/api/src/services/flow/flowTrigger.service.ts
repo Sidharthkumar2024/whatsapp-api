@@ -24,6 +24,8 @@ export type FlowTriggerType =
   | "payment_confirmed"
   | "shopify_order_created"
   | "shopify_order_paid"
+  | "woo_order_created"
+  | "woo_order_completed"
   | "appointment_booked"
   | "contact_date"
   | "no_reply"

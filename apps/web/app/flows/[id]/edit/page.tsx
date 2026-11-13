@@ -25,6 +25,7 @@ interface FlowDetail extends VersionContent {
   draft: VersionContent | null;
   editRevision: number;
   runtimeVersion: number | null;
+  runLimits?: { maxSteps?: number; maxStepVisits?: number | null; maxJumps?: number } | null;
 }
 
 interface NodeTypeMeta {
@@ -46,9 +47,11 @@ const FLOW_TRIGGERS = [
   { value: "opt_in", label: "WhatsApp opt-in restored" },
   { value: "order_created", label: "Order created for a contact" },
   { value: "order_status_changed", label: "Order status changed" },
-  { value: "payment_confirmed", label: "Razorpay payment confirmed on status refresh" },
+  { value: "payment_confirmed", label: "Razorpay payment confirmed" },
   { value: "shopify_order_created", label: "Shopify order created" },
   { value: "shopify_order_paid", label: "Shopify order paid" },
+  { value: "woo_order_created", label: "WooCommerce new order" },
+  { value: "woo_order_completed", label: "WooCommerce order completed" },
   { value: "incoming_webhook", label: "Incoming webhook" },
   { value: "scheduled_date", label: "Scheduled date and time" },
   { value: "appointment_booked", label: "Appointment booked" },
@@ -71,6 +74,9 @@ export default function FlowEditPage() {
   const [err, setErr] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [timeoutMinutes, setTimeoutMinutes] = useState(5);
+  // Loop limits (ADR-085): a live setting, saved straight away.
+  const [limits, setLimits] = useState({ maxSteps: 50, maxStepVisits: "" as string, maxJumps: 5 });
+  const [limitsNote, setLimitsNote] = useState<string | null>(null);
   const [fallbackMessage, setFallbackMessage] = useState("");
   const [trigger, setTrigger] = useState("keyword");
   const [keywords, setKeywords] = useState("");
@@ -97,6 +103,11 @@ export default function FlowEditPage() {
       .then(([f, nt]) => {
         setFlow(f);
         setNodeTypes(nt);
+        setLimits({
+          maxSteps: f.runLimits?.maxSteps ?? 50,
+          maxStepVisits: f.runLimits?.maxStepVisits == null ? "" : String(f.runLimits.maxStepVisits),
+          maxJumps: f.runLimits?.maxJumps ?? 5,
+        });
         setSettings(f.draft ?? f);
       })
       .catch((e) => setErr(e instanceof ApiClientError ? e.message : "Load failed"));
@@ -417,6 +428,46 @@ export default function FlowEditPage() {
           {savingSettings ? "Saving…" : "Save settings"}
         </button>
         </div>
+      </details>
+      <details className="mt-3 rounded-md border border-slate-200 bg-white p-3">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-800">Loop limits</summary>
+        <p className="mt-2 text-xs text-slate-500">
+          Stop a chat that keeps going round in circles. Applies right away to this chatbot, without publishing.
+        </p>
+        <div className="mt-2 flex flex-wrap items-end gap-3">
+          <label className="text-xs font-medium text-slate-600">Steps per run (max 50)
+            <input type="number" min={1} max={50} value={limits.maxSteps} onChange={(e) => setLimits({ ...limits, maxSteps: Number(e.target.value) })} className="mt-1 block w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+          </label>
+          <label className="text-xs font-medium text-slate-600">Same step without a reply
+            <input type="number" min={1} max={20} value={limits.maxStepVisits} placeholder="No limit" onChange={(e) => setLimits({ ...limits, maxStepVisits: e.target.value })} className="mt-1 block w-28 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+          </label>
+          <label className="text-xs font-medium text-slate-600">Jumps to other chatbots (max 5)
+            <input type="number" min={0} max={5} value={limits.maxJumps} onChange={(e) => setLimits({ ...limits, maxJumps: Number(e.target.value) })} className="mt-1 block w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+          </label>
+          <button
+            type="button"
+            onClick={async () => {
+              setLimitsNote(null);
+              try {
+                await api.patch(`/api/v1/flows/${id}`, {
+                  runLimits: {
+                    maxSteps: Math.min(Math.max(Math.floor(limits.maxSteps) || 50, 1), 50),
+                    maxStepVisits: limits.maxStepVisits.trim() === "" ? null : Math.min(Math.max(Math.floor(Number(limits.maxStepVisits)) || 3, 1), 20),
+                    maxJumps: Math.min(Math.max(Math.floor(limits.maxJumps) || 0, 0), 5),
+                  },
+                });
+                setLimitsNote("Loop limits saved.");
+              } catch (e) {
+                setLimitsNote(e instanceof ApiClientError ? e.message : "Unable to save loop limits.");
+              }
+            }}
+            className="nx-workspace-button"
+          >
+            Save loop limits
+          </button>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">&quot;Same step without a reply&quot; counts how often one step runs before the customer answers; a menu the customer keeps using is fine. Suggested: 3.</p>
+        {limitsNote && <p role="status" className="mt-1 text-xs text-slate-700">{limitsNote}</p>}
       </details>
 
       <FlowSchedulePanel key={flow.id} flowId={flow.id} configured={flow.trigger === "scheduled_date"}

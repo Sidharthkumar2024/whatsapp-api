@@ -121,6 +121,11 @@ function missingConfig(node: ToolNode): string | null {
       return /^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(str(c.saveAs)) ? null : "Name the variable that stores the location.";
     case "SET_VARIABLE":
       return /^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(str(c.name)) ? null : "Name the variable.";
+    case "SAVE_WHATSAPP_NUMBER":
+      return !str(c.name) || /^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(str(c.name)) ? null : "Use letters, digits or _ for the variable name.";
+    case "SHEETS_ADD_ROW":
+      if (!str(c.integrationId)) return "Choose the sheet.";
+      return Array.isArray(c.values) && (c.values as unknown[]).some((v) => str(v)) ? null : "Add at least one value.";
     case "ADD_TAG":
     case "REMOVE_TAG":
       return str(c.tag) ? null : "Choose a tag.";

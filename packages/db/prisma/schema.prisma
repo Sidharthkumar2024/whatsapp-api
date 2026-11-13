@@ -2313,6 +2313,10 @@ model ChatbotFlow {
   runtimeVersion Int?
   versions       ChatbotFlowVersion[]
 
+  // Loop limits (ADR-085): { maxSteps ≤50, maxStepVisits, maxJumps ≤5 }.
+  // Null keeps the older behaviour (50 steps, 5 jumps, no per-step limit).
+  runLimits       Json?
+
   aiIntentEnabled Boolean @default(false)
   aiIntentModels  String? // "claude-3-sonnet"
 

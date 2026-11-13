@@ -1,3 +1,4 @@
+import { DEFAULT_RUN_LIMITS, MAX_CHATBOT_JUMPS, MAX_NODES_PER_RUN } from "../services/flow/engine";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma, type ChatbotFlow } from "@nexaflow/db";
@@ -72,6 +73,8 @@ const createFlowSchema = z.object({
       "payment_confirmed",
       "shopify_order_created",
       "shopify_order_paid",
+      "woo_order_created",
+      "woo_order_completed",
       "incoming_webhook",
       scheduledDateTrigger,
       "appointment_booked",
@@ -86,6 +89,12 @@ const createFlowSchema = z.object({
   isPublished: z.boolean().default(false),
   timeoutMinutes: z.number().int().min(1).max(1440).default(5),
   fallbackMessage: z.string().max(2000).optional(),
+  // Loop limits (ADR-085). A live setting, not part of drafts/versions.
+  runLimits: z.object({
+    maxSteps: z.number().int().min(1).max(MAX_NODES_PER_RUN),
+    maxStepVisits: z.number().int().min(1).max(20).nullable(),
+    maxJumps: z.number().int().min(0).max(MAX_CHATBOT_JUMPS),
+  }).optional(),
 });
 
 const expectedRevisionSchema = z.number().int().nonnegative().optional();
@@ -249,6 +258,7 @@ router.get("/", requirePermission(Permissions.FLOW_PUBLISH), async (req: Request
         isActive: true,
         isPublished: true,
         timeoutMinutes: true,
+        runLimits: true,
         trigger: true,
         triggerKeywords: true,
         updatedAt: true,
@@ -373,6 +383,7 @@ router.post(
           isPublished: body.isPublished,
           timeoutMinutes: body.timeoutMinutes,
           fallbackMessage: body.fallbackMessage,
+          runLimits: body.runLimits ?? { ...DEFAULT_RUN_LIMITS },
           trigger: body.trigger,
           triggerKeywords: body.triggerKeywords,
           nodes: JSON.stringify(body.definition.nodes),
@@ -431,6 +442,7 @@ router.patch(
             isPublished: body.isPublished,
             timeoutMinutes: body.timeoutMinutes,
             fallbackMessage: body.fallbackMessage,
+            runLimits: body.runLimits,
             trigger: body.trigger,
             triggerKeywords: body.triggerKeywords,
             nodes: body.definition ? JSON.stringify(body.definition.nodes) : undefined,

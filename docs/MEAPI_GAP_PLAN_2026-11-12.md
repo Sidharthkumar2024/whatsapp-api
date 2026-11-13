@@ -67,9 +67,9 @@ for real.
 | T-169 Auto reminders | Done (core) | ADR-059 | "Already paid" + reference on payment reminders, abandoned-cart recipe |
 | T-170 Sales pipeline v2 | Done | ADR-069 | Cancel stage automation when a deal moves |
 | T-171 Messaging steps | Done | audio, sticker, location, contact card, ask location | — |
-| T-172 Logic/data/team steps | Mostly | question, variable, tags, contact, go-to, A/B, randomizer, hours, note, notify, chat status, deal stage, assign, HTTP | Google Sheets "add row" step, "save WhatsApp number" step |
+| T-172 Logic/data/team steps | Done | all listed steps; Sheets add row + save WhatsApp number in ADR-085 | — |
 | T-173 Flow editor tools | Done | undo/redo, copy/paste, tidy up, per-step stats | — |
-| T-174 Flow triggers + caps | Partly | contact date, no reply, payment failed | WooCommerce order triggers; per-chatbot caps on repeats/jumps (only a 50-step guard) |
+| T-174 Flow triggers + caps | Done | contact date, no reply, payment failed; Woo order triggers + loop limits in ADR-085 | — |
 | T-175 Per-number pages | Slice 1 | ADR-072 | Display-name change, two-step PIN, read-receipt/typing settings, Flows key, CAPI dataset, move-to-provider wizard (all need live Meta) |
 | T-176 Custom roles + privacy | Slice 1 | ADR-073 | Agent name on outgoing messages, session rules, per-agent number access, "team chats" visibility, roles wider than their base |
 | T-177 Campaign gaps | Mostly | ADR-070 | "Show in inbox" toggle, Skipped tab, repeat-forever |
