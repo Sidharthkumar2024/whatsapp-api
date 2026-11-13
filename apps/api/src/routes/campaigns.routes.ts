@@ -37,6 +37,7 @@ import {
   renderCampaignTemplateBody,
   resolveAudience,
   stopCampaignSchedule,
+  type CampaignAudience,
 } from "../services/campaign.service";
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
 import { countAudience, tierDailyLimit } from "../services/campaignPersonalize";
@@ -66,7 +67,10 @@ const bodyParamsSchema = z.array(z.string().trim().min(1).max(1024)).max(20).opt
 const scheduledForSchema = z.string().datetime()
   .refine((value) => Date.parse(value) > Date.now(), "Scheduled time must be in the future.")
   .optional();
-const audienceSchema = z.object({
+const retargetStatesSchema = z.array(z.enum(RETARGET_STATES)).min(1, "Pick at least one recipient state.").max(RETARGET_STATES.length);
+const audienceFields = z.object({
+  allContacts: z.literal(true).optional(),
+  retarget: z.object({ campaignId: z.string().cuid(), states: retargetStatesSchema }).strict().optional(),
   contactIds: z.array(z.string().cuid()).optional(),
   tags: z.array(z.string()).optional(),
   // Saved ContactGroups to broadcast to (expanded to members at dispatch).
@@ -89,6 +93,21 @@ const audienceSchema = z.object({
     .refine((r) => Object.keys(r).length <= 20_000, "Upload at most 20,000 rows with personal values.")
     .optional(),
 });
+
+function exclusiveAudience({ allContacts, retarget, contactIds, groupIds, tags, numbers, filterSpec, labels }: z.infer<typeof audienceFields>) {
+  if (!allContacts && !retarget) return true;
+  return !(allContacts && retarget) && !(contactIds || groupIds || tags || numbers || filterSpec || labels);
+}
+
+const audienceSchema = audienceFields.refine(exclusiveAudience, "Choose only one audience source.");
+const previewAudienceSchema = audienceFields.omit({ numbers: true, recipientParams: true }).refine(exclusiveAudience, "Choose only one audience source.");
+
+async function prepareCampaignAudience(tenantId: string, input: z.infer<typeof audienceFields>): Promise<CampaignAudience> {
+  const { retarget, ...audience } = input;
+  if (!retarget) return audience;
+  const { contactIds } = await resolveRetargetAudience({ tenantId, campaignId: retarget.campaignId, states: retarget.states });
+  return { ...audience, contactIds, requireRecordedOptIn: true };
+}
 
 const createSchema = z.object({
   name: z.string().min(1).max(120),
@@ -126,6 +145,7 @@ const experimentCreateSchema = z.object({
   allocationA: z.number().int().min(10).max(90).default(50),
   audience: audienceSchema,
   scheduledFor: scheduledForSchema,
+  showInInbox: z.boolean().default(true),
 });
 
 router.get(
@@ -172,8 +192,8 @@ router.post(
   requirePermission(Permissions.CAMPAIGN_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const { audience } = z.object({ audience: audienceSchema.omit({ numbers: true, recipientParams: true }) }).parse(req.body);
-      const reached = await countAudience(req.tenantId!, audience);
+      const { audience } = z.object({ audience: previewAudienceSchema }).parse(req.body);
+      const reached = await countAudience(req.tenantId!, await prepareCampaignAudience(req.tenantId!, audience));
       res.json({ success: true, data: reached });
     } catch (err) {
       next(err);
@@ -289,18 +309,32 @@ router.post(
             allowDuplicates: body.audience.allowDuplicates,
           })
         : undefined;
+      const tenantId = req.tenantId!;
+      const preparedAudience = await prepareCampaignAudience(tenantId, body.audience);
+      // Materialize retargeting once. All contacts remains dynamic, with an empty
+      // legacy selector so an older worker cannot interpret it as tenant-wide.
+      const retargetContactIds = body.audience.retarget
+        ? (await resolveAudience(tenantId, preparedAudience)).map(({ id }) => id)
+        : undefined;
+      const eligibleCount = preparedAudience.allContacts
+        ? (await countAudience(tenantId, preparedAudience)).count
+        : retargetContactIds?.length;
+      if (eligibleCount === 0) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "No opted-in WhatsApp contacts match this audience.");
+      }
       const audience = {
-        ...body.audience,
+        ...preparedAudience,
+        ...(preparedAudience.allContacts ? { contactIds: [] } : retargetContactIds && { contactIds: retargetContactIds }),
         ...(cleanNumbers && { numbers: cleanNumbers }),
         ...(body.retryAfterHours !== undefined && { retryAfterHours: body.retryAfterHours }),
         ...(body.headerMediaUrl !== undefined && { headerMediaUrl: body.headerMediaUrl }),
       };
-      const totalContacts =
+      const totalContacts = eligibleCount ??
         (cleanNumbers?.length ?? 0) + (body.audience.contactIds?.length ?? 0);
 
       const filter = audience.filterSpec;
       const hasAudienceFilter = filter && (filter.tagsAny?.length || filter.tagsAll?.length || filter.inactiveSinceDays || filter.interactedWithinDays || filter.hasEmail !== undefined);
-      if (body.recurrence && !(audience.contactIds?.length || audience.groupIds?.length || audience.tags?.length || audience.numbers?.length || hasAudienceFilter)) {
+      if (body.recurrence && !(audience.allContacts || audience.contactIds?.length || audience.groupIds?.length || audience.tags?.length || audience.numbers?.length || hasAudienceFilter)) {
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose recipients for this repeating broadcast.");
       }
       const campaignInput = {
@@ -409,9 +443,10 @@ router.post(
             allowDuplicates: body.audience.allowDuplicates,
           })
         : undefined;
+      const preparedAudience = await prepareCampaignAudience(req.tenantId!, body.audience);
       const audience = cleanNumbers
-        ? { ...body.audience, numbers: cleanNumbers }
-        : body.audience;
+        ? { ...preparedAudience, numbers: cleanNumbers }
+        : preparedAudience;
       const contacts = await resolveAudience(req.tenantId!, audience);
       const experiment = await createCampaignExperiment({
         tenantId: req.tenantId!,
@@ -424,6 +459,8 @@ router.post(
         contactIds: contacts.map((contact) => contact.id),
         allocationA: body.allocationA,
         scheduledFor: body.scheduledFor ? new Date(body.scheduledFor) : null,
+        showInInbox: body.showInInbox,
+        ...(audience.allContacts || audience.requireRecordedOptIn ? { requireRecordedOptIn: true } : {}),
       });
 
       await logAudit({
@@ -663,10 +700,6 @@ router.delete(
 // Broadcast retargeting (Phase 2a). Preview the engagement segments of a
 // finished campaign, then mint a new draft campaign targeting them.
 // ----------------------------------------------------------------------------
-
-const retargetStatesSchema = z
-  .array(z.enum(RETARGET_STATES))
-  .min(1, "Pick at least one recipient state.");
 
 // GET /api/v1/campaigns/:id/retarget-audience?states=read,replied
 router.get(

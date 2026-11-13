@@ -98,6 +98,21 @@ test("New chatbot creates a blank draft or installs an existing library template
   await templates.getByLabel("Industry").selectOption("salon");
   await expect(templates.getByRole("heading", { name: "Clinic reminders" })).toHaveCount(0);
   await expect(templates.getByRole("status")).toHaveText("1 template");
+  await page.evaluate(() => {
+    const dialog = document.querySelector<HTMLDialogElement>("dialog[open]")!;
+    dialog.close();
+    [...document.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Templates")?.click();
+  });
+  await expect(templates.getByRole("heading", { name: "Clinic reminders" })).toBeVisible();
+  await expect(templates.getByLabel("Industry")).toHaveValue("");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Reflect.deleteProperty(document, "hidden");
+  });
+  await expect(templates).toHaveCount(0);
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await expect(templates.getByLabel("Industry")).toHaveValue("");
   await templates.getByRole("button", { name: "Close new chatbot" }).click();
   const trigger = page.getByRole("button", { name: "New chatbot", exact: true });
   await trigger.click();

@@ -7,8 +7,9 @@
 // score BEFORE submission. The score badge is the headline UX win —
 // operators stop guessing whether their template will pass review.
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { LayoutTemplate, Plus, RefreshCw, Search, Sparkles, X } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -120,6 +121,15 @@ function emptyAiInput() {
 }
 
 export default function TemplatesPage() {
+  return <Suspense fallback={<div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>}>
+    <TemplatesWorkspace />
+  </Suspense>;
+}
+
+function TemplatesWorkspace() {
+  const params = useSearchParams();
+  const requestedView = params?.get("view") ?? null;
+  const requestedDraft = params?.get("draft") ?? null;
   const { user, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
@@ -136,7 +146,7 @@ export default function TemplatesPage() {
   const [typeFilter, setTypeFilter] =
     useState<(typeof TYPE_FILTERS)[number]>("ALL");
   const [search, setSearch] = useState("");
-  const [starterLibraryOpen, setStarterLibraryOpen] = useState(false);
+  const [starterLibraryOpen, setStarterLibraryOpen] = useState(requestedView === "library");
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -188,6 +198,15 @@ export default function TemplatesPage() {
     });
   }, [templates, statusFilter, categoryFilter, typeFilter, search]);
 
+  function closeStarterLibrary() {
+    setStarterLibraryOpen(false);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("view") === "library") {
+      url.searchParams.delete("view");
+      window.history.replaceState(null, "", url);
+    }
+  }
+
   async function refresh(nextSelectedId = selectedId) {
     try {
       const data = await api.get<Template[]>("/api/v1/templates");
@@ -220,13 +239,22 @@ export default function TemplatesPage() {
   }
 
   useEffect(() => {
-    if (user) {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("view") === "library") setStarterLibraryOpen(true);
-      void refresh(params.get("draft"));
-    }
+    if (user) void refresh(requestedDraft);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user, requestedDraft]);
+
+  useEffect(() => {
+    setStarterLibraryOpen(requestedView === "library");
+  }, [requestedView]);
+
+  useEffect(() => {
+    if (!starterLibraryOpen) return;
+    function dismissHiddenLibrary() {
+      if (document.hidden) closeStarterLibrary();
+    }
+    document.addEventListener("visibilitychange", dismissHiddenLibrary);
+    return () => document.removeEventListener("visibilitychange", dismissHiddenLibrary);
+  }, [starterLibraryOpen]);
 
   useEffect(() => {
     if (!userId || !tenantId) return;
@@ -455,7 +483,7 @@ export default function TemplatesPage() {
   if (starterLibraryOpen) {
     return (
       <DashboardShell user={user} features={features} signOut={signOut}>
-        <TemplateStarterLibrary canUseTemplate={canManageTemplates} onBack={() => setStarterLibraryOpen(false)} />
+        <TemplateStarterLibrary canUseTemplate={canManageTemplates} onBack={closeStarterLibrary} />
       </DashboardShell>
     );
   }
@@ -631,7 +659,7 @@ export default function TemplatesPage() {
                     }))
                   }
                   placeholder="ramadan_sale_2026"
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none disabled:bg-[var(--nx-surface-raised)]"
                 />
                 <span className="mt-1 block text-[10px] text-slate-400">
                   Lowercase, digits, underscore. Immutable after create.
@@ -649,7 +677,7 @@ export default function TemplatesPage() {
                         .value as (typeof CATEGORIES)[number],
                     }))
                   }
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none disabled:bg-[var(--nx-surface-raised)]"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -668,7 +696,7 @@ export default function TemplatesPage() {
                     setDraft((d) => ({ ...d, language: e.target.value }))
                   }
                   placeholder="en_US"
-                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none disabled:bg-[var(--nx-surface-raised)]"
                 />
               </label>
             </div>
@@ -684,7 +712,7 @@ export default function TemplatesPage() {
                   setDraft((d) => ({ ...d, headerText: e.target.value }))
                 }
                 placeholder="Big news from {{1}}"
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none disabled:bg-[var(--nx-surface-raised)]"
               />
               <span className="mt-0.5 block text-[10px] text-slate-400">
                 {draft.headerText.length} / 60
@@ -704,7 +732,7 @@ export default function TemplatesPage() {
                   setDraft((d) => ({ ...d, bodyText: e.target.value }))
                 }
                 placeholder="Hi {{1}}, your order #{{2}} ships today. Reply STOP to opt out."
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none disabled:bg-[var(--nx-surface-raised)]"
               />
               <span className="mt-0.5 block text-[10px] text-slate-400">
                 {draft.bodyText.length} / 1024
@@ -722,7 +750,7 @@ export default function TemplatesPage() {
                   setDraft((d) => ({ ...d, footerText: e.target.value }))
                 }
                 placeholder="Reply STOP to opt out"
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none disabled:bg-slate-50"
+                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none disabled:bg-[var(--nx-surface-raised)]"
               />
               <span className="mt-0.5 block text-[10px] text-slate-400">
                 {draft.footerText.length} / 60
@@ -782,7 +810,7 @@ export default function TemplatesPage() {
           {predict && <PredictPanel result={predict} />}
 
           {selected && (
-            <div className="mt-6 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+            <div className="mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs text-[var(--nx-muted)]">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="font-semibold text-slate-700">Status</div>

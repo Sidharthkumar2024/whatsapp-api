@@ -52,6 +52,8 @@ import {
 } from "../lib/queue";
 
 export interface CampaignAudience {
+  allContacts?: boolean;
+  requireRecordedOptIn?: boolean;
   contactIds?: string[];
   tags?: string[];
   groupIds?: string[]; // saved ContactGroups to broadcast to
@@ -72,9 +74,11 @@ const campaignRecipientEligibility = {
   channel: ConversationChannel.WHATSAPP,
 } satisfies Prisma.ContactWhereInput;
 
-function findEligibleCampaignRecipient(tenantId: string, contact: { id: string; phoneNumber: string }) {
+export const recordedCampaignOptIn = { ...campaignRecipientEligibility, optedInAt: { not: null } } satisfies Prisma.ContactWhereInput;
+
+function findEligibleCampaignRecipient(tenantId: string, contact: { id: string; phoneNumber: string }, audience: CampaignAudience) {
   return prisma.contact.findFirst({
-    where: { tenantId, id: contact.id, phoneNumber: contact.phoneNumber, ...campaignRecipientEligibility },
+    where: { tenantId, id: contact.id, phoneNumber: contact.phoneNumber, ...(audience.allContacts || audience.requireRecordedOptIn ? recordedCampaignOptIn : campaignRecipientEligibility) },
     select: { id: true },
   });
 }
@@ -127,6 +131,17 @@ export async function resolveAudience(
   /** ADR-086: when given, also collects who the audience names but can't receive it. */
   skips?: AudienceSkip[],
 ): Promise<Array<{ id: string; phoneNumber: string }>> {
+  if (audience.allContacts || audience.requireRecordedOptIn) {
+    if (!audience.allContacts && !audience.contactIds?.length) return [];
+    return prisma.contact.findMany({
+      where: {
+        tenantId,
+        ...recordedCampaignOptIn,
+        ...(!audience.allContacts && { id: { in: audience.contactIds } }),
+      },
+      select: { id: true, phoneNumber: true },
+    });
+  }
   // With a skips collector, read the audience once without the eligibility
   // filter and split it in memory (same rows, no extra query).
   const pick = async (where: Prisma.ContactWhereInput) => {
@@ -789,7 +804,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
 
       // Throttling and billing can wait while the contact opts out. Check the
       // exact tenant contact and selected number again at the send boundary.
-      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact))) {
+      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact, audience))) {
         await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
         continue;
       }
@@ -979,7 +994,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       throw err;
     }
     try {
-      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact))) {
+      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact, audience))) {
         await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
         continue;
       }

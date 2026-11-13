@@ -83,7 +83,7 @@ const TEMPLATE_TYPES: Record<Category, readonly TemplateType[]> = {
 };
 
 const FORMATS = {
-  CUSTOM: { label: "Default", description: "A flexible message with optional media and action buttons.", icon: MessageSquare, goodFor: "Personalised offers, reminders, and notifications", customize: "Header, body, footer, and buttons" },
+  CUSTOM: { label: "Standard", description: "A flexible message with optional media and action buttons.", icon: MessageSquare, goodFor: "Personalised offers, reminders, and notifications", customize: "Header, body, footer, and buttons" },
   CATALOGUE: { label: "Catalogue", description: "Let customers browse your catalogue or a selection of products.", icon: ShoppingBag, goodFor: "Helping customers discover products", customize: "Full catalogue or multi-product layout, body, and footer" },
   FLOWS: { label: "Flows", description: "Open a WhatsApp Flow from the message.", icon: Workflow, goodFor: "Feedback, registrations, and bookings", customize: "Message components and the linked WhatsApp Flow" },
   ORDER_DETAILS: { label: "Order Details", description: "Send an itemised order with a review and payment button.", icon: Receipt, goodFor: "Sharing an order with a customer", customize: "Body, footer, and the review button label" },
@@ -192,7 +192,7 @@ export default function CreateTemplatePage() {
   });
   const router = useRouter();
 
-  const [step, setStep] = useState<0 | 1 | 2>(0);
+  const [step, setStep] = useState<1 | 2>(1);
   const [category, setCategory] = useState<Category>("MARKETING");
   const [templateType, setTemplateType] = useState<TemplateType>("CUSTOM");
 
@@ -599,10 +599,9 @@ export default function CreateTemplatePage() {
               WhatsApp templates
             </Link>{" "}
           </nav>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Create Template</h1>
-          <p className="mt-1 text-sm text-[var(--nx-muted)]">Build a WhatsApp message and preview it before saving a draft.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">New template</h1>
         </div>
-        {step !== 0 && <StepBadge step={step} />}
+        <StepBadge step={step} />
       </header>
 
       {err && (
@@ -611,10 +610,12 @@ export default function CreateTemplatePage() {
         </div>
       )}
 
-      {step === 0 ? (
-        <CreateTemplateEntry onScratch={() => setStep(1)} />
-      ) : step === 1 ? (
+      {step === 1 ? (
         <Step1
+          name={name}
+          language={language}
+          onName={setName}
+          onLanguage={setLanguage}
           category={category}
           templateType={templateType}
           types={types}
@@ -638,49 +639,29 @@ export default function CreateTemplatePage() {
             }
             setStep(2);
           }}
-          onBack={() => setStep(0)}
         />
       ) : (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.6fr)]">
+        <div className="grid items-start gap-5 motion-safe:animate-fade-in xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.6fr)]">
           {/* Builder */}
           <section aria-label="Message editor" className="nx-surface min-w-0 space-y-5 p-4 sm:p-6">
             <div className="border-b border-[var(--nx-border)] pb-4">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Message details</h2>
               <p className="mt-1 text-xs text-[var(--nx-muted)]">{CATEGORIES[category].label} · {FORMATS[templateType].label}</p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-xs font-medium text-slate-700">
-                Template Name
-                <input
-                  value={name}
-                  maxLength={512}
-                  onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
-                  placeholder="ramadan_sale_2026"
-                  className="nx-workspace-field mt-1.5 min-h-10 w-full font-mono"
-                />
-                <span className="mt-0.5 block text-[10px] text-slate-400">
-                  Lowercase letters, digits, underscores.
-                </span>
-              </label>
-              <label className="block text-xs font-medium text-slate-700">
-                Language
-                <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full"
-                >
-                  {LANGUAGES.map((l) => (
-                    <option key={l.code} value={l.code}>
-                      {l.label} ({l.code})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            <dl className="grid gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt className="text-xs text-[var(--nx-muted)]">Template name</dt>
+                <dd className="mt-1 break-all font-mono text-sm text-[var(--nx-text)]">{name}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--nx-muted)]">Language</dt>
+                <dd className="mt-1 text-sm text-[var(--nx-text)]">{LANGUAGES.find((item) => item.code === language)?.label ?? language}</dd>
+              </div>
+            </dl>
 
             {/* Catalog format (Catalogue templates only) */}
             {isCatalogue && (
-              <div className="rounded-md border border-slate-100 bg-slate-50/60 p-3">
+              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
                 <span className="text-xs font-semibold text-slate-700">Catalog format</span>
                 <p className="text-[10px] text-slate-400">Choose the message format that best fits your needs.</p>
                 <div className="mt-2 space-y-2">
@@ -694,7 +675,7 @@ export default function CreateTemplatePage() {
                       onClick={() => setCatalogFormat(f.id)}
                       className={`flex w-full items-start gap-2 rounded-lg border p-2.5 text-left transition ${
                         catalogFormat === f.id
-                          ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500"
+                          ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] ring-1 ring-[var(--nx-control-selected-border)]"
                           : "border-slate-200 hover:border-slate-300"
                       }`}
                     >
@@ -818,7 +799,7 @@ export default function CreateTemplatePage() {
                           setOtpButtonText(o.id === "ONE_TAP" ? "Autofill" : "Copy code");
                         }}
                         className={`flex w-full items-start gap-2 rounded-lg border p-2.5 text-left transition ${
-                          otpDelivery === o.id ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500" : "border-slate-200 hover:border-slate-300"
+                          otpDelivery === o.id ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] ring-1 ring-[var(--nx-control-selected-border)]" : "border-slate-200 hover:border-slate-300"
                         }`}
                       >
                         <span className={`mt-0.5 grid h-4 w-4 place-items-center rounded-full border ${otpDelivery === o.id ? "border-emerald-600" : "border-slate-300"}`}>
@@ -887,22 +868,21 @@ export default function CreateTemplatePage() {
 
             {/* Carousel cards */}
             {isCarousel && card && (
-              <div className="rounded-md border border-slate-100 bg-slate-50/60 p-3">
+              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-700">Carousel</span>
                   <span className="text-[10px] text-slate-400">{cards.length}/10 cards</span>
                 </div>
 
                 {/* Card tabs */}
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <div role="group" aria-label="Carousel cards" className="mt-2 flex flex-wrap items-center gap-2">
                   {cards.map((c, i) => (
                     <button
                       key={c.id}
                       type="button"
+                      aria-pressed={i === activeIdx}
                       onClick={() => setActiveCard(i)}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
-                        i === activeIdx ? "bg-emerald-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
-                      }`}
+                      className="nx-workspace-button min-h-9 px-3 aria-pressed:!border-[var(--nx-control-selected-border)] aria-pressed:!bg-[var(--nx-control-selected)]"
                     >
                       Card {i + 1}
                     </button>
@@ -911,7 +891,7 @@ export default function CreateTemplatePage() {
                     <button
                       type="button"
                       onClick={addCard}
-                      className="rounded-md border border-dashed border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-500 hover:bg-white"
+                      className="nx-workspace-button min-h-9 border-dashed px-3"
                     >
                       + Add Card
                     </button>
@@ -920,7 +900,7 @@ export default function CreateTemplatePage() {
                     <button
                       type="button"
                       onClick={() => removeCard(activeIdx)}
-                      className="ml-auto rounded p-1 text-[11px] text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      className="nx-workspace-button min-h-9 px-3"
                       title="Remove this card"
                     >
                       ✕ Remove card
@@ -933,6 +913,7 @@ export default function CreateTemplatePage() {
                   <div>
                     <span className="text-[11px] font-semibold text-slate-600">Card header</span>
                     <select
+                      aria-label="Card header"
                       value={card.headerType}
                       onChange={(e) => updateCard(activeIdx, { headerType: e.target.value as HeaderType })}
                       className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full"
@@ -945,6 +926,7 @@ export default function CreateTemplatePage() {
                     </select>
                     {card.headerType !== "NONE" && (
                       <input
+                        aria-label="Card media URL"
                         value={card.headerMediaUrl}
                         onChange={(e) => updateCard(activeIdx, { headerMediaUrl: e.target.value })}
                         placeholder={`https://… sample ${card.headerType.toLowerCase()} URL`}
@@ -1061,7 +1043,7 @@ export default function CreateTemplatePage() {
             )}
 
             {isOffer && (
-              <div className="space-y-2 rounded-md border border-slate-100 bg-slate-50/60 p-3">
+              <div className="space-y-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
                 <span className="text-xs font-semibold text-slate-700">Offer</span>
                 <label className="block text-xs font-medium text-slate-700">
                   Offer line shown above the countdown
@@ -1098,7 +1080,7 @@ export default function CreateTemplatePage() {
 
             {/* Catalogue: fixed system button (not editable) */}
             {isCatalogue && (
-              <div className="rounded-md border border-slate-100 bg-slate-50/60 p-3">
+              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
                 <span className="text-xs font-semibold text-slate-700">Button</span>
                 <p className="mt-1 rounded bg-slate-100 px-2 py-1.5 text-[11px] text-slate-500">
                   💡 Only one button is supported for this type of template. The button text is not editable.
@@ -1114,7 +1096,7 @@ export default function CreateTemplatePage() {
 
             {/* Order Details: action + editable button text */}
             {isOrderDetails && (
-              <div className="rounded-md border border-slate-100 bg-slate-50/60 p-3">
+              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
                 <span className="text-xs font-semibold text-slate-700">Button</span>
                 <p className="mt-1 rounded bg-slate-100 px-2 py-1.5 text-[11px] text-slate-500">
                   💡 Only one button is supported for this type of template.
@@ -1303,33 +1285,6 @@ export default function CreateTemplatePage() {
   );
 }
 
-function CreateTemplateEntry({ onScratch }: { onScratch: () => void }) {
-  return (
-    <section aria-label="Template starting options" className="grid max-w-4xl gap-4 sm:grid-cols-2">
-      <div className="nx-surface flex min-w-0 flex-col items-start p-5 sm:p-6">
-        <span className="grid size-11 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
-          <LayoutTemplate size={21} aria-hidden="true" />
-        </span>
-        <h2 className="mt-4 text-base font-semibold text-[var(--nx-text)]">Use a starter template</h2>
-        <p className="mb-5 mt-1 text-sm leading-6 text-[var(--nx-muted)]">Find a ready-to-edit message by industry, category, or language.</p>
-        <Link href="/templates?view=library" className="nx-workspace-button nx-workspace-button-primary mt-auto min-h-10 px-4">
-          Explore templates <ArrowRight size={15} aria-hidden="true" />
-        </Link>
-      </div>
-      <div className="nx-surface flex min-w-0 flex-col items-start p-5 sm:p-6">
-        <span className="grid size-11 place-items-center rounded-xl bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]">
-          <Plus size={21} aria-hidden="true" />
-        </span>
-        <h2 className="mt-4 text-base font-semibold text-[var(--nx-text)]">Create a custom template</h2>
-        <p className="mb-5 mt-1 text-sm leading-6 text-[var(--nx-muted)]">Choose a category and message format, then write your own content.</p>
-        <button type="button" onClick={onScratch} className="nx-workspace-button mt-auto min-h-10 px-4">
-          Start from scratch <ArrowRight size={15} aria-hidden="true" />
-        </button>
-      </div>
-    </section>
-  );
-}
-
 const SETUP_PREVIEWS: Partial<Record<TemplateType, DraftButton[]>> = {
   CATALOGUE: [{ id: 1, type: "CATALOG", text: "View catalog" }],
   FLOWS: [{ id: 1, type: "FLOW", text: "View flow" }],
@@ -1343,21 +1298,27 @@ const SETUP_CAROUSEL: CarouselCardDraft[] = [
 ];
 
 function Step1({
+  name,
+  language,
+  onName,
+  onLanguage,
   category,
   templateType,
   types,
   onCategory,
   onType,
   onContinue,
-  onBack,
 }: {
+  name: string;
+  language: string;
+  onName: (name: string) => void;
+  onLanguage: (language: string) => void;
   category: Category;
   templateType: TemplateType;
   types: readonly TemplateType[];
   onCategory: (category: Category) => void;
   onType: (type: TemplateType) => void;
   onContinue: () => void;
-  onBack: () => void;
 }) {
   const format = FORMATS[templateType];
   const samples: Record<string, string> = templateType === "OTP" ? { "1": "528416" } : {
@@ -1366,8 +1327,29 @@ function Step1({
 
   return (
     <div className="grid max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(260px,0.72fr)] lg:gap-5">
-      <section aria-label="Template type" className="nx-surface min-w-0 p-4 sm:p-6">
-        <h2 id="template-category" className="text-sm font-semibold text-[var(--nx-text)]">Category</h2>
+      <section aria-label="Template basics" className="nx-surface min-w-0 p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--nx-border)] pb-4">
+          <h2 className="text-base font-semibold text-[var(--nx-text)]">Basics</h2>
+          <Link href="/templates?view=library" className="nx-workspace-button min-h-9">
+            <LayoutTemplate size={15} aria-hidden="true" /> Browse ready templates
+          </Link>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">
+            Template name
+            <input required value={name} maxLength={512} aria-describedby="template-name-help"
+              onChange={(event) => onName(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
+              placeholder="order_shipped" className="nx-workspace-field min-h-10 w-full font-mono" />
+          </label>
+          <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">
+            Language
+            <select value={language} onChange={(event) => onLanguage(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 w-full">
+              {LANGUAGES.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+        <p id="template-name-help" className="mt-2 text-xs text-[var(--nx-muted)]">Use lowercase letters, numbers and underscores.</p>
+        <h3 id="template-category" className="mt-5 text-sm font-semibold text-[var(--nx-text)]">Category</h3>
         <div role="group" aria-labelledby="template-category" className="mt-3 flex flex-wrap gap-2">
           {(Object.keys(CATEGORIES) as Category[]).map((id) => (
             <button
@@ -1383,7 +1365,7 @@ function Step1({
         </div>
         <p className="mt-2 text-sm leading-5 text-[var(--nx-muted)]">{CATEGORIES[category].description}</p>
 
-        <h2 id="template-format" className="mt-6 text-sm font-semibold text-[var(--nx-text)]">Template type</h2>
+        <h3 id="template-format" className="mt-5 text-sm font-semibold text-[var(--nx-text)]">Template type</h3>
         <div role="group" aria-labelledby="template-format" className="mt-3 space-y-2">
           {types.map((id) => {
             const { label, description, icon: Icon } = FORMATS[id];
@@ -1415,6 +1397,7 @@ function Step1({
       </section>
 
       <aside aria-label="Selected format preview" className="min-w-0 lg:sticky lg:top-20">
+        <div key={templateType} className="motion-safe:animate-fade-in">
         <PhonePreview
           headerType="NONE"
           headerText=""
@@ -1425,11 +1408,12 @@ function Step1({
           previewTitle={`${format.label} preview`}
           format={format}
         />
+        </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <button type="button" onClick={onBack} className="nx-workspace-button min-h-10 px-4">
+          <Link href="/templates" className="nx-workspace-button min-h-10 px-4">
             <ArrowLeft size={15} aria-hidden="true" /> Back
-          </button>
-          <button type="button" onClick={onContinue} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
+          </Link>
+          <button type="button" onClick={onContinue} disabled={!/^[a-z0-9_]+$/.test(name)} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
             Continue <ArrowRight size={15} aria-hidden="true" />
           </button>
         </div>
@@ -1471,7 +1455,7 @@ function StepBadge({ step }: { step: 1 | 2 }) {
   return (
     <ol aria-label="Template creation steps" className="flex items-center gap-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 text-xs">
       {([1, 2] as const).map((s) => (
-        <li key={s} aria-current={step === s ? "step" : undefined} className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 ${step === s ? "bg-emerald-50 font-semibold text-emerald-800" : "text-[var(--nx-muted)]"}`}>
+        <li key={s} aria-current={step === s ? "step" : undefined} className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 ${step === s ? "bg-[var(--nx-control-selected)] font-semibold text-[var(--nx-text)]" : "text-[var(--nx-muted)]"}`}>
           <span
             className={`grid size-5 place-items-center rounded-full text-[11px] font-semibold ${
               step >= s ? "bg-[#087456] text-white" : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"
@@ -1479,7 +1463,7 @@ function StepBadge({ step }: { step: 1 | 2 }) {
           >
             {step > s ? <Check size={12} aria-hidden="true" /> : s}
           </span>
-          {s === 1 ? "Type" : "Compose"}
+          {s === 1 ? "Basics" : "Compose"}
         </li>
       ))}
     </ol>
@@ -1507,7 +1491,7 @@ function AddButtonMenu({
           <DropdownMenu.Item
             key={option.type}
             onSelect={() => onAdd(option.type)}
-            className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm outline-none data-highlighted:bg-emerald-50 data-highlighted:text-emerald-800"
+            className="nx-popover-item flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-[var(--nx-control-selected)]"
           >
             <span aria-hidden="true">{option.icon}</span>
             {option.label}
@@ -1577,7 +1561,7 @@ function PhonePreview({
   return (
     <section aria-label="Phone preview" className="nx-surface p-4 sm:p-5">
       <div className="mb-4 flex items-center gap-3">
-        <span className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-emerald-800">
+        <span className="grid size-9 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
           <MessageSquare size={17} aria-hidden="true" />
         </span>
         <div>

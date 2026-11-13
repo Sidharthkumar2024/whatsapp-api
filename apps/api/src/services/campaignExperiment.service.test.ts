@@ -1,11 +1,35 @@
-import { describe, expect, it } from "vitest";
-import { CampaignStatus } from "@nexaflow/db";
+import { describe, expect, it, vi } from "vitest";
+import { CampaignStatus, prisma } from "@nexaflow/db";
 import {
   buildExperimentResult,
+  createCampaignExperiment,
   splitExperimentAudience,
   twoProportionSignificance,
   wilsonInterval,
 } from "./campaignExperiment.service";
+
+vi.mock("@nexaflow/db", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@nexaflow/db")>(),
+  prisma: {
+    campaign: { create: vi.fn(({ data }) => Promise.resolve(data)) },
+    $transaction: (writes: Array<Promise<unknown>>) => Promise.all(writes),
+  },
+}));
+
+describe("createCampaignExperiment", () => {
+  it.each([[false, false], [undefined, true]])("persists the Inbox preference %s for both variants", async (showInInbox, expected) => {
+    vi.mocked(prisma.campaign.create).mockClear();
+    const result = await createCampaignExperiment({
+      tenantId: "tenant-a", name: "Campaign", templateAId: "template-a", templateBId: "template-b",
+      contactIds: ["a", "b"], allocationA: 50, scheduledFor: null, showInInbox,
+    });
+    expect(prisma.campaign.create).toHaveBeenCalledTimes(2);
+    expect(result.variants).toMatchObject([
+      { tenantId: "tenant-a", variantId: "A", status: CampaignStatus.DRAFT, showInInbox: expected },
+      { tenantId: "tenant-a", variantId: "B", status: CampaignStatus.DRAFT, showInInbox: expected },
+    ]);
+  });
+});
 
 function variant(
   id: string,

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Search } from "lucide-react";
+import { ArrowLeft, Search, X } from "lucide-react";
 import { STARTER_INDUSTRIES, STARTER_LANGUAGES, TEMPLATE_STARTERS, type TemplateStarter } from "./templateStarters";
 import { TemplatePhoneFrame } from "./TemplatePhoneFrame";
 import { TemplateCategoryBadge } from "./TemplateCategoryBadge";
@@ -15,9 +15,12 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
   const [industry, setIndustry] = useState("");
   const [format, setFormat] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(true);
   const [publishedStarters, setPublishedStarters] = useState<TemplateStarter[]>([]);
   const [catalogError, setCatalogError] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const previewRef = useRef<HTMLElement>(null);
+  const previewTrigger = useRef<HTMLButtonElement | null>(null);
   const catalog = [...TEMPLATE_STARTERS, ...publishedStarters];
 
   useEffect(() => {
@@ -53,8 +56,14 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
       starter.body,
     ].join(" ").toLowerCase().includes(query)),
   );
-  const selected = results.find(({ id }) => id === selectedId) ?? results[0];
+  const selected = previewOpen ? results.find(({ id }) => id === selectedId) ?? results[0] : undefined;
   const filterClass = "nx-workspace-field nx-workspace-select min-h-10 w-full";
+
+  function closePreview() {
+    setPreviewOpen(false);
+    setSelectedId(null);
+    previewTrigger.current?.focus();
+  }
 
   return (
     <section aria-labelledby="template-starter-heading" className="mb-6">
@@ -112,15 +121,22 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
       <p role="status" className="mt-3 text-xs text-slate-600">
         {results.length ? `${results.length} ${results.length === 1 ? "starter" : "starters"}` : "No starters match your filters."}
       </p>
-      {selected ? (
+      {results.length > 0 ? (
         <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,0.55fr)]">
-          <ul aria-label="Starter templates" className="grid auto-rows-fr content-start gap-3 p-1 sm:grid-cols-2">
+          <ul aria-label="Starter templates" className="grid auto-rows-[minmax(7rem,auto)] content-start gap-3 p-1 sm:grid-cols-2 lg:max-h-[min(68vh,46rem)] lg:overflow-y-auto lg:overscroll-contain">
             {results.map((starter) => (
               <li key={starter.id}>
                 <button
                   type="button"
-                  aria-pressed={starter.id === selected.id}
-                  onClick={() => setSelectedId(starter.id)}
+                  aria-pressed={starter.id === selected?.id}
+                  onClick={(event) => {
+                    previewTrigger.current = event.currentTarget;
+                    setSelectedId(starter.id);
+                    setPreviewOpen(true);
+                    if (window.matchMedia("(max-width: 1023px)").matches) {
+                      window.requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: "start" }));
+                    }
+                  }}
                   className="h-full w-full rounded-[14px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-start hover:border-[var(--nx-border-strong)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]"
                 >
                   <span className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[var(--nx-muted)]">
@@ -135,8 +151,15 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
               </li>
             ))}
           </ul>
-          <aside aria-labelledby="starter-preview" className="nx-surface row-start-1 min-w-0 self-start p-4 lg:sticky lg:top-20 lg:col-start-2">
-            <h3 id="starter-preview" className="text-sm font-semibold text-slate-950">Message preview</h3>
+          {selected && <aside ref={previewRef} aria-labelledby="starter-preview"
+            onKeyDown={(event) => { if (event.key === "Escape") closePreview(); }}
+            className="nx-surface row-start-1 min-w-0 scroll-mt-20 self-start p-4 motion-safe:animate-fade-in lg:sticky lg:top-20 lg:col-start-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="starter-preview" className="text-sm font-semibold text-[var(--nx-text)]">Message preview</h3>
+              <button type="button" aria-label="Close template preview" className="nx-workspace-button size-9 px-0" onClick={closePreview}>
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
             <div className="mt-3">
               <TemplatePhoneFrame>
                 <div className="rounded-xl rounded-tl-sm bg-white p-2.5 shadow-sm">
@@ -155,7 +178,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
               className="nx-workspace-button nx-workspace-button-primary mt-3 min-h-10 w-full">
               Use this template
             </Link>}
-          </aside>
+          </aside>}
         </div>
       ) : (
         <button type="button" onClick={() => {

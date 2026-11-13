@@ -225,6 +225,18 @@ describe("campaign audience resolution", () => {
     ]);
   });
 
+  it("requires recorded opt-in for the explicit all-contacts audience and for a saved retarget audience", async () => {
+    const { resolveAudience } = await import("./campaign.service");
+    mocks.contactFindMany.mockResolvedValue([]);
+    const consentWhere = { tenantId: "t1", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", optedInAt: { not: null } };
+    await resolveAudience("t1", { allContacts: true }, []);
+    await resolveAudience("t1", { requireRecordedOptIn: true, contactIds: ["retargeted"] }, []);
+    await expect(resolveAudience("t1", { requireRecordedOptIn: true, contactIds: [] })).resolves.toEqual([]);
+    expect(mocks.contactFindMany.mock.calls.map(([query]) => query.where)).toEqual([
+      consentWhere, { ...consentWhere, id: { in: ["retargeted"] } },
+    ]);
+  });
+
   it("rechecks opted-out, unreachable and other-channel contacts when resolving CSV recipients", async () => {
     const { resolveAudience } = await import("./campaign.service");
     mocks.contactFindMany.mockResolvedValue([]);

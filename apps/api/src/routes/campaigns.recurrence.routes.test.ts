@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   campaignFind: vi.fn(), messageFind: vi.fn(), templateList: vi.fn(), createCampaign: vi.fn(),
   messageGroupBy: vi.fn(), queryRaw: vi.fn(),
   assertQuota: vi.fn(), createExperiment: vi.fn(), resolveRetarget: vi.fn(), resolveAudience: vi.fn(),
+  contactCount: vi.fn(), contactFind: vi.fn(),
 }));
 vi.mock("@nexaflow/shared", async (importOriginal) => {
   const shared = await importOriginal<typeof import("@nexaflow/shared")>();
@@ -23,6 +24,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
     whatsAppTemplate: { findFirst: mocks.templateFind, findMany: mocks.templateList },
     campaign: { findFirst: mocks.campaignFind, create: mocks.createCampaign },
     message: { findMany: mocks.messageFind, groupBy: mocks.messageGroupBy },
+    contact: { count: mocks.contactCount, findMany: mocks.contactFind },
     $queryRaw: mocks.queryRaw,
   },
 }));
@@ -204,6 +206,76 @@ describe("campaign schedule permission", () => {
     } else {
       expect(mocks.createCampaign).toHaveBeenLastCalledWith({ data: expect.objectContaining({ scheduledFor: future }) });
     }
+  });
+
+  it.each([[false, false], [undefined, true]])("passes the Inbox preference %s to the experiment variants", async (showInInbox, expected) => {
+    const response = await fetch(`${url}/experiments`, {
+      method: "POST",
+      headers: ownerHeaders,
+      body: JSON.stringify({ name: "Experiment", templateAId: templateId, templateBId: nextTemplate, audience, showInInbox }),
+    });
+    expect(response.status).toBe(201);
+    expect(mocks.createExperiment).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", showInInbox: expected }));
+  });
+});
+
+describe("explicit audiences", () => {
+  const source = "c" + "e".repeat(24);
+  const retarget = { retarget: { campaignId: source, states: ["read"] } };
+  function send(path: string, body: object) {
+    return fetch(url + path, { method: "POST", headers: ownerHeaders, body: JSON.stringify(body) });
+  }
+
+  beforeEach(() => {
+    mocks.templateFind.mockResolvedValue({ id: templateId, status: "APPROVED", bodyText: "Hello" });
+    mocks.enforceCompliance.mockResolvedValue({ verdict: "PASS", mode: "AUTOPILOT" });
+    mocks.createCampaign.mockImplementation(async ({ data }) => ({ id: "created", ...data }));
+  });
+
+  it("counts only opted-in WhatsApp contacts from the signed-in workspace and rejects ambiguous inputs", async () => {
+    mocks.contactCount.mockResolvedValueOnce(3).mockResolvedValueOnce(8);
+    const response = await send("/audience-preview", { audience: { allContacts: true } });
+    expect(await response.json()).toEqual({ success: true, data: { count: 3, excluded: 5 } });
+    expect(mocks.contactCount.mock.calls).toEqual([
+      [{ where: { tenantId: "tenant-a", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", optedInAt: { not: null } } }],
+      [{ where: { tenantId: "tenant-a" } }],
+    ]);
+    const invalid = await send("/audience-preview", { audience: { allContacts: true, ...retarget } });
+    expect(invalid.status).not.toBe(200);
+    expect(mocks.resolveRetarget).not.toHaveBeenCalled();
+  });
+
+  it("uses the tenant-scoped retarget resolver and persists a fixed audience requiring consent", async () => {
+    mocks.resolveRetarget.mockResolvedValue({ contactIds: ["matched", "opted-out"] });
+    mocks.contactFind.mockResolvedValue([{ id: "matched", phoneNumber: "+15551234567" }]);
+    mocks.resolveAudience.mockResolvedValue([{ id: "matched", phoneNumber: "+15551234567" }]);
+    const preview = await send("/audience-preview", { audience: retarget });
+    expect(await preview.json()).toEqual({ success: true, data: { count: 1, excluded: 1 } });
+    const draft = await send("", { name: "Follow-up", templateId, showInInbox: false, audience: retarget });
+    expect(draft.status).toBe(201);
+    const { data } = await draft.json();
+    expect(data).toMatchObject({ tenantId: "tenant-a", showInInbox: false, totalContacts: 1 });
+    expect(JSON.parse(data.targetContacts)).toEqual({ contactIds: ["matched"], requireRecordedOptIn: true });
+    expect(mocks.resolveRetarget).toHaveBeenLastCalledWith({ tenantId: "tenant-a", campaignId: source, states: ["read"] });
+    expect(mocks.contactFind).toHaveBeenLastCalledWith({
+      where: { tenantId: "tenant-a", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", optedInAt: { not: null }, id: { in: ["matched", "opted-out"] } },
+      select: { id: true, phoneNumber: true },
+    });
+    expect(mocks.resolveAudience).toHaveBeenLastCalledWith("tenant-a", { contactIds: ["matched", "opted-out"], requireRecordedOptIn: true });
+    mocks.resolveAudience.mockResolvedValue([]);
+    const empty = await send("", { name: "Follow-up", templateId, audience: retarget });
+    expect(empty.status).toBe(400);
+    expect(mocks.createCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves an all-contacts draft marker and rejects a retarget source from another workspace", async () => {
+    mocks.contactCount.mockResolvedValueOnce(3).mockResolvedValueOnce(4);
+    const draft = await send("", { name: "Opted-in customers", templateId, audience: { allContacts: true } });
+    expect(draft.status).toBe(201);
+    expect((await draft.json()).data).toMatchObject({ tenantId: "tenant-a", totalContacts: 3, targetContacts: '{"allContacts":true,"contactIds":[]}' });
+    mocks.resolveRetarget.mockRejectedValue(new ApiError("NOT_FOUND", 404, "Campaign not found."));
+    expect((await send("", { name: "Follow-up", templateId, audience: retarget })).status).toBe(404);
+    expect(mocks.createCampaign).toHaveBeenCalledTimes(1);
   });
 });
 

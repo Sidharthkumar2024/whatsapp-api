@@ -229,7 +229,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
 
 export const APP_NAV_SECTIONS: AppNavSection[] = [
   {
-    label: "Workspace",
+    label: "Portal",
     items: [
       {
         href: "/dashboard",
@@ -1085,7 +1085,9 @@ function filterSections(
       items: group.items.filter(({ href }) => showPlatformLink(user.platformRole, href)),
     })));
   }
-  return filtered;
+  return user.role === "AGENT"
+    ? filtered.map((section) => section.label === "Portal" ? { ...section, label: "Agent Portal" } : section)
+    : filtered;
 }
 
 function pageTitleFromPath(pathname: string, sections: AppNavSection[]) {
@@ -1181,7 +1183,7 @@ function NavigationGroup({
   const { t } = useI18n();
   const sectionActive = section.items.some((item) => item.href === activeHref);
   const [open, setOpen] = useState(defaultOpen || sectionActive);
-  const sectionLabel = translatedNavLabel(t, section.label ?? "Workspace");
+  const sectionLabel = translatedNavLabel(t, section.label ?? "Portal");
   const panelId = `${idPrefix}-${sectionIndex}-${(section.label ?? "workspace")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")}`;

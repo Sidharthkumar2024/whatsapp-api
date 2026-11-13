@@ -34,6 +34,7 @@ async function mockMarketing(page: Page, baseURL: string, {
   hasApprovedTemplate = () => true,
 }: { role?: string; includeRepeatSeries?: boolean; recurrenceCapability?: boolean | null; templateAiCapability?: boolean | null; hasApprovedTemplate?: () => boolean } = {}) {
   const origin = new URL(baseURL).origin;
+  let createdTemplate: typeof savedTemplate | undefined;
   let campaignRow: Omit<typeof campaign, "scheduledFor"> & { scheduledFor: string | null } = campaign;
   let repeatRows = includeRepeatSeries ? [
     { ...campaign, id: "repeat-1", name: "Weekly appointment offer", status: "COMPLETED", sentCount: 12, deliveredCount: 9, recurrence: { ...repeatSeries, runNumber: 1 } },
@@ -120,9 +121,13 @@ async function mockMarketing(page: Page, baseURL: string, {
       case "/api/v1/contact-groups":
         return success([{ id: "group-a", name: "VIP clients", memberCount: 12 }]);
       case "/api/v1/templates":
-        if (request.method() === "POST") return success({ id: "new-template" });
+        if (request.method() === "POST") {
+          createdTemplate = { ...savedTemplate, ...request.postDataJSON(), id: "new-template" };
+          return success(createdTemplate);
+        }
         return success([
           savedTemplate,
+          ...(createdTemplate ? [createdTemplate] : []),
           ...(hasApprovedTemplate() ? [{ id: "template-a", name: "appointment_offer", bodyText: "Hi {{1}}, an offer for your next appointment.", language: "en_US", category: "MARKETING", status: "APPROVED" }] : []),
           { id: "template-pending", name: "pending_offer", status: "PENDING" },
         ]);
@@ -286,6 +291,27 @@ test("saved templates show recorded usage and delivery totals", async ({ page, b
   await expect(performance.locator("dl")).toHaveText(/Attempts12Sent11Delivered10Read7Failed1/);
 });
 
+test("closing or switching away from a template preview gives the library a fresh start", async ({ page, baseURL }) => {
+  await mockMarketing(page, baseURL!);
+  await page.goto("/templates?view=library");
+  const library = page.getByRole("region", { name: "Template library" });
+  const preview = library.getByRole("complementary", { name: "Message preview" });
+  await preview.getByRole("button", { name: "Close template preview" }).click();
+  await expect(preview).toHaveCount(0);
+  await library.getByRole("button", { name: /order confirmation/i }).first().click();
+  await expect(preview).toBeVisible();
+  await library.getByRole("searchbox").fill("order confirmation");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Reflect.deleteProperty(document, "hidden");
+  });
+  await expect(library).toHaveCount(0);
+  await expect(page).toHaveURL(/\/templates$/);
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  await expect(library.getByRole("searchbox")).toHaveValue("");
+});
+
 test("template library combines industry and format filters before opening a draft", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
   await page.goto("/templates");
@@ -311,21 +337,26 @@ test("template library combines industry and format filters before opening a dra
   expect(mutations).toEqual([]);
 });
 
-test("new template offers both starting paths and previews supported formats", async ({ page, baseURL }) => {
+test("new template opens Basics directly and previews supported formats before Compose", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
   await page.goto("/templates/create");
-  const options = page.getByRole("region", { name: "Template starting options" });
+  const basics = page.getByRole("region", { name: "Template basics" });
   await expect(page.locator("[data-portal-appearance]")).toHaveAttribute("data-portal-appearance", "dark");
-  await options.getByRole("link", { name: "Explore templates" }).click();
+  await basics.getByRole("link", { name: "Browse ready templates" }).click();
   await expect(page.getByRole("link", { name: "Use this template" })).toBeVisible();
   await page.goBack();
-  await options.getByRole("button", { name: "Start from scratch" }).click();
+  const next = page.getByRole("button", { name: "Continue", exact: true });
+  await expect(next).toBeDisabled();
+  await basics.getByRole("textbox", { name: "Template name" }).fill("collection_preview");
   const format = page.getByRole("group", { name: "Template type" });
   const preview = page.getByRole("region", { name: "Phone preview" });
-  await expect(format.getByRole("button", { name: "Default", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(format.getByRole("button", { name: "Standard", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(preview).toContainText("Hi Asha, we're running a special offer");
+  await format.getByRole("button", { name: "Carousel", exact: true }).click();
+  await expect(preview).toContainText("Featured collection");
+  await expect(preview).toContainText("New arrivals");
   const catalogue = format.getByRole("button", { name: "Catalogue", exact: true });
   await catalogue.click();
   await expect(catalogue).toHaveCSS("background-color", "rgb(32, 70, 55)");
@@ -333,7 +364,7 @@ test("new template offers both starting paths and previews supported formats", a
   await expect(preview).toContainText("View catalog");
   await expect(preview).toContainText("Full catalogue or multi-product layout");
   expect(await page.locator("body").evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await next.click();
   await expect(page.getByRole("region", { name: "Message editor" })).toContainText("Marketing · Catalogue");
   await expect(page.getByRole("textbox", { name: "Template body" })).toHaveValue("");
   await expect(preview).toContainText("View catalog");
@@ -342,6 +373,7 @@ test("new template offers both starting paths and previews supported formats", a
 
 test("template name suggestions insert separate Meta header and body examples", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
   await page.goto("/templates/create?starter=clinic-visit");
   await page.getByLabel("Header type").selectOption("TEXT");
   const header = page.getByRole("textbox", { name: "Header text" });
@@ -363,6 +395,9 @@ test("template name suggestions insert separate Meta header and body examples", 
   await expect(preview).toContainText("Dear Ms. Patel");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page).toHaveURL(/\/templates\?draft=new-template$/);
+  const savedDraft = page.getByRole("textbox", { name: "Name", exact: false }).last();
+  await expect(savedDraft).toBeDisabled();
+  await expect(savedDraft).toHaveCSS("background-color", "rgb(36, 53, 45)");
   expect(mutations).toContainEqual(expect.objectContaining({
     path: "/api/v1/templates", method: "POST", body: expect.objectContaining({
       headerText: "Hello {{1}}", bodyText: "Dear Ms. {{1}}", samples: { body: ["Patel"], header: "Asha" },
@@ -385,7 +420,7 @@ test("the expanded starter library opens a Gujarati draft with samples and reply
   await expect(library.getByText("માહિતી મોકલો", { exact: true })).toBeVisible();
   await library.getByRole("link", { name: "Use this template" }).click();
   await expect(page).toHaveURL(/\/templates\/create\?starter=event-invitation-gu$/);
-  await expect(page.getByRole("region", { name: "Message editor" }).getByRole("combobox", { name: "Language", exact: true })).toHaveValue("gu");
+  await expect(page.getByRole("region", { name: "Message editor" })).toContainText("Gujarati");
   await expect(page.getByLabel("Body {{1}}")).toHaveValue("લીના");
   await expect(page.getByRole("region", { name: "Phone preview" })).toContainText("માહિતી મોકલો");
   expect(mutations).toEqual([]);
@@ -514,14 +549,15 @@ test("stopping a recurring broadcast stops future runs and keeps results from co
 test("broadcast review preserves the saved draft after a failed queue request", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
   await page.goto("/broadcast/create");
-  await page.getByLabel("Broadcast name").fill("Quarterly offer");
+  await page.getByLabel("Campaign name").fill("Quarterly offer");
   await page.getByRole("radio", { name: "Send now" }).check();
   await page.getByRole("button", { name: "Continue to audience" }).click();
   await page.getByLabel("Contact group", { exact: true }).selectOption("group-a");
   await page.getByRole("button", { name: "Continue to message" }).click();
-  const template = page.getByLabel("Approved WhatsApp template");
-  await expect(template.getByRole("option", { name: /pending_offer/ })).toHaveCount(0);
-  await template.selectOption("template-a");
+  await page.getByRole("button", { name: /Template Pick an approved template/ }).click();
+  const template = page.getByRole("dialog", { name: "Choose a message template" });
+  await expect(template.getByRole("button", { name: /pending_offer/ })).toHaveCount(0);
+  await template.getByRole("button", { name: /appointment_offer/ }).click();
   await page.getByLabel("Text for {{1}}").fill("Guest");
   await expect(page.getByText("Hi Guest, an offer for your next appointment.")).toBeVisible();
   await page.getByRole("button", { name: "Continue to review" }).click();
@@ -544,7 +580,7 @@ test("New campaign opens the template library separately and can refresh its app
   const mutations = await mockMarketing(page, baseURL!, { hasApprovedTemplate: () => approved });
   await page.goto("/broadcast/create");
   await expect(page.getByRole("heading", { name: "New campaign" })).toBeVisible();
-  await page.getByLabel("Broadcast name").fill("Keep this draft");
+  await page.getByLabel("Campaign name").fill("Keep this draft");
   await page.getByRole("button", { name: "Continue to audience" }).click();
   await page.getByLabel("Contact group", { exact: true }).selectOption("group-a");
   await page.getByRole("button", { name: "Continue to message" }).click();
@@ -554,9 +590,11 @@ test("New campaign opens the template library separately and can refresh its app
   await expect(page.getByRole("button", { name: "Continue to review" })).toBeDisabled();
   approved = true;
   await page.getByRole("button", { name: "Refresh templates" }).click();
-  await expect(page.getByLabel("Approved WhatsApp template").getByRole("option", { name: /appointment_offer/ })).toHaveCount(1);
+  await page.getByRole("button", { name: /Template Pick an approved template/ }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: /appointment_offer/ })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Details", exact: true }).click();
-  await expect(page.getByLabel("Broadcast name")).toHaveValue("Keep this draft");
+  await expect(page.getByLabel("Campaign name")).toHaveValue("Keep this draft");
   expect(mutations).toEqual([]);
 
   await page.goto("/templates?view=library");
@@ -573,7 +611,7 @@ test.describe("broadcast timing", () => {
       const capabilityResponse = page.waitForResponse((response) => response.url().endsWith("/api/v1/campaigns/capabilities") && response.request().method() === "GET");
       await page.goto("/broadcast/create");
       await capabilityResponse;
-      await page.getByLabel("Broadcast name").fill("One-time only");
+      await page.getByLabel("Campaign name").fill("One-time only");
       await page.getByRole("radio", { name: "Schedule", exact: true }).check();
       await page.getByLabel("Date and time").fill("2099-11-12T09:30");
       await expect(page.getByRole("checkbox", { name: "Repeat this broadcast" })).toHaveCount(0);
@@ -585,7 +623,7 @@ test.describe("broadcast timing", () => {
   test("a scheduled broadcast saves local time as UTC and skips immediate dispatch", async ({ page, baseURL }) => {
     const mutations = await mockMarketing(page, baseURL!);
     await page.goto("/broadcast/create");
-    await page.getByLabel("Broadcast name").fill("Scheduled offer");
+    await page.getByLabel("Campaign name").fill("Scheduled offer");
     await page.getByRole("radio", { name: "Schedule", exact: true }).check();
     await page.getByLabel("Date and time").fill("2099-11-12T09:30");
     await expect(page.getByText(/Times use your browser time zone/)).toContainText(/Asia\/(Kolkata|Calcutta)/);
@@ -593,11 +631,12 @@ test.describe("broadcast timing", () => {
     await expect(repeat).not.toBeChecked();
     await expect(repeat).toHaveCSS("width", "20px");
     await page.getByRole("button", { name: "Continue to audience" }).click();
-    await page.getByRole("radio", { name: "Paste numbers or upload CSV" }).check();
+    await page.getByRole("radio", { name: "Paste numbers" }).check();
     await page.getByLabel("Recipient phone numbers").fill("+12025550101\n+1 (202) 555-0101\ninvalid");
     await expect(page.getByText(/1 unique number/)).toContainText("1 duplicate removed");
     await page.getByRole("button", { name: "Continue to message" }).click();
-    await page.getByLabel("Approved WhatsApp template").selectOption("template-a");
+    await page.getByRole("button", { name: /Template Pick an approved template/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /appointment_offer/ }).click();
     await page.getByLabel("Text for {{1}}").fill("Guest");
     await page.getByRole("button", { name: "Continue to review" }).click();
     await page.getByRole("checkbox", { name: /I reviewed the audience/ }).check();
@@ -615,7 +654,7 @@ test.describe("broadcast timing", () => {
   test("a recurring broadcast reviews exact run times, requires a finite count, and schedules without sending now", async ({ page, baseURL }) => {
     const mutations = await mockMarketing(page, baseURL!);
     await page.goto("/broadcast/create");
-    await page.getByLabel("Broadcast name").fill("Three offers every two days");
+    await page.getByLabel("Campaign name").fill("Three offers every two days");
     await page.getByRole("radio", { name: "Schedule", exact: true }).check();
     await page.getByLabel("Date and time").fill("2099-11-12T09:30");
     await page.getByRole("checkbox", { name: "Repeat this broadcast" }).check();
@@ -634,13 +673,14 @@ test.describe("broadcast timing", () => {
     await interval.fill("2");
     await next.click();
     await expect(page.getByText(/Current group membership and recipient eligibility/)).toBeVisible();
-    await page.getByRole("radio", { name: "Paste numbers or upload CSV" }).check();
+    await page.getByRole("radio", { name: "Paste numbers" }).check();
     await expect(page.getByText(/Each run uses the same list/)).toBeVisible();
     await page.getByRole("radio", { name: "Saved contact group" }).check();
     await page.getByLabel("Contact group", { exact: true }).selectOption("group-a");
     await page.getByRole("button", { name: "Continue to message" }).click();
-    await expect(page.getByRole("checkbox", { name: "A/B experiment" })).toHaveCount(0);
-    await page.getByLabel("Approved WhatsApp template").selectOption("template-a");
+    await expect(page.getByRole("switch", { name: "A/B test" })).toHaveCount(0);
+    await page.getByRole("button", { name: /Template Pick an approved template/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /appointment_offer/ }).click();
     await page.getByLabel("Text for {{1}}").fill("Guest");
     await page.getByRole("button", { name: "Continue to review" }).click();
     await expect(page.getByText("Every 2 days at the same local time · 3 total runs")).toBeVisible();
@@ -671,7 +711,7 @@ test("a recurring broadcast cannot schedule a run at a skipped daylight-saving t
     const page = await context.newPage();
     await mockMarketing(page, baseURL!);
     await page.goto("/broadcast/create");
-    await page.getByLabel("Broadcast name").fill("DST boundary");
+    await page.getByLabel("Campaign name").fill("DST boundary");
     await page.getByRole("radio", { name: "Schedule", exact: true }).check();
     // March 8, 2099 is the second Sunday in March, when 02:30 does not exist here.
     await page.getByLabel("Date and time").fill("2099-03-07T02:30");

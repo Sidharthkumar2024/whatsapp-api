@@ -3,6 +3,7 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { ArrowLeft, ArrowRight, Calendar, Check, ChevronDown, FileSpreadsheet, ListFilter, MessageSquare, Phone, Search, Send, Target, Users, X } from "lucide-react";
 import { Permissions, RolePermissions, validateMediaUpload, WA_MEDIA } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -40,7 +41,37 @@ const BTN_ICON: Record<string, string> = {
 };
 
 const STEPS = ["Details", "Audience", "Message", "Review"] as const;
-const STEP_DESCRIPTIONS = ["Name and timing", "Who receives it", "Template and message values", "Check before sending"] as const;
+const STEP_DESCRIPTIONS = ["Name and timing", "Who receives it", "What it says", "Check and send"] as const;
+const AUDIENCE_SOURCES = [
+  { value: "all", label: "All contacts", icon: Users },
+  { value: "numbers", label: "Paste numbers", icon: Phone },
+  { value: "csv", label: "Upload CSV", icon: FileSpreadsheet },
+  { value: "group", label: "Saved contact group", icon: Users },
+  { value: "filter", label: "Filtered contacts", icon: ListFilter },
+  { value: "retarget", label: "Retarget", icon: Target },
+] as const;
+const RETARGET_STATES = [
+  { value: "delivered", label: "Delivered" },
+  { value: "read", label: "Read" },
+  { value: "not_read", label: "Delivered but not read" },
+  { value: "replied", label: "Replied" },
+  { value: "not_replied", label: "Did not reply" },
+  { value: "failed", label: "Failed" },
+] as const;
+type RetargetState = (typeof RETARGET_STATES)[number]["value"];
+const TIMING_OPTIONS = [
+  { value: "now", label: "Send now", description: "Queue it when you confirm.", icon: Send },
+  { value: "schedule", label: "Schedule", description: "Choose a date and time.", icon: Calendar },
+] as const;
+const CHOICE_CARD = "relative flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3.5 py-3 text-left text-sm font-semibold text-[var(--nx-text)] transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] has-[:checked]:border-[var(--nx-control-selected-border)] has-[:checked]:bg-[var(--nx-control-selected)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ag-green-strong)]";
+const TEMPLATE_CATEGORY_TONES: Record<string, string> = {
+  MARKETING: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
+  UTILITY: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  AUTHENTICATION: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
+};
+type AudienceMode = (typeof AUDIENCE_SOURCES)[number]["value"];
+type SendMode = "now" | "schedule";
+type TemplateVariant = "A" | "B";
 const CAMPAIGNS_PATH = "/dashboard/campaigns";
 const MAX_RECIPIENTS = 100_000;
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -285,20 +316,26 @@ export default function CreateBroadcastPage() {
   const router = useRouter();
 
   const [step, setStep] = useState(0);
+  const [lastVisitedStep, setLastVisitedStep] = useState(0);
   const [clock, setClock] = useState(() => Date.now());
   const [name, setName] = useState("");
   const [rawNumbers, setRawNumbers] = useState("");
   const [countryId, setCountryId] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
-  const [audienceMode, setAudienceMode] = useState<"group" | "filter" | "numbers">("group");
+  const [audienceMode, setAudienceMode] = useState<AudienceMode>("group");
   const [groups, setGroups] = useState<ContactGroup[]>([]);
   const [groupId, setGroupId] = useState("");
   const [groupState, setGroupState] = useState<"loading" | "ready" | "error">("loading");
+  const [sourceCampaigns, setSourceCampaigns] = useState<Array<{ id: string; name: string }>>([]);
+  const [sourceCampaignState, setSourceCampaignState] = useState<"loading" | "ready" | "error">("loading");
+  const [sourceCampaignId, setSourceCampaignId] = useState("");
+  const [retargetStates, setRetargetStates] = useState<RetargetState[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
   const [templateId, setTemplateId] = useState("");
   const [templateSearch, setTemplateSearch] = useState("");
+  const [templatePicker, setTemplatePicker] = useState<TemplateVariant | null>(null);
   const [headerMediaUrl, setHeaderMediaUrl] = useState("");
   const [headerMediaError, setHeaderMediaError] = useState<string | null>(null);
   const [headerMediaUploading, setHeaderMediaUploading] = useState(false);
@@ -311,9 +348,9 @@ export default function CreateBroadcastPage() {
   const [templateBId, setTemplateBId] = useState("");
   const [valuesB, setValuesB] = useState<string[]>([]);
   const [allocationA, setAllocationA] = useState(50);
-  const [previewVariant, setPreviewVariant] = useState<"A" | "B">("A");
+  const [previewVariant, setPreviewVariant] = useState<TemplateVariant>("A");
   const [templateState, setTemplateState] = useState<"loading" | "ready" | "error">("loading");
-  const [sendMode, setSendMode] = useState<"now" | "schedule" | "draft">("draft");
+  const [sendMode, setSendMode] = useState<SendMode>("now");
   const [confirmed, setConfirmed] = useState(false);
   const [scheduleAt, setScheduleAt] = useState("");
   const [recurrenceEnabledFor, setRecurrenceEnabledFor] = useState<string | null>(null);
@@ -331,15 +368,21 @@ export default function CreateBroadcastPage() {
   const [filterActiveDays, setFilterActiveDays] = useState("");
   const [filterQuietDays, setFilterQuietDays] = useState("");
   const [audiencePreview, setAudiencePreview] = useState<{ key: string; count: number; excluded: number } | null>(null);
+  const [audiencePreviewError, setAudiencePreviewError] = useState<string | null>(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [dailyLimit, setDailyLimit] = useState<number | null>(null);
   // Multi-column CSV: header row, the phone column and the rows.
   const [csv, setCsv] = useState<{ headers: string[]; phoneCol: number; rows: string[][] } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [singleColumnCsv, setSingleColumnCsv] = useState("");
+  const [submissionMode, setSubmissionMode] = useState<"draft" | "dispatch" | null>(null);
+  const busy = submissionMode !== null;
   const [err, setErr] = useState<string | null>(null);
 
   const [savedDraft, setSavedDraft] = useState(false);
   const submission = useRef(false);
   const activeHeading = useRef<HTMLHeadingElement>(null);
+  const templateDialog = useRef<HTMLDialogElement>(null);
+  const templateSearchInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (sendMode !== "schedule" && !offerEnds) return;
@@ -376,6 +419,19 @@ export default function CreateBroadcastPage() {
     }
   }, []);
 
+  const loadSourceCampaigns = useCallback(async (signal?: AbortSignal) => {
+    setSourceCampaignState("loading");
+    try {
+      const rows = await api.get<Array<{ id: string; name: string; status: string; startedAt?: string | null }>>("/api/v1/campaigns", { signal });
+      if (!signal?.aborted) {
+        setSourceCampaigns(rows.filter((campaign) => campaign.startedAt || ["RUNNING", "COMPLETED", "FAILED"].includes(campaign.status)));
+        setSourceCampaignState("ready");
+      }
+    } catch {
+      if (!signal?.aborted) setSourceCampaignState("error");
+    }
+  }, []);
+
   useEffect(() => {
     if (!userId) return;
     const controller = new AbortController();
@@ -393,11 +449,29 @@ export default function CreateBroadcastPage() {
     return () => controller.abort();
   }, [loadGroups, loadTemplates, userId]);
 
+  useEffect(() => {
+    const closeHiddenPicker = () => {
+      if (document.hidden) templateDialog.current?.close();
+    };
+    document.addEventListener("visibilitychange", closeHiddenPicker);
+    return () => document.removeEventListener("visibilitychange", closeHiddenPicker);
+  }, []);
+
   const country = COUNTRIES.find(({ id }) => id === countryId);
+  const activeCsv = audienceMode === "csv" ? csv : null;
+  const isDirectAudience = audienceMode === "numbers" || audienceMode === "csv";
+  useEffect(() => {
+    if (!userId || audienceMode !== "retarget") return;
+    const controller = new AbortController();
+    void loadSourceCampaigns(controller.signal);
+    return () => controller.abort();
+  }, [audienceMode, loadSourceCampaigns, userId]);
   const { numbers, invalid, duplicates } = useMemo(() => parseNumbers(
-    csv ? csv.rows.map((row) => row[csv.phoneCol] ?? "") : rawNumbers.split(/[\r\n,;]+/),
+    activeCsv
+      ? activeCsv.rows.map((row) => row[activeCsv.phoneCol] ?? "")
+      : (audienceMode === "csv" ? singleColumnCsv : rawNumbers).split(/[\r\n,;]+/),
     country,
-  ), [rawNumbers, csv, country]);
+  ), [activeCsv, audienceMode, singleColumnCsv, rawNumbers, country]);
   const selectedGroup = groups.find((group) => group.id === groupId);
   const filterSpec = useMemo(() => {
     const tags = filterTags.split(",").map((t) => t.trim()).filter(Boolean);
@@ -407,23 +481,35 @@ export default function CreateBroadcastPage() {
     if (Number(filterQuietDays) > 0) spec.inactiveSinceDays = Math.floor(Number(filterQuietDays));
     return spec;
   }, [filterTags, filterTagMode, filterActiveDays, filterQuietDays]);
-  const reachKey = audienceMode === "group" ? groupId : JSON.stringify(filterSpec);
+  const previewAudience = useMemo(() => {
+    if (audienceMode === "all") return { allContacts: true };
+    if (audienceMode === "group" && groupId) return { groupIds: [groupId] };
+    if (audienceMode === "filter" && Object.keys(filterSpec).length) return { filterSpec };
+    if (audienceMode === "retarget" && sourceCampaignId && retargetStates.length) {
+      return { retarget: { campaignId: sourceCampaignId, states: retargetStates } };
+    }
+    return null;
+  }, [audienceMode, groupId, filterSpec, sourceCampaignId, retargetStates]);
+  const reachKey = previewAudience ? JSON.stringify(previewAudience) : null;
   const reach = audiencePreview?.key === reachKey ? audiencePreview : null;
-  const audienceSize = audienceMode === "numbers" ? numbers.length
-    : audienceMode === "filter" ? (reach?.count ?? 0)
-    : (reach?.count ?? selectedGroup?.memberCount ?? 0);
-  // Live reach for group and filter audiences (opt-outs already left out).
+  const audienceSize = isDirectAudience ? numbers.length
+    : reach?.count ?? (audienceMode === "group" ? selectedGroup?.memberCount : 0) ?? 0;
+  const usesRecordedOptIn = audienceMode === "all" || audienceMode === "retarget";
   useEffect(() => {
-    if (audienceMode === "numbers" || (audienceMode === "group" && !groupId) || (audienceMode === "filter" && Object.keys(filterSpec).length === 0)) return;
+    setAudiencePreviewError(null);
+    if (!previewAudience || !reachKey) return;
     const controller = new AbortController();
     const t = setTimeout(() => {
-      const audience = audienceMode === "group" ? { groupIds: [groupId] } : { filterSpec };
-      api.post<{ count: number; excluded: number }>("/api/v1/campaigns/audience-preview", { audience }, { signal: controller.signal })
+      api.post<{ count: number; excluded: number }>("/api/v1/campaigns/audience-preview", { audience: previewAudience }, { signal: controller.signal })
         .then((result) => { if (!controller.signal.aborted) setAudiencePreview({ key: reachKey, ...result }); })
-        .catch(() => { if (!controller.signal.aborted) setAudiencePreview(null); });
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          setAudiencePreview(null);
+          setAudiencePreviewError(reachKey);
+        });
     }, 400);
     return () => { clearTimeout(t); controller.abort(); };
-  }, [audienceMode, groupId, filterSpec, reachKey]);
+  }, [previewAudience, reachKey, previewAttempt]);
   const selectedTemplate = useMemo(
     () => templates.find((t) => t.id === templateId) ?? null,
     [templates, templateId],
@@ -433,11 +519,11 @@ export default function CreateBroadcastPage() {
     [templates, templateBId],
   );
   const templateQuery = templateSearch.trim().toLowerCase();
-  const templateMatches = templates.filter(({ name, category, language, bodyText }) =>
-    `${name} ${category} ${language} ${bodyText}`.toLowerCase().includes(templateQuery),
+  const templateSearchWords = templateQuery.split(/\s+/).filter(Boolean);
+  const templateMatches = templatePicker === null ? [] : templates.filter(({ id, name, category, language, bodyText }) =>
+    (templatePicker !== "B" || id !== templateId) &&
+    templateSearchWords.every((word) => `${name} ${category} ${language} ${bodyText}`.toLowerCase().includes(word)),
   );
-  const visibleTemplates = selectedTemplate && !templateMatches.includes(selectedTemplate)
-    ? [selectedTemplate, ...templateMatches] : templateMatches;
   const previewTemplate =
     previewVariant === "B" && abEnabled ? selectedTemplateB : selectedTemplate;
   const headerKind = headerMediaKind(selectedTemplate?.headerType);
@@ -449,7 +535,7 @@ export default function CreateBroadcastPage() {
   const usesSavedHeader = Boolean(primaryHeaderUrl && (!enteredHeaderUrl || !mayOverrideHeader));
   const variantBHeaderUrl = publicMediaUrl(selectedTemplateB?.headerMediaUrl);
   const previewHeaderUrl = previewVariant === "B" && abEnabled ? variantBHeaderUrl : primaryHeaderUrl;
-  const csvColumns = csv && audienceMode === "numbers" && !abEnabled ? csv.headers.filter((_, i) => i !== csv.phoneCol) : [];
+  const csvColumns = activeCsv && !abEnabled ? activeCsv.headers.filter((_, i) => i !== activeCsv.phoneCol) : [];
   const variablesA = templateVariables(selectedTemplate);
   const variablesB = templateVariables(selectedTemplateB);
   const valueReady = (v: string | undefined, allowCsv: boolean) => {
@@ -475,9 +561,14 @@ export default function CreateBroadcastPage() {
   const totalRuns = scheduledRuns.length;
   const repeatRunsValid = capValid && untilValid && totalRuns >= MIN_REPEAT_RUNS;
   const hasSkippedRunTime = scheduledRuns.includes(null);
-  const nextAudienceCheck = audienceMode === "group"
-    ? "Current group membership and recipient eligibility are checked before each run."
-    : "Each run uses the same list and checks recipient eligibility again before sending.";
+  const nextAudienceCheck = {
+    group: "Current group membership and recipient eligibility are checked before each run.",
+    filter: "Contact filters and recipient eligibility are checked before each run.",
+    all: "Recorded WhatsApp opt-in is checked against the current contacts before each run.",
+    retarget: "Each run uses the saved retargeting audience and checks WhatsApp opt-in again.",
+    csv: "Each run uses the same list and checks recipient eligibility again before sending.",
+    numbers: "Each run uses the same list and checks recipient eligibility again before sending.",
+  }[audienceMode];
 
   async function onFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -497,10 +588,10 @@ export default function CreateBroadcastPage() {
         const headers = rows[0].map((h, i) => h || `Column ${i + 1}`);
         const guess = headers.findIndex((header) => PHONE_COLUMN_NAME.test(header));
         setCsv({ headers, phoneCol: guess >= 0 ? guess : 0, rows: rows.slice(1) });
-        setRawNumbers("");
+        setSingleColumnCsv("");
       } else {
         setCsv(null);
-        setRawNumbers(contents);
+        setSingleColumnCsv(contents);
       }
       setFileName(file.name);
     } catch {
@@ -539,39 +630,71 @@ export default function CreateBroadcastPage() {
 
 
   const usesCsvValues = valuesA.some((v) => v?.startsWith("{{csv:"));
-  const audienceValid = audienceMode === "numbers"
+  const audienceValid = isDirectAudience
     ? !fileLoading && numbers.length > 0 && numbers.length <= MAX_RECIPIENTS && (!usesCsvValues || numbers.length <= MAX_PERSONAL_ROWS)
-    : audienceMode === "filter" ? Object.keys(filterSpec).length > 0 && (reach?.count ?? 0) > 0
-    : groupState === "ready" && audienceSize > 0;
+    : audienceMode === "group" ? groupState === "ready" && audienceSize > 0
+    : (reach?.count ?? 0) > 0;
   const offerNeedsEnd = isOffer && selectedTemplate?.offer?.hasExpiration !== false;
   const offerHasCoupon = isOffer && (selectedTemplate?.buttons ?? []).some((b) => b.type === "COPY_CODE");
   const offerEndMs = offerEnds ? new Date(offerEnds).getTime() : NaN;
   const firstSendMs = sendMode === "schedule" && scheduleDate ? scheduleDate.getTime() : clock;
-  const offerValid = !isOffer || (!abEnabled && !isRecurring &&
-    (!offerNeedsEnd || (Number.isFinite(offerEndMs) && offerEndMs > firstSendMs + 60_000)) &&
+  const offerValidAt = (sendTime: number) => !isOffer || (!abEnabled &&
+    (!offerNeedsEnd || (Number.isFinite(offerEndMs) && offerEndMs > sendTime + 60_000)) &&
     (!offerHasCoupon || /^[A-Za-z0-9_-]{1,15}$/.test(offerCoupon.trim())));
+  const messageReady = templateState === "ready" && Boolean(selectedTemplate) && valuesAComplete && !headerMediaUploading &&
+    (!headerKind || Boolean(primaryHeaderUrl)) &&
+    (!abEnabled || (audienceSize >= 2 && Boolean(selectedTemplateB) && valuesBComplete && templateBId !== templateId &&
+      (!headerMediaKind(selectedTemplateB?.headerType) || Boolean(variantBHeaderUrl))));
   const stepValid = [
     name.trim().length > 0 && (sendMode !== "schedule" || scheduleValid) && (!isRecurring || (recurrenceEnabled && repeatRunsValid && !hasSkippedRunTime)),
     audienceValid,
-    templateState === "ready" && Boolean(selectedTemplate) && valuesAComplete && offerValid && !headerMediaUploading &&
-      (!headerKind || Boolean(primaryHeaderUrl)) &&
-      (!abEnabled || (audienceSize >= 2 && Boolean(selectedTemplateB) && valuesBComplete && templateBId !== templateId &&
-        (!headerMediaKind(selectedTemplateB?.headerType) || Boolean(variantBHeaderUrl)))),
-    sendMode === "draft" || confirmed,
+    messageReady && (!isOffer || (!isRecurring && offerValidAt(firstSendMs))),
+    confirmed,
   ];
   const canContinue = stepValid[step];
+  const canSaveDraft = name.trim().length > 0 && audienceValid && messageReady && offerValidAt(clock);
+
+  function openTemplatePicker(variant: TemplateVariant) {
+    setTemplateSearch("");
+    setTemplatePicker(variant);
+    templateDialog.current?.showModal();
+    templateSearchInput.current?.focus();
+  }
+
+  function selectTemplate(id: string) {
+    if (templatePicker === "B") {
+      if (id !== templateBId) {
+        setTemplateBId(id);
+        setValuesB([]);
+      }
+      setPreviewVariant("B");
+    } else {
+      if (id !== templateId) {
+        setTemplateId(id);
+        setValuesA([]);
+        setHeaderMediaUrl("");
+        setHeaderMediaError(null);
+        setHeaderMediaName(null);
+        if (id === templateBId) { setTemplateBId(""); setValuesB([]); }
+      }
+      setPreviewVariant("A");
+    }
+    templateDialog.current?.close();
+  }
 
   function goToStep(next: number) {
     setConfirmed(false);
     setErr(null);
     setStep(next);
+    setLastVisitedStep(Math.max(lastVisitedStep, next));
     requestAnimationFrame(() => activeHeading.current?.focus());
   }
 
-  async function submit() {
+  async function submit(mode: "draft" | "dispatch") {
     if (submission.current || savedDraft) return;
+    if (mode === "draft" && (!canSaveDraft || !offerValidAt(Date.now()))) return;
     let scheduledFor: string | undefined;
-    if (sendMode === "schedule") {
+    if (mode === "dispatch" && sendMode === "schedule") {
       if (!isFutureSchedule(scheduleDate)) {
         goToStep(0);
         setErr("Choose a valid date and time in the future.");
@@ -580,22 +703,23 @@ export default function CreateBroadcastPage() {
       scheduledFor = scheduleDate.toISOString();
     }
 
-    if (!stepValid.every(Boolean)) return;
+    if (mode === "dispatch" && !stepValid.every(Boolean)) return;
+    const saveRecurrence = mode === "dispatch" && isRecurring;
     submission.current = true;
-    setBusy(true);
+    setSubmissionMode(mode);
     setErr(null);
     let draftCreated = false;
+    let finished = false;
     try {
-      const audience: Record<string, unknown> = audienceMode === "group" ? { groupIds: [groupId] }
-        : audienceMode === "filter" ? { filterSpec } : { numbers };
+      const audience: Record<string, unknown> = isDirectAudience ? { numbers } : { ...previewAudience };
       // Values taken from CSV columns become per-number values; the shared
       // value at that position is a "-" placeholder.
       let bodyParamsA = variablesA.map((number) => valuesA[number - 1].trim());
-      if (csv && audienceMode === "numbers" && bodyParamsA.some((v) => v.startsWith("{{csv:"))) {
-        const colIndex = (v: string) => csv.headers.indexOf(v.slice(6, -2));
+      if (activeCsv && bodyParamsA.some((v) => v.startsWith("{{csv:"))) {
+        const colIndex = (v: string) => activeCsv.headers.indexOf(v.slice(6, -2));
         const recipientParams: Record<string, string[]> = {};
-        for (const row of csv.rows) {
-          const digits = normalizeNumber(row[csv.phoneCol] ?? "", country)?.replace(/^\+/, "");
+        for (const row of activeCsv.rows) {
+          const digits = normalizeNumber(row[activeCsv.phoneCol] ?? "", country)?.replace(/^\+/, "");
           if (!digits || Object.hasOwn(recipientParams, digits)) continue;
           recipientParams[digits] = bodyParamsA.map((v) => (v.startsWith("{{csv:") ? (row[colIndex(v)] ?? "").slice(0, 1024) : ""));
         }
@@ -613,6 +737,7 @@ export default function CreateBroadcastPage() {
           allocationA,
           audience,
           scheduledFor,
+          showInInbox,
         });
         draftCreated = true;
         const variant = experiment.variants[0];
@@ -625,10 +750,10 @@ export default function CreateBroadcastPage() {
           templateId,
           audience: { ...audience, bodyParams: bodyParamsA },
           scheduledFor,
-          ...(!isRecurring && retryAfterHours !== 24 ? { retryAfterHours } : {}),
+          ...(!saveRecurrence && retryAfterHours !== 24 ? { retryAfterHours } : {}),
           ...(mayOverrideHeader && enteredHeaderUrl && primaryHeaderUrl ? { headerMediaUrl: primaryHeaderUrl } : {}),
           ...(isOffer ? { offer: { expiresAt: offerNeedsEnd ? new Date(offerEnds).toISOString() : undefined, couponCode: offerHasCoupon ? offerCoupon.trim() : undefined } } : {}),
-          ...(isRecurring ? { recurrence: {
+          ...(saveRecurrence ? { recurrence: {
             frequency, timeZone, ...(interval > 1 ? { interval } : {}),
             ...(repeatEnd === "forever" ? { forever: true } : {
               totalRuns: repeatEnd === "date" ? MAX_REPEAT_RUNS : totalRuns,
@@ -640,14 +765,17 @@ export default function CreateBroadcastPage() {
         draftCreated = true;
         dispatchPath = `/api/v1/campaigns/${created.id}/send`;
       }
-      if (sendMode === "now") await api.post(dispatchPath, {});
+      if (mode === "dispatch" && sendMode === "now") await api.post(dispatchPath, {});
       router.push(CAMPAIGNS_PATH);
+      finished = true;
     } catch (error) {
       setSavedDraft(draftCreated);
       setErr(error instanceof ApiClientError ? error.message : "The broadcast could not be submitted.");
     } finally {
-      setBusy(false);
-      submission.current = false;
+      if (!finished) {
+        setSubmissionMode(null);
+        submission.current = false;
+      }
     }
   }
 
@@ -658,10 +786,19 @@ export default function CreateBroadcastPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-6">
-        <Link href={CAMPAIGNS_PATH} className="text-sm font-semibold text-emerald-700 hover:underline">Back to campaigns</Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">New campaign</h1>
-        <p className="mt-1 text-sm text-slate-600">Send an approved WhatsApp template to a selected audience.</p>
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <Link href={CAMPAIGNS_PATH} aria-disabled={busy || undefined} onClick={(event) => { if (busy) event.preventDefault(); }} className="mb-3 inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-[var(--nx-muted)] hover:text-[var(--ag-green-strong)] focus-visible:outline-[var(--ag-green-strong)] aria-disabled:cursor-default aria-disabled:opacity-50">
+            <ArrowLeft size={16} aria-hidden="true" />
+            Back to campaigns
+          </Link>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-[var(--nx-text)]">New campaign</h1>
+          <p className="mt-1 max-w-[45ch] break-words text-sm text-[var(--nx-muted)]">{name.trim() || "Untitled campaign"}</p>
+        </div>
+        <output aria-label="Recipients" className="inline-flex items-center gap-2 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-1.5 text-sm text-[var(--nx-muted)]">
+          <Users size={16} aria-hidden="true" />
+          <span><strong className="font-semibold tabular-nums text-[var(--nx-text)]">{audienceSize.toLocaleString()}</strong> {audienceSize === 1 ? "recipient" : "recipients"}</span>
+        </output>
       </header>
 
       {err && (
@@ -672,16 +809,16 @@ export default function CreateBroadcastPage() {
         </div>
       )}
 
-      <ol aria-label="Broadcast steps" className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <ol aria-label="Campaign steps" className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {STEPS.map((label, index) => (
           <li key={label}>
-            <button type="button" disabled={index > step || busy || savedDraft}
+            <button type="button" disabled={index > lastVisitedStep || !stepValid.slice(0, index).every(Boolean) || busy || savedDraft}
               aria-label={label}
               aria-describedby={`broadcast-step-description-${index}`}
               aria-current={index === step ? "step" : undefined}
               onClick={() => goToStep(index)}
-              className={`flex min-h-16 w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold ${index === step ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "border-slate-200 bg-white text-slate-600"} disabled:cursor-default`}>
-              <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[var(--nx-surface-raised)] text-xs text-[var(--ag-green-strong)]">{index < step && stepValid[index] ? "✓" : index + 1}</span>
+              className={`flex min-h-[4.25rem] w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold transition-colors focus-visible:outline-[var(--ag-green-strong)] sm:gap-3 ${index === step ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] enabled:hover:bg-[var(--nx-surface-raised)]"} disabled:cursor-default`}>
+              <span aria-hidden="true" className={`grid size-7 shrink-0 place-items-center rounded-full text-xs ${index <= step ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"}`}>{index < step && stepValid[index] ? <Check size={15} /> : index + 1}</span>
               <span className="min-w-0">
                 <span className="block">{label}</span>
                 <span id={`broadcast-step-description-${index}`} className="mt-0.5 block text-xs font-normal leading-tight text-[var(--nx-muted)]">{STEP_DESCRIPTIONS[index]}</span>
@@ -691,28 +828,33 @@ export default function CreateBroadcastPage() {
         ))}
       </ol>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <section aria-labelledby="broadcast-step" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-          <h2 ref={activeHeading} id="broadcast-step" tabIndex={-1} className="text-lg font-semibold text-slate-900">{STEPS[step]}</h2>
+      <div className={`grid gap-5 ${step >= 2 ? "lg:grid-cols-[minmax(0,1fr)_minmax(15rem,20rem)]" : ""}`}>
+        <section aria-labelledby="broadcast-step" className="min-w-0 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm sm:p-6">
+          <h2 ref={activeHeading} id="broadcast-step" tabIndex={-1} className="text-lg font-semibold tracking-tight text-[var(--nx-text)] outline-none">{STEPS[step]}</h2>
           <fieldset disabled={busy || savedDraft} className="mt-4 min-w-0 space-y-4">
             {step === 0 && (
               <>
-                <label className="block text-sm font-semibold text-slate-700">
-                  Broadcast name
-                  <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} className="nx-input mt-1 min-h-11" placeholder="e.g. December appointment offer" />
+                <label className="block text-sm font-semibold text-[var(--nx-text)]">
+                  Campaign name
+                  <input required value={name} maxLength={120} onChange={(event) => setName(event.target.value)} className="nx-input mt-1.5 min-h-11" placeholder="e.g. December appointment offer" />
                 </label>
-                <p className="text-xs text-slate-600">This name is only visible to your team.</p>
-                <fieldset className="space-y-2 rounded-xl border border-slate-200 px-3 pb-3">
-                  <legend className="px-1 text-sm font-semibold text-slate-700">When should it go out?</legend>
-                  {([["draft", "Save as draft"], ["now", "Send now"], ["schedule", "Schedule"]] as const).map(([value, label]) => (
-                    <label key={value} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-sm text-slate-700 hover:bg-slate-50">
-                      <input type="radio" name="broadcast-timing" checked={sendMode === value} onChange={() => {
-                        setSendMode(value);
-                        if (value !== "schedule") setRepeat(false);
-                      }} className="size-5 shrink-0 accent-[#0b8560]" />
-                      {label}
-                    </label>
-                  ))}
+                <fieldset className="min-w-0 space-y-2">
+                  <legend className="mb-2 text-sm font-semibold text-[var(--nx-text)]">When should it go out?</legend>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {TIMING_OPTIONS.map(({ value, label, description, icon: Icon }) => (
+                      <label key={value} className={CHOICE_CARD}>
+                        <Icon size={20} className="shrink-0 text-[var(--ag-green-strong)]" aria-hidden="true" />
+                        <span className="min-w-0 flex-1">
+                          <span id={`broadcast-timing-${value}`} className="block">{label}</span>
+                          <span className="mt-0.5 block text-xs font-normal text-[var(--nx-muted)]">{description}</span>
+                        </span>
+                        <input type="radio" name="broadcast-timing" aria-labelledby={`broadcast-timing-${value}`} checked={sendMode === value} onChange={() => {
+                          setSendMode(value);
+                          if (value !== "schedule") setRepeat(false);
+                        }} className="size-5 shrink-0 accent-[#0b8560]" />
+                      </label>
+                    ))}
+                  </div>
               {sendMode === "schedule" && (
                 <div className="mt-3">
                   <label className="block text-sm font-medium text-slate-700" htmlFor="broadcast-schedule">
@@ -821,11 +963,11 @@ export default function CreateBroadcastPage() {
                 </div>
               )}
                 </fieldset>
-                <label className="flex items-start gap-2 text-sm text-slate-700">
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3.5 py-3 text-sm text-[var(--nx-text)]">
                   <input type="checkbox" checked={showInInbox} onChange={(e) => setShowInInbox(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[#0b8560]" />
                   <span>
-                    Show these messages in the Inbox
-                    <span className="block text-xs text-slate-600">When off, the campaign won&apos;t open chats or appear in threads. Replies still show up as usual.</span>
+                    <span className="block font-semibold">Show these messages in Inbox</span>
+                    <span className="mt-0.5 block text-xs text-[var(--nx-muted)]">When off, campaign messages stay out of Inbox threads. Customer replies still appear.</span>
                   </span>
                 </label>
               </>
@@ -835,32 +977,66 @@ export default function CreateBroadcastPage() {
               <>
                 <p className="text-sm text-slate-600">Choose recipients who agreed to receive WhatsApp messages from your business. Contacts who opted out are skipped.</p>
                 {isRecurring && <p className="text-sm text-slate-600">{nextAudienceCheck}</p>}
-                <fieldset className="space-y-2">
-                  <legend className="sr-only">Audience source</legend>
-                  <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                    <input type="radio" name="broadcast-audience" checked={audienceMode === "group"} onChange={() => setAudienceMode("group")} className="size-5 shrink-0 accent-[#0b8560]" />
-                    Saved contact group
-                  </label>
-                  <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                    <input type="radio" name="broadcast-audience" checked={audienceMode === "filter"} onChange={() => setAudienceMode("filter")} className="size-5 shrink-0 accent-[#0b8560]" />
-                    Filtered contacts
-                  </label>
-                  <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                    <input type="radio" name="broadcast-audience" checked={audienceMode === "numbers"} onChange={() => setAudienceMode("numbers")} className="size-5 shrink-0 accent-[#0b8560]" />
-                    Paste numbers or upload CSV
-                  </label>
+                <fieldset className="grid min-w-0 gap-2 sm:grid-cols-2">
+                  <legend className="mb-2 text-sm font-semibold text-[var(--nx-text)]">Audience source</legend>
+                  {AUDIENCE_SOURCES.map(({ value, label, icon: Icon }) => (
+                    <label key={value} className={CHOICE_CARD}>
+                      <Icon size={18} className="shrink-0 text-[var(--ag-green-strong)]" aria-hidden="true" />
+                      <span className="min-w-0 flex-1">{label}</span>
+                      <input type="radio" name="broadcast-audience" checked={audienceMode === value} onChange={() => setAudienceMode(value)} className="size-5 shrink-0 accent-[#0b8560]" />
+                    </label>
+                  ))}
                 </fieldset>
-                {audienceMode !== "numbers" && reach && (
+                {!isDirectAudience && reach && (
                   <p role="status" className="rounded-md bg-slate-50 p-2 text-sm text-slate-700">
-                    <strong>{reach.count.toLocaleString()}</strong> {reach.count === 1 ? "person" : "people"} will get this{reach.excluded > 0 ? ` · ${reach.excluded.toLocaleString()} left out (opted out or not on WhatsApp)` : ""}
+                    <strong>{reach.count.toLocaleString()}</strong> eligible {reach.count === 1 ? "recipient" : "recipients"}{reach.excluded > 0 ? ` · ${reach.excluded.toLocaleString()} excluded` : ""}
                   </p>
+                )}
+                {usesRecordedOptIn && previewAudience && !reach && audiencePreviewError !== reachKey && (
+                  <p role="status" className="text-sm text-[var(--nx-muted)]">Checking eligible recipients…</p>
+                )}
+                {usesRecordedOptIn && reachKey && audiencePreviewError === reachKey && (
+                  <p role="alert" className="text-sm text-red-700">Could not check eligible recipients. <button type="button" onClick={() => setPreviewAttempt((attempt) => attempt + 1)} className="font-semibold underline">Try again</button></p>
                 )}
                 {dailyLimit !== null && audienceSize > dailyLimit && (
                   <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
                     Your number can start about {dailyLimit.toLocaleString()} new conversations a day, and this audience is {audienceSize.toLocaleString()}. Meta may stop the rest — split the send or schedule it over several days.
                   </p>
                 )}
-                {audienceMode === "filter" ? (
+                {audienceMode === "all" ? (
+                  <p className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-muted)]">Includes reachable WhatsApp contacts in this workspace with recorded opt-in.</p>
+                ) : audienceMode === "retarget" ? (
+                  <div className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
+                    {sourceCampaignState === "loading" ? <p role="status" className="text-sm text-[var(--nx-muted)]">Loading past campaigns…</p>
+                      : sourceCampaignState === "error" ? <p role="alert" className="text-sm text-red-700">Could not load past campaigns. <button type="button" onClick={() => void loadSourceCampaigns()} className="font-semibold underline">Try again</button></p>
+                      : sourceCampaigns.length > 0 ? (
+                        <>
+                          <label className="block text-sm font-semibold text-[var(--nx-text)]">
+                            Source campaign
+                            <select value={sourceCampaignId} onChange={(event) => setSourceCampaignId(event.target.value)} className="nx-input mt-1 min-h-11">
+                              <option value="">Choose a campaign</option>
+                              {sourceCampaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}
+                            </select>
+                          </label>
+                          {sourceCampaignId && <fieldset>
+                            <legend className="mb-2 text-sm font-semibold text-[var(--nx-text)]">Recipient activity</legend>
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              {RETARGET_STATES.map(({ value, label }) => (
+                                <label key={value} className="flex cursor-pointer items-center gap-2 text-sm text-[var(--nx-text)]">
+                                  <input type="checkbox" checked={retargetStates.includes(value)} onChange={(event) => {
+                                    const checked = event.target.checked;
+                                    setRetargetStates((current) => checked ? [...current, value] : current.filter((state) => state !== value));
+                                  }} className="size-5 shrink-0 accent-[#0b8560]" />
+                                  {label}
+                                </label>
+                              ))}
+                            </div>
+                            <p className="mt-2 text-xs text-[var(--nx-muted)]">Matches any selected activity. Only contacts with recorded WhatsApp opt-in are included.</p>
+                          </fieldset>}
+                        </>
+                      ) : <p className="text-sm text-[var(--nx-muted)]">Campaigns appear here after they start sending.</p>}
+                  </div>
+                ) : audienceMode === "filter" ? (
                   <div className="space-y-3 rounded-lg border border-slate-200 p-3">
                     <p className="text-xs text-slate-600">Contacts are matched again before every send, so a repeating broadcast always reaches the current list.</p>
                     <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
@@ -905,32 +1081,40 @@ export default function CreateBroadcastPage() {
                         {COUNTRIES.map(({ id, name, code }) => <option key={id} value={id}>{name} (+{code})</option>)}
                       </select>
                     </label>
-                    <label className="block text-sm font-semibold text-slate-700">
-                      Recipient phone numbers
-                      <textarea rows={5} value={rawNumbers} onChange={(event) => { setRawNumbers(event.target.value); setCsv(null); setFileName(null); setFileError(null); }}
-                        aria-describedby="broadcast-numbers-hint" placeholder={"+919812345678\n+15551234567"} className="nx-input mt-1 w-full py-2 font-mono" />
-                    </label>
-                    <p id="broadcast-numbers-hint" className="text-xs text-slate-600">{country ? `Adds +${country.code} to local numbers you paste or upload. Start an international number with + or 00.` : "Include each country code. Separate pasted numbers with a new line or comma."}</p>
-                    <label className="block text-sm font-semibold text-slate-700">
-                      Upload CSV (one column of numbers, or columns with a header row)
-                      <input type="file" accept=".csv,text/csv,text/plain" onChange={(event) => void onFile(event)} disabled={fileLoading}
-                        className="mt-1 block max-w-full text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[var(--nx-control-selected)] file:px-3 file:py-2 file:font-semibold file:text-[var(--ag-green-strong)]" />
-                    </label>
-                    {fileLoading && <p role="status" className="text-sm text-slate-600">Reading file…</p>}
-                    {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
-                    {fileName && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                      <p>Loaded {fileName}{csv ? ` · ${csv.rows.length.toLocaleString()} rows, ${csv.headers.length} columns` : ""}</p>
-                      <button type="button" onClick={() => { setCsv(null); setRawNumbers(""); setFileName(null); setFileError(null); }} className="font-semibold text-[var(--ag-green-strong)] underline">Remove file</button>
-                    </div>}
-                    {csv && (
-                      <div className="rounded-lg border border-slate-200 p-3 text-sm">
-                        <label className="block font-medium text-slate-700">Phone number column
-                          <select value={csv.phoneCol} onChange={(e) => setCsv({ ...csv, phoneCol: Number(e.target.value) })} className="nx-input mt-1 min-h-10">
-                            {csv.headers.map((h, i) => <option key={i} value={i}>{h}</option>)}
-                          </select>
+                    {audienceMode === "numbers" ? (
+                      <>
+                        <label className="block text-sm font-semibold text-[var(--nx-text)]">
+                          Recipient phone numbers
+                          <textarea rows={5} value={rawNumbers} onChange={(event) => setRawNumbers(event.target.value)}
+                            aria-describedby="broadcast-numbers-hint" placeholder={"+919812345678\n+15551234567"} className="nx-input mt-1 w-full py-2 font-mono" />
                         </label>
-                        <p className="mt-2 text-xs text-slate-600">Other columns ({csv.headers.filter((_, i) => i !== csv.phoneCol).join(", ") || "none"}) can fill template values on the Message step.</p>
-                      </div>
+                        <p id="broadcast-numbers-hint" className="text-xs text-[var(--nx-muted)]">{country ? `Adds +${country.code} to local numbers. Start an international number with + or 00.` : "Include each country code. Separate numbers with a new line or comma."}</p>
+                      </>
+                    ) : (
+                      <>
+                        <label className="block rounded-xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] p-4 text-sm font-semibold text-[var(--nx-text)]">
+                          Choose CSV file
+                          <span className="mt-1 block text-xs font-normal text-[var(--nx-muted)]">Use one phone number column, or several columns with a header row.</span>
+                          <input type="file" aria-label="Choose CSV file" accept=".csv,text/csv,text/plain" onChange={(event) => void onFile(event)} disabled={fileLoading}
+                            className="mt-3 block max-w-full text-sm font-normal text-[var(--nx-muted)] file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[var(--nx-control-selected)] file:px-3 file:py-2 file:font-semibold file:text-[var(--ag-green-strong)]" />
+                        </label>
+                        {fileLoading && <p role="status" className="text-sm text-[var(--nx-muted)]">Reading file…</p>}
+                        {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
+                        {fileName && <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--nx-muted)]">
+                          <p>Loaded {fileName}{activeCsv ? ` · ${activeCsv.rows.length.toLocaleString()} rows, ${activeCsv.headers.length} columns` : ""}</p>
+                          <button type="button" onClick={() => { setCsv(null); setSingleColumnCsv(""); setFileName(null); setFileError(null); }} className="font-semibold text-[var(--ag-green-strong)] underline">Remove file</button>
+                        </div>}
+                        {activeCsv && (
+                          <div className="rounded-xl border border-[var(--nx-border)] p-3 text-sm">
+                            <label className="block font-medium text-[var(--nx-text)]">Phone number column
+                              <select value={activeCsv.phoneCol} onChange={(event) => setCsv({ ...activeCsv, phoneCol: Number(event.target.value) })} className="nx-input mt-1 min-h-10">
+                                {activeCsv.headers.map((header, index) => <option key={index} value={index}>{header}</option>)}
+                              </select>
+                            </label>
+                            <p className="mt-2 text-xs text-[var(--nx-muted)]">Other columns ({activeCsv.headers.filter((_, index) => index !== activeCsv.phoneCol).join(", ") || "none"}) can fill template values on the Message step.</p>
+                          </div>
+                        )}
+                      </>
                     )}
                     {usesCsvValues && numbers.length > MAX_PERSONAL_ROWS && <p role="alert" className="text-sm text-red-700">Personal values from a file work for up to {MAX_PERSONAL_ROWS.toLocaleString()} rows.</p>}
                     <p role="status" className="text-sm font-medium text-slate-700">
@@ -950,25 +1134,14 @@ export default function CreateBroadcastPage() {
                   : templateState === "error" ? <p role="alert" className="text-sm text-red-700">Templates could not be loaded. <button type="button" onClick={() => void loadTemplates()} className="underline">Try again</button></p>
                   : templates.length ? (
                     <>
-                      <label className="block text-sm font-semibold text-[var(--nx-text)]">
-                        Search approved templates
-                        <input type="search" value={templateSearch} onChange={(event) => setTemplateSearch(event.target.value)} placeholder="Name, language, category, or message text" className="nx-input mt-1 min-h-11" />
-                      </label>
-                      <label className="block text-sm font-semibold text-slate-700">
-                        Approved WhatsApp template
-                        <select value={templateId} onChange={(event) => {
-                          setTemplateId(event.target.value);
-                          setValuesA([]);
-                          setHeaderMediaUrl("");
-                          setHeaderMediaError(null);
-                          setHeaderMediaName(null);
-                          if (templateBId === event.target.value) { setTemplateBId(""); setValuesB([]); }
-                        }} disabled={headerMediaUploading} className="nx-input mt-1 min-h-11">
-                          <option value="">Select an approved template</option>
-                          {visibleTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.language} · {template.category}</option>)}
-                        </select>
-                      </label>
-                      {templateQuery && templateMatches.length === 0 && <p role="status" className="text-sm text-[var(--nx-muted)]">No approved templates match your search.</p>}
+                      <div>
+                        <p id="broadcast-primary-template-label" className="mb-1.5 text-sm font-semibold text-[var(--nx-text)]">Template</p>
+                        <button type="button" disabled={headerMediaUploading} aria-haspopup="dialog" aria-controls="broadcast-template-picker" aria-labelledby="broadcast-primary-template-label broadcast-primary-template-value" onClick={() => openTemplatePicker("A")}
+                          className="nx-input flex min-h-11 w-full min-w-0 items-center justify-between gap-3 text-left hover:border-[var(--nx-border-strong)]">
+                          <span id="broadcast-primary-template-value" className="min-w-0 truncate">{selectedTemplate?.name ?? "Pick an approved template"}</span>
+                          <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-[var(--nx-muted)]" />
+                        </button>
+                      </div>
                       {headerKind && (
                         <div className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
                           <p className="text-sm font-semibold text-[var(--nx-text)]">Template header {headerKind}</p>
@@ -1023,7 +1196,7 @@ export default function CreateBroadcastPage() {
                   <label className="flex cursor-pointer items-start justify-between gap-4">
                     <span>
                       <span className="block text-sm font-semibold text-[var(--nx-text)]">
-                        A/B experiment
+                        A/B test
                       </span>
                       <span className="mt-1 block text-xs leading-5 text-[var(--nx-muted)]">
                         Split recipients without overlap, compare performance,
@@ -1032,39 +1205,28 @@ export default function CreateBroadcastPage() {
                     </span>
                     <input
                       type="checkbox"
+                      role="switch"
+                      aria-label="A/B test"
                       checked={abEnabled}
                       onChange={(event) => {
                         setAbEnabled(event.target.checked);
                         setPreviewVariant("A");
                       }}
-                      className="mt-0.5 size-5 shrink-0 accent-[#0b8560]"
+                      className="peer sr-only"
                     />
+                    <span aria-hidden="true" className="mt-0.5 h-6 w-11 shrink-0 rounded-full bg-[var(--nx-border-strong)] p-0.5 transition-colors before:block before:size-5 before:rounded-full before:bg-[var(--nx-surface)] before:shadow-sm before:transition-transform peer-checked:bg-[#0b8560] peer-checked:before:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--ag-green-strong)] peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[var(--nx-surface-raised)]" />
                   </label>
 
                   {abEnabled ? (
                     <div className="mt-4 space-y-4 border-t border-[var(--nx-border)] pt-4">
-                      <label className="block text-xs font-semibold text-[var(--nx-muted)]">
-                        Variant B template
-                        <select
-                          value={templateBId}
-                          onChange={(event) => {
-                            setTemplateBId(event.target.value);
-                            setValuesB([]);
-                          }}
-                          className="nx-input mt-1 min-h-11"
-                        >
-                          <option value="">
-                            Select a different approved template…
-                          </option>
-                          {templates
-                            .filter((template) => template.id !== templateId)
-                            .map((template) => (
-                              <option key={template.id} value={template.id}>
-                                {template.name} ({template.language})
-                              </option>
-                            ))}
-                        </select>
-                      </label>
+                      <div>
+                        <p id="broadcast-variant-template-label" className="mb-1.5 text-sm font-semibold text-[var(--nx-text)]">Variant B template</p>
+                        <button type="button" aria-haspopup="dialog" aria-controls="broadcast-template-picker" aria-labelledby="broadcast-variant-template-label broadcast-variant-template-value" onClick={() => openTemplatePicker("B")}
+                          className="nx-input flex min-h-11 w-full min-w-0 items-center justify-between gap-3 text-left hover:border-[var(--nx-border-strong)]">
+                          <span id="broadcast-variant-template-value" className="min-w-0 truncate">{selectedTemplateB?.name ?? "Pick a different approved template"}</span>
+                          <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-[var(--nx-muted)]" />
+                        </button>
+                      </div>
                       <TemplateVariableFields variables={variablesB} values={valuesB} onChange={setValuesB} />
                       <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                         Audience allocation
@@ -1113,19 +1275,20 @@ export default function CreateBroadcastPage() {
             {step === 3 && (
               <>
                 <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2">
-                  <div><dt className="text-xs font-semibold text-slate-600">Broadcast</dt><dd className="mt-1 break-words text-slate-900">{name.trim()}</dd></div>
-                  <div><dt className="text-xs font-semibold text-slate-600">Audience</dt><dd className="mt-1 break-words text-slate-900">{audienceMode === "group" ? selectedGroup?.name : audienceMode === "filter" ? `Filtered contacts · ${audienceSize.toLocaleString()} now` : `${audienceSize.toLocaleString()} unique numbers`}</dd></div>
+                  <div><dt className="text-xs font-semibold text-slate-600">Campaign</dt><dd className="mt-1 break-words text-slate-900">{name.trim()}</dd></div>
+                  <div><dt className="text-xs font-semibold text-slate-600">Audience</dt><dd className="mt-1 break-words text-slate-900">{audienceMode === "group" ? selectedGroup?.name : isDirectAudience ? `${audienceSize.toLocaleString()} unique numbers` : `${AUDIENCE_SOURCES.find(({ value }) => value === audienceMode)?.label} · ${audienceSize.toLocaleString()} eligible`}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-600">Template{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplate?.name}</dd></div>
                   {headerKind && <div><dt className="text-xs font-semibold text-slate-600">Header {headerKind}</dt><dd className="mt-1 break-words text-slate-900">{headerMediaName || (mayOverrideHeader && enteredHeaderUrl ? "Public HTTPS link" : "Saved template header")}</dd></div>}
                   <div>
                     <dt className="text-xs font-semibold text-slate-600">{isRecurring ? "First run" : "Timing"}</dt>
                     <dd className="mt-1 text-slate-900">
-                      {sendMode === "schedule" ? scheduleDate?.toLocaleString() : sendMode === "now" ? "Queue immediately" : "Save without sending"}
+                      {sendMode === "schedule" ? scheduleDate?.toLocaleString() : "Queue immediately"}
                       {isRecurring && <span className="block text-xs text-slate-600">{timeZone}</span>}
                     </dd>
                   </div>
                   {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{interval > 1 ? `Every ${interval} ${cadenceUnit}s` : REPEAT_FREQUENCIES[frequency]} at the same local time · {repeatEnd === "forever" ? "until you stop it" : `${totalRuns} total runs${repeatEnd === "date" ? ` until ${repeatUntil}` : ""}`}</dd></div>}
                   {abEnabled && <div><dt className="text-xs font-semibold text-slate-600">Template B and split</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplateB?.name} · {allocationA}% A / {100 - allocationA}% B</dd></div>}
+                  <div><dt className="text-xs font-semibold text-slate-600">Inbox</dt><dd className="mt-1 text-slate-900">{showInInbox ? "Show campaign messages" : "Hide campaign messages"}</dd></div>
                 </dl>
                 {!abEnabled && !isRecurring && (
                   <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
@@ -1154,35 +1317,37 @@ export default function CreateBroadcastPage() {
                     <p className="text-sm text-slate-600">{nextAudienceCheck} Stop future runs from Campaigns.</p>
                   </>
                 )}
-                {sendMode !== "draft" && (
-                  <label className="flex items-start gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
-                    <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[#0b8560]" />
-                    I reviewed the audience, message, and timing and confirm that these recipients agreed to receive WhatsApp messages.
-                  </label>
-                )}
-                {sendMode !== "draft" && <p className="text-xs text-slate-600">Queueing or scheduling a broadcast does not confirm delivery. Check Campaigns for the results.</p>}
+                <label className="flex items-start gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
+                  <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[#0b8560]" />
+                  I reviewed the audience, message, and timing and confirm that these recipients agreed to receive WhatsApp messages.
+                </label>
               </>
             )}
           </fieldset>
 
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            {step > 0 ? <button type="button" disabled={busy || savedDraft} onClick={() => goToStep(step - 1)} className="nx-workspace-button min-h-10 rounded-xl px-4">Back</button>
-              : <Link href={CAMPAIGNS_PATH} className="nx-workspace-button min-h-10 rounded-xl px-4">Cancel</Link>}
-            <button type="button" disabled={!canContinue || busy || savedDraft} onClick={() => step < STEPS.length - 1 ? goToStep(step + 1) : void submit()}
-              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
-              {step < STEPS.length - 1 ? `Continue to ${STEPS[step + 1].toLowerCase()}`
-                : busy ? "Submitting…"
-                  : sendMode === "now" ? "Queue broadcast" : isRecurring ? "Schedule recurring broadcast" : sendMode === "schedule" ? "Schedule broadcast" : "Save draft"}
-            </button>
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nx-border)] pt-4">
+            {step > 0 ? <button type="button" disabled={busy || savedDraft} onClick={() => goToStep(step - 1)} className="nx-workspace-button min-h-10 rounded-xl px-3.5"><ArrowLeft size={16} aria-hidden="true" /> Back</button>
+              : <Link href={CAMPAIGNS_PATH} className="nx-workspace-button min-h-10 rounded-xl px-3.5">Cancel</Link>}
+            <div className="ml-auto flex flex-wrap justify-end gap-2">
+              {step >= 2 && <button type="button" disabled={!canSaveDraft || busy || savedDraft} onClick={() => void submit("draft")} className="nx-workspace-button min-h-10 rounded-xl px-3.5">{submissionMode === "draft" ? "Saving…" : "Save draft"}</button>}
+              <button type="button" disabled={!canContinue || busy || savedDraft}
+                aria-label={step < STEPS.length - 1 ? `Continue to ${STEPS[step + 1].toLowerCase()}` : undefined}
+                onClick={() => step < STEPS.length - 1 ? goToStep(step + 1) : void submit("dispatch")}
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-3.5">
+                {step < STEPS.length - 1 ? <>Next <ArrowRight size={16} aria-hidden="true" /></>
+                  : submissionMode === "dispatch" ? "Submitting…"
+                    : sendMode === "now" ? "Queue broadcast" : isRecurring ? "Schedule recurring broadcast" : "Schedule broadcast"}
+              </button>
+            </div>
           </div>
         </section>
 
-        {/* Phone preview */}
-        <aside aria-label="Message preview" className="xl:sticky xl:top-4 xl:self-start">
-          <div className="rounded-xl border border-slate-200 bg-slate-100 p-4 shadow-sm">
-            <div className="mb-2 text-center text-[10px] font-medium uppercase tracking-wide text-slate-400">
+        {step >= 2 && <aside aria-label="Message preview" className="min-w-0 lg:sticky lg:top-4 lg:self-start">
+          <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+            <div className="mb-3 flex min-h-6 flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-muted)]">Preview</h3>
               {abEnabled ? (
-                <span className="inline-flex rounded-lg border border-slate-200 bg-white p-1 normal-case tracking-normal">
+                <span className="inline-flex rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-1">
                   {(["A", "B"] as const).map((variant) => (
                     <button
                       key={variant}
@@ -1192,18 +1357,16 @@ export default function CreateBroadcastPage() {
                       className={`rounded-md px-3 py-1 text-[10px] font-bold ${
                         previewVariant === variant
                           ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"
-                          : "text-slate-500"
+                          : "text-[var(--nx-muted)] hover:text-[var(--nx-text)]"
                       }`}
                     >
                       Variant {variant}
                     </button>
                   ))}
                 </span>
-              ) : (
-                "Preview"
-              )}
+              ) : null}
             </div>
-            <div className="mx-auto min-h-[180px] max-w-xs rounded-2xl bg-[#e5ddd5] p-3 dark:bg-[#172921]">
+            <div className="mx-auto min-h-[180px] rounded-xl bg-[#e5ddd5] p-3 dark:bg-[#172921]">
               {previewTemplate ? (
                 <>
                   <div className="rounded-lg rounded-tl-none bg-white p-2.5 text-[13px] leading-snug text-slate-800 shadow-sm">
@@ -1245,14 +1408,73 @@ export default function CreateBroadcastPage() {
                     )}
                 </>
               ) : (
-                <p className="mt-12 text-center text-[11px] text-slate-400">
-                  Pick a template to preview the message.
-                </p>
+                <div className="grid min-h-[156px] content-center justify-items-center gap-2 text-center text-sm text-[#52483f] dark:text-[#bbcec4]">
+                  <MessageSquare size={23} aria-hidden="true" />
+                  <p>Pick a template to see it here.</p>
+                </div>
               )}
             </div>
           </div>
-        </aside>
+        </aside>}
       </div>
+
+      <dialog
+        ref={templateDialog}
+        id="broadcast-template-picker"
+        aria-labelledby="broadcast-template-picker-title"
+        onClose={() => {
+          if (!templateDialog.current?.open) {
+            setTemplatePicker(null);
+            setTemplateSearch("");
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.currentTarget.close();
+          }
+        }}
+        onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-2xl backdrop:bg-black/50"
+      >
+        <div className="flex max-h-[calc(100dvh-2rem)] min-h-0 flex-col">
+          <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-5">
+            <h2 id="broadcast-template-picker-title" className="min-w-0 text-lg font-semibold tracking-tight">{templatePicker === "B" ? "Choose a variant B template" : "Choose a message template"}</h2>
+            <button type="button" aria-label="Close template picker" onClick={() => templateDialog.current?.close()} className="nx-workspace-button size-9 shrink-0 justify-center px-0">
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <label className="relative mx-4 mb-3 block shrink-0 sm:mx-5">
+            <span className="sr-only">Search templates</span>
+            <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--nx-muted)]" />
+            <input ref={templateSearchInput} type="search" value={templateSearch} onChange={(event) => setTemplateSearch(event.target.value)} placeholder="Search by name, language, or category"
+              className="nx-input min-h-11 !pl-9" />
+          </label>
+          <div aria-label="Approved template results" className="min-h-0 max-h-[55dvh] overflow-y-auto overscroll-contain border-t border-[var(--nx-border)] px-4 py-3 sm:px-5">
+            {templateMatches.length > 0 ? (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {templateMatches.map((template) => {
+                  const selected = template.id === (templatePicker === "B" ? templateBId : templateId);
+                  return <li key={template.id} className="min-w-0">
+                    <button type="button" aria-pressed={selected} onClick={() => selectTemplate(template.id)}
+                      className={`flex h-full min-h-28 w-full flex-col items-start gap-2 rounded-xl border p-3 text-left transition-colors focus-visible:outline-[var(--ag-green-strong)] ${selected ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)]" : "border-[var(--nx-border)] bg-[var(--nx-surface)] hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)]"}`}>
+                      <span className="flex w-full items-start justify-between gap-2">
+                        <span className="min-w-0 break-words text-sm font-semibold">{template.name}</span>
+                        {selected && <Check size={16} className="shrink-0 text-[var(--ag-green-strong)]" aria-hidden="true" />}
+                      </span>
+                      <span className="line-clamp-2 break-words text-xs leading-relaxed text-[var(--nx-muted)]">{template.bodyText}</span>
+                      <span className="mt-auto flex flex-wrap items-center gap-2 text-xs text-[var(--nx-muted)]">
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${TEMPLATE_CATEGORY_TONES[template.category] ?? "bg-[var(--nx-surface-raised)]"}`}>{template.category.toLowerCase()}</span>
+                        {template.language}
+                      </span>
+                    </button>
+                  </li>;
+                })}
+              </ul>
+            ) : <p role="status" className="px-2 py-7 text-center text-sm text-[var(--nx-muted)]">{templateQuery ? "No approved templates match your search." : "No other approved templates are available."}</p>}
+          </div>
+        </div>
+      </dialog>
     </DashboardShell>
   );
 }

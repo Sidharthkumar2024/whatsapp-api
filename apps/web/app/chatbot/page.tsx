@@ -378,6 +378,16 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
 
   useEffect(() => () => templateRequest.current?.abort(), []);
   useEffect(() => {
+    function dismissHiddenPicker() {
+      if (document.hidden && view === "templates" && !pending && dialog.current?.open) {
+        templateRequest.current?.abort();
+        dialog.current.close();
+      }
+    }
+    document.addEventListener("visibilitychange", dismissHiddenPicker);
+    return () => document.removeEventListener("visibilitychange", dismissHiddenPicker);
+  }, [view, pending]);
+  useEffect(() => {
     if (view === "templates") stepBack.current?.focus();
     if (view === "blank") nameInput.current?.focus();
   }, [view]);
@@ -391,9 +401,15 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
     dialog.current?.showModal();
   }
 
+  function closePicker() {
+    templateRequest.current?.abort();
+    dialog.current?.close();
+  }
+
   function returnToChoices() {
     templateRequest.current?.abort();
     setView("choose");
+    setIndustry("");
     setError(null);
     window.requestAnimationFrame(() => templateOption.current?.focus());
   }
@@ -445,13 +461,18 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
       <LayoutTemplate aria-hidden="true" size={16} /> Templates
     </button>}
     <button type="button" aria-haspopup="dialog" onClick={open} disabled={disabled} className={primary}><Plus aria-hidden="true" size={16} /> New chatbot</button>
-    <dialog ref={dialog} aria-labelledby="new-chatbot-title" onClose={() => templateRequest.current?.abort()}
-      onCancel={(event) => { if (pending) event.preventDefault(); }}
+    <dialog ref={dialog} aria-labelledby="new-chatbot-title" onClose={(event) => {
+      if (!event.currentTarget.open) templateRequest.current?.abort();
+    }}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!pending) closePicker();
+      }}
       className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55 sm:p-5">
       <div className="mb-4 flex items-center gap-2 border-b border-[var(--nx-border)] pb-3">
         {view !== "choose" && <button ref={stepBack} type="button" onClick={returnToChoices} disabled={Boolean(pending)} aria-label="Back to starting options" className="nx-workspace-button size-9 px-0"><ArrowLeft size={16} aria-hidden="true" /></button>}
         <h2 id="new-chatbot-title" className="mr-auto text-lg font-semibold">{view === "templates" ? "Chatbot templates" : "New chatbot"}</h2>
-        <button type="button" aria-label="Close new chatbot" onClick={() => dialog.current?.close()} disabled={Boolean(pending)} className="nx-workspace-button size-9 px-0"><X size={16} aria-hidden="true" /></button>
+        <button type="button" aria-label="Close new chatbot" onClick={closePicker} disabled={Boolean(pending)} className="nx-workspace-button size-9 px-0"><X size={16} aria-hidden="true" /></button>
       </div>
       {error && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {view === "choose" ? (
@@ -468,7 +489,7 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
               <button ref={templateOption} type="button" disabled={Boolean(pending)} onClick={() => void loadTemplates()} className={`${primary} mt-auto w-full`}>Start from template</button>
             </div>
           </>}
-          <button type="button" disabled={Boolean(pending)} onClick={() => { dialog.current?.close(); onKeyword(); }} className={`${action} justify-self-start sm:col-span-2`}>
+          <button type="button" disabled={Boolean(pending)} onClick={() => { closePicker(); onKeyword(); }} className={`${action} justify-self-start sm:col-span-2`}>
             <BotIcon aria-hidden="true" size={16} /> Create a keyword reply
           </button>
         </div>

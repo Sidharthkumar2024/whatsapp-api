@@ -9,6 +9,7 @@
  * results become "-" because Meta rejects blank template parameters.
  */
 import { prisma } from "@nexaflow/db";
+import type { CampaignAudience } from "./campaign.service";
 
 export interface PersonalizableAudience {
   bodyParams?: string[];
@@ -75,13 +76,20 @@ export function tierDailyLimit(tier: string | null | undefined): number | null {
 /** How many people an audience reaches now, and how many it leaves out (opted out or not on WhatsApp). */
 export async function countAudience(
   tenantId: string,
-  audience: { contactIds?: string[]; groupIds?: string[]; tags?: string[]; filterSpec?: Record<string, unknown> },
+  audience: CampaignAudience,
 ): Promise<{ count: number; excluded: number }> {
-  const [{ resolveAudience }, { specToWhere }] = await Promise.all([import("./campaign.service"), import("./segment.service")]);
-  const eligible = (await resolveAudience(tenantId, audience as never)).length;
+  const [{ resolveAudience, recordedCampaignOptIn }, { specToWhere }] = await Promise.all([import("./campaign.service"), import("./segment.service")]);
+  if (audience.allContacts) {
+    const [count, total] = await Promise.all([
+      prisma.contact.count({ where: { tenantId, ...recordedCampaignOptIn } }),
+      prisma.contact.count({ where: { tenantId } }),
+    ]);
+    return { count, excluded: Math.max(0, total - count) };
+  }
+  const eligible = (await resolveAudience(tenantId, audience)).length;
   let total = eligible;
   if (audience.filterSpec) {
-    total = await prisma.contact.count({ where: specToWhere(tenantId, audience.filterSpec as never) as never });
+    total = await prisma.contact.count({ where: specToWhere(tenantId, audience.filterSpec) });
   } else if (audience.groupIds?.length || audience.contactIds?.length) {
     const ids = new Set(audience.contactIds ?? []);
     if (audience.groupIds?.length) {

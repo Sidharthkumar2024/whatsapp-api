@@ -223,6 +223,8 @@ export async function createCampaignExperiment(input: {
   contactIds: string[];
   allocationA: number;
   scheduledFor: Date | null;
+  showInInbox?: boolean;
+  requireRecordedOptIn?: boolean;
 }): Promise<{ groupId: string; variants: Campaign[] }> {
   const groupId = randomUUID();
   const split = splitExperimentAudience(
@@ -254,9 +256,11 @@ export async function createCampaignExperiment(input: {
           bodyParams: input.bodyParamsA,
           abTestGroupId: groupId,
           variant: "A",
+          ...(input.requireRecordedOptIn && { requireRecordedOptIn: true }),
         }),
         totalContacts: split.A.length,
         scheduledFor: input.scheduledFor,
+        showInInbox: input.showInInbox ?? true,
         variantId: "A",
         abTestGroupId: groupId,
         abAllocationPercent: input.allocationA,
@@ -275,9 +279,11 @@ export async function createCampaignExperiment(input: {
           bodyParams: input.bodyParamsB,
           abTestGroupId: groupId,
           variant: "B",
+          ...(input.requireRecordedOptIn && { requireRecordedOptIn: true }),
         }),
         totalContacts: split.B.length,
         scheduledFor: input.scheduledFor,
+        showInInbox: input.showInInbox ?? true,
         variantId: "B",
         abTestGroupId: groupId,
         abAllocationPercent: 100 - input.allocationA,
