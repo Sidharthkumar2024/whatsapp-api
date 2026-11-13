@@ -11,7 +11,7 @@ export function TemplatePhoneFrame({ children }: { children: ReactNode }) {
           WhatsApp Business
         </div>
       </div>
-      <div className="min-h-44 px-3 py-4">{children}</div>
+      <div className="min-h-56 px-3 py-4 sm:min-h-[22rem]">{children}</div>
       <div aria-hidden="true" className="mx-auto mb-2 h-1 w-16 rounded-full bg-[#263731] [[data-portal-appearance=dark]_&]:bg-slate-500" />
     </div>
   );
