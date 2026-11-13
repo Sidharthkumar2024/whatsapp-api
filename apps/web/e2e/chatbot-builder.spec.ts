@@ -546,21 +546,15 @@ test("nested Condition groups wire and preserve both results", async ({ page, ba
   await expect(settings.getByLabel("Rule 1 in group 2 value")).toBeHidden();
 });
 
-test("advanced configuration rejects non-object JSON without replacing node values", async ({ page, baseURL }) => {
+test("the inspector edits and saves a message through its named fields", async ({ page, baseURL }) => {
   const { saves } = await mockBuilder(page, baseURL!);
   await page.goto("/flows/builder-fixture/edit");
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   await canvas.getByTestId("rf__node-reply").click();
-  const raw = page.getByLabel("Advanced raw config JSON");
-  await raw.fill("null");
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(page.getByText("Enter a valid JSON object.")).toBeVisible();
-  await expect(page.getByLabel("Message text")).toHaveValue("Welcome");
-  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
-
-  await raw.fill('{"text":"Corrected welcome"}');
-  await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(page.getByLabel("Message text")).toHaveValue("Corrected welcome");
+  await expect(page.getByLabel("Advanced raw config JSON")).toHaveCount(0);
+  await expect(page.getByLabel("Step name")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Next step" })).toBeVisible();
+  await page.getByLabel("Message text").fill("Corrected welcome");
   await canvas.getByRole("button", { name: "Save draft" }).click();
   await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
   expect(saves[0].nodes.find((node) => node.id === "reply")?.config.text).toBe("Corrected welcome");

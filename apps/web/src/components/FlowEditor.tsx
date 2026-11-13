@@ -5,6 +5,8 @@ import * as Popover from "@radix-ui/react-popover";
 import { validateMediaUpload, WA_MEDIA, type WaMediaKind } from "@nexaflow/shared";
 import {
   BarChart3, Braces, ClipboardPaste, Clock3, Copy, FileText, FlaskConical, GitBranch, Image as ImageIcon, Mic,
+  CalendarCheck, ClipboardList, FileCheck, Hourglass, Timer, UserPlus, UserCheck, Tag, Bell, Shuffle,
+  Network, CornerUpRight, ArrowRightLeft, Brain, Wand2, PackageSearch, Pencil, Sheet, Compass, Gauge,
   LayoutGrid, List, ListChecks, MapPin, MessageSquare, Play, Plus, Redo2, Save, Search, ShoppingBag, Sparkles,
   Square, Trash2, Undo2, Upload, Users, Video, Workflow, X, CreditCard, ExternalLink, Contact, Sticker, Package,
 } from "lucide-react";
@@ -105,13 +107,25 @@ const GROUP_TONES: Record<string, string> = {
 };
 const ACTION_ICONS: Record<string, typeof Workflow> = {
   START: Play, END: Square, MESSAGE: MessageSquare, IMAGE: ImageIcon, VIDEO: Video, AUDIO: Mic,
-  DOCUMENT: FileText, LOCATION: MapPin, BUTTONS: ListChecks, LIST: List, SEND_FORM: FileText, DELAY: Clock3,
-  BOOK_APPOINTMENT: Clock3, LOOKUP_ORDER: ShoppingBag, PAYMENT: CreditCard, WEBHOOK: ExternalLink,
-  CONTACT_CARD: Contact, STICKER: Sticker, CTA_URL: ExternalLink, ASK_LOCATION: MapPin,
+  DOCUMENT: FileText, LOCATION: MapPin, BUTTONS: ListChecks, LIST: List, SEND_FORM: ClipboardList, DELAY: Timer,
+  BOOK_APPOINTMENT: CalendarCheck, LOOKUP_ORDER: PackageSearch, PAYMENT: CreditCard, WEBHOOK: ExternalLink,
+  CONTACT_CARD: Contact, STICKER: Sticker, CTA_URL: CornerUpRight, ASK_LOCATION: Compass,
   CATALOG: Package, PRODUCT_LIST: LayoutGrid, SEND_TEMPLATE: ClipboardPaste,
-  WAIT_FOR_REPLY: Clock3, SWITCH: GitBranch, CONDITION: GitBranch,
+  WAIT_FOR_REPLY: Hourglass, SWITCH: ArrowRightLeft, CONDITION: GitBranch,
+  ASK_QUESTION: MessageSquare, GO_TO_STEP: CornerUpRight, LINK_BOT: Network,
+  AB_SPLIT: GitBranch, RANDOMIZER: Shuffle, BUSINESS_HOURS_CHECK: Clock3,
+  SET_VARIABLE: Braces, ADD_TAG: Tag, REMOVE_TAG: Tag, UPDATE_CONTACT: Pencil,
+  SAVE_WHATSAPP_NUMBER: Save, SHEETS_ADD_ROW: Sheet, ASSIGN: UserCheck,
+  AGENT_TRANSFER: Users, ADD_NOTE: FileText, NOTIFY_AGENT: Bell, SET_CHAT_STATUS: Gauge,
+  CREATE_LEAD: UserPlus, MOVE_DEAL_STAGE: ArrowRightLeft, AI_RESPONSE: Sparkles,
+  AI_AGENT: Brain, AI_CLASSIFY_INTENT: Wand2, AI_SUMMARIZE: FileCheck,
 };
 const ACTION_DESCRIPTIONS: Record<string, string> = {
+const HIDDEN_PALETTE_ACTIONS = new Set([
+  "FILTER", "AI_EXTRACT_DATA", "AI_TRANSLATE", "AI_COMPLIANCE_CHECK",
+  "AI_RECOMMEND", "AI_CHURN_PREDICT", "AI_ROUTE_BEST_AGENT",
+]);
+
   START: "Start the chatbot", END: "Finish this path", MESSAGE: "Send text with optional variables",
   IMAGE: "Send a JPEG or PNG with a caption", VIDEO: "Send a video with a caption", AUDIO: "Send an audio file",
   DOCUMENT: "Send a PDF or other document", LOCATION: "Send a map pin", BUTTONS: "Offer up to three quick replies",
@@ -672,8 +686,6 @@ export function FlowEditor({
   const [connectedAdd, setConnectedAdd] = useState<{ id: string; output: string | null; edgeId?: string } | null>(null);
   const addingAfterId = connectedAdd?.id ?? null;
   const addingAfterOutput = connectedAdd?.output ?? null;
-  const [configDraft, setConfigDraft] = useState("{}");
-  const [configValid, setConfigValid] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [sampleMessage, setSampleMessage] = useState("");
@@ -718,7 +730,7 @@ export function FlowEditor({
   const triggerOpen = showTrigger || Boolean(startNode && selectedId === startNode.id);
   const selectedNextId = selectedNode ? rfEdges.find((edge) => edge.source === selectedNode.id)?.target ?? "" : "";
   const query = paletteQuery.trim().toLowerCase();
-  const visibleNodeTypes = availableNodeTypes.filter((node) => (node.type !== "START" || (!startNode && !connectedAdd)) && `${node.label} ${node.type}`.toLowerCase().includes(query));
+  const visibleNodeTypes = availableNodeTypes.filter((node) => !HIDDEN_PALETTE_ACTIONS.has(node.type) && (node.type !== "START" || (!startNode && !connectedAdd)) && `${node.label} ${node.type}`.toLowerCase().includes(query));
   const beginConnectedAdd = useCallback((nodeId: string, output: ConnectedOutput = null, button?: HTMLButtonElement, edgeId?: string) => {
     connectedAddButtonRef.current = button ?? null;
     setPaletteQuery("");
@@ -804,22 +816,6 @@ export function FlowEditor({
       cancelled = true;
     };
   }, []);
-
-  // Keep configDraft in sync when selecting a different node.
-  useEffect(() => {
-    if (!selectedNode) {
-      setConfigDraft("{}");
-      setConfigValid(true);
-      return;
-    }
-    const { _editor, ...cleanConfig } = selectedNode.config as Record<
-      string,
-      unknown
-    >;
-    if (selectedNode.type === "SWITCH") delete cleanConfig.branches;
-    setConfigDraft(JSON.stringify(cleanConfig, null, 2));
-    setConfigValid(true);
-  }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Undo/redo: record a snapshot shortly after the graph settles (drags included).
   useEffect(() => {
@@ -1158,27 +1154,6 @@ export function FlowEditor({
     setSelectedId(node.id);
   }, []);
 
-  function parseConfigObject(raw: string): Record<string, unknown> | null {
-    try {
-      const value: unknown = JSON.parse(raw);
-      return value !== null && typeof value === "object" && !Array.isArray(value)
-        ? value as Record<string, unknown>
-        : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function applyConfig() {
-    if (!selectedNode) return;
-    const parsed = parseConfigObject(configDraft);
-    if (!parsed) {
-      setConfigValid(false);
-      return;
-    }
-    updateSelectedConfig(parsed);
-  }
-
   function patchSelectedConfig(patch: Record<string, unknown>) {
     if (!selectedNode) return;
     updateSelectedConfig({ ...selectedNode.config, ...patch });
@@ -1200,8 +1175,6 @@ export function FlowEditor({
       if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK" || selectedNode.type === "CONDITION")) delete nextNode.branches;
     }
     updateNode(nextNode);
-    setConfigDraft(JSON.stringify(nextCleanConfig, null, 2));
-    setConfigValid(true);
   }
 
   function updateNode(nextNode: NexaNode) {
@@ -1251,8 +1224,6 @@ export function FlowEditor({
     setRfEdges((edges) => edges.filter(isCompatible));
     setConnectedAdd(null);
     updateNode(converted);
-    setConfigDraft(JSON.stringify({ ...config, _editor: undefined }, null, 2));
-    setConfigValid(true);
   }
 
   function deleteSelectedNode() {
@@ -1450,7 +1421,7 @@ export function FlowEditor({
           aria-label="Test chatbot"
           aria-haspopup="dialog"
           aria-expanded={openDialog === "test"}
-          disabled={!configValid || rfNodes.length === 0}
+          disabled={rfNodes.length === 0}
           onClick={() => {
             resetTest();
             previewDialogRef.current?.showModal();
@@ -1463,7 +1434,7 @@ export function FlowEditor({
         <button
           type="button"
           onClick={handleSave}
-          disabled={saving || (!dirty && !triggerDirty) || !configValid}
+          disabled={saving || (!dirty && !triggerDirty)}
           className={editorControl}
         >
           <Save aria-hidden="true" className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
@@ -1758,12 +1729,7 @@ export function FlowEditor({
           {triggerSettings({ start: startNode, update: (options) => {
             if (!startNode) return;
             updateNode({ ...startNode, config: { ...startNode.config, triggerOptions: options } });
-            if (selectedId === startNode.id) {
-              const { _editor, ...config } = startNode.config;
-              setConfigDraft(JSON.stringify({ ...config, triggerOptions: options }, null, 2));
-              setConfigValid(true);
-            }
-          }, save: handleSave, dirty, disabled: saving || !configValid })}
+          }, save: handleSave, dirty, disabled: saving })}
         </div>}
         {selectedNode ? (
           <div className="space-y-3">
@@ -2101,38 +2067,6 @@ export function FlowEditor({
             )}
             {FALLBACK_MESSAGE_TYPES.has(selectedNode.type) && !MEDIA_MESSAGE_KINDS[selectedNode.type] && <MessageFallbackFields key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
 
-            <div>
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Advanced — raw config (JSON)
-              </label>
-              <textarea
-                aria-label="Advanced raw config JSON"
-                aria-invalid={!configValid}
-                rows={12}
-                value={configDraft}
-                onChange={(e) => {
-                  setConfigDraft(e.target.value);
-                  setConfigValid(parseConfigObject(e.target.value) !== null);
-                }}
-                onBlur={applyConfig}
-                spellCheck={false}
-                className={`${fieldInput} block font-mono !text-[11px] aria-[invalid=true]:border-red-400`}
-              />
-              {!configValid && (
-                <p className="mt-1 text-[11px] text-red-600">
-                  Enter a valid JSON object.
-                </p>
-              )}
-              <button
-                onClick={applyConfig}
-                className={`mt-2 w-full ${editorControl}`}
-              >
-                Apply
-              </button>
-            </div>
-
-            <ConfigHint type={selectedNode.type} />
-
             <div className="sticky bottom-0 flex justify-end gap-1.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] pt-2">
               <button type="button" onClick={clearCanvasSelection} className={editorControl}>Done</button>
             </div>
@@ -2195,73 +2129,6 @@ function SwitchCaseForm({ nodes, cases, addCase }: {
     </form>
   );
 }
-
-function ConfigHint({ type }: { type: string }) {
-  const hint = (() => {
-    switch (type) {
-      case "MESSAGE":
-        return '{ "text": "Hi {{first_name}}, …" }';
-      case "SEND_TEMPLATE":
-        return '{ "templateName": "hello_world", "languageCode": "en", "bodyParams": ["{{name}}"] }';
-      case "CREATE_LEAD":
-        return '{ "title": "Inquiry from {{triggerText}}" }';
-      case "ADD_TAG":
-        return '{ "tag": "vip" }';
-      case "DELAY":
-        return '{ "seconds": 60 }';
-      case "CONDITION":
-        return '{ "rules": [{"path":"triggerText","op":"contains","value":"book","goto":"nodeId"}], "default": "nodeId" }';
-      case "SWITCH":
-        return '{ "field": "triggerText" }';
-      case "WEBHOOK":
-        return '{ "url": "https://…", "method": "POST", "headers": {}, "body": {} }';
-      case "AI_RESPONSE":
-        return '{ "autoSend": false }';
-      case "AI_AGENT":
-        return '{ "agentId": "cuid...", "replyVar": "aiAgentReply", "historyLookback": 12 }';
-      case "IMAGE":
-      case "VIDEO":
-        return '{ "mediaUrl": "https://…/file.jpg", "caption": "optional" }';
-      case "DOCUMENT":
-        return '{ "mediaUrl": "https://…/file.pdf", "caption": "optional", "filename": "brochure.pdf" }';
-      case "BUTTONS":
-        return '{ "body": "Pick one", "buttons": [{ "id": "yes", "title": "Yes" }] }';
-      case "LIST":
-        return '{ "body": "Choose", "buttonLabel": "Menu", "rows": [{ "id": "a", "title": "Option A" }] }';
-      case "CTA_URL":
-        return '{ "body": "Visit us", "displayText": "Open", "url": "https://example.com" }';
-      case "API_CONTROLLED_MESSAGE":
-        return '{ "url": "https://api.example.com/reply", "method": "POST", "responsePath": "data.message" }';
-      case "CATALOG":
-        return '{ "body": "Browse our catalog", "thumbnailProductId": "SKU-123" }';
-      case "PRODUCT_LIST":
-        return '{ "catalogId": "commerce-catalog-id", "header": "Shop with us", "body": "Browse and add to cart:", "sectionTitle": "Products" }';
-      case "LINK_BOT":
-        return '{ "flowId": "cuid-of-target-bot" }';
-      case "PAYMENT":
-        return '{ "body": "Pay for your order", "currency": "INR", "paymentConfiguration": "my-config", "items": [{ "name": "Plan", "amount": 499, "quantity": 1 }] }';
-      default:
-        return null;
-    }
-  })();
-  if (!hint) return null;
-  return (
-    <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-2">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-        Example
-      </div>
-      <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] text-[var(--nx-text)]">
-        {hint}
-      </pre>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Friendly per-node config form — the common node types get real fields
-// instead of forcing operators to hand-edit JSON (which stays below as an
-// "advanced" escape hatch). Unknown types render nothing here.
-// ---------------------------------------------------------------------------
 
 const fieldInput =
   `mt-1 w-full px-2 py-1.5 text-xs ${editorField}`;
