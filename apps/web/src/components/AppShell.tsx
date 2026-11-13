@@ -1870,6 +1870,8 @@ export function AppShell({
   const appearance = usePortalAppearance();
   const pathname = usePathname() ?? "/";
   const inboxLayout = pathname === "/inbox" || pathname === "/dashboard/inbox";
+  const builderLayout = /^\/flows\/[^/]+\/edit\/?$/.test(pathname ?? "");
+  const viewportLayout = inboxLayout || builderLayout;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [languageSettings, setLanguageSettings] =
@@ -2030,7 +2032,7 @@ export function AppShell({
 
   return (
     <div
-      className={cn(inboxLayout ? "flex h-dvh flex-col overflow-hidden" : "min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]", customerAppearance && appearance.dark && "dark")}
+      className={cn(inboxLayout ? "flex h-dvh flex-col overflow-hidden" : builderLayout ? "min-h-dvh xl:flex xl:h-dvh xl:flex-col xl:overflow-hidden" : "min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]", customerAppearance && appearance.dark && "dark")}
       data-portal-appearance={customerAppearance ? (appearance.dark ? "dark" : "light") : undefined}
       data-active-href={activeHref ?? ""}
     >
@@ -2060,7 +2062,7 @@ export function AppShell({
 
       <div
         className={cn(
-          inboxLayout ? "flex min-h-0 flex-1 flex-col" : "min-h-screen",
+          inboxLayout ? "flex min-h-0 flex-1 flex-col" : builderLayout ? "min-h-0 xl:flex xl:flex-1 xl:flex-col" : "min-h-screen",
           workspace ? sidebarCollapsed ? "md:pl-16" : "md:pl-[228px]" : sidebarCollapsed ? "md:pl-20" : "md:pl-72",
         )}
       >
@@ -2082,6 +2084,7 @@ export function AppShell({
             "ag-content",
             inboxLayout
               ? "flex min-h-0 flex-1 flex-col"
+              : builderLayout ? "min-w-0 px-2 pb-24 pt-2 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:pb-2"
               : cn("mx-auto px-4 pb-28", workspace ? "pt-4 sm:px-5 md:pb-6 lg:px-6" : "max-w-7xl pt-6 sm:px-6 md:pb-10 lg:px-8"),
           )}
         >
@@ -2091,7 +2094,7 @@ export function AppShell({
         </main>
       </div>
 
-      <BottomNav items={bottomItems} activeHref={activeHref} inFlow={inboxLayout} />
+      <BottomNav items={bottomItems} activeHref={activeHref} inFlow={viewportLayout} />
     </div>
   );
 }

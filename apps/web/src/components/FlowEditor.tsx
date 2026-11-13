@@ -1364,8 +1364,8 @@ export function FlowEditor({
   }
 
   return (
-    <section ref={editorRef} aria-label="Chatbot canvas" className="space-y-2">
-      <div role="group" aria-label="Chatbot builder controls" className="sticky top-14 z-10 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2">
+    <section ref={editorRef} aria-label="Chatbot canvas" className="flex min-h-0 flex-col gap-2 xl:flex-1">
+      <div role="group" aria-label="Chatbot builder controls" className="sticky top-14 z-10 flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2">
         {triggerSettings && <button ref={triggerButtonRef} type="button" aria-expanded={triggerOpen} onClick={() => {
           if (triggerOpen) clearCanvasSelection();
           else if (startNode) focusCanvasStep(startNode.id);
@@ -1445,7 +1445,7 @@ export function FlowEditor({
         </span>
         {saveError && <span role="alert" className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">{saveError}</span>}
       </div>
-      <div className="grid min-w-0 gap-2 xl:h-[max(37rem,calc(100dvh-220px))] xl:grid-cols-[14rem_minmax(0,1fr)_18rem]">
+      <div className="grid min-w-0 gap-2 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,1fr)_21rem]">
       {/* Left palette */}
       <aside aria-label="Bot actions" className="flex max-h-52 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
         <div className="border-b border-[var(--nx-border)] p-3">
@@ -1500,7 +1500,7 @@ export function FlowEditor({
       <div
         ref={canvasRef}
         role="group" aria-label="Flow diagram" tabIndex={0} onKeyDown={onCanvasKeyDown}
-        className="relative h-[max(32rem,65dvh)] min-w-0 overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-canvas)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] xl:h-full"
+        className="relative h-[max(32rem,65dvh)] min-w-0 overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-canvas)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] xl:h-full xl:min-h-0"
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes("application/reactflow")) return;
           e.preventDefault();
@@ -1752,8 +1752,8 @@ export function FlowEditor({
             </div>
 
             <label className="block text-xs font-medium text-[var(--nx-text)]">
-              Step name
-              <input value={stepName(selectedNode)} maxLength={80} placeholder={actionLabels.get(selectedNode.type) ?? selectedNode.type}
+              <span aria-hidden="true">Name on the canvas</span>
+              <input aria-label="Step name" value={stepName(selectedNode)} maxLength={80} placeholder={actionLabels.get(selectedNode.type) ?? selectedNode.type}
                 className={fieldInput} onChange={(event) => updateNode({ ...selectedNode, config: { ...selectedNode.config,
                   _editor: { ...(selectedNode.config._editor as object | undefined), name: event.target.value },
                 } })} />
@@ -1762,12 +1762,12 @@ export function FlowEditor({
             {MESSAGE_TYPES[selectedNode.type] && (
               <fieldset>
                 <legend className="mb-1.5 text-xs font-medium text-[var(--nx-text)]">Message type</legend>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-4 gap-1">
                   {messageTypes.map(([type, { label }]) => {
                     const Icon = ACTION_ICONS[type] ?? MessageSquare;
                     return <button key={type} type="button" aria-pressed={selectedNode.type === type}
                       onClick={() => changeMessageType(type)}
-                      className={`${editorControl} min-h-12 min-w-0 flex-col gap-1 whitespace-normal px-1 py-1 text-center text-[11px] leading-tight`}>
+                      className={`${editorControl} min-h-11 min-w-0 flex-col gap-0.5 whitespace-normal px-1 py-1 text-center text-[11px] leading-tight`}>
                       <Icon aria-hidden="true" size={15} />
                       {label}
                     </button>;
@@ -1781,7 +1781,7 @@ export function FlowEditor({
               config={selectedNode.config} patch={patchSelectedConfig} />}
             {MEDIA_MESSAGE_KINDS[selectedNode.type] && <MessageFallbackFields
               key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
-            <div>
+            {selectedNode.type !== "MESSAGE" && <div>
               <label className="flex items-center gap-2 text-xs">
                 <input
                   type="checkbox"
@@ -1790,7 +1790,12 @@ export function FlowEditor({
                 />
                 Entry node (flow starts here)
               </label>
-            </div>
+            {selectedNode.type === "MESSAGE" && <>
+              <p className="text-xs text-[var(--nx-muted)]">Plain text with optional variables</p>
+              <MessageStepFields key={selectedNode.id} config={selectedNode.config} patch={patchSelectedConfig} nodes={nexaNodes} />
+              <MessageFallbackFields key={`fallback:${selectedNode.id}`} config={selectedNode.config} patch={patchSelectedConfig} />
+            </>}
+            </div>}
 
             {canSetNext(selectedNode) && (
               <div className="space-y-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
@@ -2049,7 +2054,6 @@ export function FlowEditor({
               </div>
             )}
 
-            {selectedNode.type === "MESSAGE" && <MessageStepFields key={selectedNode.id} config={selectedNode.config} patch={patchSelectedConfig} nodes={nexaNodes} />}
             {selectedNode.type === "CONDITION" && selectedNode.config.conditions != null && <ConditionGroupFields allowAnswers value={selectedNode.config.conditions} onChange={(conditions) => patchSelectedConfig({ conditions })} />}
             {selectedNode.type === "CONDITION" && selectedNode.config.conditions == null && <LegacyConditionFields config={selectedNode.config} steps={nexaNodes.filter((node) => node.id !== selectedNode.id)} patch={patchSelectedConfig} />}
             {selectedNode.type !== "AI_AGENT" && selectedNode.type !== "MESSAGE" && selectedNode.type !== "CONDITION" && !MEDIA_MESSAGE_KINDS[selectedNode.type] && (
@@ -2065,7 +2069,7 @@ export function FlowEditor({
                 }))}
               />
             )}
-            {FALLBACK_MESSAGE_TYPES.has(selectedNode.type) && !MEDIA_MESSAGE_KINDS[selectedNode.type] && <MessageFallbackFields key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
+            {FALLBACK_MESSAGE_TYPES.has(selectedNode.type) && selectedNode.type !== "MESSAGE" && !MEDIA_MESSAGE_KINDS[selectedNode.type] && <MessageFallbackFields key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
 
             <div className="sticky bottom-0 flex justify-end gap-1.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] pt-2">
               <button type="button" onClick={clearCanvasSelection} className={editorControl}>Done</button>
@@ -2335,19 +2339,20 @@ function MessageStepFields({ config, patch, nodes }: {
   return (
     <div className="space-y-3">
       <label className="block text-xs font-medium text-[var(--nx-text)]">
-        Message text
-        <textarea ref={textarea} aria-label="Message text" rows={4} value={text} maxLength={4096}
+        Message
+        <textarea ref={textarea} aria-label="Message text" rows={6} value={text} maxLength={4096}
           onChange={(event) => patch({ text: event.target.value })} placeholder="Thanks for messaging us!"
           onSelect={(event) => { selection.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd }; }}
           className={fieldInput} />
       </label>
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button type="button" className={editorControl}><Braces aria-hidden="true" className="h-4 w-4" /> Insert a variable</button>
+          <button type="button" aria-label="Insert a variable" title="Insert a variable" className={`${editorControl} absolute end-0 top-5 w-8 px-0`}><Braces aria-hidden="true" className="h-4 w-4" /></button>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content data-portal-appearance-overlay aria-label="Message variables" align="start" sideOffset={5} collisionPadding={8}
             className="z-50 max-h-72 w-60 overflow-y-auto rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2 text-[var(--nx-text)] shadow-lg"
+      <div className="relative pe-9">
             onCloseAutoFocus={(event) => {
               if (insertedCaret.current === null) return;
               event.preventDefault();
@@ -2378,11 +2383,12 @@ function MessageStepFields({ config, patch, nodes }: {
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--nx-text)]">
+      </div>
+      <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-[var(--nx-text)]">
+        Show link preview
         <input type="checkbox" role="switch" checked={config.previewUrl === true} className="peer sr-only"
           onChange={(event) => patch({ previewUrl: event.target.checked })} />
         <span aria-hidden="true" className={messageToggle} />
-        Show link preview
       </label>
     </div>
   );

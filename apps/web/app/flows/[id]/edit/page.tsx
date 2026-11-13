@@ -298,7 +298,7 @@ export default function FlowEditPage() {
       )}
 
 
-      <details className="mt-3 rounded-md border border-slate-200 bg-white p-3">
+      <details className="mb-2 max-h-52 shrink-0 overflow-y-auto rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-1.5">
         <summary className="cursor-pointer text-sm font-semibold text-[var(--nx-text)]">Loop limits</summary>
         <p className="mt-2 text-xs text-[var(--nx-muted)]">
           Stop a chat that keeps going round in circles. Applies right away to this chatbot, without publishing.
