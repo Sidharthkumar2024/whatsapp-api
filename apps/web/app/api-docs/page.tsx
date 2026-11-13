@@ -10,16 +10,25 @@ import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { API_BASE } from "../../src/lib/api";
+import { DEFAULT_API_KEY_RATE_LIMIT, PUBLIC_API_ERRORS } from "@nexaflow/shared";
 
 const BASE = `${API_BASE}/api/public/v1`;
+// Checks X-NexaFlow-Signature-256 ("t=<seconds>,v1=<hex>"), signed over "<t>.<raw body>".
 const VERIFY_WEBHOOK = `import { createHmac, timingSafeEqual } from "node:crypto";
 
-export function verifyWebhook(rawBody, signature, secret) {
-  if (typeof signature !== "string" || !/^sha256=[a-f0-9]{64}$/.test(signature)) return false;
-  const digest = createHmac("sha256", secret).update(rawBody).digest("hex");
-  const expected = Buffer.from("sha256=" + digest, "ascii");
-  return timingSafeEqual(expected, Buffer.from(signature, "ascii"));
+export function verifyWebhook(rawBody, header, secret, toleranceSeconds = 300) {
+  const parts = Object.fromEntries(String(header ?? "").split(",").map((p) => p.trim().split("=", 2)));
+  const t = Number(parts.t);
+  if (!Number.isInteger(t) || !/^[a-f0-9]{64}$/.test(parts.v1 ?? "")) return false;
+  if (Math.abs(Date.now() / 1000 - t) > toleranceSeconds) return false; // too old or from the future
+  const expected = createHmac("sha256", secret).update(\`\${t}.\${rawBody}\`).digest();
+  return timingSafeEqual(expected, Buffer.from(parts.v1, "hex"));
 }`;
+const WEBHOOK_EVENTS = [
+  "MESSAGE_RECEIVED", "MESSAGE_SENT", "MESSAGE_STATUS", "CONTACT_OPTED_IN", "CONTACT_OPTED_OUT", "CONTACT_TAGGED",
+  "LEAD_CREATED", "CONVERSATION_ASSIGNED", "APPOINTMENT_BOOKED", "FORM_SUBMITTED", "CAMPAIGN_COMPLETED",
+  "REMINDER_SENT", "REMINDER_FAILED", "REMINDER_SKIPPED",
+];
 
 type Param = { name: string; type: string; required?: boolean; note: string };
 
@@ -207,22 +216,44 @@ const GROUPS: { id: string; group: string; blurb: string; endpoints: EndpointSpe
   {
     id: "messaging-and-flows",
     group: "Messaging & Flows",
-    blurb: "Send template messages and start chatbot flows.",
+    blurb: "Send messages and start chatbot flows.",
     endpoints: [
+      {
+        method: "GET",
+        path: "/numbers",
+        title: "List your sending numbers",
+        desc: "The WhatsApp numbers this key can send from. A key tied to one number lists only that number.",
+        curl: `curl ${BASE}/numbers \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY"`,
+        response: `{ "success": true, "data": [ { "wabaNumberId": "…", "label": "Sales", "phoneNumber": "+91…", "isMain": true, "isDefaultForKey": true } ] }`,
+      },
       {
         method: "POST",
         path: "/messages/template",
         title: "Send a template message",
-        desc: "Send an approved WhatsApp template to a phone number. Creates the contact if new.",
+        desc: "Send an approved WhatsApp template to a phone number, any time. Creates the contact if new.",
         body: [
           { name: "phoneNumber", type: "string", required: true, note: "E.164 recipient." },
           { name: "templateName", type: "string", required: true, note: "Approved template name." },
           { name: "languageCode", type: "string", note: "Default \"en\"." },
           { name: "bodyParams", type: "string[]", note: "Ordered body placeholders." },
           { name: "name", type: "string", note: "Display name if the number is new." },
+          { name: "wabaNumberId", type: "string", note: "Send from this number (see /numbers). Default: the key's number, else your main number." },
         ],
         curl: `curl -X POST ${BASE}/messages/template \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"phoneNumber":"+919876543210","templateName":"order_update","languageCode":"en","bodyParams":["#1234","shipped"]}'`,
         response: `{ "success": true, "data": { "messageId": "…", "metaMessageId": "wamid.…", "contactId": "…", "conversationId": "…" } }`,
+      },
+      {
+        method: "POST",
+        path: "/messages/text",
+        title: "Reply with text",
+        desc: "Send free text to a contact whose latest message to this number is less than 24 hours old. Otherwise you get 409 WINDOW_CLOSED: send a template instead. Opted-out contacts get 403 OPTED_OUT.",
+        body: [
+          { name: "phoneNumber", type: "string", required: true, note: "E.164 recipient." },
+          { name: "text", type: "string", required: true, note: "Up to 4,096 characters." },
+          { name: "wabaNumberId", type: "string", note: "Reply from this number. Default: the key's number, else your main number." },
+        ],
+        curl: `curl -X POST ${BASE}/messages/text \\\n  -H "Authorization: Bearer $NEXAFLOW_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"phoneNumber":"+919876543210","text":"Your order #1234 has shipped."}'`,
+        response: `{ "success": true, "data": { "messageId": "…", "metaMessageId": "wamid.…", "contactId": "…", "conversationId": "…", "wabaNumberId": null } }`,
       },
       {
         method: "POST",
@@ -360,6 +391,7 @@ export default function ApiDocsPage() {
         {GROUPS.map(({ id, group }) => (
           <a key={id} href={`#${id}`} className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">{group}</a>
         ))}
+        <a href="#errors" className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">Error codes</a>
         <a href="#outgoing-webhooks" className="rounded-md px-2.5 py-1.5 font-medium text-[#5147c3] hover:bg-[#eeedff]">Outgoing webhooks</a>
       </nav>
 
@@ -412,7 +444,42 @@ export default function ApiDocsPage() {
             .
           </li>
           <li>All data is scoped to the key&apos;s tenant. Phone numbers are E.164.</li>
+          <li>
+            <b>Numbers.</b> A key can be tied to one WhatsApp number when you create it. That key only sends from that number and only
+            reads its conversations; naming another number returns <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">403 NUMBER_NOT_ALLOWED</code>.
+            Other keys send from your main number unless the call passes <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">wabaNumberId</code>.
+          </li>
+          <li>
+            <b>Limits.</b> Each key has its own limit per minute ({DEFAULT_API_KEY_RATE_LIMIT} unless you chose another). Every response carries{" "}
+            <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">RateLimit-Policy</code>,{" "}
+            <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">RateLimit-Limit</code>,{" "}
+            <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">RateLimit-Remaining</code> and{" "}
+            <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">RateLimit-Reset</code> (seconds). Over the limit you get 429 with{" "}
+            <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">Retry-After</code>. Calls with a wrong key don&apos;t count against a key, but
+            many of them from one address are blocked for a minute.
+          </li>
         </ul>
+      </section>
+
+      <section id="errors" aria-labelledby="api-errors-heading" className="mb-8 scroll-mt-24 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 id="api-errors-heading" className="text-sm font-semibold text-slate-900">Error codes</h2>
+        <p className="mt-1 text-sm text-slate-600">Branch on <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">error.code</code>; the message is for people and may change.</p>
+        <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-full min-w-[560px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-semibold text-slate-600">
+              <tr><th scope="col" className="px-3 py-2">HTTP</th><th scope="col" className="px-3 py-2">Code</th><th scope="col" className="px-3 py-2">When</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {PUBLIC_API_ERRORS.map((e) => (
+                <tr key={`${e.status}-${e.code}`}>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] text-slate-700">{e.status}</td>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] text-slate-900">{e.code}</td>
+                  <td className="px-3 py-2 text-slate-600">{e.meaning}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {/* Endpoints */}
@@ -465,11 +532,17 @@ export default function ApiDocsPage() {
       <section id="outgoing-webhooks" aria-labelledby="outgoing-webhooks-heading" className="mb-8 scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
         <h2 id="outgoing-webhooks-heading" className="text-lg font-semibold text-slate-950">Outgoing webhooks</h2>
         <p className="mt-2 text-sm text-slate-600">
-          Subscribe a public HTTPS URL to platform events. Save the signing secret when you create the subscription and verify
-          the raw request body against the <code>X-NexaFlow-Signature</code> header before parsing JSON. The payload contains
-          <code className="ml-1">event</code>, <code>tenantId</code>, <code>occurredAt</code> and <code>data</code>.
+          Subscribe a public HTTPS URL to platform events. Save the signing secret when you create the subscription (or make a new
+          one later) and check <code>X-NexaFlow-Signature-256</code> against the raw request body before parsing JSON: it is{" "}
+          <code>t=&lt;seconds&gt;,v1=&lt;hex&gt;</code>, an HMAC-SHA256 of <code>&lt;t&gt;.&lt;raw body&gt;</code>. Reject a{" "}
+          <code>t</code> more than 5 minutes from now. The payload contains <code>event</code>, <code>tenantId</code>,{" "}
+          <code>occurredAt</code> and <code>data</code>.
         </p>
-        <p className="mt-2 text-sm text-slate-600">A failed delivery may be retried. Make event handling safe to repeat.</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-600">
+          <li><code>X-NexaFlow-Delivery</code> is the same on every retry of one delivery: use it to ignore repeats. Delivery is at least once and not in order.</li>
+          <li>Answer with any 2xx within 8 seconds. Redirects count as failures. Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h (about 21 hours).</li>
+          <li>Events: {WEBHOOK_EVENTS.map((e, i) => <span key={e}>{i ? ", " : ""}<code>{e}</code></span>)}. Send test delivers a <code>TEST</code> event.</li>
+        </ul>
         {user.role === "BUSINESS_ADMIN" && <Link href="/webhooks" className="mt-3 inline-block text-sm font-semibold text-[#5147c3] hover:underline">Manage outgoing webhooks and delivery logs</Link>}
         <div className="mt-3">
           <CodeBlock code={VERIFY_WEBHOOK} />

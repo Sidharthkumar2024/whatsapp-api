@@ -24,6 +24,7 @@ interface WebhookLog {
   error: string | null;
   attempt: number;
   nextRetryAt: string | null;
+  deliveryId?: string | null;
   createdAt: string;
 }
 
@@ -61,7 +62,9 @@ export default function WebhooksPage() {
   const [secretRevealed, setSecretRevealed] = useState<{
     id: string;
     secret: string;
+    rotated?: boolean;
   } | null>(null);
+  const [retryNote, setRetryNote] = useState<{ logId: string; text: string; ok: boolean } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [logs, setLogs] = useState<WebhookLog[]>([]);
   const [testResult, setTestResult] = useState<{ id: string; text: string; ok: boolean } | null>(null);
@@ -138,6 +141,32 @@ export default function WebhooksPage() {
     }
   }
 
+  // ADR-088: new signing secret, shown once. The old one stops working at once.
+  async function rotate(id: string) {
+    if (!confirm("Make a new signing secret? The current one stops working right away, so update your receiver straight after.")) return;
+    setErr(null);
+    try {
+      const r = await api.post<{ id: string; secret: string }>(`/api/v1/webhooks/${id}/rotate-secret`, {});
+      setSecretRevealed({ id: r.id, secret: r.secret, rotated: true });
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Couldn't make a new secret");
+    }
+  }
+
+  async function retry(log: WebhookLog) {
+    setRetryNote(null);
+    try {
+      const r = await api.post<{ ok: boolean; statusCode: number | null; error: string | null }>(
+        `/api/v1/webhooks/${log.webhookId}/logs/${log.id}/retry`, {},
+      );
+      setRetryNote({ logId: log.id, ok: r.ok, text: r.ok ? `Delivered (HTTP ${r.statusCode}).` : `Still failing: ${r.error ?? `HTTP ${r.statusCode}`}` });
+      const fresh = await api.get<WebhookLog[]>(`/api/v1/webhooks/${log.webhookId}/logs`);
+      setLogs(fresh);
+    } catch (e) {
+      setRetryNote({ logId: log.id, ok: false, text: e instanceof ApiClientError ? e.message : "Retry failed" });
+    }
+  }
+
   async function remove(id: string) {
     if (!confirm("Delete this webhook subscription?")) return;
     try {
@@ -165,6 +194,7 @@ export default function WebhooksPage() {
               <li><code>X-NexaFlow-Signature-256: t=&lt;seconds&gt;,v1=&lt;hex&gt;</code> — HMAC-SHA256 of <code>&lt;t&gt;.&lt;raw body&gt;</code> with your secret. Reject it if <code>t</code> is more than 5 minutes from now.</li>
               <li><code>X-NexaFlow-Delivery</code> stays the same on every retry — use it to ignore repeats.</li>
               <li><code>X-NexaFlow-Event</code> names the event. The older <code>X-NexaFlow-Signature: sha256=…</code> (body only) is still sent.</li>
+              <li>Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h. You can also retry one now from its log.</li>
             </ul>
           </details>
         </div>
@@ -178,7 +208,9 @@ export default function WebhooksPage() {
 
       {secretRevealed && (
         <div className="mb-4 rounded-md border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">
-          <div className="font-medium">✓ Webhook created. Copy the signing secret — it won't be shown again:</div>
+          <div className="font-medium">
+            {secretRevealed.rotated ? "✓ New signing secret made." : "✓ Webhook created."} Copy the signing secret — it won't be shown again:
+          </div>
           <code className="mt-2 block break-all rounded bg-white p-2 font-mono text-xs">
             {secretRevealed.secret}
           </code>
@@ -328,6 +360,15 @@ export default function WebhooksPage() {
                       <button
                         onClick={(ev) => {
                           ev.stopPropagation();
+                          void rotate(w.id);
+                        }}
+                        className="mr-3 text-xs text-slate-700 hover:underline"
+                      >
+                        New secret
+                      </button>
+                      <button
+                        onClick={(ev) => {
+                          ev.stopPropagation();
                           remove(w.id);
                         }}
                         className="text-xs text-red-600 hover:underline"
@@ -401,6 +442,21 @@ export default function WebhooksPage() {
                           retry: {new Date(l.nextRetryAt).toLocaleString()}
                         </div>
                       )}
+                      {l.deliveryId && (
+                        <div className="break-all text-[10px] text-slate-500">delivery: <span className="font-mono">{l.deliveryId}</span></div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void retry(l)}
+                          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100"
+                        >
+                          Retry now
+                        </button>
+                        {retryNote?.logId === l.id && (
+                          <span role="status" className={`text-[10px] ${retryNote.ok ? "text-emerald-700" : "text-red-600"}`}>{retryNote.text}</span>
+                        )}
+                      </div>
                     </div>
                   </details>
                 ))}

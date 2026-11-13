@@ -11,7 +11,7 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { sendWhatsAppTemplate } from "./whatsapp";
-import { getTenantWabaConfig } from "./conversationSend.service";
+import { getReplySender, getTenantWabaConfig } from "./conversationSend.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
@@ -35,6 +35,8 @@ export interface SendTemplateToPhoneArgs {
   reason?: string;
   /** Contact.source stamped on newly created contacts. */
   contactSource?: string;
+  /** Send from this WhatsApp number (ADR-088); omitted = the main number. */
+  wabaNumberId?: string | null;
 }
 
 export interface SendTemplateResult {
@@ -78,8 +80,8 @@ export async function sendTemplateToPhone(
   });
   if (contact.optedOut) {
     throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
+      ErrorCodes.OPTED_OUT,
+      403,
       "Contact has opted out; cannot send.",
     );
   }
@@ -115,7 +117,9 @@ export async function sendTemplateToPhone(
     createdByUserId: args.actorUserId,
     useAi: false,
   });
-  const config = await getTenantWabaConfig(args.tenantId);
+  const config = args.wabaNumberId
+    ? await getReplySender(args.tenantId, args.wabaNumberId)
+    : await getTenantWabaConfig(args.tenantId);
   const billing = await resolveWhatsAppMessageBilling(args.tenantId, config);
   await assertCanAffordMessage(args.tenantId, billing);
   await assertCanSend(args.tenantId, { phoneNumberId: config.phoneNumberId });

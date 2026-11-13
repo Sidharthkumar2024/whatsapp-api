@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "@nexaflow/db";
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { ApiError, DEFAULT_API_KEY_RATE_LIMIT, ErrorCodes } from "@nexaflow/shared";
 import { getRedis } from "../lib/redis";
 
 const API_KEY_PREFIX = "nxf_live_";
@@ -12,6 +12,8 @@ export interface ApiKeySafe {
   name: string;
   lastUsedAt: Date | null;
   rateLimit: number;
+  /** ADR-088: the only number this key sends from; null = any (main by default). */
+  wabaNumberId: string | null;
   createdAt: Date;
   updatedAt: Date;
   expiresAt: Date | null;
@@ -27,6 +29,7 @@ export interface ApiKeyAuthContext {
   tenantId: string;
   name: string;
   rateLimit: number;
+  wabaNumberId: string | null;
 }
 
 export interface ApiRequestLogSafe {
@@ -55,8 +58,20 @@ export function looksLikeApiKey(value: string | null | undefined): boolean {
 }
 
 function sanitizeRateLimit(value: number | undefined): number {
-  if (!value || !Number.isFinite(value)) return 1000;
+  if (!value || !Number.isFinite(value)) return DEFAULT_API_KEY_RATE_LIMIT;
   return Math.max(60, Math.min(10_000, Math.floor(value)));
+}
+
+/** A key can only be tied to an active WhatsApp number of its own account. */
+async function assertKeyNumber(tenantId: string, wabaNumberId: string | null | undefined) {
+  if (!wabaNumberId) return;
+  const number = await prisma.wabaNumber.findFirst({
+    where: { id: wabaNumberId, tenantId, status: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!number) {
+    throw new ApiError(ErrorCodes.NUMBER_NOT_FOUND, 404, "Choose an active WhatsApp number from this account.");
+  }
 }
 
 function toSafeApiKey(apiKey: {
@@ -66,6 +81,7 @@ function toSafeApiKey(apiKey: {
   name: string;
   lastUsedAt: Date | null;
   rateLimit: number;
+  wabaNumberId?: string | null;
   createdAt: Date;
   updatedAt: Date;
   expiresAt: Date | null;
@@ -78,6 +94,7 @@ function toSafeApiKey(apiKey: {
     name: apiKey.name,
     lastUsedAt: apiKey.lastUsedAt,
     rateLimit: apiKey.rateLimit,
+    wabaNumberId: apiKey.wabaNumberId ?? null,
     createdAt: apiKey.createdAt,
     updatedAt: apiKey.updatedAt,
     expiresAt: apiKey.expiresAt,
@@ -104,7 +121,9 @@ export async function createApiKey(input: {
   name: string;
   rateLimit?: number;
   expiresAt?: Date | null;
+  wabaNumberId?: string | null;
 }): Promise<{ apiKey: ApiKeySafe; secret: string }> {
+  await assertKeyNumber(input.tenantId, input.wabaNumberId);
   const secret = generateApiKeySecret();
   const created = await prisma.apiKey.create({
     data: {
@@ -114,6 +133,7 @@ export async function createApiKey(input: {
       name: input.name,
       rateLimit: sanitizeRateLimit(input.rateLimit),
       expiresAt: input.expiresAt ?? null,
+      wabaNumberId: input.wabaNumberId ?? null,
     },
     include: {
       user: {
@@ -130,7 +150,9 @@ export async function updateApiKey(input: {
   name?: string;
   rateLimit?: number;
   expiresAt?: Date | null;
+  wabaNumberId?: string | null;
 }): Promise<ApiKeySafe> {
+  await assertKeyNumber(input.tenantId, input.wabaNumberId);
   const existing = await prisma.apiKey.findFirst({
     where: { id: input.id, tenantId: input.tenantId },
     select: { id: true },
@@ -148,6 +170,7 @@ export async function updateApiKey(input: {
           ? undefined
           : sanitizeRateLimit(input.rateLimit),
       expiresAt: input.expiresAt === undefined ? undefined : input.expiresAt,
+      wabaNumberId: input.wabaNumberId === undefined ? undefined : input.wabaNumberId,
     },
     include: {
       user: {
@@ -188,6 +211,7 @@ export async function authenticateApiKey(
       name: true,
       rateLimit: true,
       expiresAt: true,
+      wabaNumberId: true,
       tenant: {
         select: { status: true },
       },
@@ -215,24 +239,30 @@ export async function authenticateApiKey(
     tenantId: apiKey.tenantId,
     name: apiKey.name,
     rateLimit: apiKey.rateLimit,
+    wabaNumberId: apiKey.wabaNumberId ?? null,
   };
 }
 
-export async function assertApiKeyRateLimit(input: {
-  apiKeyId: string;
-  rateLimit: number;
-}): Promise<{
+export interface ApiKeyQuota {
+  allowed: boolean;
   limit: number;
   remaining: number;
+  /** Seconds until the current one-minute window resets. */
   resetSeconds: number;
-}> {
+}
+
+/**
+ * Per-key fixed one-minute window (ADR-088). Only requests with a valid key
+ * reach this, so failed sign-ins never use a key's budget. Never throws.
+ */
+export async function checkApiKeyRateLimit(input: {
+  apiKeyId: string;
+  rateLimit: number;
+}, now = Date.now()): Promise<ApiKeyQuota> {
   const limit = Math.max(60, Math.min(10_000, Math.floor(input.rateLimit)));
   const windowMs = 60_000;
-  const bucket = Math.floor(Date.now() / windowMs);
-  const resetSeconds = Math.max(
-    1,
-    Math.ceil(((bucket + 1) * windowMs - Date.now()) / 1000),
-  );
+  const bucket = Math.floor(now / windowMs);
+  const resetSeconds = Math.max(1, Math.ceil(((bucket + 1) * windowMs - now) / 1000));
 
   try {
     const redis = await getRedis();
@@ -241,22 +271,68 @@ export async function assertApiKeyRateLimit(input: {
     if (current === 1) {
       await redis.expire(key, 62);
     }
-
-    const remaining = Math.max(0, limit - current);
-    if (current > limit) {
-      throw new ApiError(
-        ErrorCodes.TOO_MANY_REQUESTS,
-        429,
-        `API key rate limit exceeded. Allowed ${limit} requests per minute.`,
-      );
-    }
-
-    return { limit, remaining, resetSeconds };
+    return { allowed: current <= limit, limit, remaining: Math.max(0, limit - current), resetSeconds };
   } catch (err) {
-    if (err instanceof ApiError) throw err;
     // Fail open: an unavailable Redis cluster should not take down customer integrations.
     console.warn("[api-key] redis unavailable for per-key rate limit", err);
-    return { limit, remaining: limit, resetSeconds };
+    return { allowed: true, limit, remaining: limit, resetSeconds };
+  }
+}
+
+/** Wrong-key attempts allowed per IP per minute before answering 429 (ADR-088). */
+export const MAX_FAILED_KEY_ATTEMPTS_PER_MINUTE = 30;
+
+function failedKeyBucket(ip: string, now: number): string {
+  const ipHash = crypto.createHash("sha256").update(ip).digest("hex").slice(0, 32);
+  return `rl:api-key-fail:${ipHash}:${Math.floor(now / 60_000)}`;
+}
+
+/**
+ * Requests with an API key skip the general per-IP limiter, so guessing keys
+ * gets its own cap: after 30 wrong keys in a minute an IP gets 429 without a
+ * database lookup. Fails open if Redis is down, like the per-key limit.
+ */
+export async function tooManyFailedKeyAttempts(ip: string, now = Date.now()): Promise<boolean> {
+  try {
+    const value = await (await getRedis()).get(failedKeyBucket(ip, now));
+    return Number(value ?? 0) >= MAX_FAILED_KEY_ATTEMPTS_PER_MINUTE;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Keys that signed in successfully in the last 10 minutes keep working from
+ * an address that is blocked for wrong keys, so one bad client can't lock out
+ * a working integration on the same address. Stored as a hash of the hash.
+ */
+function validKeyMarker(secret: string): string {
+  return `api-key-ok:${crypto.createHash("sha256").update(`ok:${hashApiKey(secret)}`).digest("hex").slice(0, 40)}`;
+}
+
+export async function rememberValidKey(secret: string): Promise<void> {
+  try {
+    await (await getRedis()).set(validKeyMarker(secret), "1", { EX: 600 });
+  } catch {
+    // Best effort.
+  }
+}
+
+export async function wasRecentlyValidKey(secret: string): Promise<boolean> {
+  try {
+    return (await (await getRedis()).get(validKeyMarker(secret))) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export async function recordFailedKeyAttempt(ip: string, now = Date.now()): Promise<void> {
+  try {
+    const redis = await getRedis();
+    const key = failedKeyBucket(ip, now);
+    if ((await redis.incr(key)) === 1) await redis.expire(key, 62);
+  } catch {
+    // Best effort.
   }
 }
 

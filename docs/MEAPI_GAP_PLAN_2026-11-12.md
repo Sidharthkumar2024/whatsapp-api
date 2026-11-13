@@ -73,7 +73,7 @@ for real.
 | T-175 Per-number pages | Slice 1 | ADR-072 | Display-name change, two-step PIN, read-receipt/typing settings, Flows key, CAPI dataset, move-to-provider wizard (all need live Meta) |
 | T-176 Custom roles + privacy | Mostly | ADR-073, ADR-087 | Roles wider than their base (refused by design), working-hours sign-in rules |
 | T-177 Campaign gaps | Done | ADR-070, ADR-086 | — |
-| T-178 Developer webhooks v2 | Done | ADR-068 | — |
+| T-178 Developer webhooks v2 | Done | ADR-068, ADR-088 | `message.echo` (needs numbers connected together with the WhatsApp Business app, which NexaFlow can't do yet) |
 | T-179 Opt-in capture | Done | ADR-068 | — |
 | T-180 Quick replies v2 | Done | ADR-071 | Media library/upload, "ask for location" reply |
 | T-181 AI governance | Done (2 slices) | ADR-077, 078 | Other AI features on own keys, per-chat cap for flow AI steps, more model prices |

@@ -7,11 +7,17 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../src/lib/api";
 import { resolveApiBase } from "../../src/lib/apiBase";
+import { DEFAULT_API_KEY_RATE_LIMIT } from "@nexaflow/shared";
+
+interface WaNumber { id: string; label: string | null; displayPhoneNumber: string | null; isPrimary: boolean }
+const numberName = (n: WaNumber) => `${n.label || n.displayPhoneNumber || "WhatsApp number"}${n.isPrimary ? " (main)" : ""}`;
 
 interface ApiKeyItem {
   id: string;
   name: string;
   rateLimit: number;
+  /** ADR-088: the only number this key sends from; null = any (main by default). */
+  wabaNumberId?: string | null;
   lastUsedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
@@ -88,9 +94,19 @@ const PUBLIC_ENDPOINTS = [
     description: "Read messages in a tenant-scoped WhatsApp conversation.",
   },
   {
+    method: "GET",
+    path: "/api/public/v1/numbers",
+    description: "List the WhatsApp numbers this key can send from.",
+  },
+  {
     method: "POST",
     path: "/api/public/v1/messages/template",
-    description: "Send an approved WhatsApp template.",
+    description: "Send an approved WhatsApp template, any time.",
+  },
+  {
+    method: "POST",
+    path: "/api/public/v1/messages/text",
+    description: "Reply with text within 24 hours of the contact's last message (409 WINDOW_CLOSED after that).",
   },
   {
     method: "POST",
@@ -112,7 +128,9 @@ export default function DeveloperPage() {
   });
   const [items, setItems] = useState<ApiKeyItem[]>([]);
   const [name, setName] = useState("Production API");
-  const [rateLimit, setRateLimit] = useState(1000);
+  const [rateLimit, setRateLimit] = useState(DEFAULT_API_KEY_RATE_LIMIT);
+  const [numbers, setNumbers] = useState<WaNumber[]>([]);
+  const [keyNumberId, setKeyNumberId] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -139,6 +157,10 @@ export default function DeveloperPage() {
         .get<ApiUsageSummary>("/api/v1/api-keys/usage-summary")
         .then(setUsage)
         .catch(() => setUsage(null));
+      api
+        .get<WaNumber[]>("/api/v1/api-keys/numbers")
+        .then(setNumbers)
+        .catch(() => setNumbers([]));
     }
   }, [user]);
 
@@ -163,10 +185,12 @@ export default function DeveloperPage() {
         name,
         rateLimit,
         expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        wabaNumberId: keyNumberId || null,
       });
       setCreatedSecret(created);
       setName("Production API");
-      setRateLimit(1000);
+      setRateLimit(DEFAULT_API_KEY_RATE_LIMIT);
+      setKeyNumberId("");
       setExpiresAt("");
       await refresh();
     } catch (e) {
@@ -353,6 +377,12 @@ export default function DeveloperPage() {
             Use <span className="font-mono">Authorization: Bearer</span> or{" "}
             <span className="font-mono">X-NexaFlow-API-Key</span>. Requests authenticated with your key appear in its logs and count toward its rate limit.
           </p>
+          <p className="mt-2 text-xs text-slate-500">
+            Each key has its own limit per minute. Every response shows it in <span className="font-mono">RateLimit-Limit</span>,{" "}
+            <span className="font-mono">RateLimit-Remaining</span> and <span className="font-mono">RateLimit-Reset</span>; over the limit you get{" "}
+            <span className="font-mono">429</span> with <span className="font-mono">Retry-After</span>.{" "}
+            <Link href="/api-docs#errors" className="font-semibold text-emerald-700 underline">Error codes</Link>
+          </p>
         </section>
       </div>
 
@@ -420,6 +450,20 @@ export default function DeveloperPage() {
             />
           </label>
           <label className="mt-4 block text-sm font-medium text-slate-700">
+            Sends from
+            <select
+              value={keyNumberId}
+              onChange={(e) => setKeyNumberId(e.target.value)}
+              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+            >
+              <option value="">Any number (main number unless the call names one)</option>
+              {numbers.map((n) => <option key={n.id} value={n.id}>Only {numberName(n)}</option>)}
+            </select>
+            <span className="mt-1 block text-xs font-normal text-slate-500">
+              A key tied to one number can&apos;t send from or read chats on any other.
+            </span>
+          </label>
+          <label className="mt-4 block text-sm font-medium text-slate-700">
             Expiry
             <input
               type="datetime-local"
@@ -454,6 +498,7 @@ export default function DeveloperPage() {
                   <tr>
                     <th className="px-4 py-3 font-semibold">Name</th>
                     <th className="px-4 py-3 font-semibold">Rate</th>
+                    <th className="px-4 py-3 font-semibold">Sends from</th>
                     <th className="px-4 py-3 font-semibold">Created</th>
                     <th className="px-4 py-3 font-semibold">Last used</th>
                     <th className="px-4 py-3 font-semibold">Expires</th>
@@ -473,6 +518,11 @@ export default function DeveloperPage() {
                       </td>
                       <td className="px-4 py-3 text-slate-700">
                         {item.rateLimit.toLocaleString()}/min
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {item.wabaNumberId
+                          ? (() => { const n = numbers.find((x) => x.id === item.wabaNumberId); return n ? numberName(n) : "A removed number (key can't send)"; })()
+                          : "Any number"}
                       </td>
                       <td className="px-4 py-3 text-slate-600">
                         {formatDate(item.createdAt)}

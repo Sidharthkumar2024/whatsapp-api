@@ -553,7 +553,36 @@ export const ErrorCodes = {
   INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
   IMPERSONATION_BLOCKED: "IMPERSONATION_BLOCKED",
   TWO_FACTOR_REQUIRED: "TWO_FACTOR_REQUIRED",
+  // Public API (ADR-088)
+  WINDOW_CLOSED: "WINDOW_CLOSED",
+  OPTED_OUT: "OPTED_OUT",
+  NUMBER_NOT_ALLOWED: "NUMBER_NOT_ALLOWED",
+  NUMBER_NOT_FOUND: "NUMBER_NOT_FOUND",
 } as const;
+
+/**
+ * Error codes the public API (`/api/public/v1`) can return, with when each
+ * happens (ADR-088). The API reference page and the OpenAPI file both read
+ * this list, so it is the one place to document a new code.
+ */
+export const PUBLIC_API_ERRORS: ReadonlyArray<{ status: number; code: string; meaning: string }> = [
+  { status: 400, code: "BAD_REQUEST", meaning: "A field is missing or invalid. The message names the field." },
+  { status: 401, code: "UNAUTHORIZED", meaning: "The API key is missing, wrong, or expired." },
+  { status: 402, code: "QUOTA_EXCEEDED", meaning: "The wallet balance or plan limit doesn't cover this send." },
+  { status: 403, code: "FORBIDDEN", meaning: "The account is paused, or its plan has no API access." },
+  { status: 403, code: "OPTED_OUT", meaning: "The contact has opted out of messages." },
+  { status: 403, code: "NUMBER_NOT_ALLOWED", meaning: "This key only sends from another WhatsApp number, or its number was removed." },
+  { status: 404, code: "NOT_FOUND", meaning: "The record doesn't exist in this account." },
+  { status: 404, code: "NUMBER_NOT_FOUND", meaning: "The wabaNumberId isn't a WhatsApp number in this account." },
+  { status: 409, code: "WINDOW_CLOSED", meaning: "The contact hasn't messaged this number in the last 24 hours. Send an approved template instead." },
+  { status: 409, code: "COMPLIANCE_BLOCKED", meaning: "The content was blocked by the account's compliance rules." },
+  { status: 409, code: "CONFLICT", meaning: "The record already exists or changed. Read it again and retry." },
+  { status: 429, code: "TOO_MANY_REQUESTS", meaning: "Too many requests. Wait the seconds in Retry-After." },
+  { status: 500, code: "INTERNAL_SERVER_ERROR", meaning: "Something failed on our side. Retry later." },
+];
+
+/** Requests per minute for a new API key unless another limit is chosen (ADR-088). */
+export const DEFAULT_API_KEY_RATE_LIMIT = 120;
 
 // ============================================================================
 // PERMISSIONS / RBAC

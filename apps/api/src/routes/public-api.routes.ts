@@ -12,10 +12,18 @@ import { startFlowRun } from "../services/flow/engine";
 import { acceptIncomingFlowWebhook, incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
 import { sendTemplateToPhone } from "../services/templateSend.service";
 import { recordOptIn } from "../services/optIn.service";
+import { conversationNumberScope, resolveApiNumber, sendApiText } from "../services/publicApiSend.service";
 
 const router = Router();
 
 router.use(requireApiKey);
+
+const numberIdSchema = z.string().trim().min(1).max(40);
+
+/** ADR-088: a key tied to one number only reads that number's chats. */
+async function keyConversationScope(req: RequestWithApiKey) {
+  return req.apiKeyNumberId ? [await conversationNumberScope(req.tenantId!, req.apiKeyNumberId)] : [];
+}
 
 const phoneSchema = z
   .string()
@@ -108,9 +116,38 @@ router.get(
         tenantId: req.tenantId,
         apiKeyId: req.apiKeyId,
         apiKeyName: req.apiKeyName,
+        rateLimit: req.apiKeyRateLimit,
+        wabaNumberId: req.apiKeyNumberId ?? null,
         timestamp: new Date().toISOString(),
       },
     });
+  },
+);
+
+// GET /numbers — WhatsApp numbers this key can send from (ADR-088).
+router.get(
+  "/numbers",
+  async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+    try {
+      const numbers = await prisma.wabaNumber.findMany({
+        where: {
+          tenantId: req.tenantId!,
+          status: "ACTIVE",
+          ...(req.apiKeyNumberId ? { id: req.apiKeyNumberId } : {}),
+        },
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        select: { id: true, label: true, displayPhoneNumber: true, isPrimary: true },
+      });
+      res.json({
+        success: true,
+        data: numbers.map((n) => ({
+          wabaNumberId: n.id, label: n.label, phoneNumber: n.displayPhoneNumber, isMain: n.isPrimary,
+          isDefaultForKey: req.apiKeyNumberId ? true : n.isPrimary,
+        })),
+      });
+    } catch (err) {
+      next(err);
+    }
   },
 );
 
@@ -199,11 +236,12 @@ router.get(
   "/contacts/:id",
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
+      const numberScope = await keyConversationScope(req);
       const contact = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId! },
         include: {
           leads: { orderBy: { createdAt: "desc" }, take: 10 },
-          conversations: { orderBy: { lastMessageAt: "desc" }, take: 5 },
+          conversations: { where: { AND: numberScope }, orderBy: { lastMessageAt: "desc" }, take: 5 },
         },
       });
       if (!contact) {
@@ -424,6 +462,7 @@ router.get(
         tenantId: req.tenantId!,
         contactId: q.contactId,
         isActive: q.active,
+        AND: await keyConversationScope(req),
       };
       const [total, items] = await prisma.$transaction([
         prisma.conversation.count({ where }),
@@ -457,7 +496,7 @@ router.get(
     try {
       const q = paginationSchema.parse(req.query);
       const conversation = await prisma.conversation.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId! },
+        where: { id: req.params.id, tenantId: req.tenantId!, AND: await keyConversationScope(req) },
         select: { id: true },
       });
       if (!conversation) {
@@ -499,14 +538,24 @@ const sendTemplateApiSchema = z.object({
   bodyParams: z.array(z.string().max(1000)).max(20).optional(),
   /** Contact display name if the number is new to the CRM. */
   name: z.string().trim().min(1).max(120).optional(),
+  /** Send from this WhatsApp number (ADR-088); default the key's or the main number. */
+  wabaNumberId: numberIdSchema.optional(),
 });
+
+const sendTextApiSchema = z.object({
+  phoneNumber: phoneSchema,
+  text: z.string().min(1).max(4096).refine((v) => v.trim().length > 0, "text can't be empty."),
+  wabaNumberId: numberIdSchema.optional(),
+}).strict();
 
 router.post(
   "/messages/template",
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = sendTemplateApiSchema.parse(req.body);
+      const wabaNumberId = await resolveApiNumber(req.tenantId!, req.apiKeyNumberId, body.wabaNumberId);
       const result = await sendTemplateToPhone({
+        wabaNumberId,
         tenantId: req.tenantId!,
         phoneNumber: body.phoneNumber,
         templateName: body.templateName,
@@ -515,6 +564,28 @@ router.post(
         contactName: body.name,
         reason: `Public API template send (key ${req.apiKeyName ?? req.apiKeyId})`,
         contactSource: "API",
+      });
+      res.status(201).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /messages/text — free-form text inside the 24-hour window (ADR-088).
+// 409 WINDOW_CLOSED outside it; 403 OPTED_OUT for opted-out contacts.
+router.post(
+  "/messages/text",
+  async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
+    try {
+      const body = sendTextApiSchema.parse(req.body);
+      const result = await sendApiText({
+        tenantId: req.tenantId!,
+        phoneNumber: body.phoneNumber,
+        text: body.text,
+        keyNumberId: req.apiKeyNumberId,
+        requestedNumberId: body.wabaNumberId,
+        keyName: req.apiKeyName ?? req.apiKeyId,
       });
       res.status(201).json({ success: true, data: result });
     } catch (err) {

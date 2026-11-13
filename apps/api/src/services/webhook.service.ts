@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { request } from "node:https";
 import { Worker, UnrecoverableError } from "bullmq";
 import { prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import {
   getQueueConnection,
   getWebhookQueue,
@@ -368,4 +369,40 @@ export async function sendTestWebhook(tenantId: string, webhookId: string) {
     },
   });
   return { ok: attempt.ok, statusCode: attempt.statusCode, error: attempt.error, deliveryId };
+}
+
+/**
+ * "Retry now" from the delivery log (ADR-088): one more attempt with the
+ * same body and the same X-NexaFlow-Delivery id, signed with the current
+ * secret. On success any queued automatic retry for it is dropped.
+ * Receivers may still see it twice (delivery is at least once).
+ */
+export async function retryWebhookDelivery(tenantId: string, webhookId: string, logId: string) {
+  const sub = await prisma.webhook.findFirst({ where: { id: webhookId, tenantId } });
+  if (!sub) return null;
+  const log = await prisma.webhookLog.findFirst({ where: { id: logId, webhookId: sub.id } });
+  if (!log) return null;
+  if (!sub.isActive) throw new ApiError(ErrorCodes.CONFLICT, 409, "Turn this webhook on before retrying.");
+
+  const deliveryId = log.deliveryId ?? log.id;
+  const attempt = await deliver(sub.url, sub.secret, log.payload, { event: log.event, deliveryId });
+  const updated = await prisma.webhookLog.update({
+    where: { id: log.id },
+    data: {
+      statusCode: attempt.statusCode ?? null,
+      response: attempt.responseBody ?? null,
+      error: attempt.ok ? null : attempt.error ?? null,
+      attempt: { increment: 1 },
+    },
+    select: { attempt: true },
+  });
+  if (attempt.ok) {
+    try {
+      const job = await getWebhookQueue().getJob(makeBullJobId("deliver", log.id));
+      await job?.remove();
+    } catch {
+      // Already running or gone; the receiver dedupes on the delivery id.
+    }
+  }
+  return { ok: attempt.ok, statusCode: attempt.statusCode, error: attempt.error, deliveryId, attempt: updated.attempt };
 }

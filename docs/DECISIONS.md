@@ -2118,3 +2118,67 @@ Format:
   - Session length and number access weren't tried with a real team-lead
     login locally (seed has no such member/numbers); covered by unit tests
     and an API check of role create/validation.
+
+## ADR-088 — Public API: keys tied to a number, per-key limits, text replies, error codes
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (finishes T-178 after ADR-068)
+- **Context**: ADR-068 shipped the webhook half of T-178 (timestamped
+  signature, stable delivery id, ~21 h retries, status/opt-in/reminder
+  events, test event) and left: API keys tied to a number, a 120/minute
+  default with rate-limit headers, a documented WINDOW_CLOSED error, and
+  `message.echo`. Reading the code also showed that public API calls went
+  through the general `/api/` limiter keyed by IP (300 per 15 minutes), so
+  no key could ever use its own per-minute budget.
+- **Decision**:
+  - **Keys tied to a number** (`ApiKey.wabaNumberId`, null = any number).
+    Set when the key is made (dashboard select or `wabaNumberId` on
+    create/update), only to an active number of the same account, audited.
+    A tied key sends only from that number and reads only its conversations
+    (list, messages, a contact's recent chats); naming another number is
+    `403 NUMBER_NOT_ALLOWED`. If its number is removed or turned off the key
+    is refused, never moved to another number. Untied keys send from the
+    main number unless the call passes `wabaNumberId` (unknown → `404
+    NUMBER_NOT_FOUND`). Contacts, leads and flows stay account-wide.
+    `GET /api/public/v1/numbers` lists what a key can use.
+  - **Text replies**: `POST /api/public/v1/messages/text` sends free text
+    only when the contact's latest message to that number is under 24 hours
+    old (`isReplyWindowOpen`; no message at all counts as closed), else
+    `409 WINDOW_CLOSED`. Opted-out → `403 OPTED_OUT`. The send runs through
+    `sendConversationReply` (compliance heuristics on, wallet check,
+    throttle, provider send, then the ledger debit). No contact is created.
+    Template sends via the API also take `wabaNumberId`; their opted-out
+    error becomes `403 OPTED_OUT` (same message, so integrations that match
+    on it still work).
+  - **Limits**: new keys default to 120/minute (`DEFAULT_API_KEY_RATE_LIMIT`;
+    existing keys keep theirs). Calls carrying an API key skip the general
+    per-IP limiter and use the key's one-minute window, with
+    `RateLimit-Policy: <n>;w=60`, `RateLimit-Limit`, `-Remaining`, `-Reset`
+    on every response including the 429, and `Retry-After` = seconds to the
+    window reset. Wrong keys never use a key's budget; instead 30 wrong keys
+    in a minute block that IP for the minute without a database lookup,
+    except for keys that worked in the last 10 minutes (a hashed marker in
+    Redis), so a bad client can't lock out a working one on the same
+    address. Redis down = fail open, as before.
+  - **Error codes**: `PUBLIC_API_ERRORS` in `@nexaflow/shared` is the one
+    list (status, code, meaning). The API reference page renders it and the
+    OpenAPI file carries it as `x-error-codes` plus an `ErrorCode` enum. New
+    codes: `WINDOW_CLOSED`, `OPTED_OUT`, `NUMBER_NOT_ALLOWED`,
+    `NUMBER_NOT_FOUND`. Existing codes are unchanged.
+  - **Webhooks**: "New secret" (`POST /webhooks/:id/rotate-secret`, shown
+    once, audited; the old secret stops at once and queued retries are
+    signed with the new one) and "Retry now" on a logged delivery
+    (`POST /webhooks/:id/logs/:logId/retry`: same body and delivery id, one
+    attempt, drops the queued automatic retry on success). Webhook edits and
+    deletes are now audited. The API reference documents the v2 signature
+    with a 5-minute check, the retry schedule and the events.
+  - **Not built: `message.echo`.** It reports messages sent from the
+    WhatsApp Business app on a number shared with the API (coexistence).
+    NexaFlow can't connect numbers that way yet, so the event could never
+    fire; it belongs with coexistence onboarding.
+- **Consequences**:
+  - Additive migration `20261113150000_api_key_number` (column + new
+    default for new rows).
+  - Real sends weren't tried locally (no Meta); tied-key sends need a seeded
+    second number. Covered by unit tests and API checks of key creation,
+    headers, 409/404/400 answers, the wrong-key block and webhook actions.

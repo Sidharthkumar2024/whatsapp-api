@@ -33,4 +33,20 @@ describe("buildPublicOpenApiSpec", () => {
     expect(fresh.example.data.runId).toMatch(new RegExp(spec.components.schemas.IncomingWebhookReceipt.properties.runId.pattern));
     expect(webhook.responses["409"].content["application/json"].schema.$ref).toBe("#/components/schemas/ApiError");
   });
+
+  it("documents sends, number choice, error codes and rate-limit headers (ADR-088)", () => {
+    const spec = buildPublicOpenApiSpec({ serverUrl: "https://api.example.com" }) as any;
+    const text = spec.paths["/api/public/v1/messages/text"].post;
+    expect(text.requestBody.content["application/json"].schema.required).toEqual(["phoneNumber", "text"]);
+    expect(text.responses["409"].description).toMatch(/WINDOW_CLOSED/);
+    expect(text.responses["403"].description).toMatch(/OPTED_OUT/);
+    expect(text.responses["403"].description).toMatch(/NUMBER_NOT_ALLOWED/);
+    expect(text.responses["429"].$ref).toBe("#/components/responses/RateLimited");
+    expect(spec.paths["/api/public/v1/messages/template"].post.requestBody.content["application/json"].schema.properties.wabaNumberId).toBeDefined();
+    expect(spec.paths["/api/public/v1/numbers"].get).toBeDefined();
+    expect(spec.components.responses.RateLimited.headers["RateLimit-Policy"]).toBeDefined();
+    expect(spec.components.schemas.ErrorCode.enum).toEqual(expect.arrayContaining(["WINDOW_CLOSED", "OPTED_OUT", "NUMBER_NOT_ALLOWED", "TOO_MANY_REQUESTS"]));
+    expect(spec["x-error-codes"].find((e: { code: string }) => e.code === "WINDOW_CLOSED").status).toBe(409);
+    expect(spec.paths["/api/public/v1/flows/webhook"].post.responses["429"].$ref).toBe("#/components/responses/RateLimited");
+  });
 });

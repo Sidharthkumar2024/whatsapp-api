@@ -1,5 +1,5 @@
 import "dotenv/config";
-import express, { Express, Request, Response } from "express";
+import express, { Express, NextFunction, Request, Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { prisma } from "@nexaflow/db";
@@ -51,6 +51,7 @@ import domainsRoutes from "./routes/domains.routes";
 import walletsRoutes from "./routes/wallets.routes";
 import apiKeysRoutes from "./routes/api-keys.routes";
 import publicApiRoutes from "./routes/public-api.routes";
+import { isPublicApiKeyRequest } from "./middleware/apiKeyAuth";
 import integrationEventsRoutes from "./routes/integration-events.routes";
 import userFeaturesRoutes from "./routes/user-features.routes";
 import searchRoutes from "./routes/search.routes";
@@ -412,7 +413,11 @@ const apiLimiter = redisRateLimit({
   key: apiRateLimitKey,
   max: apiRateLimitMax({ perUser: API_USER_RATE_LIMIT_MAX, perIp: API_RATE_LIMIT_MAX }),
 });
-app.use("/api/", apiLimiter);
+// Public API calls with an API key are limited per key and per wrong-key IP
+// in requireApiKey instead (ADR-088); the per-IP budget here is too small
+// for a server integration.
+app.use("/api/", (req: Request, res: Response, next: NextFunction) =>
+  isPublicApiKeyRequest(req) ? next() : apiLimiter(req, res, next));
 
 app.use(authMiddleware);
 app.use(blockDangerousImpersonationActions);

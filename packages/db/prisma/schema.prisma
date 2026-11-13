@@ -3147,7 +3147,10 @@ model ApiKey {
   name    String
 
   lastUsedAt DateTime?
-  rateLimit  Int       @default(1000) // per minute
+  rateLimit  Int       @default(120) // per minute (ADR-088; older keys keep theirs)
+  /// ADR-088 "Sends from": the only WhatsApp number this key may use.
+  /// null = any number in the account, the main number by default.
+  wabaNumberId String?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

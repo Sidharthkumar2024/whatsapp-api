@@ -247,7 +247,8 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   return { message, metaMessageId, conversation };
 }
 
-async function getReplySender(tenantId: string, wabaNumberId?: string | null) {
+/** Credentials for one number, or the account's main number when none is given. */
+export async function getReplySender(tenantId: string, wabaNumberId?: string | null) {
   if (!wabaNumberId) return getTenantWabaConfig(tenantId);
   const sender = await resolveSendIdentity(tenantId, wabaNumberId);
   if (!sender) {

@@ -1,6 +1,26 @@
+import { DEFAULT_API_KEY_RATE_LIMIT, PUBLIC_API_ERRORS } from "@nexaflow/shared";
+
 interface BuildOpenApiSpecOptions {
   serverUrl: string;
 }
+
+const errorContent = {
+  "application/json": { schema: { $ref: "#/components/schemas/ApiError" } },
+};
+
+/** Error responses with the documented codes for each status (ADR-088). */
+function errorResponses(...statuses: number[]) {
+  return Object.fromEntries(statuses.map((status) => {
+    const codes = PUBLIC_API_ERRORS.filter((e) => e.status === status);
+    const description = codes.map((e) => `${e.code}: ${e.meaning}`).join(" ");
+    return [String(status), status === 429 ? { $ref: "#/components/responses/RateLimited" } : { description, content: errorContent }];
+  }));
+}
+
+const numberIdProperty = {
+  type: "string",
+  description: "Send from this WhatsApp number (see GET /numbers). A key tied to a number can only use that one. Default: the key's number, else the account's main number.",
+};
 
 function paginatedResponse(schemaRef: string) {
   return {
@@ -57,15 +77,19 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
       title: "NexaFlow Public API",
       version: "1.0.0",
       description:
-        "Tenant-scoped REST API for contacts, leads, conversations, integration health, and automation events.",
+        "Tenant-scoped REST API for contacts, leads, conversations, messages, integration health, and automation events. " +
+        `Each key has its own per-minute limit (${DEFAULT_API_KEY_RATE_LIMIT} by default); every response carries RateLimit-Policy, RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset. ` +
+        "Errors return { success: false, error: { code, message } }; branch on code. The codes are listed under x-error-codes.",
     },
     servers: [{ url: opts.serverUrl.replace(/\/$/, "") }],
+    "x-error-codes": PUBLIC_API_ERRORS,
     security: [{ bearerApiKey: [] }, { headerApiKey: [] }],
     tags: [
       { name: "Status", description: "API key and tenant health." },
       { name: "Contacts", description: "CRM contact management." },
       { name: "Leads", description: "Sales pipeline records." },
       { name: "Conversations", description: "WhatsApp conversation reads." },
+      { name: "Messages", description: "Send templates and replies, and list the numbers a key can use." },
       { name: "Automation", description: "API-key authenticated flow events." },
     ],
     paths: {
@@ -102,14 +126,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
             "403": { description: "The account is inactive.", content: webhookErrorContent },
             "404": { description: "The tenant contact or active flow does not exist.", content: webhookErrorContent },
             "409": { description: "The event was already used for a different contact, or the name matches several active flows.", content: webhookErrorContent },
-            "429": {
-              description: "A request rate limit was exceeded.",
-              headers: {
-                "Retry-After": { description: "Seconds to wait when the per-key limit is exceeded.", schema: { type: "integer", example: 60 } },
-                "RateLimit-Reset": { description: "Seconds until the general API limit resets when Retry-After is absent.", schema: { type: "integer" } },
-              },
-              content: webhookErrorContent,
-            },
+            "429": { $ref: "#/components/responses/RateLimited" },
           },
         },
       },
@@ -310,6 +327,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
         get: {
           tags: ["Conversations"],
           summary: "List conversations",
+          description: "A key tied to one WhatsApp number only sees that number's conversations.",
           parameters: [
             { $ref: "#/components/parameters/Page" },
             { $ref: "#/components/parameters/Limit" },
@@ -325,6 +343,77 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
                 },
               },
             },
+          },
+        },
+      },
+      "/api/public/v1/numbers": {
+        get: {
+          tags: ["Messages"],
+          summary: "List the WhatsApp numbers this key can use",
+          responses: {
+            "200": {
+              description: "Active numbers. A key tied to one number sees only that number.",
+              content: { "application/json": { schema: { type: "object", properties: { success: { type: "boolean" }, data: { type: "array", items: { $ref: "#/components/schemas/ApiNumber" } } } } } },
+            },
+            ...errorResponses(401, 429),
+          },
+        },
+      },
+      "/api/public/v1/messages/template": {
+        post: {
+          tags: ["Messages"],
+          summary: "Send an approved template",
+          description: "Works any time, inside or outside the 24-hour window. Creates the contact if the number is new.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["phoneNumber", "templateName"],
+                  properties: {
+                    phoneNumber: { type: "string", example: "+919876543210" },
+                    templateName: { type: "string", maxLength: 120 },
+                    languageCode: { type: "string", default: "en" },
+                    bodyParams: { type: "array", items: { type: "string", maxLength: 1000 }, maxItems: 20 },
+                    name: { type: "string", maxLength: 120, description: "Contact name if the number is new." },
+                    wabaNumberId: numberIdProperty,
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Sent.", content: { "application/json": { schema: successResponse("#/components/schemas/SendResult") } } },
+            ...errorResponses(400, 401, 402, 403, 404, 409, 429),
+          },
+        },
+      },
+      "/api/public/v1/messages/text": {
+        post: {
+          tags: ["Messages"],
+          summary: "Send a text reply inside the 24-hour window",
+          description: "Only for a contact whose latest message to this number is less than 24 hours old; otherwise 409 WINDOW_CLOSED (send a template instead).",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["phoneNumber", "text"],
+                  additionalProperties: false,
+                  properties: {
+                    phoneNumber: { type: "string", example: "+919876543210" },
+                    text: { type: "string", minLength: 1, maxLength: 4096 },
+                    wabaNumberId: numberIdProperty,
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": { description: "Sent.", content: { "application/json": { schema: successResponse("#/components/schemas/SendResult") } } },
+            ...errorResponses(400, 401, 402, 403, 404, 409, 429),
           },
         },
       },
@@ -363,6 +452,19 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
           name: "X-NexaFlow-API-Key",
         },
       },
+      responses: {
+        RateLimited: {
+          description: "Too many requests (TOO_MANY_REQUESTS). Wait the seconds in Retry-After.",
+          headers: {
+            "Retry-After": { description: "Seconds until the key's one-minute window resets.", schema: { type: "integer", example: 12 } },
+            "RateLimit-Policy": { description: "The key's limit, e.g. 120;w=60 (120 requests per 60 seconds).", schema: { type: "string" } },
+            "RateLimit-Limit": { schema: { type: "integer" } },
+            "RateLimit-Remaining": { schema: { type: "integer" } },
+            "RateLimit-Reset": { description: "Seconds until the window resets.", schema: { type: "integer" } },
+          },
+          content: errorContent,
+        },
+      },
       parameters: {
         Id: {
           name: "id",
@@ -398,7 +500,7 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
             error: {
               type: "object",
               required: ["code", "message"],
-              properties: { code: { type: "string" }, message: { type: "string" } },
+              properties: { code: { $ref: "#/components/schemas/ErrorCode" }, message: { type: "string" } },
             },
           },
         },
@@ -409,7 +511,33 @@ export function buildPublicOpenApiSpec(opts: BuildOpenApiSpecOptions) {
             tenantId: { type: "string" },
             apiKeyId: { type: "string" },
             apiKeyName: { type: "string" },
+            rateLimit: { type: "integer", description: "Requests per minute for this key." },
+            wabaNumberId: { type: "string", nullable: true, description: "The only number this key may use, or null for any." },
             timestamp: { type: "string", format: "date-time" },
+          },
+        },
+        ErrorCode: {
+          type: "string",
+          enum: [...new Set(PUBLIC_API_ERRORS.map((e) => e.code))],
+        },
+        ApiNumber: {
+          type: "object",
+          properties: {
+            wabaNumberId: { type: "string" },
+            label: { type: "string", nullable: true },
+            phoneNumber: { type: "string", nullable: true },
+            isMain: { type: "boolean" },
+            isDefaultForKey: { type: "boolean" },
+          },
+        },
+        SendResult: {
+          type: "object",
+          properties: {
+            messageId: { type: "string" },
+            metaMessageId: { type: "string" },
+            contactId: { type: "string" },
+            conversationId: { type: "string" },
+            wabaNumberId: { type: "string", nullable: true },
           },
         },
         Pagination: {
