@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+const samplePng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH0EAAAAASUVORK5CYII=", "base64");
+
 test("template composer shows draft readiness and saves a reviewable draft without publishing", async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;
   const writes: Array<{ path: string; payload: unknown }> = [];
@@ -12,8 +14,7 @@ test("template composer shows draft readiness and saves a reviewable draft witho
     const request = route.request();
     const url = new URL(request.url());
     if (url.href === "https://media.example.test/sample.png") {
-      const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aH0EAAAAASUVORK5CYII=", "base64");
-      return route.fulfill({ body: image, contentType: "image/png" });
+      return route.fulfill({ body: samplePng, contentType: "image/png" });
     }
     if (!url.pathname.startsWith("/api/v1/")) return url.origin === origin ? route.continue() : route.abort();
     const headers = {
@@ -62,6 +63,19 @@ test("template composer shows draft readiness and saves a reviewable draft witho
   await editor.getByLabel("Body {{1}}").fill("Asha");
   await expect(preview).toContainText("Order 1048");
   await expect(preview).toContainText("Hi Asha, your order is ready.");
+  const menu = editor.getByRole("button", { name: "Add a button" });
+  for (const label of ["Check status", "Get help", "Contact us"]) {
+    await menu.click();
+    await page.getByRole("menuitem", { name: "Custom (quick reply)" }).click();
+    await editor.getByRole("textbox", { name: "Button label" }).last().fill(label);
+  }
+  const order = editor.getByRole("list", { name: "Template button order" });
+  await expect(order.getByRole("button", { name: "Move Check status up" })).toBeDisabled();
+  await expect(order.getByRole("button", { name: "Move Contact us down" })).toBeDisabled();
+  await order.getByRole("button", { name: "Move Contact us up" }).press("Enter");
+  await order.getByRole("button", { name: "Move Check status down" }).click();
+  await expect(preview.getByRole("list", { name: "Preview button order" }).getByRole("listitem"))
+    .toHaveText(["Contact us", "Check status", "Get help"]);
   await expect(page.getByText("Ready for review", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Publish|Submit to Meta/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -71,5 +85,82 @@ test("template composer shows draft readiness and saves a reviewable draft witho
     name: "order_ready", language: "hi", category: "UTILITY", templateType: "CUSTOM",
     headerType: "TEXT", headerText: "Order {{1}}", bodyText: "Hi {{1}}, your order is ready.",
     samples: { header: "1048", body: ["Asha"] },
+    buttons: ["Contact us", "Check status", "Get help"].map((text) => ({ type: "QUICK_REPLY", text })),
   }) }]);
+});
+
+test("uploads an image header through the authenticated endpoint and keeps its URL in the draft", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  const mediaPath = "/api/v1/media/file/stored-sample.png";
+  const uploads: Array<{ kind: string | null; fileName: string | null; mime: string | undefined; bytes: Buffer | null }> = [];
+  let releaseUpload!: () => void;
+  const uploadGate = new Promise<void>((resolve) => { releaseUpload = resolve; });
+  const writes: unknown[] = [];
+  await page.addInitScript(() => localStorage.setItem("nx_access", "template-media-fixture"));
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith("/api/v1/")) return url.origin === origin ? route.continue() : route.abort();
+    const headers = {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    if (url.pathname === "/api/v1/auth/me") return success({ user: {
+      id: "owner", tenantId: "tenant", name: "Owner", email: "owner@example.test", role: "BUSINESS_ADMIN",
+    } });
+    if (url.pathname === "/api/v1/media/template-upload") {
+      uploads.push({
+        kind: url.searchParams.get("kind"), fileName: url.searchParams.get("fileName"),
+        mime: request.headers()["content-type"], bytes: request.postDataBuffer(),
+      });
+      expect(request.headers().authorization).toBe("Bearer template-media-fixture");
+      await uploadGate;
+      return success({ url: mediaPath, kind: "image", mimeType: "image/png", sizeBytes: samplePng.length });
+    }
+    if (url.pathname === mediaPath) return route.fulfill({ body: samplePng, contentType: "image/png" });
+    if (url.pathname === "/api/v1/templates") {
+      if (request.method() === "POST") {
+        writes.push(request.postDataJSON());
+        return success({ id: "uploaded-template" });
+      }
+      return success([]);
+    }
+    return route.fulfill({ headers, status: 404, json: { success: false } });
+  });
+
+  await page.goto("/templates/create", { waitUntil: "domcontentloaded" });
+  await page.getByRole("textbox", { name: "Template name" }).fill("header_upload");
+  await page.getByRole("button", { name: "Continue" }).click();
+  const header = page.getByRole("combobox", { name: "Header type" });
+  await header.selectOption("VIDEO");
+  await expect(page.getByRole("button", { name: "Upload video" })).toBeVisible();
+  await expect(page.getByText("For an animated header, convert your GIF to MP4.")).toBeVisible();
+  await header.selectOption("DOCUMENT");
+  await expect(page.getByLabel("Choose document file")).toHaveAttribute("accept", "application/pdf");
+  await header.selectOption("IMAGE");
+  await page.getByRole("textbox", { name: "Template body" }).fill("Here is an update for you.");
+  const save = page.getByRole("button", { name: "Save draft", exact: true });
+  const choose = page.getByRole("button", { name: "Upload image" });
+  const file = page.getByLabel("Choose image file");
+  await file.setInputFiles({ name: "invalid.gif", mimeType: "image/gif", buffer: samplePng });
+  await expect(page.getByRole("alert").filter({ hasText: "JPEG or PNG" })).toBeVisible();
+  expect(uploads).toHaveLength(0);
+  const chooserPromise = page.waitForEvent("filechooser");
+  await choose.click();
+  await (await chooserPromise).setFiles({ name: "sample.png", mimeType: "image/png", buffer: samplePng });
+  await expect(save).toBeDisabled();
+  expect(writes).toEqual([]);
+  releaseUpload();
+  await expect(page.getByRole("status").filter({ hasText: "Uploaded sample.png" })).toBeVisible();
+  const sample = page.getByRole("img", { name: "Sample image" });
+  await expect.poll(() => sample.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(1);
+  const mediaUrl = await page.getByRole("textbox", { name: "Header sample media URL" }).inputValue();
+  expect(new URL(mediaUrl).pathname).toBe(mediaPath);
+  await save.click();
+  await expect(page).toHaveURL(/\/templates\?draft=uploaded-template$/, { timeout: 15_000 });
+  expect(uploads).toEqual([{ kind: "image", fileName: "sample.png", mime: "image/png", bytes: samplePng }]);
+  expect(writes).toEqual([expect.objectContaining({ headerType: "IMAGE", headerMediaUrl: mediaUrl })]);
 });

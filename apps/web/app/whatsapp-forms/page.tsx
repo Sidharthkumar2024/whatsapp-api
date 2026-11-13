@@ -4,9 +4,9 @@
 // and a live WhatsApp-chat preview. Publishing maps to a Meta WhatsApp Flow.
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, Download, FileCode2, GripVertical, LayoutTemplate, Plus, Send, Settings, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, Download, FileCode2, GripVertical, LayoutTemplate, Plus, Search, Send, Settings, Trash2 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
-import { FORM_STARTERS, type FormStarter } from "../../src/lib/formStarters";
+import { BLANK_FORM_STARTER, FORM_STARTER_CATEGORIES, FORM_STARTERS, type FormStarter } from "../../src/lib/formStarters";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 
@@ -157,9 +157,13 @@ export default function WhatsAppFormsPage() {
   const [editing, setEditing] = useState<Form | null>(null);
   const [showStarters, setShowStarters] = useState(false);
   const [starterQuery, setStarterQuery] = useState("");
-  const matchingStarters = FORM_STARTERS.filter((starter) => `${starter.label} ${starter.summary}`.toLowerCase().includes(starterQuery.trim().toLowerCase()));
+  const [starterCategory, setStarterCategory] = useState<"All" | (typeof FORM_STARTER_CATEGORIES)[number]>("All");
+  const starterSearch = starterQuery.trim().toLowerCase();
+  const matchingStarters = FORM_STARTERS.filter((starter) => (starterCategory === "All" || starter.category === starterCategory) &&
+    `${starter.label} ${starter.summary} ${starter.category}`.toLowerCase().includes(starterSearch));
   // Import from WhatsApp (ADR-076): flows in the connected account.
   const [metaFlows, setMetaFlows] = useState<{ configured: boolean; flows: Array<{ id: string; name: string; status: string }> } | null>(null);
+  const createInFlight = useRef(false);
   const [showImport, setShowImport] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -211,7 +215,8 @@ export default function WhatsAppFormsPage() {
   }
 
   async function createForm(starter: FormStarter) {
-    if (busy) return;
+    if (busy || createInFlight.current) return;
+    createInFlight.current = true;
     setErr(null);
     setOk(null);
     setBusy(true);
@@ -221,14 +226,23 @@ export default function WhatsAppFormsPage() {
         description: starter.description,
         ...(starter.screens ? { screens: starter.screens } : { questions: starter.questions }),
       });
+      setShowImport(false);
       setShowStarters(false);
       openEditor(f);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to create form.");
     } finally {
+      createInFlight.current = false;
       setBusy(false);
     }
+  }
+
+  function openStarterLibrary() {
+    setShowImport(false);
+    setStarterQuery("");
+    setStarterCategory("All");
+    setShowStarters(true);
   }
 
   async function openImport() {
@@ -497,14 +511,23 @@ export default function WhatsAppFormsPage() {
             <div role="group" aria-label="Form actions" className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              aria-expanded={showStarters}
-              aria-controls="whatsapp-form-starters"
-              onClick={() => { setShowStarters(!showStarters); setStarterQuery(""); setShowImport(false); }}
+              onClick={() => void createForm(BLANK_FORM_STARTER)}
               disabled={busy}
               className={`${formAction} nx-workspace-button-primary`}
             >
               <Plus size={15} aria-hidden="true" />
               New form
+            </button>
+            <button
+              type="button"
+              aria-expanded={showStarters}
+              aria-controls={showStarters ? "whatsapp-form-starters" : undefined}
+              onClick={showStarters ? () => setShowStarters(false) : openStarterLibrary}
+              disabled={busy}
+              className={formAction}
+            >
+              <LayoutTemplate size={15} aria-hidden="true" />
+              Form library
             </button>
             <button
               type="button"
@@ -560,27 +583,42 @@ export default function WhatsAppFormsPage() {
               aria-busy={busy}
               className={`mb-4 p-3.5 ${formSurface}`}
             >
-              <h2 id="whatsapp-form-starters-title" className="font-semibold text-[var(--nx-text)]">
-                Form template library
-              </h2>
-              <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose a blank form or start with editable questions.</p>
-              <input type="search" aria-label="Search form templates" placeholder="Search form templates" value={starterQuery}
-                onChange={(event) => setStarterQuery(event.target.value)} className="nx-workspace-field mt-3 min-h-10 w-full sm:max-w-xs" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="whatsapp-form-starters-title" className="font-semibold text-[var(--nx-text)]">Form template library</h2>
+                <label className="relative w-full sm:max-w-xs">
+                  <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3 text-[var(--nx-muted)]" />
+                  <input type="search" aria-label="Search form templates" placeholder="Search form templates" value={starterQuery}
+                    onChange={(event) => setStarterQuery(event.target.value)} className="nx-workspace-field min-h-10 w-full !pl-9" />
+                </label>
+              </div>
+              <div role="group" aria-label="Form template categories" className="mt-3 flex flex-wrap gap-1.5">
+                {(["All", ...FORM_STARTER_CATEGORIES] as const).map((category) => (
+                  <button key={category} type="button" aria-pressed={starterCategory === category} onClick={() => setStarterCategory(category)}
+                    className={`nx-workspace-button rounded-full ${starterCategory === category ? "!border-[var(--nx-control-selected-border)] !bg-[var(--nx-control-selected)] !text-[var(--nx-text)]" : ""}`}>
+                    {category}
+                  </button>
+                ))}
+              </div>
               {matchingStarters.length === 0 && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">No form templates match your search.</p>}
               <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                {matchingStarters.map((starter) => (
-                  <li key={starter.label}>
-                    <button
-                      type="button"
-                      onClick={() => void createForm(starter)}
-                      disabled={busy}
-                      className="h-full w-full rounded-[14px] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-start transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] active:border-[var(--nx-control-selected-border)] active:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-60"
-                    >
-                      <span className="block text-sm font-semibold text-[var(--nx-text)]">{starter.label}</span>
-                      <span className="mt-1 block text-xs text-[var(--nx-muted)]">{starter.summary}</span>
-                    </button>
-                  </li>
-                ))}
+                {matchingStarters.map((starter) => {
+                  const fieldCount = starter.questions?.length ?? starter.screens?.reduce((count, item) => count + item.questions.length, 0) ?? 0;
+                  const screenCount = starter.screens?.length ?? 1;
+                  return (
+                    <li key={starter.label}>
+                      <button
+                        type="button"
+                        onClick={() => void createForm(starter)}
+                        disabled={busy}
+                        className="flex h-full w-full flex-col rounded-[14px] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-start transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] active:border-[var(--nx-control-selected-border)] active:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-60"
+                      >
+                        <span className="block text-sm font-semibold text-[var(--nx-text)]">{starter.label}</span>
+                        <span className="mt-1 block text-xs text-[var(--nx-muted)]">{starter.summary}</span>
+                        <span className="mt-auto pt-2 text-xs font-medium text-[var(--nx-muted)]">{fieldCount} fields · {screenCount} {screenCount === 1 ? "screen" : "screens"}</span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}
@@ -633,7 +671,7 @@ export default function WhatsAppFormsPage() {
               ))}
               {forms.length === 0 && (
                 <div className={`col-span-full border-dashed px-4 py-6 text-center text-sm text-[var(--nx-muted)] ${formSurface}`}>
-                  No forms yet. Create one to collect structured replies inside WhatsApp.
+                  No forms yet. <button type="button" onClick={openStarterLibrary} className="font-semibold underline" disabled={busy}>Browse ready-made forms</button>.
                 </div>
               )}
           </div>

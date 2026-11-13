@@ -276,15 +276,15 @@ function TemplateVariableFields({ variables, values, onChange, csvColumns = [] }
   };
   return (
     <div className="mt-3 space-y-3">
-      <p className="text-xs text-slate-600">Fill each value with the same text for everyone, or per person from their contact details{csvColumns.length ? " or your uploaded file" : ""}.</p>
+      <p className="text-xs text-[var(--nx-muted)]">Choose what fills each variable in the message.</p>
       {variables.map((number) => {
         const value = values[number - 1] ?? "";
         const source = sourceOf(value);
         return (
-          <div key={number} className="rounded-lg border border-slate-200 p-2">
-            <label className="block text-xs font-medium text-slate-700">
+          <div key={number} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+            <label className="grid gap-1.5 text-xs font-medium text-[var(--nx-text)]">
               {`Value {{${number}}} comes from`}
-              <select value={source === "csv" ? value : source} className="nx-input mt-1 min-h-10"
+              <select value={source === "csv" ? value : source} className="nx-workspace-field nx-workspace-select min-h-10 w-full"
                 onChange={(e) => {
                   const pick = e.target.value;
                   set(number, pick === "fixed" ? "" : pick === "field" ? "{{contact.field:}}" : pick);
@@ -294,12 +294,12 @@ function TemplateVariableFields({ variables, values, onChange, csvColumns = [] }
               </select>
             </label>
             {source === "fixed" && (
-              <input value={value} maxLength={1024} placeholder="Text everyone gets" onChange={(e) => set(number, e.target.value)} className="nx-input mt-2 min-h-10" aria-label={`Text for {{${number}}}`} />
+              <input value={value} maxLength={1024} placeholder="Text everyone gets" onChange={(e) => set(number, e.target.value)} className="nx-workspace-field mt-2 min-h-10 w-full focus-visible:[outline-color:var(--ag-green-strong)] focus-visible:outline-2 focus-visible:-outline-offset-2" aria-label={`Text for {{${number}}}`} />
             )}
             {source === "field" && (
               <input value={value.replace(/^\{\{contact\.field:|\}\}$/g, "")} maxLength={64} placeholder="Field key, e.g. city"
                 onChange={(e) => set(number, `{{contact.field:${e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "")}}}`)}
-                className="nx-input mt-2 min-h-10" aria-label={`Contact field for {{${number}}}`} />
+                className="nx-workspace-field mt-2 min-h-10 w-full focus-visible:[outline-color:var(--ag-green-strong)] focus-visible:outline-2 focus-visible:-outline-offset-2" aria-label={`Contact field for {{${number}}}`} />
             )}
           </div>
         );
@@ -1201,28 +1201,31 @@ export default function CreateBroadcastPage() {
                       </div>
                       {headerKind && (
                         <div className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
-                          <p className="text-sm font-semibold text-[var(--nx-text)]">Template header {headerKind}</p>
+                          <div>
+                            <p className="text-sm font-semibold capitalize text-[var(--nx-text)]">Campaign header · {headerKind}</p>
+                            <p className="mt-1 text-xs text-[var(--nx-muted)]">This file is what recipients will see above the message.</p>
+                          </div>
                           {mayOverrideHeader ? (
                             <>
                               <label className="block text-sm text-[var(--nx-text)]">
-                                Public HTTPS link
+                                Use a public HTTPS link
                                 <input type="url" value={headerMediaUrl} maxLength={2000} onChange={(event) => {
                                   setHeaderMediaUrl(event.target.value);
                                   setHeaderMediaName(null);
                                   setHeaderMediaError(null);
-                                }} disabled={headerMediaUploading} placeholder="https://" className="nx-input mt-1 min-h-10" aria-invalid={Boolean(enteredHeaderUrl && !primaryHeaderUrl)} />
+                                }} disabled={headerMediaUploading} placeholder="https://" className="nx-workspace-field mt-1 min-h-10 w-full focus-visible:[outline-color:var(--ag-green-strong)] focus-visible:outline-2 focus-visible:-outline-offset-2" aria-invalid={Boolean(enteredHeaderUrl && !primaryHeaderUrl)} />
                               </label>
-                              <label className="block text-sm text-[var(--nx-text)]">
-                                Upload header {headerKind}
-                                <input type="file" accept={WA_MEDIA[headerKind].mime.join(",")} onChange={(event) => void uploadHeader(event)} disabled={headerMediaUploading} className="mt-1 block max-w-full text-sm" />
+                              <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--ag-green-strong)] has-[:disabled]:cursor-default has-[:disabled]:opacity-50">
+                                <Upload size={16} aria-hidden="true" /> Upload campaign {headerKind}
+                                <input type="file" accept={WA_MEDIA[headerKind].mime.join(",")} onChange={(event) => void uploadHeader(event)} disabled={headerMediaUploading} className="sr-only" />
                               </label>
                               {headerMediaUploading && <p role="status" className="text-sm text-[var(--nx-muted)]">Uploading header…</p>}
                               {headerMediaName && <p role="status" className="text-sm text-[var(--nx-text)]">Uploaded {headerMediaName}</p>}
                               {headerMediaError && <p role="alert" className="text-sm text-red-600">{headerMediaError}</p>}
                             </>
                           ) : null}
-                          {usesSavedHeader && <p className="text-xs text-[var(--nx-muted)]">Using the saved template header.</p>}
-                          {!primaryHeaderUrl && <p role="status" className="text-xs text-[var(--nx-muted)]">A public HTTPS header file is required so Meta can fetch it.</p>}
+                          {usesSavedHeader && <p className="text-xs text-[var(--nx-muted)]">The saved template file will be sent unless you replace it here.</p>}
+                          {!primaryHeaderUrl && <p role="status" className="text-xs text-[var(--nx-muted)]">Upload a campaign file or enter a public HTTPS link before continuing.</p>}
                         </div>
                       )}
                       <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} csvColumns={csvColumns} />
@@ -1256,8 +1259,7 @@ export default function CreateBroadcastPage() {
                         A/B test
                       </span>
                       <span className="mt-1 block text-xs leading-5 text-[var(--nx-muted)]">
-                        Split recipients without overlap, compare performance,
-                        and select a statistically supported winner.
+                        Send two template variants to separate groups and compare their delivery and read rates.
                       </span>
                     </span>
                     <input

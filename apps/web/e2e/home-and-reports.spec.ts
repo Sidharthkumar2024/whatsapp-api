@@ -8,6 +8,9 @@ async function fixture(page: Page, baseURL: string, account: {
   products?: Record<string, boolean>;
   failSummary?: boolean;
   connected?: boolean;
+  ownsNumberToken?: boolean;
+  primaryConfigured?: boolean;
+  localPreview?: boolean;
   metaBilling?: "action_required" | "available" | "unknown";
   numberStatus?: "ACTIVE" | "DISABLED";
 } = {}) {
@@ -42,14 +45,17 @@ async function fixture(page: Page, baseURL: string, account: {
       case "/api/v1/onboarding/status":
         if (failSetup) return error("Setup temporarily unavailable.");
         return success({
-          completed: false, completedSteps: 1, totalSteps: 2,
-          steps: [{ key: "connect_whatsapp", title: "Connect WhatsApp Business", done: !!account.connected, ctaHref: "/whatsapp-settings", ctaLabel: "Connect now" }],
+          completed: false, completedSteps: Number(account.primaryConfigured ?? !!account.connected), totalSteps: 2,
+          steps: [
+            { key: "connect_whatsapp", title: "Connect WhatsApp Business", done: account.primaryConfigured ?? !!account.connected, ctaHref: "/whatsapp-settings", ctaLabel: "Connect now" },
+            { key: "complete_profile", title: "Complete business profile", done: false, ctaHref: "/onboarding", ctaLabel: "Complete profile" },
+          ],
         });
       case "/api/v1/analytics/summary":
         if (failSummary) return error("Activity temporarily unavailable.");
         return success({ scope: account.role === "SUPER_ADMIN" ? "platform" : "tenant", totals: { activeConversations: 23, messagesToday: 82, messagesMonth: 227, contacts: 40 } });
       case "/api/v1/whatsapp/numbers":
-        return success(account.connected ? [{ id: "support", label: "Support number", displayPhoneNumber: "+12025550101", status: account.numberStatus ?? "ACTIVE", qualityRating: "YELLOW", hasOwnToken: true }] : []);
+        return success(account.connected || account.localPreview ? [{ id: "support", label: "Support number", displayPhoneNumber: "+12025550101", status: account.numberStatus ?? "ACTIVE", qualityRating: "YELLOW", hasOwnToken: account.ownsNumberToken ?? !!account.connected }] : []);
       case "/api/v1/whatsapp/config":
         return success({ metaBillingDirect: !!account.metaBilling });
       case "/api/v1/whatsapp/config/meta-billing/recheck":
@@ -62,6 +68,7 @@ async function fixture(page: Page, baseURL: string, account: {
         const totals = number === "support" ? { sent: 10, delivered: 8, read: 6, received: 9 }
           : { sent: 0, delivered: 0, read: 0, received: 0 };
         return success({
+          ...(account.localPreview && { localPreview: true }),
           scope: number ? { numberId: number, label: "Support number", phone: "+12025550101" } : null,
           period: { from: "2026-11-01T00:00:00.000Z", through: "2026-11-14T08:00:00.000Z", timeZone: "UTC" },
           days: Array.from({ length: 14 }, (_, index) => ({
@@ -156,6 +163,43 @@ test("Home links to Meta payment when Meta confirms a billing issue", async ({ p
   await expect(warning.getByRole("link", { name: "Review Meta payment" })).toHaveAttribute("href", "/whatsapp-settings#meta-payment");
 });
 
+test("Home prioritizes WhatsApp activity when only a secondary number is configured", async ({ page, baseURL }) => {
+  const fixtureData = await fixture(page, baseURL!, { connected: true, primaryConfigured: false });
+  fixtureData.restoreSetup();
+  await page.goto("/dashboard");
+  const main = page.getByRole("main");
+  const activity = main.getByRole("region", { name: "WhatsApp activity" });
+  await expect(main.getByRole("region", { name: "WhatsApp Business connected" })).toContainText("Support number");
+  await expect(activity.getByText("Sent", { exact: true }).first()).toBeVisible();
+  await expect(main.getByRole("link", { name: /^Connect (now|a number)$/ })).toHaveCount(0);
+  const activityBox = await activity.boundingBox();
+  const setupBox = await main.getByRole("region", { name: "Getting started" }).boundingBox();
+  expect(setupBox?.y).toBeGreaterThan(activityBox?.y ?? Infinity);
+});
+
+test("Home requires a connection when an active number has no credentials", async ({ page, baseURL }) => {
+  const fixtureData = await fixture(page, baseURL!, { connected: true, primaryConfigured: false, ownsNumberToken: false });
+  fixtureData.restoreSetup();
+  await page.goto("/dashboard");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("region", { name: "Connect WhatsApp Business" }).getByRole("link", { name: "Connect now" })).toBeVisible();
+  await expect(main.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
+  await expect(main.getByRole("region", { name: "Local preview" })).toHaveCount(0);
+});
+
+test("Home labels a local fixture and omits Meta setup and health for its sample number", async ({ page, baseURL }) => {
+  const fixtureData = await fixture(page, baseURL!, { localPreview: true, metaBilling: "action_required" });
+  fixtureData.restoreSetup();
+  await page.goto("/dashboard?number=support");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("region", { name: "Local preview" })).toContainText("Demo data");
+  await expect(main.getByRole("region", { name: "WhatsApp activity" })).toContainText("Support number");
+  await expect(main.getByRole("link", { name: /^Connect (now|a number)$/ })).toHaveCount(0);
+  await expect(main.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
+  await expect(main.getByRole("region", { name: "Selected number health" })).toHaveCount(0);
+  await expect(main.getByRole("region", { name: "Meta payment needs attention" })).toHaveCount(0);
+});
+
 test("Home renders selected-number rates, accessible 14-day values and workspace campaigns", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const data = await fixture(page, baseURL!, { connected: true });
@@ -190,7 +234,7 @@ test("Home renders selected-number rates, accessible 14-day values and workspace
   const warning = home.getByRole("region", { name: "Number needs attention" });
   await expect(warning.getByRole("link", { name: "Review number" })).toHaveAttribute("href", "/dashboard?number=support");
   const plan = home.getByRole("region", { name: "Plan usage and sending limits" });
-  await expect(plan.getByText("Connected WhatsApp numbers")).toBeVisible();
+  await expect(plan.getByText("WhatsApp numbers in use")).toBeVisible();
   await expect(plan.getByRole("link", { name: "Manage plan" })).toHaveAttribute("href", "/dashboard/billing");
   await expect(activity.getByText("No sending activity in this period.")).toBeVisible();
   await expect(activity.getByText("—", { exact: true })).toHaveCount(2);

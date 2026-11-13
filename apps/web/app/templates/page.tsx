@@ -8,10 +8,12 @@
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { LayoutTemplate, Plus, RefreshCw, Search, Sparkles, X } from "lucide-react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { BarChart3, Eye, Languages, LayoutTemplate, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { ListPagination } from "../../src/components/ListPagination";
 import { api, ApiClientError } from "../../src/lib/api";
 import { TemplateStarterLibrary } from "./TemplateStarterLibrary";
 import { TemplateCategoryBadge } from "./TemplateCategoryBadge";
@@ -88,6 +90,33 @@ const FORMAT_LABELS: Record<(typeof TYPE_FILTERS)[number], string> = {
   ALL: "All formats", CUSTOM: "Default", CATALOGUE: "Catalogue", FLOWS: "Flows", ORDER_DETAILS: "Order Details",
   CAROUSEL: "Carousel", OTP: "One-time passcode", LIMITED_TIME_OFFER: "Limited-time offer",
 };
+const LANGUAGES = [
+  ["en_US", "English (US)"], ["en_GB", "English (UK)"], ["hi", "Hindi"], ["gu", "Gujarati"],
+  ["es_ES", "Spanish (Spain)"], ["es", "Spanish"], ["pt_BR", "Portuguese (Brazil)"],
+  ["ar", "Arabic"], ["fr", "French"], ["de", "German"], ["id", "Indonesian"], ["ms", "Malay"], ["ta", "Tamil"],
+] as const;
+const AWAITING_META = "Meta submission is awaiting confirmation. Sync from Meta before retrying.";
+const ACTION_ITEM = "nx-popover-item flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-[var(--nx-text)] outline-none data-[highlighted]:bg-[var(--nx-control-selected)]";
+
+function languageName(code: string) {
+  return LANGUAGES.find(([value]) => value === code)?.[1] ?? code;
+}
+
+function templateFormat(template: Template) {
+  return FORMAT_LABELS[(template.templateType ?? "CUSTOM") as keyof typeof FORMAT_LABELS] ?? template.templateType;
+}
+
+function isLocalDraft(template: Template) {
+  return template.status === "DRAFT" && !template.metaTemplateId && template.approvalReason !== AWAITING_META;
+}
+
+function isEditableDraft(template: Template) {
+  return isLocalDraft(template) && (template.templateType ?? "CUSTOM") === "CUSTOM" && template.category !== "AUTHENTICATION";
+}
+
+function canCopyLanguage(template: Template) {
+  return (template.templateType ?? "CUSTOM") === "CUSTOM" && template.category !== "AUTHENTICATION";
+}
 
 function emptyDraft() {
   return {
@@ -123,7 +152,7 @@ function TemplatesWorkspace() {
   const params = useSearchParams();
   const requestedView = params?.get("view") ?? null;
   const requestedDraft = params?.get("draft") ?? null;
-  const { user, features, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
@@ -140,13 +169,22 @@ function TemplatesWorkspace() {
   const [typeFilter, setTypeFilter] =
     useState<(typeof TYPE_FILTERS)[number]>("ALL");
   const [search, setSearch] = useState("");
+  const [listPage, setListPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [starterLibraryOpen, setStarterLibraryOpen] = useState(requestedView === "library");
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [copySource, setCopySource] = useState<Template | null>(null);
+  const [copyLanguage, setCopyLanguage] = useState("");
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const templateOpener = useRef<HTMLButtonElement | null>(null);
+  const analyticsHeading = useRef<HTMLHeadingElement>(null);
+  const copyDialogRef = useRef<HTMLDialogElement>(null);
 
   // AI panel state
   const [generationAccess, setGenerationAccess] = useState<{ userId: string; tenantId: string } | null>(null);
@@ -161,7 +199,9 @@ function TemplatesWorkspace() {
     () => templates.find((t) => t.id === selectedId) ?? null,
     [templates, selectedId],
   );
-  const canManageTemplates = user !== null && RolePermissions[user.role].includes(Permissions.TEMPLATE_SUBMIT);
+  const canManageTemplates = user !== null && RolePermissions[user.role].includes(Permissions.TEMPLATE_SUBMIT)
+    && (!access || access.permissions.includes(Permissions.TEMPLATE_SUBMIT));
+  const canEditSelected = Boolean(canManageTemplates && selected && isEditableDraft(selected));
   const userId = user?.id;
   const tenantId = user?.tenantId ?? null;
   const performanceRows = performance?.tenantId === tenantId && performance.userId === userId ? performance.rows : null;
@@ -176,10 +216,18 @@ function TemplatesWorkspace() {
       if (statusFilter !== "ALL" && t.status !== statusFilter) return false;
       if (categoryFilter !== "ALL" && t.category !== categoryFilter) return false;
       if (typeFilter !== "ALL" && (t.templateType ?? "CUSTOM") !== typeFilter) return false;
-      if (q && !`${t.name} ${t.bodyText}`.toLowerCase().includes(q)) return false;
+      if (q && !`${t.name} ${t.bodyText} ${t.language} ${languageName(t.language)}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [templates, statusFilter, categoryFilter, typeFilter, search]);
+  const pageCount = Math.max(1, Math.ceil(visibleTemplates.length / pageSize));
+  const currentPage = Math.min(listPage, pageCount);
+  const firstRow = (currentPage - 1) * pageSize;
+  const listedTemplates = visibleTemplates.slice(firstRow, firstRow + pageSize);
+
+  useEffect(() => {
+    if (listPage > pageCount) setListPage(pageCount);
+  }, [listPage, pageCount]);
 
   function closeStarterLibrary() {
     setStarterLibraryOpen(false);
@@ -238,8 +286,14 @@ function TemplatesWorkspace() {
   }, [userId, tenantId, requestedDraft]);
 
   useEffect(() => {
-    if (selectedId) detailHeading.current?.focus();
-  }, [selectedId]);
+    if (selectedId) (showAnalytics ? analyticsHeading : detailHeading).current?.focus();
+  }, [editing, selectedId, showAnalytics]);
+
+  useEffect(() => {
+    const dialog = copyDialogRef.current;
+    if (copySource && dialog && !dialog.open) dialog.showModal();
+    if (!copySource && dialog?.open) dialog.close();
+  }, [copySource]);
 
   useEffect(() => {
     setStarterLibraryOpen(requestedView === "library");
@@ -285,8 +339,56 @@ function TemplatesWorkspace() {
 
   function selectTemplate(template: Template | null) {
     setQuickCreateOpen(false);
+    setEditing(false);
+    setShowAnalytics(false);
     setSelectedId(template?.id ?? null);
     setDraft(emptyDraft());
+  }
+
+  function openTemplate(template: Template, mode: "details" | "edit" | "analytics", opener?: HTMLButtonElement) {
+    templateOpener.current = opener ?? null;
+    if (template.id === selectedId && !editing && !showAnalytics && mode === "details") {
+      detailHeading.current?.focus();
+      return;
+    }
+    selectTemplate(template);
+    if (mode === "edit" && canManageTemplates && isEditableDraft(template)) {
+      setDraft({
+        ...emptyDraft(),
+        headerText: template.headerText ?? "",
+        bodyText: template.bodyText,
+        footerText: template.footerText ?? "",
+        bodyExamples: template.samples?.body ?? [],
+        headerExample: template.samples?.header ?? "",
+      });
+      setEditing(true);
+    }
+    if (mode === "analytics") setShowAnalytics(true);
+  }
+
+  async function copyTemplate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canManageTemplates || !copySource || !canCopyLanguage(copySource) || !copyLanguage || busy) return;
+    setBusy(true);
+    setCopyError(null);
+    setErr(null);
+    setNotice(null);
+    try {
+      const copy = await api.post<Template>(`/api/v1/templates/${encodeURIComponent(copySource.id)}/clone`, { language: copyLanguage });
+      setTemplates((current) => [copy, ...current]);
+      selectTemplate(copy);
+      setStatusFilter("ALL");
+      setCategoryFilter("ALL");
+      setTypeFilter("ALL");
+      setSearch("");
+      setListPage(1);
+      setCopySource(null);
+      setNotice(`Draft copied to ${languageName(copy.language)}. Review and translate the copied message before publishing.`);
+    } catch (error) {
+      setCopyError(error instanceof ApiClientError ? error.message : "Could not copy the template.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function closeTemplateDetails() {
@@ -309,7 +411,8 @@ function TemplatesWorkspace() {
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!canManageTemplates || !quickCreateOpen || busy) return;
+    const editTarget = editing && canEditSelected ? selected : null;
+    if (!canManageTemplates || (!quickCreateOpen && !editTarget) || busy) return;
     if ((headerVariable && !draft.headerExample.trim()) ||
         (draft.category !== "AUTHENTICATION" && bodyVariables.some((number) => !draft.bodyExamples[number - 1]?.trim()))) {
       setErr("Add an example for each message variable before saving this draft.");
@@ -319,11 +422,7 @@ function TemplatesWorkspace() {
     setErr(null);
     setNotice(null);
     try {
-      const body = {
-        name: draft.name.trim(),
-        category: draft.category,
-        language: draft.language.trim() || "en_US",
-        headerText: draft.headerText.trim() || undefined,
+      const content = {
         bodyText: draft.bodyText,
         footerText: draft.footerText.trim() || undefined,
         samples: {
@@ -331,7 +430,20 @@ function TemplatesWorkspace() {
           header: headerVariable ? draft.headerExample.trim() || undefined : undefined,
         },
       };
-      const created = await api.post<Template>("/api/v1/templates", body);
+      if (editTarget) {
+        const saved = await api.patch<Template>(`/api/v1/templates/${encodeURIComponent(editTarget.id)}`, content);
+        setTemplates((current) => current.map((item) => item.id === saved.id ? saved : item));
+        selectTemplate(saved);
+        setNotice("Draft changes saved.");
+        return;
+      }
+      const created = await api.post<Template>("/api/v1/templates", {
+        ...content,
+        name: draft.name.trim(),
+        category: draft.category,
+        language: draft.language.trim() || "en_US",
+        headerText: draft.headerText.trim() || undefined,
+      });
       setNotice("Draft saved. Publish it when you are ready for Meta review.");
       await refresh(created.id);
     } catch (e) {
@@ -396,6 +508,7 @@ function TemplatesWorkspace() {
   }
 
   async function deleteTemplate(templateId: string) {
+    if (!canManageTemplates || busy) return;
     if (
       !window.confirm(
         "Delete this template? If it was submitted, it will also be removed from Meta.",
@@ -408,8 +521,8 @@ function TemplatesWorkspace() {
     try {
       await api.delete(`/api/v1/templates/${templateId}`);
       setNotice("Template deleted.");
-      closeTemplateDetails();
-      await refresh(null);
+      if (templateId === selectedId) closeTemplateDetails();
+      await refresh(templateId === selectedId ? null : selectedId);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Delete failed.");
     } finally {
@@ -418,6 +531,7 @@ function TemplatesWorkspace() {
   }
 
   async function submitToMeta(templateId: string) {
+    if (!canManageTemplates || !selected || selected.id !== templateId || !isLocalDraft(selected) || busy) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -509,18 +623,18 @@ function TemplatesWorkspace() {
         </div>
       )}
 
-      <div className={(selected || quickCreateOpen) ? "grid items-start gap-4 lg:grid-cols-[minmax(17rem,0.7fr)_minmax(0,1.3fr)] xl:grid-cols-[minmax(22rem,0.65fr)_minmax(0,1.35fr)]" : undefined}>
+      <div className="grid min-w-0 items-start gap-4">
         {/* List */}
         <aside aria-label="Saved templates" className="nx-surface min-w-0">
-          <div role="group" aria-label="Template filters" className={`grid grid-cols-2 gap-2 border-b border-[var(--nx-border)] p-3 sm:p-4 ${selected || quickCreateOpen ? "" : "sm:grid-cols-4"}`}>
+          <div role="group" aria-label="Template filters" className="grid grid-cols-2 gap-2 border-b border-[var(--nx-border)] p-3 sm:grid-cols-4 sm:p-4">
             <label className="relative min-w-0">
               <Search className="pointer-events-none absolute start-3 top-3 h-4 w-4 text-[var(--nx-muted)]" aria-hidden="true" />
-              <input type="search" aria-label="Search templates" value={search} onChange={(e) => setSearch(e.target.value)}
+              <input type="search" aria-label="Search templates" value={search} onChange={(e) => { setSearch(e.target.value); setListPage(1); }}
                 placeholder="Search templates" className="nx-workspace-field min-h-10 w-full rounded-xl ps-9" />
             </label>
             <label className="min-w-0">
               <span className="sr-only">Status</span>
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as (typeof STATUS_FILTERS)[number])} className="nx-workspace-field nx-workspace-select min-h-10 w-full">
+              <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value as (typeof STATUS_FILTERS)[number]); setListPage(1); }} className="nx-workspace-field nx-workspace-select min-h-10 w-full">
                 {STATUS_FILTERS.map((status) => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
               </select>
             </label>
@@ -528,7 +642,7 @@ function TemplatesWorkspace() {
                 <span className="sr-only">Category</span>
                 <select
                   value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value as (typeof CATEGORY_FILTERS)[number])}
+                  onChange={(e) => { setCategoryFilter(e.target.value as (typeof CATEGORY_FILTERS)[number]); setListPage(1); }}
                   className="nx-workspace-field nx-workspace-select min-h-10 w-full"
                 >
                   {CATEGORY_FILTERS.map((c) => (
@@ -542,7 +656,7 @@ function TemplatesWorkspace() {
                 <span className="sr-only">Template Type</span>
                 <select
                   value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value as (typeof TYPE_FILTERS)[number])}
+                  onChange={(e) => { setTypeFilter(e.target.value as (typeof TYPE_FILTERS)[number]); setListPage(1); }}
                   className="nx-workspace-field nx-workspace-select min-h-10 w-full"
                 >
                   {TYPE_FILTERS.map((t) => (
@@ -553,49 +667,52 @@ function TemplatesWorkspace() {
                 </select>
               </label>
           </div>
-          <ul aria-busy={templatesLoading} className="max-h-[65vh] divide-y divide-[var(--nx-border)] overflow-y-auto">
-            {templatesLoading && <li className="px-4 py-8 text-center text-sm text-[var(--nx-muted)]">Loading templates…</li>}
+          <div aria-busy={templatesLoading} className="nx-scroll max-w-full overflow-x-auto overscroll-x-contain">
+            {templatesLoading && <p role="status" className="px-4 py-8 text-center text-sm text-[var(--nx-muted)]">Loading templates…</p>}
             {!templatesLoading && visibleTemplates.length === 0 && (
-              <li className="grid justify-items-center gap-2 px-4 py-14 text-center text-sm text-[var(--nx-muted)]">
+              <div className="grid justify-items-center gap-2 px-4 py-14 text-center text-sm text-[var(--nx-muted)]">
                 <LayoutTemplate aria-hidden="true" className="mb-1 h-9 w-9 rounded-xl bg-[var(--nx-control-selected)] p-2 text-[var(--ag-green-strong)]" />
                 <p className="font-semibold text-[var(--nx-text)]">{templates.length ? "No templates match your filters" : "No templates yet"}</p>
                 {!templates.length && <>
                   <p>Start with an order or booking confirmation.</p>
                   <button type="button" onClick={() => setStarterLibraryOpen(true)} className="nx-workspace-button mt-1">Browse ready templates</button>
                 </>}
-              </li>
+              </div>
             )}
-            {visibleTemplates.map((t) => (
-              <li key={t.id}>
-                <button
-                  type="button"
-                  aria-pressed={selectedId === t.id}
-                  disabled={busy}
-                  onClick={(event) => {
-                    templateOpener.current = event.currentTarget;
-                    if (t.id === selectedId) detailHeading.current?.focus();
-                    else selectTemplate(t);
-                  }}
-                  className="flex min-h-14 w-full flex-col items-start justify-center gap-1 px-4 py-2 text-start text-sm transition-colors hover:bg-[var(--nx-surface-raised)] focus-visible:-outline-offset-2 aria-pressed:bg-[var(--nx-control-selected)]"
-                >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="truncate font-mono text-xs font-medium text-[var(--nx-text)]">
-                      {t.name}
-                    </span>
-                    <StatusPill status={t.status} />
-                  </div>
-                  <div className="flex items-center gap-2 text-[10px] text-[var(--nx-muted)]">
-                    <TemplateCategoryBadge category={t.category} />
-                    <span>·</span>
-                    <span>{t.language}</span>
-                  </div>
-                  {performanceRows && <span className="text-xs tabular-nums text-[var(--nx-muted)]">
-                    {(performanceRows.get(t.id)?.sent ?? 0).toLocaleString()} sent
-                  </span>}
-                </button>
-              </li>
-            ))}
-          </ul>
+            {visibleTemplates.length > 0 && <table aria-label="Templates" className="w-full text-sm">
+              <thead className="sticky top-0 z-10 hidden border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-left text-xs font-semibold text-[var(--nx-muted)] md:table-header-group">
+                <tr>
+                  {["Name", "Category", "Type", "Language", "Status", "Actions"].map((label) => <th key={label} scope="col" className="px-3 py-3 first:ps-4 last:pe-4 last:text-end">{label}</th>)}
+                </tr>
+              </thead>
+              <tbody className="block divide-y divide-[var(--nx-border)] md:table-row-group">
+                {listedTemplates.map((template) => <tr key={template.id} className={`grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-2 p-3 transition-colors hover:bg-[var(--nx-surface-raised)] md:table-row md:p-0 ${selectedId === template.id ? "bg-[var(--nx-live-soft)]" : ""}`}>
+                  <td className="col-span-2 min-w-0 md:max-w-[20rem] md:py-2 md:ps-4">
+                    <button type="button" aria-pressed={selectedId === template.id} disabled={busy}
+                      onClick={(event) => openTemplate(template, "details", event.currentTarget)}
+                      className="block w-full rounded-lg px-1 py-1 text-start focus-visible:outline-[var(--ag-green-strong)]">
+                      <span className="block break-all font-mono text-xs font-semibold text-[var(--nx-text)]">{template.name}</span>
+                      {performanceRows && <span className="mt-0.5 block text-xs tabular-nums text-[var(--nx-muted)]">
+                        {(performanceRows.get(template.id)?.sent ?? 0).toLocaleString()} sent
+                      </span>}
+                    </button>
+                  </td>
+                  <td className="md:p-3"><span className="sr-only">Category </span><TemplateCategoryBadge category={template.category} /></td>
+                  <td className="text-xs text-[var(--nx-muted)] md:p-3"><span className="sr-only">Type </span>{templateFormat(template)}</td>
+                  <td className="text-xs text-[var(--nx-muted)] md:p-3"><span className="sr-only">Language </span>{languageName(template.language)}</td>
+                  <td className="md:p-3"><span className="sr-only">Status </span><StatusPill status={template.status} /></td>
+                  <td className="col-span-2 flex justify-end md:table-cell md:p-3 md:pe-4 md:text-end">
+                    <TemplateRowActions template={template} busy={busy} canManage={canManageTemplates}
+                      onView={(mode, opener) => openTemplate(template, mode, opener)}
+                      onCopy={() => { setCopyLanguage(""); setCopyError(null); setCopySource(template); }}
+                      onDelete={() => void deleteTemplate(template.id)} />
+                  </td>
+                </tr>)}
+              </tbody>
+            </table>}
+          </div>
+          {!templatesLoading && <ListPagination label="Template pages" page={currentPage} pageSize={pageSize} total={visibleTemplates.length}
+            onPageChange={setListPage} onPageSizeChange={(size) => { setPageSize(size); setListPage(1); }} />}
         </aside>
 
         {/* Form */}
@@ -607,8 +724,9 @@ function TemplatesWorkspace() {
               Close
             </button>
           </div>
-          {quickCreateOpen && canManageTemplates && <form onSubmit={save} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-3">
+          {(quickCreateOpen || (editing && canEditSelected)) && canManageTemplates && <form onSubmit={save} className="space-y-4">
+            {editing && <p className="text-sm text-[var(--nx-muted)]">Editing {selected?.name} · {selected && languageName(selected.language)}. Update the body, footer and review examples.</p>}
+            {quickCreateOpen && <div className="grid gap-3 sm:grid-cols-3">
               <label className="block text-xs font-medium text-slate-700">
                 Name
                 <input
@@ -660,9 +778,9 @@ function TemplatesWorkspace() {
                   className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none disabled:bg-[var(--nx-surface-raised)]"
                 />
               </label>
-            </div>
+            </div>}
 
-            <label className="block text-xs font-medium text-slate-700">
+            {quickCreateOpen && <label className="block text-xs font-medium text-slate-700">
               Header (≤ 60 chars, optional)
               <input
                 maxLength={60}
@@ -676,7 +794,8 @@ function TemplatesWorkspace() {
               <span className="mt-0.5 block text-[10px] text-slate-400">
                 {draft.headerText.length} / 60
               </span>
-            </label>
+            </label>}
+            {editing && selected?.headerText && <p className="text-sm text-[var(--nx-text)]"><strong>Header:</strong> {selected.headerText}</p>}
 
             <label className="block text-xs font-medium text-slate-700">
               Body (required, ≤ 1024 chars)
@@ -744,21 +863,23 @@ function TemplatesWorkspace() {
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] pt-3">
+              {editing && selected && <button type="button" onClick={() => selectTemplate(selected)} disabled={busy} className="nx-workspace-button">Cancel edit</button>}
               <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary">
-                Save draft
+                {editing ? "Save changes" : "Save draft"}
               </button>
             </div>
           </form>}
 
-          {selected && (
+          {selected && !editing && (
             <div className="space-y-4">
+              {!showAnalytics && <>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="break-words font-mono text-base font-semibold text-[var(--nx-text)]">{selected.name}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--nx-muted)]">
                     <TemplateCategoryBadge category={selected.category} />
-                    <span>{selected.language}</span>
-                    <span>{FORMAT_LABELS[(selected.templateType ?? "CUSTOM") as keyof typeof FORMAT_LABELS] ?? selected.templateType}</span>
+                    <span>{languageName(selected.language)}</span>
+                    <span>{templateFormat(selected)}</span>
                   </div>
                 </div>
                 <StatusPill status={selected.status} />
@@ -793,9 +914,11 @@ function TemplatesWorkspace() {
                   <dt className="text-xs font-semibold text-[var(--nx-muted)]">{`Body example {{${index + 1}}}`}</dt><dd>{example}</dd>
                 </div>)}
               </dl>}
-              {performanceRows && <section aria-label="Recorded template sends" className="mt-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-[var(--nx-text)]">
-                <h2 className="text-xs font-semibold">Recorded template sends</h2>
-                <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+              </>}
+              {(performanceRows || showAnalytics) && <section aria-label="Recorded template sends" className="mt-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-[var(--nx-text)]">
+                <h2 ref={analyticsHeading} tabIndex={-1} className="text-xs font-semibold">Recorded template sends</h2>
+                {showAnalytics && <p className="mt-1 break-all text-sm text-[var(--nx-muted)]">{selected.name} · {languageName(selected.language)}</p>}
+                {performanceRows ? <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {([
                     ["Attempts", selectedPerformance?.attempts],
                     ["Sent", selectedPerformance?.sent],
@@ -806,10 +929,11 @@ function TemplatesWorkspace() {
                     <dt className="text-[var(--nx-muted)]">{label}</dt>
                     <dd className="mt-1 text-base font-semibold tabular-nums">{(value ?? 0).toLocaleString()}</dd>
                   </div>)}
-                </dl>
+                </dl> : <p className="mt-2 text-sm text-[var(--nx-muted)]">Delivery metrics are unavailable.</p>}
               </section>}
-              {canManageTemplates && <div className="flex flex-wrap gap-2 border-t border-[var(--nx-border)] pt-3">
-                {selected.status === "DRAFT" && !selected.metaTemplateId && (
+              {canManageTemplates && !showAnalytics && <div className="flex flex-wrap gap-2 border-t border-[var(--nx-border)] pt-3">
+                {canEditSelected && <button type="button" onClick={() => openTemplate(selected, "edit", templateOpener.current ?? undefined)} disabled={busy} className="nx-workspace-button"><Pencil size={15} aria-hidden="true" /> Edit draft</button>}
+                {isLocalDraft(selected) && (
                   <button
                     type="button"
                     onClick={() => void submitToMeta(selected.id)}
@@ -833,6 +957,30 @@ function TemplatesWorkspace() {
           )}
         </section>}
       </div>
+
+      {canManageTemplates && <dialog ref={copyDialogRef} aria-labelledby="template-copy-title" onClose={() => setCopySource(null)}
+        onCancel={(event) => { if (busy) event.preventDefault(); }}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-2xl backdrop:bg-slate-950/55">
+        {copySource && <form onSubmit={copyTemplate} className="space-y-4 p-5">
+          <h2 id="template-copy-title" className="text-lg font-semibold">Copy to another language</h2>
+          <p className="text-sm text-[var(--nx-muted)]">The draft keeps the same name and copies the current message. Translate it before publishing.</p>
+          <label className="grid gap-1.5 text-sm font-medium">
+            New language
+            <select value={copyLanguage} onChange={(event) => setCopyLanguage(event.target.value)} disabled={busy}
+              className="nx-workspace-field nx-workspace-select min-h-10">
+              <option value="">Choose a language</option>
+              {LANGUAGES.filter(([code]) => code !== copySource.language).map(([code, label]) => (
+                <option key={code} value={code} disabled={templates.some((template) => template.name === copySource.name && template.language === code)}>{label}</option>
+              ))}
+            </select>
+          </label>
+          {copyError && <p role="alert" className="text-sm text-red-700">{copyError}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={busy} onClick={() => setCopySource(null)} className="nx-workspace-button min-h-10">Cancel</button>
+            <button type="submit" disabled={!copyLanguage || busy} className="nx-workspace-button nx-workspace-button-primary min-h-10">Create language draft</button>
+          </div>
+        </form>}
+      </dialog>}
 
       {/* AI Generate Drawer */}
       {canGenerateWithAi && <dialog
@@ -1022,6 +1170,38 @@ function TemplatesWorkspace() {
   );
 }
 
+function TemplateRowActions({ template, busy, canManage, onView, onCopy, onDelete }: {
+  template: Template;
+  busy: boolean;
+  canManage: boolean;
+  onView: (mode: "details" | "edit" | "analytics", opener?: HTMLButtonElement) => void;
+  onCopy: () => void;
+  onDelete: () => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <DropdownMenu.Root>
+    <DropdownMenu.Trigger asChild>
+      <button ref={trigger} type="button" aria-label={`Actions for ${template.name} · ${languageName(template.language)}`} disabled={busy}
+        className="nx-workspace-button size-9 min-h-9 justify-center rounded-xl px-0">
+        <MoreHorizontal size={17} aria-hidden="true" />
+      </button>
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content data-portal-appearance-overlay align="end" sideOffset={5}
+        className="z-50 min-w-48 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 shadow-xl">
+        <DropdownMenu.Item className={ACTION_ITEM} onSelect={() => onView("details", trigger.current ?? undefined)}><Eye size={15} aria-hidden="true" /> View template</DropdownMenu.Item>
+        {canManage && isEditableDraft(template) && <DropdownMenu.Item className={ACTION_ITEM} onSelect={() => onView("edit", trigger.current ?? undefined)}><Pencil size={15} aria-hidden="true" /> Edit draft</DropdownMenu.Item>}
+        <DropdownMenu.Item className={ACTION_ITEM} onSelect={() => onView("analytics", trigger.current ?? undefined)}><BarChart3 size={15} aria-hidden="true" /> Analytics</DropdownMenu.Item>
+        {canManage && <>
+          {canCopyLanguage(template) && <DropdownMenu.Item className={ACTION_ITEM} onSelect={onCopy}><Languages size={15} aria-hidden="true" /> Copy to another language</DropdownMenu.Item>}
+          <DropdownMenu.Separator className="my-1 border-t border-[var(--nx-border)]" />
+          <DropdownMenu.Item className={`${ACTION_ITEM} text-red-700`} onSelect={onDelete}><Trash2 size={15} aria-hidden="true" /> Delete template</DropdownMenu.Item>
+        </>}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root>;
+}
+
 function StatusPill({ status }: { status: TemplateStatus }) {
   const styles: Record<TemplateStatus, string> = {
     DRAFT: "bg-slate-200 text-slate-700",
@@ -1032,7 +1212,7 @@ function StatusPill({ status }: { status: TemplateStatus }) {
   };
   return (
     <span
-      className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${styles[status]}`}
+      className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold ${styles[status] ?? "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"}`}
     >
       {status === "SUBMITTED" ? "In review" : status === "FLAGGED" ? "Unavailable" : status}
     </span>

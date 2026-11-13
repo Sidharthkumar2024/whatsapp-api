@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { Server } from "node:http";
 import { ApiError } from "@nexaflow/shared";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   findNumber: vi.fn(), queryRaw: vi.fn(), findCampaigns: vi.fn(), features: vi.fn(),
@@ -46,6 +46,7 @@ beforeAll(async () => {
   url = `http://127.0.0.1:${address.port}/analytics/home`;
 });
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
   vi.resetAllMocks();
   fixture.features.mockResolvedValue({ campaigns: true });
@@ -61,6 +62,18 @@ beforeEach(() => {
 const getHome = (query = "", role = "BUSINESS_ADMIN") => fetch(url + query, { headers: { "X-Test-Role": role } });
 
 describe("Home WhatsApp analytics", () => {
+  it("marks the explicitly designated tenant only in development", async () => {
+    vi.stubEnv("NEXAFLOW_LOCAL_DEMO_TENANT_ID", "tenant-a");
+    vi.stubEnv("NODE_ENV", "production");
+    expect((await (await getHome()).json()).data).not.toHaveProperty("localPreview");
+
+    vi.stubEnv("NODE_ENV", "development");
+    expect((await (await getHome()).json()).data).toMatchObject({ localPreview: true });
+
+    vi.stubEnv("NEXAFLOW_LOCAL_DEMO_TENANT_ID", "tenant-b");
+    expect((await (await getHome()).json()).data).not.toHaveProperty("localPreview");
+  });
+
   it("verifies tenant ownership and attributes legacy rows only to the primary selection", async () => {
     fixture.findNumber.mockResolvedValue({ id: "primary", isPrimary: true, label: "Sales", displayPhoneNumber: "+12025550101" });
     const response = await getHome("?wabaNumberId=primary");

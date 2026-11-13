@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, CheckCheck, Eye, FileText, Layers, Megaphone, Plus, RefreshCw, Search, Send, X } from "lucide-react";
+import { AlertCircle, CalendarClock, CheckCheck, Eye, FileText, Layers, Megaphone, Plus, RefreshCw, Search, Send, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -164,12 +164,14 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
     sent: summary.sent + campaign.sentCount,
     delivered: summary.delivered + campaign.deliveredCount,
     read: summary.read + campaign.readCount,
+    failed: summary.failed + (campaign.failedCount ?? 0),
     scheduled: summary.scheduled + Number(campaign.status === "SCHEDULED"),
-  }), { sent: 0, delivered: 0, read: 0, scheduled: 0 });
+  }), { sent: 0, delivered: 0, read: 0, failed: 0, scheduled: 0 });
   const metrics = [
     { label: "Messages sent", value: totals.sent, icon: Send },
     { label: "Delivered", value: totals.delivered, icon: CheckCheck },
     { label: "Read", value: totals.read, icon: Eye },
+    { label: "Failed", value: totals.failed, icon: AlertCircle, warning: true },
     { label: "Scheduled", value: totals.scheduled, icon: CalendarClock },
   ];
 
@@ -382,11 +384,11 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
         </div>
       </header>
 
-      <dl aria-label="Campaign totals" className="mb-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
-        {metrics.map(({ label, value, icon: Icon }) => (
+      <dl aria-label="Campaign totals" className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5 lg:gap-3">
+        {metrics.map(({ label, value, icon: Icon, warning }) => (
           <div key={label} className="min-w-0 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 shadow-sm sm:p-4">
             <dt className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-[var(--nx-muted)] sm:gap-3">
-              <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)] sm:size-9">
+              <span className={`grid size-8 shrink-0 place-items-center rounded-xl sm:size-9 ${warning ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"}`}>
                 <Icon aria-hidden="true" className="size-4" />
               </span>
               <span>{label}</span>
@@ -413,7 +415,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
           <div className="grid min-w-0 grid-cols-2 gap-2.5 lg:flex lg:items-center">
             <div className="nx-command-search col-span-2 flex h-10 min-w-0 items-center gap-2.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 transition-shadow lg:flex-1">
               <Search aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted)]" />
-              <input ref={searchInput} type="search" aria-label="Search campaigns" className="min-w-0 flex-1 bg-transparent text-sm text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] [&::-webkit-search-cancel-button]:hidden" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search campaigns" />
+              <input ref={searchInput} type="search" aria-label="Search campaigns" className="min-w-0 flex-1 bg-transparent text-sm text-[var(--nx-text)] outline-none focus-visible:[outline:none] placeholder:text-[var(--nx-muted)] [&::-webkit-search-cancel-button]:hidden" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search campaigns" />
               {search && (
                 <button type="button" aria-label="Clear campaign search" onClick={() => { setSearch(""); searchInput.current?.focus(); }} className="grid size-7 shrink-0 place-items-center rounded-lg text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)] focus-visible:outline-[var(--ag-green-strong)]">
                   <X aria-hidden="true" className="size-4" />

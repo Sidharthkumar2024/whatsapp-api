@@ -2,7 +2,7 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import type { AuthUserPublic } from "@nexaflow/shared";
-import { Check, ChevronDown, Plus, Smartphone } from "lucide-react";
+import { Check, ChevronDown, Plus, Settings2, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
@@ -16,7 +16,8 @@ type NumberList =
   | { status: "loading" | "error" }
   | { status: "ready"; numbers: HeaderNumber[] };
 
-const itemClass = "nx-popover-item flex min-h-9 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-emerald-50 dark:text-slate-200 dark:hover:bg-slate-800";
+const itemClass = "nx-popover-item flex min-h-10 min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] focus-visible:-outline-offset-2";
+const numberIcon = "grid size-7 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]";
 
 type Destination = "/dashboard" | "/dashboard/analytics" | "/inbox";
 
@@ -69,22 +70,23 @@ function WhatsAppNumberMenu({ className, destination }: { className?: string; de
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content data-portal-appearance-overlay align="end" sideOffset={8} collisionPadding={12} aria-label="WhatsApp numbers"
-          className="z-50 w-72 max-w-[calc(100vw_-_1.5rem)] rounded-xl border border-[#dce6e1] bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
-          <div className="px-2.5 pb-2 pt-1">
-            <p className="text-sm font-semibold text-slate-900 dark:text-white">WhatsApp numbers</p>
-            <p className="text-xs text-slate-600 dark:text-slate-400">{onOverview ? "Choose which number to show on this page." : "Choose which chats to open in Inbox."}</p>
+          className="z-50 w-80 max-w-[calc(100vw_-_1.5rem)] overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2 text-[var(--nx-text)] shadow-lg [max-height:var(--radix-popover-content-available-height)]">
+          <div className="px-2.5 pb-2.5 pt-1.5">
+            <p className="text-sm font-semibold">WhatsApp numbers</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-[var(--nx-muted)]">{onOverview ? "Filter this dashboard by number." : "Open chats for a WhatsApp number."}</p>
           </div>
           <Popover.Close asChild>
             <Link ref={allNumbersLink} href={platformAppHref(destination)} aria-current={selectedNumber === "" ? "page" : undefined} className={itemClass}>
-              All numbers
-              {selectedNumber === "" && <Check aria-hidden="true" className="h-4 w-4 shrink-0" />}
+              <span className={numberIcon}><Smartphone aria-hidden="true" className="size-4" /></span>
+              <span className="min-w-0 flex-1 font-semibold">All numbers</span>
+              {selectedNumber === "" && <Check aria-hidden="true" className="size-4 shrink-0 text-[var(--ag-green-strong)]" />}
             </Link>
           </Popover.Close>
-          {list.status === "loading" && <p role="status" className="px-2.5 py-2 text-xs text-slate-600 dark:text-slate-400">Loading numbers…</p>}
+          {list.status === "loading" && <p role="status" className="px-2.5 py-2 text-xs text-[var(--nx-muted)]">Loading numbers…</p>}
           {list.status === "error" && (
             <div className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs">
               <p role="alert" className="text-red-700 dark:text-red-300">Unable to load WhatsApp numbers.</p>
-              <button type="button" className="font-semibold underline" onClick={() => {
+              <button type="button" className={`${itemClass} text-xs font-semibold text-[var(--ag-green-strong)]`} onClick={() => {
                 allNumbersLink.current?.focus();
                 setList({ status: "loading" });
                 setAttempt((current) => current + 1);
@@ -93,9 +95,10 @@ function WhatsAppNumberMenu({ className, destination }: { className?: string; de
           )}
           {list.status === "ready" && (
             list.numbers.length ? (
-              <ul className="max-h-56 overflow-y-auto">
+              <ul className="nx-scroll mt-1 max-h-60 space-y-0.5 overflow-y-auto overscroll-contain" aria-label="Available numbers">
                 {list.numbers.map((number, index) => {
-                  const name = [number.label, number.displayPhoneNumber].filter(Boolean).join(" · ");
+                  const name = number.label || number.displayPhoneNumber || (number.isPrimary ? "Primary number" : `Number ${index + 1}`);
+                  const phone = number.displayPhoneNumber && number.displayPhoneNumber !== name ? number.displayPhoneNumber : null;
                   const selected = selectedNumber === number.id;
                   const disabled = number.status === "DISABLED";
                   const quality = number.qualityRating ? QUALITY[number.qualityRating] : undefined;
@@ -103,37 +106,38 @@ function WhatsAppNumberMenu({ className, destination }: { className?: string; de
                     <li key={number.id}>
                       <Popover.Close asChild>
                         <Link href={platformAppHref(`${destination}?${new URLSearchParams({ number: number.id })}`)}
-                          aria-current={selected ? "page" : undefined} className={itemClass}>
-                          <span className="min-w-0">
-                            <span className="block truncate">{name || (number.isPrimary ? "Primary number" : `Number ${index + 1}`)}</span>
-                            <span className="block text-xs font-normal text-slate-600 dark:text-slate-400">
-                              <span className={disabled ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300"}>
-                                {disabled ? "Disabled" : "Active"}
-                              </span>{number.isPrimary && " · Primary"}
-                            </span>
-                            {!disabled && quality && <span className={`mt-0.5 inline-block rounded-full px-1.5 text-xs font-medium ${quality.tone}`}>{quality.label}</span>}
+                          aria-current={selected ? "page" : undefined} className={`${itemClass} min-h-[3.25rem]`}>
+                          <span className={numberIcon}><Smartphone aria-hidden="true" className="size-4" /></span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block break-words font-semibold leading-5">{name}</span>
+                            {phone && <span className="block text-xs leading-5 tabular-nums text-[var(--nx-muted)]" dir="ltr">{phone}</span>}
                           </span>
-                          {selected && <Check aria-hidden="true" className="h-4 w-4 shrink-0" />}
+                          <span className="flex shrink-0 flex-col items-end gap-0.5 text-[10px] font-medium leading-4">
+                            <span className={`rounded-md px-1.5 ${disabled ? "bg-[var(--nx-warning-soft)] text-[var(--nx-warning)]" : "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"}`}>{disabled ? "Disabled" : "Active"}</span>
+                            {number.isPrimary && <span className="text-[var(--nx-muted)]">Primary</span>}
+                            {!disabled && quality && <span className={`rounded-md px-1.5 ${quality.tone}`}>{quality.label}</span>}
+                          </span>
+                          <span className="grid size-4 shrink-0 place-items-center text-[var(--ag-green-strong)]">{selected && <Check aria-hidden="true" className="size-4" />}</span>
                         </Link>
                       </Popover.Close>
                     </li>
                   );
                 })}
               </ul>
-            ) : <p className="px-2.5 py-2 text-xs text-slate-600 dark:text-slate-400">No WhatsApp numbers have been added yet.</p>
+            ) : <p className="px-2.5 py-2 text-xs text-[var(--nx-muted)]">No WhatsApp numbers have been added yet.</p>
           )}
-          <div className="mt-1 border-t border-[#dce6e1] pt-1 dark:border-slate-700">
+          <div className="mt-1.5 border-t border-[var(--nx-border)] pt-1">
             {capacity?.limit != null && (
-              <p className="px-2.5 py-1 text-xs text-slate-600 dark:text-slate-400">
+              <p className="px-2.5 py-1 text-xs text-[var(--nx-muted)]">
                 {capacity.used >= capacity.limit ? "Plan limit reached" : "Numbers on this plan"} · {capacity.used} / {capacity.limit}
               </p>
             )}
             <Popover.Close asChild>
-              <Link href={platformAppHref("/whatsapp-numbers")} className={itemClass}>Number health and settings</Link>
+              <Link href={platformAppHref("/whatsapp-numbers")} className={itemClass}><Settings2 aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted)]" /> Number health and settings</Link>
             </Popover.Close>
             <Popover.Close asChild>
               <Link href={platformAppHref("/whatsapp-settings")} className={itemClass}>
-                Add or manage numbers <Plus aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <Plus aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted)]" /> Add or manage numbers
               </Link>
             </Popover.Close>
           </div>

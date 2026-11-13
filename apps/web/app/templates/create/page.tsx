@@ -17,10 +17,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, GalleryHorizontal, KeyRound, LayoutTemplate, MessageSquare, Plus, Receipt, ShoppingBag, Timer, Trash2, Workflow } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ClipboardCopy, GalleryHorizontal, KeyRound, LayoutTemplate, Link2, MessageSquare, Phone, Plus, Receipt, ShoppingBag, Timer, Trash2, Upload, Workflow, type LucideIcon } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
 import { TEMPLATE_STARTERS, type TemplateStarter } from "../templateStarters";
 import { TemplatePhoneFrame } from "../TemplatePhoneFrame";
 
@@ -57,6 +57,15 @@ interface CarouselCardDraft {
   bodyText: string;
   buttons: DraftButton[];
   samples: Record<string, string>; // example values for this card's {{n}}
+}
+
+function moveButton(buttons: DraftButton[], id: number, offset: -1 | 1): DraftButton[] {
+  const from = buttons.findIndex((button) => button.id === id);
+  const to = from + offset;
+  if (from < 0 || to < 0 || to >= buttons.length) return buttons;
+  const reordered = [...buttons];
+  [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
+  return reordered;
 }
 
 /** Map a draft button to the API payload shape (only its type-specific field). */
@@ -118,12 +127,28 @@ const HEADER_OPTIONS: Array<{ value: HeaderType; label: string }> = [
   { value: "DOCUMENT", label: "Document" },
 ];
 
-const BUTTON_MENU: Array<{ type: ButtonType; label: string; icon: string; defaultText: string }> = [
-  { type: "QUICK_REPLY", label: "Custom (quick reply)", icon: "💬", defaultText: "Stop promotions" },
-  { type: "URL", label: "Visit website", icon: "🔗", defaultText: "Visit website" },
-  { type: "PHONE_NUMBER", label: "Call phone number", icon: "📞", defaultText: "Call us" },
-  { type: "COPY_CODE", label: "Copy offer code", icon: "📋", defaultText: "Copy code" },
-  { type: "FLOW", label: "Complete flow", icon: "➡️", defaultText: "Get started" },
+const TEMPLATE_MEDIA = {
+  IMAGE: { kind: "image", label: "Image", mime: ["image/jpeg", "image/png"], formats: "JPEG or PNG", maxMb: 5 },
+  VIDEO: { kind: "video", label: "Video", mime: ["video/mp4"], formats: "MP4", maxMb: 16 },
+  DOCUMENT: { kind: "document", label: "Document", mime: ["application/pdf"], formats: "PDF", maxMb: 20 },
+} as const;
+type MediaHeaderType = keyof typeof TEMPLATE_MEDIA;
+
+function isMediaHeader(type: HeaderType): type is MediaHeaderType {
+  return type !== "NONE" && type !== "TEXT";
+}
+
+const BUTTON_ICONS: Record<ButtonType, LucideIcon> = {
+  QUICK_REPLY: MessageSquare, URL: Link2, PHONE_NUMBER: Phone, COPY_CODE: ClipboardCopy,
+  FLOW: Workflow, CATALOG: ShoppingBag, MPM: ShoppingBag, ORDER_DETAILS: Receipt, OTP: KeyRound,
+};
+
+const BUTTON_MENU: Array<{ type: ButtonType; label: string; defaultText: string }> = [
+  { type: "QUICK_REPLY", label: "Custom (quick reply)", defaultText: "Stop promotions" },
+  { type: "URL", label: "Visit website", defaultText: "Visit website" },
+  { type: "PHONE_NUMBER", label: "Call phone number", defaultText: "Call us" },
+  { type: "COPY_CODE", label: "Copy offer code", defaultText: "Copy code" },
+  { type: "FLOW", label: "Complete flow", defaultText: "Get started" },
 ];
 
 const VARIABLE_SUGGESTIONS = [
@@ -168,7 +193,30 @@ function placeholders(text: string): string[] {
 
 function sampleMediaUrl(value: string) {
   const url = value.trim();
-  return /^https?:\/\/\S+$/.test(url) ? url : undefined;
+  try {
+    const parsed = new URL(url);
+    return /^https?:\/\/\S+$/.test(url) && !parsed.username && !parsed.password ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function uploadTemplateMedia(file: File, type: MediaHeaderType) {
+  const { kind, mime, formats, maxMb } = TEMPLATE_MEDIA[type];
+  if (!(mime as readonly string[]).includes(file.type)) throw new Error(`Choose a ${formats} file.`);
+  if (!file.size || file.size > maxMb * 1024 * 1024) throw new Error(`Choose a non-empty file up to ${maxMb} MB.`);
+  const token = await getBrowserAccessToken();
+  const query = new URLSearchParams({ kind, fileName: file.name });
+  const response = await fetch(`${API_BASE}/api/v1/media/template-upload?${query}`, {
+    method: "POST",
+    headers: { "Content-Type": file.type, ...(token && { Authorization: `Bearer ${token}` }) },
+    body: file,
+  });
+  const result = await response.json().catch(() => null) as { success?: boolean; data?: { url: string }; error?: { message?: string } } | null;
+  if (!response.ok || !result?.success || !result.data?.url) throw new Error(result?.error?.message ?? "Could not upload the media sample.");
+  const url = sampleMediaUrl(new URL(result.data.url, API_BASE || window.location.origin).href);
+  if (!url) throw new Error("The upload did not return a usable media link.");
+  return url;
 }
 
 function escapeHtml(s: string): string {
@@ -210,6 +258,8 @@ export default function CreateTemplatePage() {
   const [headerSample, setHeaderSample] = useState("");
   const [headerSampleLabel, setHeaderSampleLabel] = useState<string>();
   const [headerMediaUrl, setHeaderMediaUrl] = useState("");
+  const [mediaUploading, setMediaUploading] = useState(false);
+  const mediaUploadPending = useRef(false);
   const [bodyText, setBodyText] = useState("");
   const [footerText, setFooterText] = useState("");
   const [buttons, setButtons] = useState<DraftButton[]>([]);
@@ -514,12 +564,14 @@ export default function CreateTemplatePage() {
     if (isStandard) {
       if (headerType === "TEXT" && !headerText.trim()) issues.push("Add header text or set the header to None.");
       if (headerType === "TEXT" && placeholders(headerText).length > 1) issues.push("Use at most one header variable.");
-      if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl.trim() && !sampleMediaUrl(headerMediaUrl))
-        issues.push("Enter a valid HTTP(S) link for the header media.");
+      if (isMediaHeader(headerType)) {
+        if (!headerMediaUrl.trim()) issues.push("Upload a header media sample or enter its URL.");
+        else if (!sampleMediaUrl(headerMediaUrl)) issues.push("Enter a valid HTTP(S) link for the header media.");
+      }
     }
     if (isCarousel && cards.some((c) => !c.bodyText.trim())) issues.push("Add text to each carousel card.");
-    if (isCarousel && cards.some((c) => c.headerType !== "NONE" && c.headerMediaUrl.trim() && !sampleMediaUrl(c.headerMediaUrl)))
-      issues.push("Enter a valid HTTP(S) link for each carousel media sample.");
+    if (isCarousel && cards.some((c) => isMediaHeader(c.headerType) && !sampleMediaUrl(c.headerMediaUrl)))
+      issues.push("Upload a sample or enter a valid media URL for every carousel media header.");
     return issues;
   }
 
@@ -530,7 +582,7 @@ export default function CreateTemplatePage() {
   ];
 
   async function saveDraft() {
-    if (busy) return;
+    if (busy || mediaUploadPending.current) return;
     setErr(null);
     if (reviewIssues.length) {
       setSaveAttempted(true);
@@ -630,8 +682,8 @@ export default function CreateTemplatePage() {
             <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${reviewIssues.length ? "bg-[var(--nx-warning-soft)] text-[var(--nx-warning)]" : "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"}`}>
               {reviewIssues.length ? `${reviewIssues.length} ${reviewIssues.length === 1 ? "issue" : "issues"}` : "Ready for review"}
             </span>
-            <button type="button" disabled={busy} onClick={() => setStep(1)} className="nx-workspace-button min-h-10 rounded-xl px-3"><ArrowLeft size={15} aria-hidden="true" /> Back</button>
-            <button type="button" disabled={busy} onClick={() => void saveDraft()} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{busy ? "Saving…" : "Save draft"}</button>
+            <button type="button" disabled={busy || mediaUploading} onClick={() => setStep(1)} className="nx-workspace-button min-h-10 rounded-xl px-3"><ArrowLeft size={15} aria-hidden="true" /> Back</button>
+            <button type="button" disabled={busy || mediaUploading} onClick={() => void saveDraft()} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{busy ? "Saving…" : "Save draft"}</button>
           </div>
         )}
       </header>
@@ -730,7 +782,11 @@ export default function CreateTemplatePage() {
                 <select
                   aria-label="Header type"
                   value={headerType}
-                  onChange={(e) => setHeaderType(e.target.value as HeaderType)}
+                  disabled={mediaUploading || busy}
+                  onChange={(e) => {
+                    setHeaderType(e.target.value as HeaderType);
+                    setHeaderMediaUrl("");
+                  }}
                   className="nx-workspace-field nx-workspace-select min-h-10 w-full"
                 >
                   {HEADER_OPTIONS.filter((o) => !isOffer || o.value === "NONE" || o.value === "IMAGE" || o.value === "VIDEO").map((o) => (
@@ -753,14 +809,10 @@ export default function CreateTemplatePage() {
                     <VariableMenu label="Add header variable" onAdd={addHeaderVariable} disabled={Boolean(headerVariable) || headerText.length > 55} includeCustom />
                   </div>
                 )}
-                {headerType !== "NONE" && headerType !== "TEXT" && (
-                  <input
-                    aria-label="Header sample media URL"
-                    value={headerMediaUrl}
-                    onChange={(e) => setHeaderMediaUrl(e.target.value)}
-                    placeholder={`https://… sample ${headerType.toLowerCase()} URL (optional)`}
-                    className="nx-workspace-field min-h-10 w-full"
-                  />
+                {isMediaHeader(headerType) && (
+                  <HeaderMediaInput key={headerType} type={headerType} label="Header sample media URL" value={headerMediaUrl}
+                    onChange={setHeaderMediaUrl} busy={busy} uploading={mediaUploading}
+                    uploadPending={mediaUploadPending} onUploading={setMediaUploading} />
                 )}
               </div>
             </div>
@@ -850,11 +902,11 @@ export default function CreateTemplatePage() {
                   </p>
                   <div className="mt-2 space-y-2">
                     <label className="flex items-center gap-2 text-xs text-slate-700">
-                      <input type="checkbox" checked={addSecurity} onChange={(e) => setAddSecurity(e.target.checked)} />
+                      <input type="checkbox" checked={addSecurity} onChange={(e) => setAddSecurity(e.target.checked)} className="size-5 shrink-0 accent-emerald-700" />
                       Add security recommendation
                     </label>
                     <label className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
-                      <input type="checkbox" checked={addExpiry} onChange={(e) => setAddExpiry(e.target.checked)} />
+                      <input type="checkbox" checked={addExpiry} onChange={(e) => setAddExpiry(e.target.checked)} className="size-5 shrink-0 accent-emerald-700" />
                       Add expiry time for the code
                       {addExpiry && (
                         <span className="flex items-center gap-1">
@@ -908,6 +960,7 @@ export default function CreateTemplatePage() {
                       key={c.id}
                       type="button"
                       aria-pressed={i === activeIdx}
+                      disabled={mediaUploading}
                       onClick={() => setActiveCard(i)}
                       className="nx-workspace-button min-h-9 px-3 aria-pressed:!border-[var(--nx-control-selected-border)] aria-pressed:!bg-[var(--nx-control-selected)]"
                     >
@@ -918,6 +971,7 @@ export default function CreateTemplatePage() {
                     <button
                       type="button"
                       onClick={addCard}
+                      disabled={mediaUploading}
                       className="nx-workspace-button min-h-9 border-dashed px-3"
                     >
                       + Add Card
@@ -927,6 +981,7 @@ export default function CreateTemplatePage() {
                     <button
                       type="button"
                       onClick={() => removeCard(activeIdx)}
+                      disabled={mediaUploading}
                       className="nx-workspace-button min-h-9 px-3"
                       title="Remove this card"
                     >
@@ -942,7 +997,8 @@ export default function CreateTemplatePage() {
                     <select
                       aria-label="Card header"
                       value={card.headerType}
-                      onChange={(e) => updateCard(activeIdx, { headerType: e.target.value as HeaderType })}
+                      disabled={mediaUploading || busy}
+                      onChange={(e) => updateCard(activeIdx, { headerType: e.target.value as HeaderType, headerMediaUrl: "" })}
                       className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full"
                     >
                       {(["NONE", "IMAGE", "VIDEO"] as HeaderType[]).map((h) => (
@@ -951,14 +1007,12 @@ export default function CreateTemplatePage() {
                         </option>
                       ))}
                     </select>
-                    {card.headerType !== "NONE" && (
-                      <input
-                        aria-label="Card media URL"
-                        value={card.headerMediaUrl}
-                        onChange={(e) => updateCard(activeIdx, { headerMediaUrl: e.target.value })}
-                        placeholder={`https://… sample ${card.headerType.toLowerCase()} URL`}
-                        className="nx-workspace-field mt-1.5 w-full"
-                      />
+                    {isMediaHeader(card.headerType) && (
+                      <div className="mt-2">
+                        <HeaderMediaInput key={`${card.id}-${card.headerType}`} type={card.headerType} label="Card media URL" value={card.headerMediaUrl}
+                          onChange={(headerMediaUrl) => setCards((current) => current.map((entry) => entry.id === card.id ? { ...entry, headerMediaUrl } : entry))}
+                          busy={busy} uploading={mediaUploading} uploadPending={mediaUploadPending} onUploading={setMediaUploading} />
+                      </div>
                     )}
                   </div>
                   <div>
@@ -1020,24 +1074,22 @@ export default function CreateTemplatePage() {
                     />
                   </div>
                   {card.buttons.length > 0 && (
-                    <ul className="mt-1.5 space-y-1.5">
-                      {card.buttons.map((b) => (
-                        <li key={b.id} className="rounded border border-slate-200 bg-white p-2">
-                          <div className="flex items-center justify-between">
+                    <ol aria-label="Carousel card button order" className="mt-1.5 space-y-1.5">
+                      {card.buttons.map((b, index) => (
+                        <li key={b.id} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                              {BUTTON_MENU.find((m) => m.type === b.type)?.icon} {b.type.replace("_", " ")}
+                              {BUTTON_MENU.find((m) => m.type === b.type)?.label ?? b.type.replaceAll("_", " ")}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => removeCardButton(activeIdx, b.id)}
-                              className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                              title="Remove"
-                            >
-                              ✕
-                            </button>
+                            <ButtonOrderActions button={b} index={index} count={card.buttons.length}
+                              onMove={(offset) => setCards((current) => current.map((entry) =>
+                                entry.id === card.id ? { ...entry, buttons: moveButton(entry.buttons, b.id, offset) } : entry,
+                              ))}
+                              onRemove={() => removeCardButton(activeIdx, b.id)} />
                           </div>
                           <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
                             <input
+                              aria-label="Card button label"
                               maxLength={25}
                               value={b.text}
                               onChange={(e) => updateCardButton(activeIdx, b.id, { text: e.target.value })}
@@ -1063,7 +1115,7 @@ export default function CreateTemplatePage() {
                           </div>
                         </li>
                       ))}
-                    </ul>
+                    </ol>
                   )}
                 </div>
               </div>
@@ -1078,7 +1130,7 @@ export default function CreateTemplatePage() {
                   <span className="mt-0.5 block text-right text-[10px] text-slate-400">{offerText.length} / 16</span>
                 </label>
                 <label className="flex items-center gap-2 text-xs text-slate-700">
-                  <input type="checkbox" checked={offerCountdown} onChange={(e) => setOfferCountdown(e.target.checked)} />
+                  <input type="checkbox" checked={offerCountdown} onChange={(e) => setOfferCountdown(e.target.checked)} className="size-5 shrink-0 accent-emerald-700" />
                   Show a countdown (you pick the end time when you send)
                 </label>
                 <p className="text-[11px] text-slate-500">
@@ -1158,7 +1210,7 @@ export default function CreateTemplatePage() {
             <div className={COMPONENT_CARD}>
               <div className="flex items-center justify-between">
                 <span className={FIELD_LABEL}>Buttons</span>
-                <AddButtonMenu options={BUTTON_MENU} onAdd={addButton} />
+                <AddButtonMenu options={BUTTON_MENU} onAdd={addButton} showCallingAvailability />
               </div>
 
               {buttons.length === 0 ? (
@@ -1166,21 +1218,16 @@ export default function CreateTemplatePage() {
                   No buttons. Add quick replies, a website link, a call button or a copy-code button.
                 </p>
               ) : (
-                <ul className="mt-2 space-y-2">
-                  {buttons.map((b) => (
+                <ol aria-label="Template button order" className="mt-2 space-y-2">
+                  {buttons.map((b, index) => (
                     <li key={b.id} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[var(--nx-text)]">
                           {BUTTON_MENU.find((m) => m.type === b.type)?.label ?? b.type.replaceAll("_", " ")}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => removeButton(b.id)}
-                          className="grid size-9 shrink-0 place-items-center rounded-lg text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-red-600"
-                          aria-label={`Remove ${b.text || "button"}`}
-                        >
-                          <Trash2 size={15} aria-hidden="true" />
-                        </button>
+                        <ButtonOrderActions button={b} index={index} count={buttons.length}
+                          onMove={(offset) => setButtons((current) => moveButton(current, b.id, offset))}
+                          onRemove={() => removeButton(b.id)} />
                       </div>
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
                         <input
@@ -1231,7 +1278,7 @@ export default function CreateTemplatePage() {
                       </div>
                     </li>
                   ))}
-                </ul>
+                </ol>
               )}
             </div>
             )}
@@ -1493,14 +1540,50 @@ function StepBadge({ step }: { step: 1 | 2 }) {
   );
 }
 
+function TemplateButtonIcon({ type }: { type: ButtonType }) {
+  const Icon = BUTTON_ICONS[type];
+  return <Icon size={14} aria-hidden="true" className="shrink-0" />;
+}
+
+function ButtonOrderActions({ button, index, count, onMove, onRemove }: {
+  button: DraftButton;
+  index: number;
+  count: number;
+  onMove: (offset: -1 | 1) => void;
+  onRemove: () => void;
+}) {
+  const label = button.text.trim() || `button ${index + 1}`;
+  const iconButton = "grid size-9 shrink-0 place-items-center rounded-lg border border-[var(--nx-border)] text-[var(--nx-muted)] transition-colors hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)] disabled:opacity-40 disabled:hover:bg-transparent";
+  return (
+    <div className="flex items-center gap-1">
+      {count > 1 && <>
+        <button type="button" className={iconButton} aria-label={`Move ${label} up`} title="Move up"
+          disabled={index === 0} onClick={() => onMove(-1)}>
+          <ArrowUp size={16} aria-hidden="true" />
+        </button>
+        <button type="button" className={iconButton} aria-label={`Move ${label} down`} title="Move down"
+          disabled={index === count - 1} onClick={() => onMove(1)}>
+          <ArrowDown size={16} aria-hidden="true" />
+        </button>
+      </>}
+      <button type="button" className="grid size-9 shrink-0 place-items-center rounded-lg text-[var(--nx-muted)] hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950 dark:hover:text-red-300"
+        aria-label={`Remove ${label}`} title="Remove" onClick={onRemove}>
+        <Trash2 size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function AddButtonMenu({
   options,
   disabled,
   onAdd,
+  showCallingAvailability = false,
 }: {
   options: typeof BUTTON_MENU;
   disabled?: boolean;
   onAdd: (type: ButtonType) => void;
+  showCallingAvailability?: boolean;
 }) {
   return (
     <DropdownMenu.Root modal={false}>
@@ -1509,17 +1592,24 @@ function AddButtonMenu({
         Add a button
         <ChevronDown size={13} aria-hidden="true" />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" sideOffset={6} className="z-50 min-w-48 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 text-[var(--nx-text)] shadow-lg">
+      <DropdownMenu.Content align="end" sideOffset={6} className="z-50 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 text-[var(--nx-text)] shadow-lg">
         {options.map((option) => (
           <DropdownMenu.Item
             key={option.type}
             onSelect={() => onAdd(option.type)}
-            className="nx-popover-item flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-[var(--nx-control-selected)]"
+            className="nx-popover-item flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-[var(--nx-control-selected)]"
           >
-            <span aria-hidden="true">{option.icon}</span>
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><TemplateButtonIcon type={option.type} /></span>
             {option.label}
           </DropdownMenu.Item>
         ))}
+        {showCallingAvailability && <>
+          <DropdownMenu.Separator className="my-1 border-t border-[var(--nx-border)]" />
+          <DropdownMenu.Item disabled className="flex items-start gap-2.5 rounded-lg px-2 py-1.5 text-[var(--nx-muted)]">
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-[var(--nx-surface-raised)]"><Phone size={14} aria-hidden="true" /></span>
+            <span className="grid gap-0.5"><span className="text-sm font-medium">Call WhatsApp number</span><span className="text-xs">Requires a number with WhatsApp Calling enabled.</span></span>
+          </DropdownMenu.Item>
+        </>}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   );
@@ -1607,23 +1697,17 @@ function PhonePreview({
           <div className="mt-1 text-right text-[10px] text-slate-500">12:30 PM</div>
         </div>
         {buttons.length > 0 && (
-          <div className="mt-1.5 space-y-1">
+          <ol aria-label="Preview button order" className="mt-1.5 space-y-1">
             {buttons.map((b) => (
-              <div
+              <li
                 key={b.id}
-                className="rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-blue-700 shadow-sm"
+                className="flex items-center justify-center gap-1.5 rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-blue-700 shadow-sm"
               >
-                {b.type === "URL" && "🔗 "}
-                {b.type === "PHONE_NUMBER" && "📞 "}
-                {b.type === "COPY_CODE" && "📋 "}
-                {b.type === "FLOW" && "➡️ "}
-                {(b.type === "CATALOG" || b.type === "MPM") && "🛍️ "}
-                {b.type === "ORDER_DETAILS" && "🧾 "}
-                {b.type === "OTP" && "🔑 "}
+                <TemplateButtonIcon type={b.type} />
                 {b.text || "Button"}
-              </div>
+              </li>
             ))}
-          </div>
+          </ol>
         )}
         {cards && cards.length > 0 && (
           <div className="mt-1.5 flex gap-2 overflow-x-auto pb-1">
@@ -1639,15 +1723,14 @@ function PhonePreview({
                   }}
                 />
                 {c.buttons.length > 0 && (
-                  <div className="mt-1 space-y-0.5">
+                  <ol aria-label="Carousel preview button order" className="mt-1 space-y-0.5">
                     {c.buttons.map((b) => (
-                      <div key={b.id} className="rounded bg-slate-50 py-1 text-center text-[10px] font-medium text-blue-700">
-                        {b.type === "URL" && "🔗 "}
-                        {b.type === "PHONE_NUMBER" && "📞 "}
+                      <li key={b.id} className="flex items-center justify-center gap-1 rounded bg-slate-50 py-1 text-center text-[10px] font-medium text-blue-700">
+                        <TemplateButtonIcon type={b.type} />
                         {b.text || "Button"}
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ol>
                 )}
               </div>
             ))}
@@ -1664,17 +1747,85 @@ function PhonePreview({
   );
 }
 
+function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploadPending, onUploading }: {
+  type: MediaHeaderType;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  busy: boolean;
+  uploading: boolean;
+  uploadPending: { current: boolean };
+  onUploading: (value: boolean) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [filename, setFilename] = useState("");
+  const [error, setError] = useState("");
+  const media = TEMPLATE_MEDIA[type];
+
+  async function chooseFile(file?: File) {
+    if (!file || uploadPending.current || busy) return;
+    uploadPending.current = true;
+    setError("");
+    onUploading(true);
+    try {
+      const url = await uploadTemplateMedia(file, type);
+      onChange(url);
+      setFilename(file.name);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not upload the media sample.");
+    } finally {
+      uploadPending.current = false;
+      onUploading(false);
+    }
+  }
+
+  return (
+    <div className="min-w-0 space-y-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input ref={input} type="file" aria-label={`Choose ${media.label.toLowerCase()} file`} accept={media.mime.join(",")} hidden disabled={busy || uploading}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            void chooseFile(file);
+          }} />
+        <button type="button" disabled={busy || uploading} onClick={() => input.current?.click()} className="nx-workspace-button min-h-10">
+          <Upload size={15} aria-hidden="true" /> {uploading ? "Uploading…" : `Upload ${media.label.toLowerCase()}`}
+        </button>
+        <span className="text-xs text-[var(--nx-muted)]">{media.formats} · up to {media.maxMb} MB</span>
+      </div>
+      {filename && <p role="status" className="break-all text-xs text-[var(--ag-green-strong)]">Uploaded {filename}</p>}
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      <label className="grid gap-1 text-xs font-medium text-[var(--nx-text)]">
+        Or enter a sample URL
+        <input type="url" aria-label={label} value={value} maxLength={2000} disabled={busy || uploading}
+          onChange={(event) => {
+            setFilename("");
+            setError("");
+            onChange(event.target.value);
+          }}
+          placeholder="https://…" className="nx-workspace-field min-h-10 w-full" />
+      </label>
+      {type === "VIDEO" && <p className="text-xs text-[var(--nx-muted)]">For an animated header, convert your GIF to MP4.</p>}
+    </div>
+  );
+}
+
 function SampleMediaPreview({ type, url, compact }: { type: HeaderType; url?: string; compact?: boolean }) {
   const source = sampleMediaUrl(url ?? "");
   const [failedSource, setFailedSource] = useState<string>();
   const label = type === "IMAGE" ? "Image" : type === "VIDEO" ? "Video" : "Document";
+  const failed = source && failedSource === source;
   return (
     <div className={`mb-1.5 grid place-items-center overflow-hidden rounded-md bg-[var(--nx-surface-raised)] text-center text-xs text-[var(--nx-muted)] ${compact ? "h-20" : "h-28"}`}>
-      {type === "IMAGE" && source && source !== failedSource ? (
+      {type === "IMAGE" && source && !failed ? (
         // The URL is supplied by the author and may belong to any media host.
         // eslint-disable-next-line @next/next/no-img-element
         <img src={source} alt="Sample image" referrerPolicy="no-referrer" className="h-full max-h-full w-full object-cover" onError={() => setFailedSource(source)} />
-      ) : <span>{type === "IMAGE" && failedSource === source && source ? "Image could not be loaded" : `${label} sample`}</span>}
+      ) : type === "VIDEO" && source && !failed ? (
+        <video aria-label="Sample video" controls playsInline preload="metadata" src={source} className="h-full max-h-full w-full object-contain" onError={() => setFailedSource(source)} />
+      ) : type === "DOCUMENT" && source ? (
+        <a href={source} target="_blank" rel="noreferrer" className="nx-workspace-button px-2">Open sample document</a>
+      ) : <span>{failed ? `${label} could not be loaded` : `${label} sample`}</span>}
     </div>
   );
 }

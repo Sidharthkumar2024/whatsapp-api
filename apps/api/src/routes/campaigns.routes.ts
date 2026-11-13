@@ -204,6 +204,7 @@ router.post(
 const reportFilters = z.object({
   status: z.nativeEnum(MessageStatus).optional(),
   search: z.string().trim().max(120).optional(),
+  attempt: z.string().regex(/^[1-9][0-9]{0,9}$/).transform(Number).pipe(z.number().int().max(2_147_483_647)).optional(),
 });
 const reportPage = reportFilters.extend({ after: z.string().cuid().optional() });
 const requireCampaignReport = requirePermission(Permissions.CAMPAIGN_CREATE, Permissions.CONTACT_READ);

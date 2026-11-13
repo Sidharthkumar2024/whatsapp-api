@@ -57,6 +57,12 @@ interface CampaignReport {
   next: string | null;
 }
 
+function attemptLabel(attempt: number) {
+  if (attempt === 1) return "First attempt";
+  if (attempt === 2) return "Second attempt";
+  return `Attempt ${attempt}`;
+}
+
 // Skipped recipients (ADR-086).
 const SKIP_REASONS: Record<string, string> = {
   opted_out: "Opted out",
@@ -170,7 +176,7 @@ function AttemptResults({ attempts, failures, onFailed }: {
             <tbody className="divide-y divide-slate-100">
               {attempts.map(({ attempt, total, processing, sent, delivered, read, failed }) => (
                 <tr key={attempt}>
-                  <th scope="row" className="whitespace-nowrap px-3 py-2.5 font-medium text-slate-950">{attempt === 1 ? "First attempt" : attempt === 2 ? "Second attempt" : `Attempt ${attempt}`}</th>
+                  <th scope="row" className="whitespace-nowrap px-3 py-2.5 font-medium text-slate-950">{attemptLabel(attempt)}</th>
                   {[total, processing, sent, delivered, read, failed].map((count, index) => <td key={index} className="px-3 py-2.5 text-right tabular-nums text-slate-700">{count.toLocaleString()}</td>)}
                 </tr>
               ))}
@@ -204,8 +210,10 @@ export default function CampaignReportPage() {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
+  const [attempt, setAttempt] = useState("");
   const [cursors, setCursors] = useState<string[]>([]);
   const [result, setResult] = useState<{ key: string; report?: CampaignReport; error?: string }>();
+  const [summary, setSummary] = useState<{ id: string; campaign: CampaignReport["campaign"] }>();
   const [revision, setRevision] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
@@ -215,6 +223,7 @@ export default function CampaignReportPage() {
   const filters = new URLSearchParams();
   if (search) filters.set("search", search);
   if (status) filters.set("status", status);
+  if (attempt) filters.set("attempt", attempt);
   const filterQuery = filters.toString();
   const after = cursors.at(-1);
   if (after) filters.set("after", after);
@@ -224,7 +233,10 @@ export default function CampaignReportPage() {
     if (!user || !id) return;
     const controller = new AbortController();
     void api.get<CampaignReport>(reportPath, { signal: controller.signal }).then((report) => {
-      if (!controller.signal.aborted) setResult({ key: reportPath, report });
+      if (!controller.signal.aborted) {
+        setResult({ key: reportPath, report });
+        setSummary({ id, campaign: report.campaign });
+      }
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) {
         setResult({ key: reportPath, error: error instanceof Error ? error.message : "Unable to load the report." });
@@ -235,7 +247,9 @@ export default function CampaignReportPage() {
 
   const current = result?.key === reportPath ? result : undefined;
   const report = current?.report;
-  const campaign = report?.campaign;
+  const campaign = summary?.id === id ? summary?.campaign : undefined;
+  const attemptOptions = campaign?.attemptBreakdown?.map(({ attempt }) => String(attempt)) ?? [];
+  if (attempt && !attemptOptions.includes(attempt)) attemptOptions.push(attempt);
 
   useEffect(() => {
     if (campaign?.status !== "RUNNING") return;
@@ -249,6 +263,7 @@ export default function CampaignReportPage() {
     setSearch("");
     setSearchInput("");
     setStatus(nextStatus);
+    setAttempt("");
     setCursors([]);
     attemptsHeading.current?.focus();
   }
@@ -317,12 +332,22 @@ export default function CampaignReportPage() {
               <button type="submit" className="nx-workspace-button">Search</button>
               <label className="grid gap-1 text-xs font-medium text-slate-700">
                 Delivery status
-                <select className="nx-workspace-field" value={status} onChange={(event) => {
+                <select className="nx-workspace-select nx-workspace-field min-h-10" value={status} onChange={(event) => {
                   setStatus(event.target.value);
                   setCursors([]);
                 }}>
                   <option value="">All statuses</option>
                   {statuses.map((value) => <option key={value} value={value}>{statusLabels[value]}</option>)}
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs font-medium text-slate-700">
+                Attempt
+                <select className="nx-workspace-select nx-workspace-field min-h-10" value={attempt} onChange={(event) => {
+                  setAttempt(event.target.value);
+                  setCursors([]);
+                }}>
+                  <option value="">All attempts</option>
+                  {attemptOptions.map((value) => <option key={value} value={value}>{attemptLabel(Number(value))}</option>)}
                 </select>
               </label>
             </form>

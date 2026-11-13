@@ -86,9 +86,10 @@ async function mockMarketing(page: Page, baseURL: string, {
         const after = url.searchParams.get("after");
         const status = url.searchParams.get("status");
         const search = url.searchParams.get("search");
+        const attempt = url.searchParams.get("attempt");
         const rows = [{
           id: after ? "attempt-b" : "attempt-a",
-          attempt: after ? 1 : 2,
+          attempt: attempt ? Number(attempt) : after ? 1 : 2,
           status: status ?? "READ",
           createdAt: "2026-11-10T12:00:00Z", deliveredAt: null, readAt: null,
           failureReason: status === "FAILED" ? "Provider rejected the number" : null,
@@ -104,11 +105,11 @@ async function mockMarketing(page: Page, baseURL: string, {
             failureReasons: [{ reason: "Provider rejected the number", count: 3 }],
           },
           rows,
-          next: after || search ? null : "attempt-a",
+          next: after || search || attempt ? null : "attempt-a",
         });
       }
       case "/api/v1/campaigns/campaign-a/report.csv":
-        return route.fulfill({ headers, contentType: "text/csv", body: `Contact,Status\n${url.searchParams.get("search")},${url.searchParams.get("status")}\n` });
+        return route.fulfill({ headers, contentType: "text/csv", body: `Contact,Status,Attempt\n${url.searchParams.get("search")},${url.searchParams.get("status")},${url.searchParams.get("attempt")}\n` });
       case "/api/v1/campaigns/repeat-3/stop-schedule":
         repeatRows = repeatRows.map((row) => ({
           ...row,
@@ -187,11 +188,21 @@ test("Campaign report opens, paginates, filters and exports without sending mess
   await page.getByLabel("Contact or phone").fill("Example contact");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("Example contact")).toBeVisible();
+  const filtering = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith("/report") && url.searchParams.get("attempt") === "2";
+  });
+  const attempt = page.getByRole("combobox", { name: "Attempt", exact: true });
+  await attempt.selectOption({ label: "Second attempt" });
+  const filteredUrl = new URL((await filtering).url());
+  expect(Object.fromEntries(filteredUrl.searchParams)).toEqual({ search: "Example contact", status: "FAILED", attempt: "2" });
+  await expect(attempt).toHaveValue("2");
+  await expect(page.getByRole("region", { name: "Delivery attempts" }).getByRole("row").filter({ hasText: "Example contact" }).getByRole("cell", { name: "2", exact: true })).toBeVisible();
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export CSV" }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toBe("campaign-delivery.csv");
-  expect(await readFile(await download.path(), "utf8")).toContain("Example contact,FAILED");
+  expect(await readFile(await download.path(), "utf8")).toContain("Example contact,FAILED,2");
   expect(mutations).toEqual([]);
 });
 
@@ -221,7 +232,7 @@ test("the legacy Broadcast route shares Campaigns reporting and starts filtered"
 test("Team Lead can read saved templates and starter previews without forbidden controls", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!, { role: "TEAM_LEAD" });
   await page.goto("/templates");
-  const template = page.getByRole("button", { name: /service_feedback/ });
+  const template = page.getByRole("button", { name: /^service_feedback/ });
   await template.click();
   await expect(page.getByRole("region", { name: "Template details" })).toContainText(savedTemplate.bodyText);
   await expect(page.getByRole("region", { name: "Template details" }).getByRole("textbox")).toHaveCount(0);
@@ -250,7 +261,7 @@ test("Templates opens as a list and shows details only for an explicitly selecte
   const mutations = await mockMarketing(page, baseURL!);
   await page.goto("/dashboard/templates", { waitUntil: "domcontentloaded" });
   const saved = page.getByRole("complementary", { name: "Saved templates" });
-  const template = saved.getByRole("button", { name: /service_feedback/ });
+  const template = saved.getByRole("button", { name: /^service_feedback/ });
   const detail = page.getByRole("region", { name: "Template details" });
   await expect(template).toBeVisible();
   await expect(template).toHaveAttribute("aria-pressed", "false");
@@ -293,8 +304,8 @@ test("template list keeps common actions available while AI access fails closed"
   const filters = page.getByRole("group", { name: "Template filters" });
   await filters.getByRole("combobox", { name: "Status" }).selectOption({ label: "Approved" });
   const saved = page.getByRole("complementary", { name: "Saved templates" });
-  await expect(saved.getByRole("button", { name: /appointment_offer/ })).toBeVisible();
-  await expect(saved.getByRole("button", { name: /service_feedback/ })).toHaveCount(0);
+  await expect(saved.getByRole("button", { name: /^appointment_offer/ })).toBeVisible();
+  await expect(saved.getByRole("button", { name: /^service_feedback/ })).toHaveCount(0);
   expect(await page.locator("body").evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(390);
   expect(mutations).toEqual([]);
 });
@@ -319,14 +330,14 @@ test("template AI is available when the account capability is enabled", async ({
   await expect(dialog).toHaveCount(0);
   await expect(page.getByLabel(/^Body \(required/)).toHaveValue("See what’s new this weekend.");
   await expect(page.getByRole("combobox", { name: "Category", exact: true }).last()).toHaveValue("UTILITY");
-  await expect(page.getByRole("button", { name: /service_feedback/ })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: /^service_feedback/ })).toHaveAttribute("aria-pressed", "false");
   expect(mutations).toContainEqual(expect.objectContaining({ path: "/api/v1/templates/ai/generate", method: "POST" }));
 });
 
 test("saved templates show recorded usage and delivery totals", async ({ page, baseURL }) => {
   await mockMarketing(page, baseURL!);
   await page.goto("/templates");
-  const template = page.getByRole("button", { name: /service_feedback/ });
+  const template = page.getByRole("button", { name: /^service_feedback/ });
   await expect(template).toContainText("11 sent");
   await template.click();
   const performance = page.getByRole("region", { name: "Recorded template sends" });
@@ -511,7 +522,7 @@ test("template action menu works by keyboard on a narrow screen", async ({ page,
 test("A saved template is read-only and publishes only through the Meta review action", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
   await page.goto("/templates");
-  await page.getByRole("button", { name: /service_feedback/ }).click();
+  await page.getByRole("button", { name: /^service_feedback/ }).click();
   const detail = page.getByRole("region", { name: "Template details" });
   await expect(detail).toContainText(savedTemplate.bodyText);
   await expect(detail.getByRole("textbox")).toHaveCount(0);
@@ -526,7 +537,7 @@ test("A saved template is read-only and publishes only through the Meta review a
   page.once("dialog", (dialog) => dialog.accept());
   await detail.getByRole("button", { name: "Delete template" }).click();
   await expect(detail).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /service_feedback/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^service_feedback/ })).toHaveCount(0);
 });
 
 test("a workspace operator can stop a scheduled send without queuing a broadcast", async ({ page, baseURL }) => {

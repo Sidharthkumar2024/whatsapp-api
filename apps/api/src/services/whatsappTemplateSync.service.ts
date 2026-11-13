@@ -118,10 +118,14 @@ export async function syncTemplatesFromMeta(tenantId: string): Promise<TemplateS
       where: { tenantId, name: m.name, language: m.language },
     });
     if (existing) {
+      const savedSample = existing.headerMediaUrl;
+      const keepPreview = existing.headerType === m.headerType && savedSample && /^https?:\/\//i.test(savedSample) &&
+        (!m.headerMediaUrl || !/^https?:\/\//i.test(m.headerMediaUrl));
       await prisma.whatsAppTemplate.update({
         where: { id: existing.id, tenantId },
         data: {
           ...fieldsToWrite,
+          ...(keepPreview && { headerMediaUrl: savedSample }),
           approvalReason: fieldsToWrite.approvalReason === undefined && existing.approvalReason === AWAITING_META_TEMPLATE_CONFIRMATION
             ? null : fieldsToWrite.approvalReason,
         },

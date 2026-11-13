@@ -99,13 +99,27 @@ function configRequest(role: UserRole | null, body?: unknown, operator = "OWNER"
   return localFetch(`${base}${configPath}`, { method: body ? "PUT" : "GET", headers, body: JSON.stringify(body) });
 }
 
-function upload(kind: string, mimeType: string, ext: string, role: UserRole = UserRole.AGENT, path = "upload") {
+function upload(kind: string, mimeType: string, ext: string, role: UserRole = UserRole.AGENT, path = "upload", body = mediaBytes) {
   return localFetch(`${base}/media/${path}?kind=${kind}&fileName=example.${ext}`, {
-    method: "POST", headers: { "content-type": mimeType, "x-test-role": role }, body: mediaBytes,
+    method: "POST", headers: { "content-type": mimeType, "x-test-role": role }, body,
   });
 }
 
 describe("WhatsApp upload provider API", () => {
+  it("accepts template sample files only with template permission and validates actual file signatures", async () => {
+    const sample = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    mocks.storeMedia.mockResolvedValue({ id: "sample-id", fileName: "sample-id.png", url: "/api/v1/media/file/tenant-a/sample-id.png", sizeBytes: sample.length });
+    expect((await upload("image", "image/png", "png", UserRole.AGENT, "template-upload", sample)).status).toBe(403);
+    expect((await upload("image", "image/png", "png", UserRole.BUSINESS_ADMIN, "template-upload")).status).toBe(400);
+    expect((await upload("gif", "image/gif", "gif", UserRole.BUSINESS_ADMIN, "template-upload")).status).toBe(400);
+    expect(mocks.storeMedia).not.toHaveBeenCalled();
+    const response = await upload("image", "image/png", "png", UserRole.BUSINESS_ADMIN, "template-upload", sample);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ data: { kind: "image", sizeBytes: sample.length, url: "/api/v1/media/file/tenant-a/sample-id.png" } });
+    expect(mocks.storeMedia).toHaveBeenCalledWith({ tenantId: "tenant-a", mimeType: "image/png", ext: "png", buffer: sample });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", resource: "TemplateMedia", resourceId: "sample-id" }));
+  });
+
   it("uses disk by default, forwards the authenticated tenant, and retains flow-upload authorization", async () => {
     mocks.storeMedia.mockResolvedValue({ id: "disk-id", fileName: "disk-id.png", url: "/api/v1/media/file/tenant-a/disk-id.png", sizeBytes: 3 });
     expect((await upload("image", "image/png", "png", UserRole.AGENT, "flow-upload")).status).toBe(403);

@@ -79,6 +79,7 @@ export async function getCampaignDeliverySummary(tenantId: string, after?: strin
 interface ReportFilters {
   status?: MessageStatus;
   search?: string;
+  attempt?: number;
 }
 
 function campaignAttemptScope(tenantId: string, campaignId: string) {
@@ -260,15 +261,59 @@ async function addAttemptOrdinals<T extends { id: string }>(tenantId: string, ca
   return rows.map((row) => ({ ...row, attempt: byId.get(row.id) }));
 }
 
+async function readReportAttempts(
+  tenantId: string,
+  campaignId: string,
+  filters: ReportFilters,
+  take: number,
+  after?: string,
+  through?: Date,
+) {
+  if (filters.attempt === undefined) {
+    const where = reportWhere(tenantId, campaignId, filters);
+    if (through) where.createdAt = { lte: through };
+    const rows = await readAttempts(where, take, after);
+    return addAttemptOrdinals(tenantId, campaignId, rows);
+  }
+
+  type RankedAttempt = Omit<Awaited<ReturnType<typeof readAttempts>>[number], "conversation"> & {
+    attempt: bigint;
+    name: string;
+    phoneNumber: string;
+  };
+  const search = filters.search ? `%${filters.search}%` : undefined;
+  // Filter after ranking so a failed retry never becomes the first attempt.
+  const rows = await prisma.$queryRaw<RankedAttempt[]>(Prisma.sql`
+    WITH ranked AS (
+      SELECT m."id", m."status", m."createdAt", m."deliveredAt", m."readAt", m."failureReason",
+        contact."name", contact."phoneNumber", ${attemptOrdinal} AS attempt
+      ${campaignAttemptScope(tenantId, campaignId)}
+    )
+    SELECT * FROM ranked
+    WHERE attempt = ${filters.attempt}
+      ${filters.status ? Prisma.sql`AND "status" = ${filters.status}::"MessageStatus"` : Prisma.empty}
+      ${search ? Prisma.sql`AND ("name" ILIKE ${search} OR "phoneNumber" LIKE ${search})` : Prisma.empty}
+      ${after ? Prisma.sql`AND "id" < ${after}` : Prisma.empty}
+      ${through ? Prisma.sql`AND "createdAt" <= (${through}::timestamptz AT TIME ZONE 'UTC')` : Prisma.empty}
+    ORDER BY "id" DESC
+    LIMIT ${take}
+  `);
+  return rows.map(({ attempt, name, phoneNumber, ...row }) => ({
+    ...row,
+    attempt: Number(attempt),
+    conversation: { contact: { name, phoneNumber } },
+  }));
+}
+
 export async function listCampaignReportAttempts(
   tenantId: string,
   campaignId: string,
   filters: ReportFilters & { after?: string },
 ) {
   const pageSize = 25;
-  const rows = await readAttempts(reportWhere(tenantId, campaignId, filters), pageSize + 1, filters.after);
+  const rows = await readReportAttempts(tenantId, campaignId, filters, pageSize + 1, filters.after);
   const next = rows.length > pageSize ? rows[pageSize - 1].id : null;
-  return { rows: await addAttemptOrdinals(tenantId, campaignId, rows.slice(0, pageSize)), next };
+  return { rows: rows.slice(0, pageSize), next };
 }
 
 function spreadsheetCell(value: string | null): string {
@@ -278,14 +323,13 @@ function spreadsheetCell(value: string | null): string {
 
 export async function* campaignReportCsv(tenantId: string, campaignId: string, filters: ReportFilters) {
   const batchSize = 1000;
-  const where = { ...reportWhere(tenantId, campaignId, filters), createdAt: { lte: new Date() } };
+  const through = new Date();
   yield "Contact,Phone,Status,Attempted at (UTC),Delivered at (UTC),Read at (UTC),Failure reason,Attempt\r\n";
   let after: string | undefined;
   for (;;) {
-    const rows = await readAttempts(where, batchSize, after);
+    const rows = await readReportAttempts(tenantId, campaignId, filters, batchSize, after, through);
     if (!rows.length) return;
-    const numbered = await addAttemptOrdinals(tenantId, campaignId, rows);
-    yield numbered.map((row) => [
+    yield rows.map((row) => [
       row.conversation.contact.name,
       row.conversation.contact.phoneNumber,
       row.status,

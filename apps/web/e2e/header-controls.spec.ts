@@ -227,7 +227,9 @@ test("Home number selection and unread chat badge use separate scopes", async ({
   await expect(inbox).toContainText("385");
   await bar.getByRole("button", { name: "WhatsApp numbers", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "WhatsApp numbers" });
-  await expect(panel.getByRole("link", { name: "All numbers" })).toHaveAttribute("href", "/dashboard");
+  const allNumbers = panel.getByRole("link", { name: "All numbers" });
+  await expect(allNumbers).toHaveAttribute("href", "/dashboard");
+  await expect(allNumbers).toHaveAttribute("aria-current", "page");
   await panel.getByRole("link", { name: /Sales line/ }).click();
   await expect(page).toHaveURL(new URL(`/dashboard?number=${primary.id}`, baseURL).toString());
   await expect(inbox).toHaveAttribute("href", "/inbox");
@@ -245,7 +247,14 @@ test("Home number selection and unread chat badge use separate scopes", async ({
   await expect(health.getByRole("status")).toContainText("AVAILABLE");
   expect(fixture.healthReads).toEqual([primary.id, primary.id]);
   await bar.getByRole("button", { name: "WhatsApp numbers", exact: true }).click();
-  await panel.getByRole("link", { name: "All numbers" }).click();
+  const selected = panel.getByRole("link", { name: /Sales line/ });
+  await expect(selected).toHaveAttribute("aria-current", "page");
+  await expect(selected.getByText(primary.displayPhoneNumber, { exact: true })).toBeVisible();
+  await allNumbers.focus();
+  await page.keyboard.press("Tab");
+  await expect(selected).toBeFocused();
+  await expect(selected).toHaveCSS("outline-style", "solid");
+  await allNumbers.click();
   await expect(health).toHaveCount(0);
 });
 

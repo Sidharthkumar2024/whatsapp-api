@@ -28,6 +28,7 @@ import {
   readMedia,
 } from "../lib/mediaStorage";
 import { storeChatUpload } from "../services/chatMediaStorage.service";
+import { assertTemplateMediaUpload } from "../services/templateMedia.service";
 
 const router = Router();
 
@@ -52,17 +53,18 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
     const kind = String(req.query.kind ?? "");
     const fileName = String(req.query.fileName ?? "file");
     const mimeType = (req.headers["content-type"] ?? "application/octet-stream").split(";")[0].trim();
-    if (!KINDS.includes(kind)) {
-      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Invalid media kind "${kind}".`);
-    }
     const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    const violations = validateMediaUpload(kind as WaMediaKind, mimeType, buffer.length);
-    if (violations.length > 0) {
-      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, violations.join(" "));
+    const templateUpload = req.path === "/template-upload";
+    if (templateUpload) {
+      assertTemplateMediaUpload(kind, mimeType, buffer);
+    } else {
+      if (!KINDS.includes(kind)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Invalid media kind "${kind}".`);
+      const violations = validateMediaUpload(kind as WaMediaKind, mimeType, buffer.length);
+      if (violations.length > 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, violations.join(" "));
     }
     const stored = await storeChatUpload({ tenantId: req.tenantId!, ext: extForContentType(mimeType, fileName), buffer, mimeType });
-    if (req.path === "/flow-upload") {
-      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "FlowMedia", resourceId: stored.id, newValues: { kind, sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
+    if (templateUpload || req.path === "/flow-upload") {
+      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: templateUpload ? "TemplateMedia" : "FlowMedia", resourceId: stored.id, newValues: { kind, sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
     }
     res.status(201).json({ success: true, data: { ...stored, mimeType, kind } });
   } catch (err) {
@@ -72,5 +74,6 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
 
 router.post("/upload", requireAuth, requireTenantScope, requirePermission(Permissions.CONVERSATION_REPLY), parseMedia, uploadMedia);
 router.post("/flow-upload", requireAuth, requireTenantScope, requirePermission(Permissions.FLOW_PUBLISH), requireFeature("flows"), parseMedia, uploadMedia);
+router.post("/template-upload", requireAuth, requireTenantScope, requirePermission(Permissions.TEMPLATE_SUBMIT), parseMedia, uploadMedia);
 
 export default router;

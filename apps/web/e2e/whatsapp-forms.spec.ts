@@ -82,10 +82,13 @@ async function mockForms(page: Page, baseURL: string, published = false) {
 
 test("searches form templates and creates an editable Shopify draft", async ({ page, baseURL }) => {
   const state = await mockForms(page, baseURL!);
-  await page.getByRole("button", { name: "New form" }).click();
+  await page.getByRole("button", { name: "Form library" }).click();
   const library = page.getByRole("region", { name: "Form template library" });
+  await library.getByRole("button", { name: "Commerce", exact: true }).click();
+  await expect(library.getByRole("button", { name: /Appointment request/i })).toHaveCount(0);
+  await expect(library.getByRole("button", { name: /^Order enquiry/i })).toContainText("3 fields · 1 screen");
   await library.getByRole("searchbox").fill("Shopify");
-  await expect(library.getByRole("button", { name: /blank form/i })).toHaveCount(0);
+  await expect(library.getByRole("button", { name: /^Order enquiry/i })).toHaveCount(0);
   await library.getByRole("button", { name: /Shopify order enquiry/i }).click();
   await expect(page.getByRole("button", { name: "Save draft" })).toBeEnabled();
   expect(state.form).toMatchObject({ name: "Shopify order enquiry", status: "DRAFT", metaFlowId: null });
@@ -184,7 +187,7 @@ test("keeps Meta-published forms locked and previews their stored JSON", async (
 test("builds multiple screens, previews their sequence, and preserves it through save and publish", async ({ page, baseURL }) => {
   if (!baseURL) throw new Error("The forms test requires a base URL.");
   const state = await mockForms(page, baseURL);
-  await page.getByRole("button", { name: "New form", exact: true }).click();
+  await page.getByRole("button", { name: "Form library", exact: true }).click();
   await page.getByRole("button", { name: /Appointment request/ }).click();
   const screens = page.getByRole("region", { name: "Form screens" });
   const preview = page.getByRole("region", { name: "WhatsApp form preview" });
@@ -248,7 +251,6 @@ test("starts a form, publishes the edited draft, and shows the resulting locked 
   if (!baseURL) throw new Error("The forms test requires a base URL.");
   const state = await mockForms(page, baseURL);
   await page.getByRole("button", { name: "New form", exact: true }).click();
-  await page.getByRole("button", { name: /Blank form/ }).click();
   const title = page.getByRole("textbox", { name: "Form title" });
   await title.fill("Website enquiry");
   await page.getByRole("button", { name: "Text input", exact: true }).click();

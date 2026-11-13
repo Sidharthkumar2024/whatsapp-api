@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { FORM_STARTERS } from "./formStarters";
+import { BLANK_FORM_STARTER, FORM_STARTER_CATEGORIES, FORM_STARTERS } from "./formStarters";
 
 // Mirrors the server's form limits (whatsapp-forms.routes.ts).
 const CHOICES = new Set(["MULTIPLE_CHOICE", "CHECKBOXES", "DROPDOWN"]);
 
 describe("form starters", () => {
-  it("offers a blank form and ten ready forms", () => {
-    expect(FORM_STARTERS).toHaveLength(11);
-    expect(new Set(FORM_STARTERS.map((s) => s.label)).size).toBe(11);
+  it("keeps the blank form separate from fourteen categorized starters", () => {
+    expect(BLANK_FORM_STARTER.questions).toEqual([]);
+    expect(FORM_STARTERS).toHaveLength(14);
+    expect(new Set(FORM_STARTERS.map((s) => s.label)).size).toBe(FORM_STARTERS.length);
+    expect(new Set(FORM_STARTERS.map((s) => s.category))).toEqual(new Set(FORM_STARTER_CATEGORIES));
   });
   it.each(FORM_STARTERS.map((s) => [s.label, s] as const))("%s fits the server's limits", (_label, starter) => {
     expect(starter.name.length).toBeLessThanOrEqual(120);
@@ -23,6 +25,7 @@ describe("form starters", () => {
       expect((screen.buttonLabel ?? "").length).toBeLessThanOrEqual(20);
     }
     const questions = starter.questions ?? screens.flatMap((s) => s.questions);
+    expect(questions.length).toBeGreaterThan(0);
     expect(questions.length).toBeLessThanOrEqual(50);
     for (const q of questions) {
       expect(q.label.trim().length).toBeGreaterThan(0);

@@ -29,16 +29,15 @@ export interface FormStarter {
   screens?: StarterScreen[];
 }
 
+export const FORM_STARTER_CATEGORIES = ["Sales", "Appointments & events", "Support & feedback", "Commerce"] as const;
+type FormStarterCategory = (typeof FORM_STARTER_CATEGORIES)[number];
 
-export const FORM_STARTERS: FormStarter[] = [
-  {
-    label: "Blank form",
-    summary: "Add your own questions from scratch.",
-    name: "Untitled form",
-    questions: [],
-  },
+export const BLANK_FORM_STARTER: FormStarter = { label: "Blank form", summary: "", name: "Untitled form", questions: [] };
+
+export const FORM_STARTERS: Array<FormStarter & { category: FormStarterCategory }> = [
   {
     label: "Appointment request",
+    category: "Appointments & events",
     summary: "Ask customers when they would like to visit.",
     name: "Appointment request",
     description: "Tell us what you would like to book. Our team will confirm availability.",
@@ -59,6 +58,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Customer feedback",
+    category: "Support & feedback",
     summary: "Collect a rating and an optional comment.",
     name: "Customer feedback",
     description: "Tell us how we did and what we could improve.",
@@ -69,6 +69,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Lead enquiry",
+    category: "Sales",
     summary: "Capture a potential customer’s contact details and enquiry.",
     name: "Lead enquiry",
     description: "Tell us what you need so our team can follow up.",
@@ -80,6 +81,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Event registration",
+    category: "Appointments & events",
     summary: "Sign people up for an event, class or webinar.",
     name: "Event registration",
     description: "Reserve your place. We will send the details before the day.",
@@ -92,6 +94,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Quote request",
+    category: "Sales",
     summary: "Gather what a customer needs before you send a price.",
     name: "Quote request",
     description: "Share a few details and we will reply with a quote.",
@@ -114,6 +117,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Order form",
+    category: "Commerce",
     summary: "Take a simple order with delivery details.",
     name: "Order form",
     description: "Tell us what you would like and where to deliver it.",
@@ -136,6 +140,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Customer survey",
+    category: "Support & feedback",
     summary: "A short multi-step survey about your service.",
     name: "Customer survey",
     description: "It takes about a minute. Thank you for helping us improve.",
@@ -156,6 +161,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Recommend score",
+    category: "Support & feedback",
     summary: "Ask how likely customers are to recommend you, from 0 to 10.",
     name: "Recommend score",
     description: "One quick question about your experience with us.",
@@ -166,6 +172,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Callback request",
+    category: "Sales",
     summary: "Let customers ask for a phone call at a good time.",
     name: "Callback request",
     description: "Leave your number and a good time, and we will call you.",
@@ -178,6 +185,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Support request",
+    category: "Support & feedback",
     summary: "Collect the details your team needs to solve a problem.",
     name: "Support request",
     description: "Describe the problem and we will get back to you.",
@@ -189,7 +197,20 @@ export const FORM_STARTERS: FormStarter[] = [
     ],
   },
   {
+    label: "Order enquiry",
+    category: "Commerce",
+    summary: "Collect an order reference and the customer’s question.",
+    name: "Order enquiry",
+    description: "Tell us which order you need help with and what you would like to know.",
+    questions: [
+      { type: "SHORT_ANSWER", label: "Order or invoice number", required: true },
+      { type: "DROPDOWN", label: "What do you need help with?", required: true, options: ["Order status", "Delivery", "Payment", "Something else"] },
+      { type: "PARAGRAPH", label: "Your question", required: true },
+    ],
+  },
+  {
     label: "Shopify order enquiry",
+    category: "Commerce",
     summary: "Collect the order number and question before the store team replies.",
     name: "Shopify order enquiry",
     description: "Share the order number from your confirmation so we can look it up.",
@@ -202,6 +223,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Return or exchange",
+    category: "Commerce",
     summary: "Capture order references and item details for review.",
     name: "Return or exchange request",
     description: "Send your request to the store team for review.",
@@ -218,6 +240,7 @@ export const FORM_STARTERS: FormStarter[] = [
   },
   {
     label: "Product availability",
+    category: "Commerce",
     summary: "Collect the product and variant a shopper is looking for.",
     name: "Product availability enquiry",
     questions: [

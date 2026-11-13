@@ -3,13 +3,15 @@
 import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, MessageCircle, Pencil, Plus, Sheet, Trash2, Upload, X } from "lucide-react";
-import type { ApiResponse } from "@nexaflow/shared";
+import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, Link2, MessageCircle, Pencil, Plus, Sheet, Trash2, Upload, X } from "lucide-react";
+import { Permissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { ListPagination } from "../../src/components/ListPagination";
 import { api, ApiClientError, API_BASE, getBrowserAccessToken } from "../../src/lib/api";
 import { inboxDestination, navigatePlatform, platformAppHref } from "../../src/lib/platformOrigins";
 import { formatRelativeTime } from "../../src/lib/utils";
+import { contactsRequest } from "./contactRequests";
 
 type LifecycleStage =
   | "LEAD"
@@ -56,34 +58,12 @@ interface Contact {
 interface ImportFile { name: string; csv: string }
 
 const CALLBACK_TAG = "callback-requested";
-const PAGE_SIZE = 100;
-const controlClass = "inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-xs font-semibold text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
-const primaryControlClass = "inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 active:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
+const DEFAULT_PAGE_SIZE = 10;
+const controlClass = "inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-sm font-semibold text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
+const primaryControlClass = "inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-700 px-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 active:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
 const fieldClass = "min-h-9 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-1.5 text-sm text-[var(--nx-text)]";
 
-async function contactsRequest(path: string, options: RequestInit = {}) {
-  async function send(token: string | null) {
-    if (!token) throw new ApiClientError("UNAUTHORIZED", 401, "Sign in to manage contacts.");
-    const response = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const body = await response.json().catch(() => null) as ApiResponse<Contact[]> | null;
-    return { response, body };
-  }
-
-  let { response, body } = await send(await getBrowserAccessToken());
-  if (response.status === 401 && body?.error?.code === "TOKEN_EXPIRED") {
-    ({ response, body } = await send(await getBrowserAccessToken(true)));
-  }
-  if (!response.ok || !body?.success) {
-    throw new ApiClientError(body?.error?.code ?? "UNKNOWN", response.status,
-      body?.error?.message ?? `Contact request failed (${response.status}).`);
-  }
-  return body;
-}
-
-function contactQuery(source: string, callback: boolean, page: number, limit = PAGE_SIZE) {
+function contactQuery(source: string, callback: boolean, page: number, limit: number) {
   const query = new URLSearchParams({ limit: String(limit), page: String(page) });
   if (source) query.set("source", source);
   if (callback) query.set("tag", CALLBACK_TAG);
@@ -126,7 +106,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 export default function ContactsPage() {
   const router = useRouter();
-  const { user, features, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"],
   });
@@ -140,15 +120,14 @@ export default function ContactsPage() {
   const [callbackOnly, setCallbackOnly] = useState(false);
   const [callbackCount, setCallbackCount] = useState<number | null>(null);
   const [total, setTotal] = useState<number | null>(null);
-  const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [revision, setRevision] = useState(0);
   const [listLoading, setListLoading] = useState(true);
   const [editContact, setEditContact] = useState<Contact | null>(null);
   const [openingContact, setOpeningContact] = useState<string | null>(null);
   const [deletingContact, setDeletingContact] = useState<string | null>(null);
-  // Identity merge: the contact currently being linked into another (T-043).
-  const [mergeAliasId, setMergeAliasId] = useState<string | null>(null);
+  const canMerge = user?.role !== "AGENT" && (!access || access.permissions.includes(Permissions.CONTACT_CREATE));
 
   function refresh() {
     setRevision((current) => current + 1);
@@ -160,7 +139,7 @@ export default function ContactsPage() {
     const options = { signal: request.signal };
     setErr(null);
     setListLoading(true);
-    void contactsRequest(contactQuery(sourceFilter, callbackOnly, page), options)
+    void contactsRequest<Contact[]>(contactQuery(sourceFilter, callbackOnly, page, pageSize), options)
       .then(({ data, pagination }) => {
         if (request.signal.aborted) return;
         const nextTotal = pagination?.total ?? null;
@@ -170,7 +149,6 @@ export default function ContactsPage() {
         }
         setContacts(data ?? []);
         setTotal(nextTotal);
-        setTotalPages(pagination?.totalPages ?? 1);
         if (callbackOnly) setCallbackCount(nextTotal);
         setListLoading(false);
       })
@@ -178,7 +156,6 @@ export default function ContactsPage() {
         if (request.signal.aborted) return;
         setContacts([]);
         setTotal(null);
-        setTotalPages(1);
         if (callbackOnly) setCallbackCount(null);
         setListLoading(false);
         setErr(error instanceof Error ? error.message : "Could not load contacts.");
@@ -193,12 +170,11 @@ export default function ContactsPage() {
         });
     }
     return () => request.abort();
-  }, [user, sourceFilter, callbackOnly, page, revision]);
+  }, [user, sourceFilter, callbackOnly, page, pageSize, revision]);
 
   function chooseCallbackFilter(next: boolean) {
     if (next === callbackOnly) return;
     setListLoading(true);
-    setMergeAliasId(null);
     setPage(1);
     setCallbackOnly(next);
   }
@@ -267,19 +243,6 @@ export default function ContactsPage() {
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Re-opt-in failed");
-    }
-  }
-
-  // Identity merge (T-043): link `aliasId` into `primaryId` — the alias then
-  // hides from the list and shows under the primary's profile.
-  async function mergeInto(aliasId: string, primaryId: string) {
-    if (!primaryId || primaryId === aliasId) return;
-    try {
-      await api.post(`/api/v1/contacts/${primaryId}/merge`, { aliasId });
-      setMergeAliasId(null);
-      await refresh();
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Merge failed");
     }
   }
 
@@ -383,14 +346,13 @@ export default function ContactsPage() {
             setSourceFilter(event.target.value);
             setCallbackCount(null);
             setListLoading(true);
-            setMergeAliasId(null);
             setPage(1);
           }}>
             <option value="">All sources</option>
             {Object.entries(SOURCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
-        <div className="max-h-[min(62dvh,42rem)] overflow-auto" tabIndex={0} role="region" aria-label="Scrollable contacts">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable contacts">
         <table className="w-full min-w-[54rem] text-sm" aria-busy={listLoading}>
           <thead className="sticky top-0 z-10 bg-[var(--nx-surface-raised)] text-left text-xs text-[var(--nx-muted)]">
             <tr>
@@ -410,44 +372,19 @@ export default function ContactsPage() {
                 <td className="px-4 py-3 font-medium">
                   <div className="flex items-center gap-1.5">
                     <span>{c.name}</span>
-                    {user.role !== "AGENT" && (
-                      <button
-                        onClick={() =>
-                          setMergeAliasId(mergeAliasId === c.id ? null : c.id)
-                        }
-                        title="Merge this contact into another person's profile"
-                        className="text-[11px] text-slate-400 hover:text-indigo-600"
+                    {canMerge && (
+                      <Link
+                        href={`/contacts/${encodeURIComponent(c.id)}/merge`}
+                        aria-label={`Merge ${c.name}`}
+                        title="Merge contact"
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--nx-muted)] transition-colors hover:bg-[var(--nx-control-selected)] hover:text-[var(--ag-green-strong)] focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]"
                       >
-                        🔗
-                      </button>
+                        <Link2 aria-hidden="true" className="size-4" />
+                      </Link>
                     )}
                   </div>
                   {c.email && (
                     <div className="text-[11px] text-[var(--nx-muted)]">{c.email}</div>
-                  )}
-                  {mergeAliasId === c.id && (
-                    <div className="mt-1 flex items-center gap-1">
-                      <select
-                        defaultValue=""
-                        onChange={(e) => mergeInto(c.id, e.target.value)}
-                        className="max-w-[160px] rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-1 py-0.5 text-[11px]"
-                      >
-                        <option value="">Merge into…</option>
-                        {contacts
-                          .filter((o) => o.id !== c.id)
-                          .map((o) => (
-                            <option key={o.id} value={o.id}>
-                              {o.name} ({o.phoneNumber})
-                            </option>
-                          ))}
-                      </select>
-                      <button
-                        onClick={() => setMergeAliasId(null)}
-                        className="text-[11px] text-slate-400 hover:underline"
-                      >
-                        cancel
-                      </button>
-                    </div>
                   )}
                 </td>
                 <td className="px-4 py-3 font-mono text-xs">{c.phoneNumber}</td>
@@ -558,13 +495,9 @@ export default function ContactsPage() {
           </tbody>
         </table>
         </div>
-        {totalPages > 1 && <footer className="flex items-center justify-between gap-3 border-t border-[var(--nx-border)] p-2.5 text-xs text-[var(--nx-muted)] sm:p-3">
-          <span>Page {page} of {totalPages}</span>
-          <div className="flex gap-1.5">
-            <button type="button" className={controlClass} disabled={listLoading || page === 1} onClick={() => setPage(page - 1)}><ChevronLeft className="size-3.5" aria-hidden="true" /> Previous</button>
-            <button type="button" className={controlClass} disabled={listLoading || page === totalPages} onClick={() => setPage(page + 1)}>Next <ChevronRight className="size-3.5" aria-hidden="true" /></button>
-          </div>
-        </footer>}
+        {total !== null && <ListPagination page={page} pageSize={pageSize} total={total} label="Contacts pagination"
+          onPageChange={(value) => { if (value !== page) { setListLoading(true); setPage(value); } }}
+          onPageSizeChange={(value) => { if (value !== pageSize) { setListLoading(true); setPageSize(value); setPage(1); } }} />}
       </section>
     </DashboardShell>
   );

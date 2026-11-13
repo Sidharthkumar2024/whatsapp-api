@@ -86,6 +86,37 @@ describe("campaign delivery report", () => {
     expect(csv[0]).toMatch(/,Failure reason,Attempt\r\n$/);
     expect(csv[1]).toBe("Example,'+123,FAILED,2026-10-16T00:00:00.000Z,,,'=invalid,2\r\n");
   });
+
+  it("filters ranked rows before pagination and uses the same filters for export", async () => {
+    const secondAttempt = {
+      id: "row-b", attempt: 2n, name: "Example", phoneNumber: "+123", status: "FAILED",
+      createdAt: firstDay, deliveredAt: null, readAt: null, failureReason: "Rejected",
+    };
+    const rows = Array.from({ length: 26 }, (_, index) => ({ ...secondAttempt, id: `row-${index}` }));
+    db.queryRaw.mockResolvedValueOnce(rows).mockResolvedValueOnce([rows[25]]).mockResolvedValueOnce([secondAttempt]);
+    const filters = { status: MessageStatus.FAILED, search: "Example", attempt: 2 };
+    const page = await listCampaignReportAttempts("tenant-a", "campaign-a", filters);
+    expect(page.rows).toHaveLength(25);
+    expect(page.rows[0]).toMatchObject({ attempt: 2, conversation: { contact: { name: "Example", phoneNumber: "+123" } } });
+    expect(page.next).toBe("row-24");
+    const nextPage = await listCampaignReportAttempts("tenant-a", "campaign-a", { ...filters, after: page.next! });
+    expect(nextPage).toMatchObject({ rows: [{ id: "row-25", attempt: 2 }], next: null });
+    const [rank] = db.queryRaw.mock.calls[1];
+    const [ranking, filtered] = rank.sql.split("SELECT * FROM ranked");
+    expect(ranking).toContain('PARTITION BY c."contactId" ORDER BY m."createdAt", m."id"');
+    expect(ranking).toContain('m."direction" = \'OUTBOUND\'');
+    expect(filtered).toContain('AND "status" = ?::"MessageStatus"');
+    expect(filtered).toContain('AND ("name" ILIKE ? OR "phoneNumber" LIKE ?)');
+    expect(filtered).toContain('AND "id" < ?');
+    expect(rank.values).toEqual(["tenant-a", "tenant-a", "tenant-a", "campaign-a", 2, "FAILED", "%Example%", "%Example%", "row-24", 26]);
+
+    const csv = [];
+    for await (const chunk of campaignReportCsv("tenant-a", "campaign-a", filters)) csv.push(chunk);
+    expect(csv[1]).toBe("Example,'+123,FAILED,2026-10-16T00:00:00.000Z,,,Rejected,2\r\n");
+    const [exportQuery] = db.queryRaw.mock.calls[2];
+    expect(exportQuery.values).toEqual(["tenant-a", "tenant-a", "tenant-a", "campaign-a", 2, "FAILED", "%Example%", "%Example%", expect.any(Date), 1000]);
+    expect(db.messageFind).not.toHaveBeenCalled();
+  });
 });
 
 describe("campaign delivery summary", () => {

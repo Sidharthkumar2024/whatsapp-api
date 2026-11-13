@@ -440,7 +440,7 @@ function BusinessCards({
   const selectedNumber = numbers?.find((number) => number.id === numberId);
   const analyticsHref = products?.analytics === false ? null : numberId
     ? `/dashboard/analytics?${new URLSearchParams({ number: numberId })}` : "/dashboard/analytics";
-  const { report, retry: retryHomeActivity } = useHomeActivity(userId, tenantId, numberId);
+  const { report, localPreview: previewWorkspace, retry: retryHomeActivity } = useHomeActivity(userId, tenantId, numberId);
   const campaignsEnabled = !!(report && "data" in report && report.data.recentCampaigns)
     && products?.campaigns !== false && features?.campaigns !== false;
   const availableTools = dailyTools.filter((tool) =>
@@ -449,11 +449,16 @@ function BusinessCards({
   const primaryConfigured = onboarding?.steps.find((step) => step.key === "connect_whatsapp")?.done;
   const activeNumbers = numbers?.filter((number) => number.status === "ACTIVE");
   const connectedNumbers = activeNumbers?.filter((number) => number.hasOwnToken || primaryConfigured);
-  const connectedNumber = numberId ? connectedNumbers?.find((number) => number.id === numberId) : connectedNumbers?.[0];
-  const showConnect = !!activeNumbers && (activeNumbers.length === 0 || (primaryConfigured === false && !connectedNumbers?.length));
-  const needsSetup = canManageWorkspace && !onboarding?.completed;
-  const attentionNumber = !numberId && !showConnect
-    ? activeNumbers?.find((number) => number.qualityRating === "RED" || number.qualityRating === "YELLOW")
+  const primaryNumber = connectedNumbers?.find((number) => number.isPrimary);
+  const connectedNumber = connectedNumbers?.find((number) => number.id === numberId) ?? primaryNumber ?? connectedNumbers?.[0];
+  const workspaceConnected = Boolean(connectedNumber || (numbers === null && primaryConfigured));
+  const localPreview = !workspaceConnected && previewWorkspace;
+  const showConnect = !localPreview && !workspaceConnected && (activeNumbers?.length === 0 || primaryConfigured === false);
+  const setup = canManageWorkspace && !localPreview && (!workspaceConnected || onboarding) ? (
+    <BusinessActivationCard onboarding={onboarding} loading={onboardingLoading} onRetry={retrySetup} connectionStatus={workspaceConnected ? "connected" : showConnect ? "disconnected" : "unknown"} />
+  ) : null;
+  const attentionNumber = !numberId
+    ? connectedNumbers?.find((number) => number.qualityRating === "RED" || number.qualityRating === "YELLOW")
     : undefined;
   const activity = [
     { title: t("dashboard.openConversations"), value: totals?.activeConversations },
@@ -464,7 +469,19 @@ function BusinessCards({
   return (
     <>
       <BusinessDashboardHeader name={name} numberId={numberId} analyticsHref={analyticsHref} campaignsEnabled={campaignsEnabled} />
-      {canManageWorkspace && numberId && <HomeNumberHealth key={numberId} numberId={numberId} number={selectedNumber} />}
+      {localPreview && (
+        <section aria-label="Local preview" className="nx-card mb-4 flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><Smartphone aria-hidden="true" className="size-5" /></span>
+            <div>
+              <h2 className="font-semibold text-[var(--nx-text)]">Local preview · Demo data</h2>
+              <p className="mt-1 text-sm text-[var(--nx-muted)]">Sample workspace activity. Live WhatsApp delivery and Meta billing are unavailable for these sample numbers.</p>
+            </div>
+          </div>
+          {canManageWorkspace && <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10">View sample numbers <ArrowRight aria-hidden="true" className="size-4 rtl:rotate-180" /></Link>}
+        </section>
+      )}
+      {canManageWorkspace && numberId && !localPreview && <HomeNumberHealth key={numberId} numberId={numberId} number={selectedNumber} />}
       {attentionNumber && (
         <section aria-label="Number needs attention" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--nx-warning)] bg-[var(--nx-warning-soft)] p-4 text-[var(--nx-text)] sm:p-5">
           <div className="flex items-start gap-3">
@@ -477,33 +494,33 @@ function BusinessCards({
           <Link href={`/dashboard?${new URLSearchParams({ number: attentionNumber.id })}`} className="nx-workspace-button min-h-9">Review number</Link>
         </section>
       )}
-      {canManageWorkspace && (connectedNumber || showConnect) && (
-        <section aria-labelledby="home-whatsapp-connection" className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 sm:p-5 ${connectedNumber ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)]" : "nx-card"}`}>
+      {canManageWorkspace && (workspaceConnected || showConnect) && (
+        <section aria-labelledby="home-whatsapp-connection" className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 sm:p-5 ${workspaceConnected ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)]" : "nx-card"}`}>
           <div className="flex min-w-0 items-center gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--nx-surface)] text-[var(--ag-green-strong)]">
-              {connectedNumber ? <CheckCircle2 aria-hidden="true" className="size-5" /> : <Smartphone aria-hidden="true" className="size-5" />}
+              {workspaceConnected ? <CheckCircle2 aria-hidden="true" className="size-5" /> : <Smartphone aria-hidden="true" className="size-5" />}
             </span>
             <div className="min-w-0">
-              <h2 id="home-whatsapp-connection" className="font-semibold text-[var(--nx-text)]">{connectedNumber ? "WhatsApp Business connected" : "Connect WhatsApp Business"}</h2>
+              <h2 id="home-whatsapp-connection" className="font-semibold text-[var(--nx-text)]">{workspaceConnected ? "WhatsApp Business connected" : "Connect WhatsApp Business"}</h2>
               <p className="mt-1 break-words text-sm text-[var(--nx-muted)]">
-                {connectedNumber ? [connectedNumber.label, connectedNumber.displayPhoneNumber].filter(Boolean).join(" · ") || "Manage your connection in WhatsApp settings."
+                {workspaceConnected ? [connectedNumber?.label, connectedNumber?.displayPhoneNumber].filter(Boolean).join(" · ") || "Manage your connection in WhatsApp settings."
                   : "Connect a WhatsApp number to use Inbox, templates and campaigns."}
               </p>
             </div>
           </div>
-          {connectedNumber ? <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10 rounded-xl">Manage numbers <ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" /></Link>
+          {workspaceConnected ? <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10 rounded-xl">Manage numbers <ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" /></Link>
             : <Link href="/whatsapp-settings" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-3">Connect now <ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" /></Link>}
         </section>
       )}
 
-      {canManageWorkspace && connectedNumber && (!numberId || connectedNumber.isPrimary) && (
-        <HomeMetaPaymentWarning key={connectedNumber.id} />
+      {canManageWorkspace && workspaceConnected && (!numberId || selectedNumber?.isPrimary) && (
+        <HomeMetaPaymentWarning key={primaryNumber?.id ?? "primary"} />
       )}
-      {needsSetup && <div className="mb-6"><BusinessActivationCard onboarding={onboarding} loading={onboardingLoading} onRetry={retrySetup} showConnect={showConnect} /></div>}
+      {!workspaceConnected && setup && <div className="mb-6">{setup}</div>}
 
       {tenantId && <HomeWorkspaceAnalytics report={report} retry={retryHomeActivity} numberId={numberId} campaignsEnabled={campaignsEnabled} />}
 
-      {canManageWorkspace && onboarding?.completed && <div className="mt-6"><BusinessActivationCard onboarding={onboarding} loading={onboardingLoading} onRetry={retrySetup} showConnect={showConnect} /></div>}
+      {workspaceConnected && setup && <div className="mt-6">{setup}</div>}
 
       <section className="mt-7" aria-labelledby="business-activity-heading" aria-busy={!summary && !summaryFailed}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -558,9 +575,9 @@ function BusinessCards({
             <Link href="/dashboard/billing" className="nx-workspace-button min-h-9">Manage plan</Link>
           </div>
           {capacity && (capacity.limit !== null && capacity.limit > 0 ? (
-            <div className="mt-4"><PlanQuotaBar label="Connected WhatsApp numbers" used={capacity.used} limit={capacity.limit} /></div>
+            <div className="mt-4"><PlanQuotaBar label={localPreview ? "Sample WhatsApp numbers" : "WhatsApp numbers in use"} used={capacity.used} limit={capacity.limit} /></div>
           ) : (
-            <p className="mt-3 text-sm text-[var(--nx-muted)]">{capacity.used.toLocaleString()}{capacity.limit === 0 ? " / 0" : ""} connected WhatsApp numbers</p>
+            <p className="mt-3 text-sm text-[var(--nx-muted)]">{capacity.used.toLocaleString()}{capacity.limit === 0 ? " / 0" : ""} {localPreview ? "sample WhatsApp numbers" : "WhatsApp numbers in use"}</p>
           ))}
           {(quota || plan) && <div className={`mt-5 grid gap-3${quota && plan ? " lg:grid-cols-2" : ""}`}>
           {quota && (
@@ -658,6 +675,7 @@ interface HomeDay {
 }
 
 interface HomeAnalytics {
+  localPreview?: boolean;
   scope: { numberId: string; label: string | null; phone: string | null } | null;
   period: { from: string; through: string; timeZone: "UTC" };
   days: HomeDay[];
@@ -700,6 +718,7 @@ type HomeActivityResult = { key: string; data: HomeAnalytics } | { key: string; 
 function useHomeActivity(userId: string, tenantId: string | null, numberId: string) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<HomeActivityResult | null>(null);
+  const [previewWorkspace, setPreviewWorkspace] = useState<{ userId: string; tenantId: string; enabled: boolean } | null>(null);
   const key = JSON.stringify([userId, tenantId, numberId, attempt]);
   const report = result?.key === key ? result : null;
 
@@ -709,7 +728,10 @@ function useHomeActivity(userId: string, tenantId: string | null, numberId: stri
     const query = numberId ? `?${new URLSearchParams({ wabaNumberId: numberId })}` : "";
     void api.get<HomeAnalytics>(`/api/v1/analytics/home${query}`, { signal: controller.signal, cache: "no-store" })
       .then((data) => {
-        if (!controller.signal.aborted) setResult({ key, data });
+        if (!controller.signal.aborted) {
+          setResult({ key, data });
+          setPreviewWorkspace({ userId, tenantId, enabled: data.localPreview === true });
+        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
@@ -717,9 +739,9 @@ function useHomeActivity(userId: string, tenantId: string | null, numberId: stri
         }
       });
     return () => controller.abort();
-  }, [key, numberId, tenantId]);
+  }, [key, numberId, tenantId, userId]);
 
-  return { report, retry: () => setAttempt((value) => value + 1) };
+  return { report, localPreview: previewWorkspace?.userId === userId && previewWorkspace.tenantId === tenantId && previewWorkspace.enabled, retry: () => setAttempt((value) => value + 1) };
 }
 
 function HomeWorkspaceAnalytics({ report, retry, numberId, campaignsEnabled }: {
@@ -930,12 +952,12 @@ function BusinessActivationCard({
   onboarding,
   loading,
   onRetry,
-  showConnect,
+  connectionStatus,
 }: {
   onboarding: OnboardingSummary | null;
   loading: boolean;
   onRetry: () => void;
-  showConnect: boolean;
+  connectionStatus: "connected" | "disconnected" | "unknown";
 }) {
   if (!onboarding) {
     return (
@@ -949,7 +971,14 @@ function BusinessActivationCard({
     );
   }
 
-  if (onboarding.completed) {
+  const steps = onboarding.steps.map((step) => {
+    if (step.key !== "connect_whatsapp" || connectionStatus === "unknown") return step;
+    return { ...step, done: connectionStatus === "connected", ctaLabel: connectionStatus === "connected" ? "Manage connection" : "Connect a number" };
+  });
+  const connectionWasDone = onboarding.steps.find((step) => step.key === "connect_whatsapp")?.done;
+  const connectionIsDone = steps.find((step) => step.key === "connect_whatsapp")?.done;
+  const completedSteps = onboarding.completedSteps + Number(connectionIsDone ?? false) - Number(connectionWasDone ?? false);
+  if (completedSteps === onboarding.totalSteps && onboarding.totalSteps > 0) {
     return (
       <section aria-label="WhatsApp setup" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex min-w-0 items-center gap-3">
@@ -966,18 +995,18 @@ function BusinessActivationCard({
     );
   }
 
-  const orderedSteps = [...onboarding.steps].sort((a, b) =>
+  const orderedSteps = steps.sort((a, b) =>
     Number(b.key === "connect_whatsapp") - Number(a.key === "connect_whatsapp"),
   );
   const nextStep = orderedSteps.find((step) => !step.done);
-  const progress = onboarding.totalSteps > 0 ? 100 * onboarding.completedSteps / onboarding.totalSteps : 0;
+  const progress = onboarding.totalSteps > 0 ? 100 * completedSteps / onboarding.totalSteps : 0;
   return (
     <section aria-label="Getting started">
       <details open className="nx-card group">
         <summary className="nx-home-disclosure">
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span>Getting started</span>
-            {onboarding.totalSteps > 0 && <span className="text-xs font-medium text-[var(--nx-muted)]">{onboarding.completedSteps} of {onboarding.totalSteps} steps complete</span>}
+            {onboarding.totalSteps > 0 && <span className="text-xs font-medium text-[var(--nx-muted)]">{completedSteps} of {onboarding.totalSteps} steps complete</span>}
           </span>
           <ChevronDown aria-hidden="true" className="nx-home-chevron group-open:rotate-180" />
         </summary>
@@ -997,7 +1026,7 @@ function BusinessActivationCard({
                 </div>
                 {!step.done && (
                   <Link href={platformAppHref(step.ctaHref)} className={`nx-workspace-button min-h-10 rounded-xl ${step === nextStep ? "nx-workspace-button-primary" : ""}`}>
-                    {showConnect && step.key === "connect_whatsapp" ? "Connect a number" : step.ctaLabel}<ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" />
+                    {step.ctaLabel}<ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" />
                   </Link>
                 )}
               </li>

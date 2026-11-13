@@ -32,6 +32,7 @@ import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { getTenantFeatures } from "../services/features.service";
 import { listTemplateStarters } from "../services/templateStarter.service";
+import { prepareMetaTemplateMedia } from "../services/templateMedia.service";
 import { isChatRestricted } from "../services/conversationAccess";
 
 const router = Router();
@@ -382,7 +383,7 @@ router.post(
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "WhatsApp access token failed to decrypt.");
       }
 
-      const payload = buildMetaTemplatePayload(template);
+      const payload = buildMetaTemplatePayload(await prepareMetaTemplateMedia(template, req.tenantId!, accessToken));
       const scope = { id: template.id, tenantId: req.tenantId! };
       const claim = await prisma.whatsAppTemplate.updateMany({
         where: { ...scope, ...writableDraft, updatedAt: template.updatedAt },

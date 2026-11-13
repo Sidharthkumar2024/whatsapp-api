@@ -56,6 +56,17 @@ describe("Meta template pagination", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
+  it("keeps a usable local media preview when Meta returns only an opaque sample handle", async () => {
+    const sampleUrl = "https://media.example.test/api/v1/media/file/tenant-fixture/sample.png";
+    const media = template("a", "image_template");
+    mocks.findTemplate.mockResolvedValue({ id: "existing", headerType: "IMAGE", headerMediaUrl: sampleUrl });
+    mocks.fetch.mockResolvedValueOnce(Response.json({ data: [{ ...media, components: [
+      ...media.components, { type: "HEADER", format: "IMAGE", example: { header_handle: ["4:meta-file-handle"] } },
+    ] }] }));
+    await expect(syncTemplatesFromMeta("tenant-fixture")).resolves.toEqual({ synced: 1, created: 0, updated: 1 });
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ headerMediaUrl: sampleUrl }) }));
+  });
+
   it("rejects a repeated cursor rather than accepting an incomplete list", async () => {
     mocks.fetch.mockImplementation(async () => Response.json({ data: [template("a", "first")], paging: nextPage }));
     await expect(syncTemplatesFromMeta("tenant-fixture")).rejects.toMatchObject({ statusCode: 502 });

@@ -7,7 +7,7 @@ const MAX_RESPONSE_BYTES = 1024 * 1024;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const utf8 = new TextDecoder();
 
-async function readResponseBody(response: IncomingMessage, maxResponseBytes: number): Promise<string | null> {
+async function readResponseBody(response: IncomingMessage, maxResponseBytes: number): Promise<Buffer | null> {
   try {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -17,32 +17,35 @@ async function readResponseBody(response: IncomingMessage, maxResponseBytes: num
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks, size);
-    if (!size) return "";
+    if (!size) return body;
     const limit = { maxOutputLength: maxResponseBytes };
     switch (response.headers["content-encoding"]?.toLowerCase()) {
-      case "gzip": return utf8.decode(gunzipSync(body, limit));
-      case "br": return utf8.decode(brotliDecompressSync(body, limit));
-      case "deflate": return utf8.decode(inflateSync(body, limit));
-      default: return utf8.decode(body);
+      case "gzip": return gunzipSync(body, limit);
+      case "br": return brotliDecompressSync(body, limit);
+      case "deflate": return inflateSync(body, limit);
+      default: return body;
     }
   } catch {
     return null;
   }
 }
 
-export async function requestPublicUrl(url: string, options: {
+interface PublicRequestOptions {
   method: string;
   headers: Record<string, string>;
   body?: string;
   signal: AbortSignal;
   maxResponseBytes?: number;
   redirect?: "manual";
-}): Promise<{ status: number; contentType: string; body: string | null; location?: string }> {
-  const { method, body, signal, maxResponseBytes = MAX_RESPONSE_BYTES, redirect } = options;
+  httpsOnly?: boolean;
+}
+
+export async function requestPublicBytes(url: string, options: PublicRequestOptions): Promise<{ status: number; contentType: string; body: Buffer | null; location?: string }> {
+  const { method, body, signal, maxResponseBytes = MAX_RESPONSE_BYTES, redirect, httpsOnly } = options;
   if (["CONNECT", "TRACE", "TRACK"].includes(method.toUpperCase())) throw new Error("Unsupported HTTP method.");
   if (body !== undefined && ["GET", "HEAD"].includes(method.toUpperCase())) throw new Error("This HTTP method cannot have a body.");
   signal.throwIfAborted();
-  const destination = await resolvePublicWebhookDestination(url, { allowHttp: true, signal });
+  const destination = await resolvePublicWebhookDestination(url, { allowHttp: !httpsOnly, signal });
   signal.throwIfAborted();
 
   const headers = new Headers(options.headers);
@@ -90,6 +93,11 @@ export async function requestPublicUrl(url: string, options: {
     });
     outgoing.end(body);
   });
+}
+
+export async function requestPublicUrl(url: string, options: PublicRequestOptions): Promise<{ status: number; contentType: string; body: string | null; location?: string }> {
+  const response = await requestPublicBytes(url, options);
+  return { ...response, body: response.body === null ? null : utf8.decode(response.body) };
 }
 
 export { requestPublicUrl as requestFlowUrl };

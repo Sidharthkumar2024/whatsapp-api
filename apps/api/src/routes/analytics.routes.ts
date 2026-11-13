@@ -77,7 +77,9 @@ async function activityForRequest(req: RequestWithAuth, filters: z.infer<typeof 
 router.get("/home", ...readActivity, async (req: RequestWithAuth, res, next) => {
   try {
     const data = await activityForRequest(req, homeQuery.parse(req.query));
-    res.set("Cache-Control", "private, no-store").json({ success: true, data });
+    const demoTenantId = process.env.NEXAFLOW_LOCAL_DEMO_TENANT_ID?.trim();
+    const localPreview = process.env.NODE_ENV === "development" && !!demoTenantId && req.tenantId === demoTenantId;
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: localPreview ? { ...data, localPreview: true } : data });
   } catch (err) {
     next(err);
   }
