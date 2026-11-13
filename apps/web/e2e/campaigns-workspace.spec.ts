@@ -21,7 +21,6 @@ const savedTemplate = {
   language: "en_US",
   category: "UTILITY",
   status: "DRAFT",
-  aiScoreApprovalChance: null,
   messageCount: 0,
   successRate: null,
 };
@@ -35,6 +34,7 @@ async function mockMarketing(page: Page, baseURL: string, {
 }: { role?: string; includeRepeatSeries?: boolean; recurrenceCapability?: boolean | null; templateAiCapability?: boolean | null; hasApprovedTemplate?: () => boolean } = {}) {
   const origin = new URL(baseURL).origin;
   let createdTemplate: typeof savedTemplate | undefined;
+  let listedDraft: typeof savedTemplate | null = { ...savedTemplate };
   let campaignRow: Omit<typeof campaign, "scheduledFor"> & { scheduledFor: string | null } = campaign;
   let repeatRows = includeRepeatSeries ? [
     { ...campaign, id: "repeat-1", name: "Weekly appointment offer", status: "COMPLETED", sentCount: 12, deliveredCount: 9, recurrence: { ...repeatSeries, runNumber: 1 } },
@@ -55,7 +55,7 @@ async function mockMarketing(page: Page, baseURL: string, {
     const headers = {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Headers": "Authorization, Content-Type",
-      "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     if (request.method() !== "GET" && url.pathname !== "/api/v1/campaigns/audience-preview") {
@@ -126,13 +126,17 @@ async function mockMarketing(page: Page, baseURL: string, {
           return success(createdTemplate);
         }
         return success([
-          savedTemplate,
+          ...(listedDraft ? [listedDraft] : []),
           ...(createdTemplate ? [createdTemplate] : []),
           ...(hasApprovedTemplate() ? [{ id: "template-a", name: "appointment_offer", bodyText: "Hi {{1}}, an offer for your next appointment.", language: "en_US", category: "MARKETING", status: "APPROVED" }] : []),
           { id: "template-pending", name: "pending_offer", status: "PENDING" },
         ]);
-      case "/api/v1/templates/ai/predict-approval":
-        return success({ score: 0.8, verdict: "likely_approve", reasons: ["Clear request"] });
+      case "/api/v1/templates/template-draft/submit":
+        listedDraft = { ...savedTemplate, status: "SUBMITTED" };
+        return success(listedDraft);
+      case "/api/v1/templates/template-draft":
+        listedDraft = null;
+        return success({});
       case "/api/v1/templates/ai/capabilities":
         return templateAiCapability === null ? failure("Template AI capability unavailable.") : success({ generationEnabled: templateAiCapability });
       case "/api/v1/templates/ai/generate":
@@ -217,8 +221,10 @@ test("the legacy Broadcast route shares Campaigns reporting and starts filtered"
 test("Team Lead can read saved templates and starter previews without forbidden controls", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!, { role: "TEAM_LEAD" });
   await page.goto("/templates");
-  await expect(page.getByLabel(/^Body \(required/)).toHaveValue(savedTemplate.bodyText);
-  await expect(page.getByLabel(/^Body \(required/)).toHaveAttribute("readonly");
+  const template = page.getByRole("button", { name: /service_feedback/ });
+  await template.click();
+  await expect(page.getByRole("region", { name: "Template details" })).toContainText(savedTemplate.bodyText);
+  await expect(page.getByRole("region", { name: "Template details" }).getByRole("textbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save draft" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Sync with Meta|Predict approval|Delete template|Generate with AI/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "New template", exact: true })).toHaveCount(0);
@@ -227,7 +233,8 @@ test("Team Lead can read saved templates and starter previews without forbidden 
   await expect(page.getByRole("heading", { name: "Message preview" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Use this template" })).toHaveCount(0);
   await page.getByRole("button", { name: "Back to templates" }).click();
-  await expect(page.getByLabel(/^Body \(required/)).toHaveValue(savedTemplate.bodyText);
+  await template.click();
+  await expect(page.getByRole("region", { name: "Template details" })).toContainText(savedTemplate.bodyText);
   await expect(page.getByRole("link", { name: "Flows", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "WhatsApp forms", exact: true })).toHaveCount(0);
   for (const path of ["/flows", "/whatsapp-forms"]) {
@@ -236,6 +243,37 @@ test("Team Lead can read saved templates and starter previews without forbidden 
   }
   await page.goto("/templates/create");
   await expect(page).toHaveURL(/\/dashboard$/);
+  expect(mutations).toEqual([]);
+});
+
+test("Templates opens as a list and shows details only for an explicitly selected template", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/dashboard/templates", { waitUntil: "domcontentloaded" });
+  const saved = page.getByRole("complementary", { name: "Saved templates" });
+  const template = saved.getByRole("button", { name: /service_feedback/ });
+  const detail = page.getByRole("region", { name: "Template details" });
+  await expect(template).toBeVisible();
+  await expect(template).toHaveAttribute("aria-pressed", "false");
+  await expect(detail).toHaveCount(0);
+
+  await template.click();
+  await expect(template).toHaveAttribute("aria-pressed", "true");
+  await expect(detail).toContainText(savedTemplate.bodyText);
+  await page.getByRole("button", { name: "Close template details" }).click();
+  await expect(detail).toHaveCount(0);
+  await expect(template).toBeVisible();
+  await expect(template).toHaveAttribute("aria-pressed", "false");
+
+  await page.goto(`/templates?draft=${savedTemplate.id}`, { waitUntil: "domcontentloaded" });
+  await expect(detail).toContainText(savedTemplate.bodyText);
+  await page.getByRole("button", { name: "Close template details" }).click();
+  await expect(page).toHaveURL(/\/templates$/);
+  await expect(detail).toHaveCount(0);
+
+  await page.goto("/templates?draft=missing", { waitUntil: "domcontentloaded" });
+  await expect(template).toBeVisible();
+  await expect(template).toHaveAttribute("aria-pressed", "false");
+  await expect(detail).toHaveCount(0);
   expect(mutations).toEqual([]);
 });
 
@@ -288,7 +326,9 @@ test("template AI is available when the account capability is enabled", async ({
 test("saved templates show recorded usage and delivery totals", async ({ page, baseURL }) => {
   await mockMarketing(page, baseURL!);
   await page.goto("/templates");
-  await expect(page.getByRole("button", { name: /service_feedback/ })).toContainText("11 sent");
+  const template = page.getByRole("button", { name: /service_feedback/ });
+  await expect(template).toContainText("11 sent");
+  await template.click();
   const performance = page.getByRole("region", { name: "Recorded template sends" });
   await expect(performance.locator("dl")).toHaveText(/Attempts12Sent11Delivered10Read7Failed1/);
 });
@@ -397,9 +437,10 @@ test("template name suggestions insert separate Meta header and body examples", 
   await expect(preview).toContainText("Dear Ms. Patel");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page).toHaveURL(/\/templates\?draft=new-template$/);
-  const savedDraft = page.getByRole("textbox", { name: "Name", exact: false }).last();
-  await expect(savedDraft).toBeDisabled();
-  await expect(savedDraft).toHaveCSS("background-color", "rgb(36, 53, 45)");
+  const savedDraft = page.getByRole("region", { name: "Template details" });
+  await expect(savedDraft).toContainText("Dear Ms. {{1}}");
+  await expect(savedDraft.getByRole("textbox")).toHaveCount(0);
+  await expect(savedDraft.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
   expect(mutations).toContainEqual(expect.objectContaining({
     path: "/api/v1/templates", method: "POST", body: expect.objectContaining({
       headerText: "Hello {{1}}", bodyText: "Dear Ms. {{1}}", samples: { body: ["Patel"], header: "Asha" },
@@ -467,28 +508,25 @@ test("template action menu works by keyboard on a narrow screen", async ({ page,
   expect(mutations).toEqual([]);
 });
 
-test("Template approval checks edited text without replacing the unsaved draft", async ({ page, baseURL }) => {
+test("A saved template is read-only and publishes only through the Meta review action", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
   await page.goto("/templates");
-  const body = page.getByLabel(/^Body \(required/);
-  const footer = page.getByLabel(/^Footer \(/);
-  const predict = page.getByRole("button", { name: /Predict approval/ });
-  await expect(body).toHaveValue(savedTemplate.bodyText);
-  await predict.click();
-  await expect(page.getByText("Clear request", { exact: true })).toBeVisible();
-  await expect(page.getByTitle("AI predicts 80% approval").first()).toBeVisible();
-  await body.fill("Please rate your visit.");
-  await footer.fill("We appreciate your feedback.");
-  await expect(page.getByText("Clear request", { exact: true })).toHaveCount(0);
-  await predict.click();
-  await expect(page.getByText("Clear request", { exact: true })).toBeVisible();
-  await expect(body).toHaveValue("Please rate your visit.");
-  await expect(footer).toHaveValue("We appreciate your feedback.");
-  await expect(page.getByRole("button", { name: "Submit to Meta for approval" })).toBeDisabled();
-  expect(mutations.map((entry) => entry.body)).toEqual([
-    { templateId: savedTemplate.id },
-    { category: "UTILITY", language: "en_US", headerText: null, bodyText: "Please rate your visit.", footerText: "We appreciate your feedback." },
-  ]);
+  await page.getByRole("button", { name: /service_feedback/ }).click();
+  const detail = page.getByRole("region", { name: "Template details" });
+  await expect(detail).toContainText(savedTemplate.bodyText);
+  await expect(detail.getByRole("textbox")).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: /Save draft|Predict approval/ })).toHaveCount(0);
+  const publish = detail.getByRole("button", { name: "Publish", exact: true });
+  await expect(detail.getByRole("button", { name: "Delete template" })).toBeEnabled();
+  expect(mutations).toEqual([]);
+  await publish.click();
+  await expect(detail.getByText("In review", { exact: true })).toBeVisible();
+  await expect(publish).toHaveCount(0);
+  expect(mutations).toEqual([{ path: "/api/v1/templates/template-draft/submit", method: "POST", body: {} }]);
+  page.once("dialog", (dialog) => dialog.accept());
+  await detail.getByRole("button", { name: "Delete template" }).click();
+  await expect(detail).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /service_feedback/ })).toHaveCount(0);
 });
 
 test("a workspace operator can stop a scheduled send without queuing a broadcast", async ({ page, baseURL }) => {

@@ -103,6 +103,18 @@ async function assertTeam(tenantId: string, teamId: string | null | undefined) {
   return team;
 }
 
+async function requireMemberCustomRole(tenantId: string, customRoleId: string, baseRole?: UserRole) {
+  const customRole = await prisma.customRole.findFirst({
+    where: { id: customRoleId, tenantId },
+    select: { id: true, baseRole: true },
+  });
+  if (!customRole) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Role not found.");
+  if (baseRole !== undefined && baseRole !== customRole.baseRole) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This role is built on a different base role.");
+  }
+  return customRole;
+}
+
 async function assertAgentSeatAvailable(tenantId: string): Promise<void> {
   const [tenant, used] = await Promise.all([
     prisma.tenant.findUnique({
@@ -195,6 +207,7 @@ export interface InviteBusinessMemberInput {
   name: string;
   role: "TEAM_LEAD" | "AGENT";
   assignedTeamId?: string | null;
+  customRoleId?: string | null;
 }
 
 export async function inviteBusinessTeamMember(args: {
@@ -213,8 +226,14 @@ export async function inviteBusinessTeamMember(args: {
       "Team leads can invite agents only.",
     );
   }
+  if (args.input.customRoleId && args.actorRole !== UserRole.BUSINESS_ADMIN) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Only a business admin can assign a custom role.");
+  }
   await assertTeam(args.tenantId, args.input.assignedTeamId);
   if (role === UserRole.AGENT) await assertAgentSeatAvailable(args.tenantId);
+  const customRole = args.input.customRoleId
+    ? await requireMemberCustomRole(args.tenantId, args.input.customRoleId, role)
+    : null;
 
   const email = args.input.email.trim().toLowerCase();
   const existing = await prisma.user.findFirst({
@@ -237,6 +256,7 @@ export async function inviteBusinessTeamMember(args: {
       role,
       status: UserStatus.PENDING_EMAIL_VERIFICATION,
       assignedTeamId: args.input.assignedTeamId || null,
+      ...(customRole && { customRoleId: customRole.id }),
     },
     select: memberSelect,
   });
@@ -309,14 +329,7 @@ export async function updateBusinessTeamMember(args: {
   // custom role so a member never keeps rules built for another base.
   let customRoleId: string | null | undefined;
   if (args.input.customRoleId) {
-    const custom = await prisma.customRole.findFirst({
-      where: { id: args.input.customRoleId, tenantId: args.tenantId },
-      select: { id: true, baseRole: true },
-    });
-    if (!custom) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Role not found.");
-    if (args.input.role !== undefined && args.input.role !== custom.baseRole) {
-      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This role is built on a different base role.");
-    }
+    const custom = await requireMemberCustomRole(args.tenantId, args.input.customRoleId, args.input.role as UserRole | undefined);
     args.input.role = custom.baseRole as "TEAM_LEAD" | "AGENT";
     customRoleId = custom.id;
   } else if (args.input.customRoleId === null) {

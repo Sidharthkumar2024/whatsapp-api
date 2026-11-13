@@ -116,7 +116,7 @@ export async function listCustomRoles(tenantId: string) {
   const rows = await prisma.customRole.findMany({ where: { tenantId }, orderBy: { name: "asc" }, select });
   const numbers = await prisma.wabaNumber.findMany({
     where: { tenantId }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
-    select: { id: true, label: true, displayPhoneNumber: true, isPrimary: true },
+    select: { id: true, label: true, displayPhoneNumber: true, isPrimary: true, status: true },
   });
   return {
     roles: rows.map(view),

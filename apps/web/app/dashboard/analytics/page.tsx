@@ -101,6 +101,13 @@ function formatDateTime(value?: string | null) {
   }).format(new Date(value));
 }
 
+function scheduleDeliveryStatus(schedule: ReportSchedule | null) {
+  if (schedule?.lastStatus === "SENT") return { label: "Sent", color: "text-[var(--ag-green-strong)]" };
+  if (schedule?.lastStatus === "FAILED") return { label: "Delivery failed", color: "text-red-700" };
+  if (schedule?.enabled) return { label: "Awaiting first send", color: "text-[var(--nx-text)]" };
+  return null;
+}
+
 export default function AnalyticsPage() {
   const { user, features, products, loading, signOut } = useAuth({
     required: true,
@@ -111,6 +118,8 @@ export default function AnalyticsPage() {
   const [schedule, setSchedule] = useState<ReportSchedule | null>(null);
   const [scheduleLoaded, setScheduleLoaded] = useState(false);
   const [scheduleLoadError, setScheduleLoadError] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleSaved, setScheduleSaved] = useState(false);
   const [scheduleForm, setScheduleForm] = useState<ReportScheduleForm>({
     recipientEmail: "",
     frequency: "WEEKLY",
@@ -132,30 +141,35 @@ export default function AnalyticsPage() {
     }
   }, []);
 
-  const loadSchedule = useCallback(async () => {
-    setScheduleLoadError(null);
+  const loadSchedule = useCallback(async ({ keepForm = false } = {}) => {
+    if (!keepForm) setScheduleLoadError(null);
     try {
       const data = await api.get<ReportSchedule | null>(
         "/api/v1/analytics/report-schedule",
       );
       setSchedule(data);
-      setScheduleForm({
-        recipientEmail: data?.recipientEmail ?? userEmail ?? "",
-        frequency: data?.frequency ?? "WEEKLY",
-        format: data?.format ?? "PDF",
-        enabled: data?.enabled ?? false,
-      });
+      if (!keepForm) {
+        setScheduleForm({
+          recipientEmail: data?.recipientEmail ?? userEmail ?? "",
+          frequency: data?.frequency ?? "WEEKLY",
+          format: data?.format ?? "PDF",
+          enabled: data?.enabled ?? false,
+        });
+      }
       setScheduleLoaded(true);
     } catch (e) {
-      setScheduleLoadError(
-        e instanceof ApiClientError ? e.message : "Failed to load report schedule",
-      );
+      if (!keepForm) {
+        setScheduleLoadError(
+          e instanceof ApiClientError ? e.message : "Failed to load report schedule",
+        );
+      }
     }
   }, [userEmail]);
 
   async function saveSchedule() {
     if (!canEditSchedule || !scheduleLoaded || scheduleBusy) return;
-    setErr(null);
+    setScheduleError(null);
+    setScheduleSaved(false);
     setScheduleBusy("save");
     try {
       const data = await api.put<ReportSchedule>(
@@ -163,8 +177,9 @@ export default function AnalyticsPage() {
         scheduleForm,
       );
       setSchedule(data);
+      setScheduleSaved(true);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to save schedule");
+      setScheduleError(e instanceof ApiClientError ? e.message : "Failed to save schedule");
     } finally {
       setScheduleBusy(null);
     }
@@ -172,7 +187,8 @@ export default function AnalyticsPage() {
 
   async function runScheduleNow() {
     if (!canEditSchedule || !scheduleLoaded || !schedule || scheduleBusy) return;
-    setErr(null);
+    setScheduleError(null);
+    setScheduleSaved(false);
     setScheduleBusy("run");
     try {
       const data = await api.post<ReportSchedule>(
@@ -180,7 +196,8 @@ export default function AnalyticsPage() {
       );
       setSchedule(data);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to send report");
+      setScheduleError(e instanceof ApiClientError ? e.message : "Failed to send report");
+      await loadSchedule({ keepForm: true });
     } finally {
       setScheduleBusy(null);
     }
@@ -243,6 +260,9 @@ export default function AnalyticsPage() {
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
+
+  const scheduleState = scheduleLoadError ? "Unavailable" : !scheduleLoaded ? "Loading…" : !schedule ? "Not scheduled" : schedule.enabled ? "Enabled" : "Disabled";
+  const deliveryStatus = scheduleDeliveryStatus(schedule);
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
@@ -394,29 +414,29 @@ export default function AnalyticsPage() {
         </section>
       )}
 
-      <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
+      <section aria-labelledby="scheduled-report-title" className="mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-5">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
           <div className="flex gap-3">
-            <span className="rounded-md bg-indigo-50 p-2 text-indigo-700">
-              <CalendarClock className="h-5 w-5" />
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
+              <CalendarClock aria-hidden="true" className="size-5" />
             </span>
             <div>
-              <h2 className="text-sm font-semibold text-slate-950">
+              <h2 id="scheduled-report-title" className="text-sm font-semibold text-[var(--nx-text)]">
                 Scheduled report delivery
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                Email this analytics report automatically to the right operator.
+                Email this report automatically on a schedule.
               </p>
             </div>
           </div>
           <span
             className={`inline-flex w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${
               schedule?.enabled
-                ? "bg-emerald-50 text-emerald-700"
-                : "bg-slate-100 text-slate-600"
+                ? "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"
+                : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"
             }`}
           >
-            {schedule?.enabled ? "Enabled" : "Disabled"}
+            {scheduleState}
           </span>
         </div>
 
@@ -426,12 +446,15 @@ export default function AnalyticsPage() {
             <button type="button" onClick={() => void loadSchedule()} className="nx-workspace-button min-h-10 rounded-xl px-3">Retry loading</button>
           </div>
         )}
-        <fieldset disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy)} className="mt-5 grid min-w-0 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_auto]">
+        <fieldset disabled={!canEditSchedule || !scheduleLoaded} className="mt-5 grid min-w-0 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_auto]">
           <label className="grid min-w-0 gap-1">
             <span className="text-xs font-medium text-slate-600">Recipient email</span>
-            <div className="nx-workspace-field flex h-10 items-center gap-2 rounded-xl focus-within:border-[var(--ag-green-strong)]">
-              <Mail className="h-4 w-4 text-slate-400" />
+            <div className="flex h-10 min-w-0 items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-[var(--nx-text)] focus-within:border-[var(--ag-green-strong)] focus-within:ring-2 focus-within:ring-[var(--nx-control-selected)]">
+              <Mail aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted)]" />
               <input
+                type="email"
+                autoComplete="email"
+                disabled={Boolean(scheduleBusy)}
                 value={scheduleForm.recipientEmail}
                 onChange={(event) =>
                   setScheduleForm((current) => ({
@@ -440,7 +463,7 @@ export default function AnalyticsPage() {
                   }))
                 }
                 placeholder="owner@example.com"
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                className="min-w-0 flex-1 bg-transparent text-sm focus-visible:[outline:none]"
               />
             </div>
           </label>
@@ -449,6 +472,7 @@ export default function AnalyticsPage() {
             <span className="text-xs font-medium text-slate-600">Frequency</span>
             <select
               value={scheduleForm.frequency}
+              disabled={Boolean(scheduleBusy)}
               onChange={(event) =>
                 setScheduleForm((current) => ({
                   ...current,
@@ -467,6 +491,7 @@ export default function AnalyticsPage() {
             <span className="text-xs font-medium text-slate-600">Format</span>
             <select
               value={scheduleForm.format}
+              disabled={Boolean(scheduleBusy)}
               onChange={(event) =>
                 setScheduleForm((current) => ({
                   ...current,
@@ -483,6 +508,7 @@ export default function AnalyticsPage() {
           <label className="flex min-h-10 items-center gap-2 text-sm text-[var(--nx-text)]">
             <input
               type="checkbox"
+              disabled={Boolean(scheduleBusy)}
               checked={scheduleForm.enabled}
               onChange={(event) =>
                 setScheduleForm((current) => ({
@@ -490,22 +516,17 @@ export default function AnalyticsPage() {
                   enabled: event.target.checked,
                 }))
               }
-              className="size-4 accent-[#0b8560]"
+              className="size-5 shrink-0 accent-[#0b8560]"
             />
             Auto-send
           </label>
         </fieldset>
 
-        <div className="mt-4 flex flex-col justify-between gap-3 border-t border-slate-100 pt-4 md:flex-row md:items-center">
-          <div className="grid gap-1 text-xs text-slate-500 md:grid-cols-3 md:gap-6">
-            <span>Next run: {formatDateTime(schedule?.nextRunAt)}</span>
-            <span>Last sent: {formatDateTime(schedule?.lastSentAt)}</span>
-            <span>
-              Status:{" "}
-              <strong className="font-semibold text-slate-700">
-                {schedule?.lastStatus ?? "NEVER_RUN"}
-              </strong>
-            </span>
+        <div className="mt-4 flex flex-col justify-between gap-3 border-t border-[var(--nx-border)] pt-4 xl:flex-row xl:items-center">
+          <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-[var(--nx-muted)]">
+            <span>Next run <strong className="font-medium text-[var(--nx-text)]">{schedule?.enabled ? formatDateTime(schedule.nextRunAt) : "—"}</strong></span>
+            <span>Last sent <strong className="font-medium text-[var(--nx-text)]">{formatDateTime(schedule?.lastSentAt)}</strong></span>
+            {deliveryStatus && <span>Last delivery <strong className={`font-semibold ${deliveryStatus.color}`}>{deliveryStatus.label}</strong></span>}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -529,9 +550,13 @@ export default function AnalyticsPage() {
           </div>
         </div>
 
-        {schedule?.lastError && (
+        {scheduleError && (
+          <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{scheduleError}</p>
+        )}
+        {scheduleSaved && <p role="status" className="mt-3 text-sm font-medium text-[var(--ag-green-strong)]">Schedule saved.</p>}
+        {schedule?.lastStatus === "FAILED" && schedule.lastError && schedule.lastError !== scheduleError && (
           <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-            Last error: {schedule.lastError}
+            {schedule.lastError}
           </div>
         )}
       </section>

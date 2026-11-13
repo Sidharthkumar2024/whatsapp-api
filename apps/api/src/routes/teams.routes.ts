@@ -54,6 +54,7 @@ const inviteMemberSchema = z.object({
   name: z.string().trim().min(1).max(120),
   role: z.enum(["TEAM_LEAD", "AGENT"]).default("AGENT"),
   assignedTeamId: z.string().trim().min(1).max(64).nullable().optional(),
+  customRoleId: z.string().trim().min(1).max(64).nullable().optional(),
 });
 
 const updateMemberSchema = z
@@ -104,6 +105,7 @@ router.post(
           email: member.email,
           role: member.role,
           assignedTeamId: member.assignedTeamId,
+          ...(member.customRole && { customRoleId: member.customRole.id }),
         },
         ...extractRequestMeta(req),
       });

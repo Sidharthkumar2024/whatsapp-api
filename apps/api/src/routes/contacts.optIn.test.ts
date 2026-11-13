@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   logAudit: vi.fn(),
   dispatchFlowTriggers: vi.fn(),
+  sharedPreview: vi.fn(),
+  privatePreview: vi.fn(),
+  privateFeature: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -31,12 +34,16 @@ vi.mock("../services/dripSequence.service", () => ({}));
 vi.mock("../services/crmSync.service", () => ({ syncContactToCrms: vi.fn() }));
 vi.mock("../services/webhook.service", () => ({ emitWebhookEvent: mocks.emitWebhook }));
 vi.mock("../services/contactMerge.service", () => ({}));
+vi.mock("../services/contactSheetPreview.service", () => ({ previewPublicContactSheet: mocks.sharedPreview, previewConnectedContactSheet: mocks.privatePreview }));
+vi.mock("../middleware/redisRateLimit", () => ({ redisRateLimit: () => (_req: Request, _res: Response, next: NextFunction) => next() }));
+vi.mock("../services/features.service", () => ({ requireFeature: () => (_req: Request, _res: Response, next: NextFunction) => mocks.privateFeature(next) }));
 
 const timestamp = new Date("2026-11-09T07:00:00.000Z");
 const confirmed = { consentConfirmed: true, expectedOptedOutAt: timestamp.toISOString() };
 
 let server: Server;
 let base: string;
+let previewUrl: string;
 let contact: {
   id: string;
   tenantId: string;
@@ -53,6 +60,7 @@ beforeAll(async () => {
       tenantId: req.get("x-test-tenant") ?? "tenant-a",
       userId: "operator-a",
       userRole: req.get("x-test-role") ?? UserRole.BUSINESS_ADMIN,
+      impersonating: req.get("x-test-impersonating") === "true",
     });
     next();
   });
@@ -64,6 +72,7 @@ beforeAll(async () => {
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("HTTP fixture failed to start.");
   base = `http://127.0.0.1:${address.port}/contacts/contact-a`;
+  previewUrl = `http://127.0.0.1:${address.port}/contacts/google-sheets/preview`;
 });
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
@@ -96,6 +105,37 @@ function recordOptIn(body: unknown = confirmed, headers: Record<string, string> 
     body: JSON.stringify(body),
   });
 }
+
+describe("contact sheet preview authorization", () => {
+  const spreadsheetUrl = "https://docs.google.com/spreadsheets/d/example_sheet_123456/edit";
+  const integrationId = "c1234567890123456789012345";
+  const rows = [["Name", "Phone"], ["Pat", "+12025550101"]];
+  const preview = (body: unknown, headers: Record<string, string> = {}) => fetch(previewUrl, {
+    method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body),
+  });
+
+  it("requires CONTACT_IMPORT, allows shared previews for team leads, and never writes contacts", async () => {
+    mocks.sharedPreview.mockResolvedValue({ rows });
+    expect((await preview({ spreadsheetUrl }, { "x-test-role": UserRole.AGENT })).status).toBe(403);
+    const response = await preview({ spreadsheetUrl }, { "x-test-role": UserRole.TEAM_LEAD });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ success: true, data: { rows } });
+    expect(mocks.sharedPreview).toHaveBeenCalledTimes(1);
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("also requires private integration access and blocks impersonation before reading the workbook", async () => {
+    mocks.privateFeature.mockImplementation((next) => next());
+    mocks.privatePreview.mockResolvedValue({ rows });
+    expect((await preview({ integrationId }, { "x-test-role": UserRole.TEAM_LEAD })).status).toBe(403);
+    expect((await preview({ integrationId }, { "x-test-impersonating": "true" })).status).toBe(403);
+    expect((await preview({ integrationId, range: "Contacts!A1:B20" }, { "x-test-tenant": "workspace-b" })).status).toBe(200);
+    expect(mocks.privatePreview).toHaveBeenCalledTimes(1);
+    expect(mocks.privatePreview).toHaveBeenCalledWith("workspace-b", integrationId, "Contacts!A1:B20");
+  });
+});
 
 describe("operator-confirmed contact opt-in", () => {
   it("records a tenant-scoped transition once across concurrent requests and replays", async () => {

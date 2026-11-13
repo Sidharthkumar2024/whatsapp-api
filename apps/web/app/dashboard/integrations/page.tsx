@@ -65,6 +65,18 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const CATEGORY_ORDER = ["ecommerce", "crm", "productivity", "automation", "payments", "custom"];
 const SHOPIFY_ORDER_TRIGGERS = ["Shopify order created", "Shopify order paid"];
+const STORE_SETUP_STEPS: Partial<Record<string, string[]>> = {
+  SHOPIFY: [
+    "Connect your store using its myshopify.com domain and approve access in Shopify.",
+    "Copy the signed webhook URL from the connected store below. In Shopify, register it for order creation or payment, depending on the trigger.",
+    "Open Automation, choose a chatbot, and set the matching Shopify trigger.",
+  ],
+  WOOCOMMERCE: [
+    "Connect your store with the same signing secret you will use in WooCommerce.",
+    "Copy the signed webhook URL from the connection below. In WooCommerce, add an active order.created or order.updated webhook using that URL and secret.",
+    "Open Automation, choose a chatbot, and select WooCommerce order created or completed.",
+  ],
+};
 
 // A connector-specific non-secret config field the connect form collects,
 // keyed to match exactly what the backend service reads (see
@@ -402,6 +414,7 @@ export default function IntegrationsPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {items.map((connector) => {
                   const connected = integrationsFor(connector.provider);
+                  const setupSteps = STORE_SETUP_STEPS[connector.provider];
                   return (
                     <section
                       key={connector.provider}
@@ -430,9 +443,18 @@ export default function IntegrationsPage() {
                               <li key={trigger} className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-800">{trigger}</li>
                             ))}
                           </ul>
-                          <p className="text-[var(--nx-muted)]">Authorize your store, register its webhooks in Shopify, then select a trigger and an approved WhatsApp template in your flow.</p>
-                          <Link href="/flows" className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline">
-                            Open Flow Builder <ArrowUpRight size={13} aria-hidden="true" />
+                        </div>
+                      )}
+                      {setupSteps && (
+                        <div className="mt-3 space-y-2">
+                          <details className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm">
+                            <summary className="cursor-pointer rounded text-sm font-semibold text-[var(--nx-text)]">Setup instructions</summary>
+                            <ol className="mt-2 list-decimal space-y-2 ps-5 text-xs leading-5 text-[var(--nx-muted)]">
+                              {setupSteps.map((step) => <li key={step}>{step}</li>)}
+                            </ol>
+                          </details>
+                          <Link href="/chatbot" className="nx-workspace-button min-h-9">
+                            View automation flows <ArrowUpRight size={13} aria-hidden="true" />
                           </Link>
                         </div>
                       )}

@@ -138,7 +138,6 @@ export default function FlowsPage() {
     try {
       const list = await api.get<FlowSummary[]>("/api/v1/flows");
       setFlows(list);
-      if (!selectedId && list.length > 0) setSelectedId(list[0].id);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Load failed");
     }

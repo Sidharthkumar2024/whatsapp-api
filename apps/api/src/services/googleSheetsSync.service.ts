@@ -24,7 +24,7 @@ const CSV_DOWNLOAD_TIMEOUT_MS = 15_000;
 const MAX_ROWS = 5000;
 
 /** RFC-4180-ish CSV parser: quoted fields, escaped quotes, CRLF. */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, maxRows = Infinity): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -53,7 +53,10 @@ export function parseCsv(text: string): string[][] {
       row.push(field);
       field = "";
       // Skip fully empty trailing rows.
-      if (row.some((c) => c.trim() !== "")) rows.push(row);
+      if (row.some((c) => c.trim() !== "")) {
+        rows.push(row);
+        if (rows.length >= maxRows) return rows;
+      }
       row = [];
     } else {
       field += ch;

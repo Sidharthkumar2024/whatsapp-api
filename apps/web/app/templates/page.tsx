@@ -2,10 +2,8 @@
 
 // WhatsApp Templates dashboard.
 //
-// Lists tenant templates, lets operators create new ones, runs AI
-// generation (T-055) for variant ideas, and predicts Meta's approval
-// score BEFORE submission. The score badge is the headline UX win —
-// operators stop guessing whether their template will pass review.
+// Lists saved WhatsApp templates and their Meta status. Operators can
+// start a draft from the composer, library, or an AI-generated variant.
 
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -35,12 +33,13 @@ interface Template {
   headerText: string | null;
   bodyText: string;
   footerText: string | null;
+  buttons?: Array<{ text?: string }> | null;
+  carousel?: Array<{ bodyText?: string; buttons?: Array<{ text?: string }> }> | null;
   status: TemplateStatus;
   metaTemplateId: string | null;
   samples?: { body?: string[]; header?: string } | null;
   approvalReason: string | null;
   variants: string[];
-  aiScoreApprovalChance: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -59,12 +58,6 @@ interface AiVariant {
   bodyText: string;
   footerText: string | null;
   rationale: string;
-}
-
-interface PredictResult {
-  score: number;
-  verdict: "likely_approve" | "uncertain" | "likely_reject";
-  reasons: string[];
 }
 
 const CATEGORIES = ["MARKETING", "UTILITY", "AUTHENTICATION"] as const;
@@ -136,6 +129,7 @@ function TemplatesWorkspace() {
   });
 
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(true);
   const [performance, setPerformance] = useState<{ tenantId: string; userId: string; rows: Map<string, TemplatePerformance> } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState(emptyDraft());
@@ -151,6 +145,8 @@ function TemplatesWorkspace() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const templateOpener = useRef<HTMLButtonElement | null>(null);
 
   // AI panel state
   const [generationAccess, setGenerationAccess] = useState<{ userId: string; tenantId: string } | null>(null);
@@ -160,11 +156,6 @@ function TemplatesWorkspace() {
   const [aiDraftContext, setAiDraftContext] = useState<{ category: (typeof CATEGORIES)[number]; language: string } | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const aiDialogRef = useRef<HTMLDialogElement>(null);
-
-  // Approval prediction for the currently displayed draft (used in
-  // both edit & create modes).
-  const [prediction, setPrediction] = useState<{ draft: typeof draft; result: PredictResult } | null>(null);
-  const predict = prediction?.draft === draft ? prediction.result : null;
 
   const selected = useMemo(
     () => templates.find((t) => t.id === selectedId) ?? null,
@@ -176,14 +167,6 @@ function TemplatesWorkspace() {
   const performanceRows = performance?.tenantId === tenantId && performance.userId === userId ? performance.rows : null;
   const selectedPerformance = selected ? performanceRows?.get(selected.id) : undefined;
   const canGenerateWithAi = canManageTemplates && generationAccess !== null && generationAccess.userId === userId && generationAccess.tenantId === tenantId;
-  const canEditDraft = canManageTemplates && selected?.status === "DRAFT" && !selected.metaTemplateId && (selected.templateType ?? "CUSTOM") === "CUSTOM";
-  const hasUnsavedText = selected !== null && (
-    draft.bodyText !== selected.bodyText || draft.footerText !== (selected.footerText ?? "")
-  );
-  const hasUnsavedExamples = selected !== null && (
-    draft.headerExample !== (selected.samples?.header ?? "") ||
-    draft.bodyExamples.some((example, index) => example !== selected.samples?.body?.[index])
-  );
   const headerVariable = draft.headerText.match(/\{\{\s*(\d+)\s*\}\}/)?.[1];
   const bodyVariables = [...new Set([...draft.bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((match) => Number(match[1])))].sort((a, b) => a - b);
 
@@ -207,14 +190,20 @@ function TemplatesWorkspace() {
     }
   }
 
-  async function refresh(nextSelectedId = selectedId) {
+  async function refresh(nextSelectedId = selectedId, signal?: AbortSignal) {
     try {
-      const data = await api.get<Template[]>("/api/v1/templates");
+      const data = await api.get<Template[]>("/api/v1/templates", { signal });
+      if (signal?.aborted) return;
       setTemplates(data);
-      const template = data.find((row) => row.id === nextSelectedId) ?? data[0];
-      if (template || nextSelectedId) selectTemplate(template ?? null);
+      if (nextSelectedId) {
+        selectTemplate(data.find((row) => row.id === nextSelectedId) ?? null);
+      }
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Template load failed.");
+      if (!signal?.aborted) {
+        setErr(e instanceof ApiClientError ? e.message : "Template load failed.");
+      }
+    } finally {
+      if (!signal?.aborted) setTemplatesLoading(false);
     }
   }
 
@@ -239,9 +228,18 @@ function TemplatesWorkspace() {
   }
 
   useEffect(() => {
-    if (user) void refresh(requestedDraft);
+    if (!userId || !tenantId) return;
+    const controller = new AbortController();
+    setTemplatesLoading(true);
+    selectTemplate(null);
+    void refresh(requestedDraft, controller.signal);
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, requestedDraft]);
+  }, [userId, tenantId, requestedDraft]);
+
+  useEffect(() => {
+    if (selectedId) detailHeading.current?.focus();
+  }, [selectedId]);
 
   useEffect(() => {
     setStarterLibraryOpen(requestedView === "library");
@@ -288,23 +286,18 @@ function TemplatesWorkspace() {
   function selectTemplate(template: Template | null) {
     setQuickCreateOpen(false);
     setSelectedId(template?.id ?? null);
-    setPrediction(null);
-    if (!template) {
-      setDraft(emptyDraft());
-      return;
+    setDraft(emptyDraft());
+  }
+
+  function closeTemplateDetails() {
+    selectTemplate(null);
+    templateOpener.current?.focus();
+    templateOpener.current = null;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("draft")) {
+      url.searchParams.delete("draft");
+      window.history.replaceState(null, "", url);
     }
-    setDraft({
-      name: template.name,
-      category: (CATEGORIES as readonly string[]).includes(template.category)
-        ? (template.category as (typeof CATEGORIES)[number])
-        : "MARKETING",
-      language: template.language,
-      headerText: template.headerText ?? "",
-      bodyText: template.bodyText,
-      footerText: template.footerText ?? "",
-      bodyExamples: template.samples?.body ?? [],
-      headerExample: template.samples?.header ?? "",
-    });
   }
 
   function newTemplate() {
@@ -316,7 +309,12 @@ function TemplatesWorkspace() {
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!canManageTemplates || (selected && !canEditDraft)) return;
+    if (!canManageTemplates || !quickCreateOpen || busy) return;
+    if ((headerVariable && !draft.headerExample.trim()) ||
+        (draft.category !== "AUTHENTICATION" && bodyVariables.some((number) => !draft.bodyExamples[number - 1]?.trim()))) {
+      setErr("Add an example for each message variable before saving this draft.");
+      return;
+    }
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -333,10 +331,8 @@ function TemplatesWorkspace() {
           header: headerVariable ? draft.headerExample.trim() || undefined : undefined,
         },
       };
-      const created = selected
-        ? await api.patch<Template>(`/api/v1/templates/${selected.id}`, body)
-        : await api.post<Template>("/api/v1/templates", body);
-      setNotice(selected ? "Draft saved." : `Draft saved. Review it before submitting to Meta.`);
+      const created = await api.post<Template>("/api/v1/templates", body);
+      setNotice("Draft saved. Publish it when you are ready for Meta review.");
       await refresh(created.id);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Save failed.");
@@ -412,8 +408,8 @@ function TemplatesWorkspace() {
     try {
       await api.delete(`/api/v1/templates/${templateId}`);
       setNotice("Template deleted.");
-      setSelectedId(null);
-      await refresh();
+      closeTemplateDetails();
+      await refresh(null);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Delete failed.");
     } finally {
@@ -434,43 +430,6 @@ function TemplatesWorkspace() {
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Submit to Meta failed.");
       await refresh(templateId);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function runPredict() {
-    if (!draft.bodyText.trim()) {
-      setErr("Add a body before predicting approval.");
-      return;
-    }
-    setBusy(true);
-    setErr(null);
-    setPrediction(null);
-    try {
-      // Only persist a score for the text already saved on the template.
-      const savedTemplateId = !hasUnsavedText ? selected?.id : undefined;
-      const body = savedTemplateId
-        ? { templateId: savedTemplateId }
-        : {
-            category: draft.category,
-            language: draft.language || "en",
-            headerText: draft.headerText.trim() || null,
-            bodyText: draft.bodyText.trim(),
-            footerText: draft.footerText.trim() || null,
-          };
-      const result = await api.post<PredictResult>(
-        "/api/v1/templates/ai/predict-approval",
-        body,
-      );
-      setPrediction({ draft, result });
-      if (savedTemplateId) {
-        setTemplates((current) => current.map((template) => template.id === savedTemplateId
-          ? { ...template, aiScoreApprovalChance: result.score }
-          : template));
-      }
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Predict failed.");
     } finally {
       setBusy(false);
     }
@@ -497,7 +456,7 @@ function TemplatesWorkspace() {
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             {canManageTemplates
-              ? "Create templates for campaigns and workflows, and check approval likelihood before submitting to Meta."
+              ? "Create WhatsApp templates for campaigns and workflows, then publish them for Meta review."
               : "Browse saved templates and starters for campaigns and workflows."}
           </p>
         </div>
@@ -553,7 +512,7 @@ function TemplatesWorkspace() {
       <div className={(selected || quickCreateOpen) ? "grid items-start gap-4 lg:grid-cols-[minmax(17rem,0.7fr)_minmax(0,1.3fr)] xl:grid-cols-[minmax(22rem,0.65fr)_minmax(0,1.35fr)]" : undefined}>
         {/* List */}
         <aside aria-label="Saved templates" className="nx-surface min-w-0">
-          <div role="group" aria-label="Template filters" className="grid grid-cols-2 gap-2 border-b border-[var(--nx-border)] p-3 sm:p-4">
+          <div role="group" aria-label="Template filters" className={`grid grid-cols-2 gap-2 border-b border-[var(--nx-border)] p-3 sm:p-4 ${selected || quickCreateOpen ? "" : "sm:grid-cols-4"}`}>
             <label className="relative min-w-0">
               <Search className="pointer-events-none absolute start-3 top-3 h-4 w-4 text-[var(--nx-muted)]" aria-hidden="true" />
               <input type="search" aria-label="Search templates" value={search} onChange={(e) => setSearch(e.target.value)}
@@ -594,11 +553,12 @@ function TemplatesWorkspace() {
                 </select>
               </label>
           </div>
-          <ul className="max-h-[65vh] divide-y divide-slate-100 overflow-y-auto">
-            {visibleTemplates.length === 0 && (
+          <ul aria-busy={templatesLoading} className="max-h-[65vh] divide-y divide-[var(--nx-border)] overflow-y-auto">
+            {templatesLoading && <li className="px-4 py-8 text-center text-sm text-[var(--nx-muted)]">Loading templates…</li>}
+            {!templatesLoading && visibleTemplates.length === 0 && (
               <li className="grid justify-items-center gap-2 px-4 py-14 text-center text-sm text-[var(--nx-muted)]">
                 <LayoutTemplate aria-hidden="true" className="mb-1 h-9 w-9 rounded-xl bg-[var(--nx-control-selected)] p-2 text-[var(--ag-green-strong)]" />
-                <p className="font-semibold text-[#0f1f1a]">{templates.length ? "No templates match your filters" : "No templates yet"}</p>
+                <p className="font-semibold text-[var(--nx-text)]">{templates.length ? "No templates match your filters" : "No templates yet"}</p>
                 {!templates.length && <>
                   <p>Start with an order or booking confirmation.</p>
                   <button type="button" onClick={() => setStarterLibraryOpen(true)} className="nx-workspace-button mt-1">Browse ready templates</button>
@@ -610,25 +570,24 @@ function TemplatesWorkspace() {
                 <button
                   type="button"
                   aria-pressed={selectedId === t.id}
-                  onClick={() => { if (t.id !== selectedId) selectTemplate(t); }}
-                  className="flex min-h-14 w-full flex-col items-start justify-center gap-1 px-4 py-2 text-start text-sm transition-colors hover:bg-[var(--nx-surface-raised)] aria-pressed:bg-[var(--nx-control-selected)]"
+                  disabled={busy}
+                  onClick={(event) => {
+                    templateOpener.current = event.currentTarget;
+                    if (t.id === selectedId) detailHeading.current?.focus();
+                    else selectTemplate(t);
+                  }}
+                  className="flex min-h-14 w-full flex-col items-start justify-center gap-1 px-4 py-2 text-start text-sm transition-colors hover:bg-[var(--nx-surface-raised)] focus-visible:-outline-offset-2 aria-pressed:bg-[var(--nx-control-selected)]"
                 >
                   <div className="flex w-full items-center justify-between gap-2">
-                    <span className="truncate font-mono text-xs font-medium text-slate-900">
+                    <span className="truncate font-mono text-xs font-medium text-[var(--nx-text)]">
                       {t.name}
                     </span>
                     <StatusPill status={t.status} />
                   </div>
-                  <div className="flex items-center gap-2 text-[10px] text-slate-500">
+                  <div className="flex items-center gap-2 text-[10px] text-[var(--nx-muted)]">
                     <TemplateCategoryBadge category={t.category} />
                     <span>·</span>
                     <span>{t.language}</span>
-                    {t.aiScoreApprovalChance !== null && (
-                      <>
-                        <span>·</span>
-                        <ApprovalBadge score={t.aiScoreApprovalChance} />
-                      </>
-                    )}
                   </div>
                   {performanceRows && <span className="text-xs tabular-nums text-[var(--nx-muted)]">
                     {(performanceRows.get(t.id)?.sent ?? 0).toLocaleString()} sent
@@ -640,15 +599,20 @@ function TemplatesWorkspace() {
         </aside>
 
         {/* Form */}
-        {(selected || quickCreateOpen) && <section className="nx-surface min-w-0 p-4">
-          {(selected || canManageTemplates) ? <form onSubmit={save} className="space-y-4">
+        {(selected || quickCreateOpen) && <section aria-label="Template details" className="nx-surface min-w-0 p-4">
+          <div className="mb-4 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] pb-3">
+            <h2 ref={detailHeading} tabIndex={-1} className="text-sm font-semibold text-[var(--nx-text)]">{selected ? "Template details" : "New template draft"}</h2>
+            <button type="button" aria-label="Close template details" onClick={closeTemplateDetails} disabled={busy} className="nx-workspace-button">
+              <X size={16} aria-hidden="true" />
+              Close
+            </button>
+          </div>
+          {quickCreateOpen && canManageTemplates && <form onSubmit={save} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="block text-xs font-medium text-slate-700">
                 Name
                 <input
                   required
-                  disabled={canManageTemplates && !!selected}
-                  readOnly={!canManageTemplates}
                   value={draft.name}
                   onChange={(e) =>
                     setDraft((d) => ({
@@ -668,7 +632,6 @@ function TemplatesWorkspace() {
               <label className="block text-xs font-medium text-slate-700">
                 Category
                 <select
-                  disabled={!canManageTemplates || !!selected}
                   value={draft.category}
                   onChange={(e) =>
                     setDraft((d) => ({
@@ -689,8 +652,6 @@ function TemplatesWorkspace() {
               <label className="block text-xs font-medium text-slate-700">
                 Language
                 <input
-                  disabled={canManageTemplates && !!selected}
-                  readOnly={!canManageTemplates}
                   value={draft.language}
                   onChange={(e) =>
                     setDraft((d) => ({ ...d, language: e.target.value }))
@@ -704,8 +665,6 @@ function TemplatesWorkspace() {
             <label className="block text-xs font-medium text-slate-700">
               Header (≤ 60 chars, optional)
               <input
-                disabled={canManageTemplates && !!selected}
-                readOnly={!canManageTemplates}
                 maxLength={60}
                 value={draft.headerText}
                 onChange={(e) =>
@@ -723,8 +682,6 @@ function TemplatesWorkspace() {
               Body (required, ≤ 1024 chars)
               <textarea
                 required
-                disabled={canManageTemplates && !!selected && !canEditDraft}
-                readOnly={!canManageTemplates}
                 maxLength={1024}
                 rows={6}
                 value={draft.bodyText}
@@ -742,8 +699,6 @@ function TemplatesWorkspace() {
             <label className="block text-xs font-medium text-slate-700">
               Footer (≤ 60 chars, optional)
               <input
-                disabled={canManageTemplates && !!selected && !canEditDraft}
-                readOnly={!canManageTemplates}
                 maxLength={60}
                 value={draft.footerText}
                 onChange={(e) =>
@@ -757,12 +712,13 @@ function TemplatesWorkspace() {
               </span>
             </label>
 
-            {canManageTemplates && (headerVariable || bodyVariables.length > 0) && (!selected || canEditDraft) && (
+            {(headerVariable || bodyVariables.length > 0) && (
               <div className="grid gap-2 sm:grid-cols-2">
                 {headerVariable && (
                   <label className="text-xs font-medium text-slate-700">
                     {`Meta header review example {{${headerVariable}}}`}
                     <input
+                      required
                       value={draft.headerExample}
                       onChange={(e) => setDraft((current) => ({ ...current, headerExample: e.target.value }))}
                       maxLength={200}
@@ -774,6 +730,7 @@ function TemplatesWorkspace() {
                   <label key={number} className="text-xs font-medium text-slate-700">
                     {`Meta review example {{${number}}}`}
                     <input
+                      required={draft.category !== "AUTHENTICATION"}
                       value={draft.bodyExamples[number - 1] ?? ""}
                       onChange={(e) => setDraft((current) => {
                         const bodyExamples = [...current.bodyExamples];
@@ -786,50 +743,56 @@ function TemplatesWorkspace() {
                 ))}
               </div>
             )}
-            {canManageTemplates && <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
-              {(!selected || canEditDraft) && (
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="nx-workspace-button nx-workspace-button-primary"
-                >
-                  Save draft
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void runPredict()}
-                disabled={busy || !draft.bodyText.trim()}
-                className="nx-workspace-button"
-              >
-                <Sparkles className="h-4 w-4" aria-hidden="true" /> Predict approval
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] pt-3">
+              <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary">
+                Save draft
               </button>
-            </div>}
-          </form> : <p className="text-sm text-slate-600">Select a saved template to view it here.</p>}
-
-          {predict && <PredictPanel result={predict} />}
+            </div>
+          </form>}
 
           {selected && (
-            <div className="mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs text-[var(--nx-muted)]">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="font-semibold text-slate-700">Status</div>
-                  <div className="mt-1 flex items-center gap-2">
-                    <StatusPill status={selected.status} />
-                    {selected.aiScoreApprovalChance !== null && (
-                      <ApprovalBadge
-                        score={selected.aiScoreApprovalChance}
-                        verbose
-                      />
-                    )}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="break-words font-mono text-base font-semibold text-[var(--nx-text)]">{selected.name}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--nx-muted)]">
+                    <TemplateCategoryBadge category={selected.category} />
+                    <span>{selected.language}</span>
+                    <span>{FORMAT_LABELS[(selected.templateType ?? "CUSTOM") as keyof typeof FORMAT_LABELS] ?? selected.templateType}</span>
                   </div>
-                  {selected.approvalReason && (
-                    <div className="mt-2 max-w-md text-[10px] text-amber-700">
-                      Meta said: {selected.approvalReason}
-                    </div>
-                  )}
                 </div>
+                <StatusPill status={selected.status} />
               </div>
+              {selected.approvalReason && <p className="text-sm text-[var(--nx-muted)]">{selected.approvalReason}</p>}
+              <dl className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]">
+                {(selected.headerText || (selected.headerType && selected.headerType !== "NONE")) && <div>
+                  <dt className="text-xs font-semibold text-[var(--nx-muted)]">Header</dt>
+                  <dd className="mt-1 whitespace-pre-wrap break-words">{selected.headerText ?? selected.headerType}</dd>
+                </div>}
+                {selected.bodyText && <div>
+                  <dt className="text-xs font-semibold text-[var(--nx-muted)]">Body</dt>
+                  <dd className="mt-1 whitespace-pre-wrap break-words">{selected.bodyText}</dd>
+                </div>}
+                {selected.footerText && <div>
+                  <dt className="text-xs font-semibold text-[var(--nx-muted)]">Footer</dt>
+                  <dd className="mt-1 whitespace-pre-wrap break-words">{selected.footerText}</dd>
+                </div>}
+                {Array.isArray(selected.buttons) && selected.buttons.some((button) => button.text) && <div>
+                  <dt className="text-xs font-semibold text-[var(--nx-muted)]">Buttons</dt>
+                  <dd className="mt-1">{selected.buttons.map((button) => button.text).filter(Boolean).join(" · ")}</dd>
+                </div>}
+                {Array.isArray(selected.carousel) && selected.carousel.map((card, index) => <div key={index}>
+                  <dt className="text-xs font-semibold text-[var(--nx-muted)]">Card {index + 1}</dt>
+                  <dd className="mt-1 whitespace-pre-wrap break-words">{card.bodyText}</dd>
+                  {card.buttons?.some((button) => button.text) && <dd className="mt-1 text-[var(--nx-muted)]">{card.buttons.map((button) => button.text).filter(Boolean).join(" · ")}</dd>}
+                </div>)}
+              </dl>
+              {(selected.samples?.header || selected.samples?.body?.some(Boolean)) && <dl className="space-y-2 text-sm text-[var(--nx-text)]" aria-label="Meta review examples">
+                {selected.samples.header && <div><dt className="text-xs font-semibold text-[var(--nx-muted)]">Header example</dt><dd>{selected.samples.header}</dd></div>}
+                {selected.samples.body?.map((example, index) => example && <div key={index}>
+                  <dt className="text-xs font-semibold text-[var(--nx-muted)]">{`Body example {{${index + 1}}}`}</dt><dd>{example}</dd>
+                </div>)}
+              </dl>}
               {performanceRows && <section aria-label="Recorded template sends" className="mt-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-[var(--nx-text)]">
                 <h2 className="text-xs font-semibold">Recorded template sends</h2>
                 <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -845,22 +808,23 @@ function TemplatesWorkspace() {
                   </div>)}
                 </dl>
               </section>}
-              {canManageTemplates && <div className="mt-3 flex flex-wrap gap-2">
+              {canManageTemplates && <div className="flex flex-wrap gap-2 border-t border-[var(--nx-border)] pt-3">
                 {selected.status === "DRAFT" && !selected.metaTemplateId && (
                   <button
                     type="button"
                     onClick={() => void submitToMeta(selected.id)}
-                    disabled={busy || hasUnsavedText || hasUnsavedExamples}
+                    disabled={busy}
+                    title="Submit this draft for Meta review"
                     className="nx-workspace-button nx-workspace-button-primary"
                   >
-                    Submit to Meta for approval
+                    Publish
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => void deleteTemplate(selected.id)}
                   disabled={busy}
-                  className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  className="nx-workspace-button border-red-300 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950"
                 >
                   Delete template
                 </button>
@@ -1072,59 +1036,5 @@ function StatusPill({ status }: { status: TemplateStatus }) {
     >
       {status === "SUBMITTED" ? "In review" : status === "FLAGGED" ? "Unavailable" : status}
     </span>
-  );
-}
-
-function ApprovalBadge({
-  score,
-  verbose = false,
-}: {
-  score: number;
-  verbose?: boolean;
-}) {
-  const verdict =
-    score >= 0.75
-      ? { label: "likely approve", color: "bg-emerald-600" }
-      : score >= 0.4
-        ? { label: "uncertain", color: "bg-amber-500" }
-        : { label: "likely reject", color: "bg-red-600" };
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white ${verdict.color}`}
-      title={`AI predicts ${(score * 100).toFixed(0)}% approval`}
-    >
-      ✦ {verbose ? verdict.label : `${(score * 100).toFixed(0)}%`}
-    </span>
-  );
-}
-
-function PredictPanel({ result }: { result: PredictResult }) {
-  const verdictStyles = {
-    likely_approve: "border-emerald-300 bg-emerald-50 text-emerald-900",
-    uncertain: "border-amber-300 bg-amber-50 text-amber-900",
-    likely_reject: "border-red-300 bg-red-50 text-red-900",
-  };
-  const verdictLabel = {
-    likely_approve: "Likely to be approved",
-    uncertain: "Approval uncertain",
-    likely_reject: "Likely to be rejected",
-  };
-  return (
-    <div
-      className={`mt-3 rounded-md border px-3 py-2 text-xs ${verdictStyles[result.verdict]}`}
-    >
-      <div className="flex items-center justify-between">
-        <span className="font-semibold">
-          {verdictLabel[result.verdict]} ({(result.score * 100).toFixed(0)}%)
-        </span>
-      </div>
-      {result.reasons.length > 0 && (
-        <ul className="mt-2 list-disc space-y-0.5 pl-4">
-          {result.reasons.map((r, i) => (
-            <li key={i}>{r}</li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }

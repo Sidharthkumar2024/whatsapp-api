@@ -8,6 +8,7 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requireExportAllowed, requirePermission } from "../middleware/rbac";
+import { redisRateLimit } from "../middleware/redisRateLimit";
 import { isMaskedValue } from "../middleware/privacy";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { assertContactQuota } from "../services/quota.service";
@@ -20,6 +21,8 @@ import {
 import { syncContactToCrms } from "../services/crmSync.service";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { MANUAL_OPT_IN_SOURCES } from "../services/optIn.service";
+import { previewConnectedContactSheet, previewPublicContactSheet } from "../services/contactSheetPreview.service";
+import { requireFeature } from "../services/features.service";
 import {
   conversationAssignmentScope,
   conversationReaderRoles,
@@ -491,7 +494,41 @@ router.delete(
   },
 );
 
-// POST /contacts/bulk-import — JSON array import (CSV parsing happens client-side)
+const sheetPreviewSchema = z.union([
+  z.object({ spreadsheetUrl: z.string().trim().url().max(2_048) }).strict(),
+  z.object({ integrationId: z.string().cuid(), range: z.string().trim().min(1).max(160).optional() }).strict(),
+]);
+const sheetPreviewLimit = redisRateLimit({
+  name: "contact-sheet-preview", windowMs: 60_000, max: 15, key: (req: RequestWithAuth) => req.tenantId ?? req.ip ?? "unknown",
+});
+const requirePrivateSheetFeature = requireFeature("integrations");
+const requirePrivateSheetPermission = requirePermission(Permissions.INTEGRATION_MANAGE);
+
+router.post(
+  "/google-sheets/preview",
+  requirePermission(Permissions.CONTACT_IMPORT),
+  sheetPreviewLimit,
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const input = sheetPreviewSchema.parse(req.body);
+      if ("integrationId" in input) {
+        if (req.impersonating) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Private Google Sheets are unavailable during impersonation.");
+        const authorize = (middleware: typeof requirePrivateSheetFeature | typeof requirePrivateSheetPermission) =>
+          new Promise<void>((resolve, reject) => { void middleware(req, res, (err?: unknown) => err ? reject(err) : resolve()); });
+        await authorize(requirePrivateSheetPermission);
+        await authorize(requirePrivateSheetFeature);
+      }
+      const data = "integrationId" in input
+        ? await previewConnectedContactSheet(req.tenantId!, input.integrationId, input.range)
+        : await previewPublicContactSheet(input.spreadsheetUrl);
+      res.set("Cache-Control", "private, no-store").json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// POST /contacts/bulk-import — contacts mapped from CSV or Sheets
 router.post(
   "/bulk-import",
   requirePermission(Permissions.CONTACT_IMPORT),

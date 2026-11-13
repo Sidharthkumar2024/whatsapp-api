@@ -123,3 +123,114 @@ test("Analytics keeps the saved report schedule safe when the first load fails",
     { enabled: true, recipientEmail: "saved@example.test", frequency: "DAILY", format: "CSV" },
   ]);
 });
+
+test("report scheduling has one rounded focus ring and keeps the scroll position while saving", async ({ page, baseURL }) => {
+  type FixtureSchedule = {
+    id: string; recipientEmail: string; frequency: string; format: string; enabled: boolean;
+    nextRunAt: string; lastSentAt?: string; lastStatus: string; lastError?: string | null;
+  };
+  let schedule: FixtureSchedule | null = null;
+  let attempts = 0;
+  const writes: unknown[] = [];
+  const origin = new URL(baseURL!).origin;
+  await page.setViewportSize({ width: 1150, height: 640 });
+  await page.addInitScript(() => {
+    localStorage.setItem("nx_access", "analytics-schedule-fixture");
+    localStorage.setItem("nx-theme", "light");
+  });
+  await page.route(/https?:\/\/fonts\.(?:googleapis|gstatic)\.com\//, (route) => route.abort());
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const headers = {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
+    };
+    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (path === "/api/v1/auth/me") return success({
+      user: { id: "owner", tenantId: "workspace", role: "BUSINESS_ADMIN", name: "Owner", email: "owner@example.test" },
+    });
+    if (path === "/api/v1/analytics/summary") return success({ scope: "tenant", totals: { contacts: 1 } });
+    if (path === "/api/v1/analytics/report-schedule") {
+      if (request.method() === "PUT") {
+        const update = request.postDataJSON() as Pick<FixtureSchedule, "enabled" | "frequency" | "format" | "recipientEmail">;
+        writes.push(update);
+        schedule = { ...schedule, ...update, id: "schedule", nextRunAt: "2099-11-16T09:00:00Z", lastStatus: schedule?.lastStatus ?? "NEVER_RUN" };
+      }
+      return success(schedule);
+    }
+    if (path === "/api/v1/analytics/report-schedule/run-now" && schedule) {
+      attempts += 1;
+      if (attempts === 1) {
+        schedule = { ...schedule, lastStatus: "FAILED", lastError: "Email provider temporarily unavailable." };
+        return route.fulfill({ headers, status: 503, json: { success: false, error: { message: schedule.lastError } } });
+      }
+      schedule = { ...schedule, lastStatus: "SENT", lastSentAt: "2099-11-15T09:00:00Z", lastError: null };
+      return success(schedule);
+    }
+    if (path === "/api/v1/whatsapp/numbers") return success([]);
+    return route.fulfill({ headers, status: 404, json: { success: false } });
+  });
+
+  await page.goto("/dashboard/analytics", { waitUntil: "domcontentloaded" });
+  const panel = page.getByRole("region", { name: "Scheduled report delivery" });
+  const email = panel.getByLabel("Recipient email");
+  const field = email.locator("..");
+  const format = panel.getByLabel("Format");
+  const save = panel.getByRole("button", { name: "Save schedule" });
+  const send = panel.getByRole("button", { name: "Send now" });
+  await expect(panel.getByText("Not scheduled", { exact: true })).toBeVisible();
+  await expect(send).toBeDisabled();
+  await expect(panel).not.toContainText("NEVER_RUN");
+  await expect(panel).not.toContainText("Awaiting first send");
+
+  await panel.scrollIntoViewIfNeeded();
+  await panel.getByLabel("Auto-send").scrollIntoViewIfNeeded();
+  await email.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(email).toBeFocused();
+  await expect(email).toHaveCSS("outline-style", "none");
+  expect(await field.evaluate((element) => parseFloat(getComputedStyle(element).borderRadius))).toBeGreaterThan(0);
+  await expect(field).toHaveCSS("border-top-color", "rgb(15, 111, 80)");
+  await expect(field).not.toHaveCSS("box-shadow", "none");
+  await page.evaluate(() => {
+    localStorage.setItem("nx-theme", "dark");
+    window.dispatchEvent(new Event("nx-theme-changed"));
+  });
+  await expect(email).toHaveCSS("outline-style", "none");
+  await expect(field).toHaveCSS("border-top-color", "rgb(141, 217, 183)");
+  await expect(field).toHaveCSS("background-color", "rgb(27, 41, 35)");
+
+  await email.fill("reports@example.test");
+  await format.selectOption("CSV");
+  await save.scrollIntoViewIfNeeded();
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  expect(scrollBefore).toBeGreaterThan(0);
+  await save.click();
+  await expect(panel.getByRole("status")).toHaveText("Schedule saved.");
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(scrollBefore - 8);
+  await expect(panel.getByText("Disabled", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Awaiting first send", { exact: true })).toHaveCount(0);
+
+  await panel.getByLabel("Auto-send").check();
+  await save.click();
+  await expect(panel.getByText("Enabled", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Awaiting first send", { exact: true })).toBeVisible();
+  await format.selectOption("PDF");
+  await expect(format).toHaveValue("PDF");
+  await send.click();
+  await expect(panel.getByRole("alert")).toHaveText("Email provider temporarily unavailable.");
+  await expect(panel.getByText("Delivery failed", { exact: true })).toBeVisible();
+  await expect(format).toHaveValue("PDF");
+  await send.click();
+  await expect(panel.getByText("Sent", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  expect(writes).toEqual([
+    { enabled: false, recipientEmail: "reports@example.test", frequency: "WEEKLY", format: "CSV" },
+    { enabled: true, recipientEmail: "reports@example.test", frequency: "WEEKLY", format: "CSV" },
+  ]);
+  expect(attempts).toBe(2);
+});

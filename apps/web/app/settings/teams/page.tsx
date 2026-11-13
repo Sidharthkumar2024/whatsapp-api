@@ -1,11 +1,12 @@
 "use client";
 
-import type { FormEvent } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Gauge,
   MailPlus,
+  MessageCircle,
   Pencil,
   Search,
   ShieldCheck,
@@ -47,7 +48,19 @@ interface CustomRoleOption {
   id: string;
   name: string;
   baseRole: MemberRole;
+  numberIds: string[];
 }
+
+interface ConnectedNumber {
+  id: string;
+  label: string | null;
+  displayPhoneNumber: string | null;
+  isPrimary: boolean;
+  status?: "ACTIVE" | "DISABLED";
+}
+
+const TEAM_TABS = ["members", "teams", "workforce"] as const;
+type TeamTab = typeof TEAM_TABS[number];
 
 interface Roster {
   members: Member[];
@@ -63,8 +76,16 @@ const EMPTY_INVITE = {
   name: "",
   email: "",
   role: "AGENT" as MemberRole,
+  customRoleId: "",
   assignedTeamId: "",
 };
+
+function numberLabel(number: ConnectedNumber) {
+  const identity = number.label && number.displayPhoneNumber
+    ? `${number.label} · ${number.displayPhoneNumber}`
+    : number.label || number.displayPhoneNumber || "WhatsApp number";
+  return number.isPrimary ? `${identity} (primary)` : identity;
+}
 
 const STATUS_META: Record<
   MemberStatus,
@@ -102,7 +123,8 @@ export default function TeamsSettingsPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
-  const [activeTab, setActiveTab] = useState<"members" | "teams" | "workforce">("members");
+  const [activeTab, setActiveTab] = useState<TeamTab>("members");
+  const tabsRef = useRef<Partial<Record<TeamTab, HTMLButtonElement | null>>>({});
   const [teams, setTeams] = useState<Team[]>([]);
   const [roster, setRoster] = useState<Roster>({
     members: [],
@@ -118,6 +140,8 @@ export default function TeamsSettingsPage() {
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
   const [teamForm, setTeamForm] = useState(EMPTY_TEAM);
   const [customRoles, setCustomRoles] = useState<CustomRoleOption[]>([]);
+  const [connectedNumbers, setConnectedNumbers] = useState<ConnectedNumber[] | null>(null);
+  const [rolesError, setRolesError] = useState(false);
 
   const canManageMember = useCallback(
     (member: Member) =>
@@ -135,7 +159,15 @@ export default function TeamsSettingsPage() {
       setTeams(teamRows);
       setRoster(memberRoster);
       if (user?.role === "BUSINESS_ADMIN") {
-        api.get<{ roles: CustomRoleOption[] }>("/api/v1/custom-roles").then((r) => setCustomRoles(r.roles)).catch(() => setCustomRoles([]));
+        setRolesError(false);
+        void api.get<{ roles: CustomRoleOption[]; numbers: ConnectedNumber[] }>("/api/v1/custom-roles").then(({ roles, numbers }) => {
+          setCustomRoles(roles);
+          setConnectedNumbers((numbers ?? []).filter((number) => number.status !== "DISABLED"));
+        }).catch(() => {
+          setCustomRoles([]);
+          setConnectedNumbers(null);
+          setRolesError(true);
+        });
       }
     } catch (error) {
       setError(errorMessage(error, "Unable to load team settings."));
@@ -166,6 +198,24 @@ export default function TeamsSettingsPage() {
     (member) => member.status === "PENDING_EMAIL_VERIFICATION",
   ).length;
 
+  const invitedRole = customRoles.find((role) => role.id === invite.customRoleId);
+  const numberIds = invitedRole?.numberIds ?? [];
+  const accessibleNumbers = connectedNumbers?.filter((number) => !numberIds.length || numberIds.includes(number.id));
+
+  function moveTab(event: KeyboardEvent<HTMLButtonElement>, tab: TeamTab) {
+    const index = TEAM_TABS.indexOf(tab);
+    const next = ({
+      ArrowRight: (index + 1) % TEAM_TABS.length,
+      ArrowLeft: (index + TEAM_TABS.length - 1) % TEAM_TABS.length,
+      Home: 0,
+      End: TEAM_TABS.length - 1,
+    } as Record<string, number>)[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setActiveTab(TEAM_TABS[next]);
+    tabsRef.current[TEAM_TABS[next]]?.focus({ preventScroll: true });
+  }
+
   async function submitInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusyKey("invite");
@@ -175,7 +225,8 @@ export default function TeamsSettingsPage() {
       const result = await api.post<InviteResult>("/api/v1/teams/members/invite", {
         name: invite.name.trim(),
         email: invite.email.trim(),
-        role: user?.role === "TEAM_LEAD" ? "AGENT" : invite.role,
+        role: user?.role === "TEAM_LEAD" ? "AGENT" : invitedRole?.baseRole ?? invite.role,
+        ...(user?.role === "BUSINESS_ADMIN" && invite.customRoleId ? { customRoleId: invite.customRoleId } : {}),
         assignedTeamId: invite.assignedTeamId || null,
       });
       setInvite(EMPTY_INVITE);
@@ -357,16 +408,23 @@ export default function TeamsSettingsPage() {
           </div>
         )}
 
-        <div className="mb-5 inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
-          {(["members", "teams", "workforce"] as const).map((tab) => (
+        <div role="tablist" aria-label="Team settings views" className="sticky top-14 z-10 mb-4 flex w-fit max-w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 shadow-sm">
+          {TEAM_TABS.map((tab) => (
             <button
               key={tab}
+              ref={(element) => { tabsRef.current[tab] = element; }}
+              id={`team-tab-${tab}`}
               type="button"
+              role="tab"
+              aria-selected={activeTab === tab}
+              aria-controls={`team-panel-${tab}`}
+              tabIndex={activeTab === tab ? 0 : -1}
               onClick={() => setActiveTab(tab)}
-              className={`rounded-lg px-4 py-2 text-sm font-medium capitalize transition ${
+              onKeyDown={(event) => moveTab(event, tab)}
+              className={`min-h-9 rounded-lg px-2.5 text-sm font-semibold capitalize transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] sm:px-4 ${
                 activeTab === tab
-                  ? "bg-slate-950 text-white"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                  ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"
+                  : "text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)]"
               }`}
             >
               {tab}
@@ -374,24 +432,25 @@ export default function TeamsSettingsPage() {
           ))}
         </div>
 
+        <div id={`team-panel-${activeTab}`} role="tabpanel" aria-labelledby={`team-tab-${activeTab}`} className="min-h-[calc(100dvh-7.5rem)]">
         {activeTab === "members" ? (
           <section className="space-y-4">
             {showInvite && (
               <form
                 onSubmit={submitInvite}
-                className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 shadow-sm"
+                className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-[var(--nx-text)] shadow-sm sm:p-5"
               >
                 <div className="mb-4 flex items-start justify-between gap-4">
                   <div>
-                    <h2 className="font-semibold text-slate-950">Invite a team member</h2>
-                    <p className="mt-1 text-sm text-slate-500">
-                      They will receive a secure 48-hour password setup link.
+                    <h2 className="font-semibold">Invite a team member</h2>
+                    <p className="mt-1 text-sm text-[var(--nx-muted)]">
+                      The invitation email includes a password setup link that expires in 48 hours.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowInvite(false)}
-                    className="text-sm font-medium text-slate-500 hover:text-slate-950"
+                    className="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)]"
                   >
                     Close
                   </button>
@@ -420,13 +479,23 @@ export default function TeamsSettingsPage() {
                   </Field>
                   <Field label="Access role">
                     <select
-                      value={user.role === "TEAM_LEAD" ? "AGENT" : invite.role}
-                      onChange={(event) => setInvite((value) => ({ ...value, role: event.target.value as MemberRole }))}
+                      value={user.role === "TEAM_LEAD" ? "AGENT" : invite.customRoleId ? `custom:${invite.customRoleId}` : invite.role}
+                      onChange={(event) => {
+                        const selected = event.target.value;
+                        setInvite((value) => selected.startsWith("custom:")
+                          ? { ...value, customRoleId: selected.slice(7) }
+                          : { ...value, customRoleId: "", role: selected as MemberRole });
+                      }}
                       disabled={user.role === "TEAM_LEAD"}
-                      className="team-input disabled:bg-slate-100"
+                      className="team-input disabled:opacity-60"
                     >
-                      <option value="AGENT">Agent</option>
-                      {user.role === "BUSINESS_ADMIN" && <option value="TEAM_LEAD">Team lead</option>}
+                      <option value="AGENT">{user.role === "TEAM_LEAD" ? "Agent" : "Agent (default)"}</option>
+                      {user.role === "BUSINESS_ADMIN" && <>
+                        <option value="TEAM_LEAD">Team lead (default)</option>
+                        {customRoles.length > 0 && <optgroup label="Custom roles">
+                          {customRoles.map((role) => <option key={role.id} value={`custom:${role.id}`}>{role.name}</option>)}
+                        </optgroup>}
+                      </>}
                     </select>
                   </Field>
                   <Field label="Primary team">
@@ -440,10 +509,29 @@ export default function TeamsSettingsPage() {
                     </select>
                   </Field>
                 </div>
+                {user.role === "BUSINESS_ADMIN" && (
+                  <section aria-labelledby="invite-number-access" className="mt-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 id="invite-number-access" className="inline-flex items-center gap-2 text-sm font-semibold">
+                        <MessageCircle aria-hidden="true" className="size-4 text-[var(--ag-green-strong)]" /> WhatsApp Business number access
+                      </h3>
+                      <Link href="/settings/roles" className="text-xs font-semibold text-[var(--ag-green-strong)] underline-offset-2 hover:underline">Manage custom roles</Link>
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">Choose a role to control access to the connected WhatsApp Business API numbers in this workspace.</p>
+                    <div className="mt-2 space-y-1.5" aria-live="polite">
+                      <p className="text-sm font-medium">{numberIds.length ? "Selected connected numbers" : "All connected numbers"}</p>
+                      {accessibleNumbers?.length ? (
+                        <ul className="flex flex-wrap gap-1.5" aria-label="Accessible WhatsApp Business numbers">
+                          {accessibleNumbers.map((number) => <li key={number.id} className="max-w-full break-words rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 py-1 text-xs font-medium">{numberLabel(number)}</li>)}
+                        </ul>
+                      ) : <p className="text-xs text-[var(--nx-muted)]">{rolesError ? "Unable to load custom roles and numbers." : connectedNumbers === null ? "Loading connected numbers…" : "No active numbers for this role."}</p>}
+                    </div>
+                  </section>
+                )}
                 <button
                   type="submit"
-                  disabled={busyKey === "invite"}
-                  className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  disabled={busyKey === "invite" || Boolean(invite.customRoleId && !invitedRole)}
+                  className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50"
                 >
                   <MailPlus className="h-4 w-4" aria-hidden="true" />
                   {busyKey === "invite" ? "Sending…" : "Send invitation"}
@@ -666,21 +754,23 @@ export default function TeamsSettingsPage() {
         ) : (
           <WorkforceConsole currentUserRole={user.role as "BUSINESS_ADMIN" | "TEAM_LEAD"} />
         )}
+        </div>
       </div>
       <style jsx>{`
         :global(.team-input) {
           width: 100%;
-          border-radius: 0.5rem;
-          border: 1px solid rgb(203 213 225);
-          background: white;
+          min-height: 2.5rem;
+          border-radius: 0.75rem;
+          border: 1px solid var(--nx-border-strong);
+          background: var(--nx-surface);
           padding: 0.55rem 0.75rem;
           font-size: 0.875rem;
-          color: rgb(15 23 42);
+          color: var(--nx-text);
           outline: none;
         }
-        :global(.team-input:focus) {
-          border-color: rgb(16 185 129);
-          box-shadow: 0 0 0 2px rgb(209 250 229);
+        :global(.team-input:focus-visible) {
+          border-color: var(--ag-green-strong);
+          box-shadow: 0 0 0 2px var(--nx-control-selected);
         }
       `}</style>
     </DashboardShell>
@@ -690,7 +780,7 @@ export default function TeamsSettingsPage() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</span>
+      <span className="mb-1.5 block text-xs font-semibold text-[var(--nx-muted)]">{label}</span>
       {children}
     </label>
   );

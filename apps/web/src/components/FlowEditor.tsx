@@ -139,7 +139,9 @@ const MEDIA_MESSAGE_KINDS: Record<string, WaMediaKind> = { IMAGE: "image", VIDEO
 const stopOutsideWindow = { fallbackTemplateId: null, fallbackBodyParams: [] };
 const CONDITION_OUTPUTS = [{ key: "yes", label: "Yes" }, { key: "no", label: "No" }];
 const editorControl = "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)] aria-expanded:border-[var(--ag-green-strong)] aria-expanded:bg-[var(--nx-live-soft)] aria-expanded:text-[var(--ag-green-strong)] disabled:opacity-50";
-const canvasAddControl = "nodrag nopan absolute z-10 grid size-7 place-items-center rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--ag-green-strong)] shadow-sm transition-colors hover:border-[var(--ag-green-strong)] hover:bg-[var(--nx-live-soft)] active:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-control-selected)]";
+const triggerControl = "nodrag nopan grid size-7 shrink-0 place-items-center rounded-full border shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
+const triggerAddTone = "border-[#059669] bg-[#ecfdf5] text-[#065f46] hover:bg-[#d1fae5] dark:border-emerald-400 dark:bg-[#1c4938] dark:text-emerald-200 dark:hover:bg-[#285d47]";
+const triggerRemoveTone = "border-[#ef4444] bg-[#fef2f2] text-[#b91c1c] hover:bg-[#fee2e2] dark:border-red-400 dark:bg-[#4a232a] dark:text-red-200 dark:hover:bg-[#623039]";
 const editorField = "rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-[var(--ag-green-strong)] focus:ring-1 focus:ring-[var(--ag-green-strong)]";
 const editorDialog = "m-auto max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55";
 const messageToggle = "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] transition-colors before:ms-0.5 before:h-3.5 before:w-3.5 before:rounded-full before:bg-[var(--nx-muted)] before:transition-transform peer-checked:border-[var(--ag-green-strong)] peer-checked:bg-[var(--nx-live-soft)] peer-checked:before:translate-x-4 peer-checked:before:bg-[var(--ag-green-strong)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ag-green-strong)] rtl:peer-checked:before:-translate-x-4";
@@ -294,9 +296,9 @@ function NexaNodeCard({
   data: {
     label: string; action: string; type: string; category?: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[];
     stats?: { reached: number; stopped: number };
-    addOutputs?: ConnectedOutput[];
-    activeOutput?: ConnectedOutput;
-    beginConnectedAdd?: (id: string, output: ConnectedOutput, button: HTMLButtonElement) => void;
+    canAddTriggerStep?: boolean;
+    addingTriggerStep?: boolean;
+    beginConnectedAdd?: (button: HTMLButtonElement) => void;
   };
   selected: boolean;
 }) {
@@ -306,18 +308,6 @@ function NexaNodeCard({
   useEffect(() => {
     updateNodeInternals(id);
   }, [id, outputs, updateNodeInternals]);
-
-  function addButton(output: ConnectedOutput, label: string, position: string) {
-    if (!data.addOutputs?.includes(output)) return null;
-    return <button type="button" aria-label={label} title={label} aria-pressed={data.activeOutput === output}
-      className={`${canvasAddControl} ${position}`}
-      onClick={(event) => {
-        event.stopPropagation();
-        data.beginConnectedAdd?.(id, output, event.currentTarget);
-      }}
-      onKeyDown={(event) => event.stopPropagation()}
-    >{data.activeOutput === output ? <X aria-hidden="true" className="size-4" /> : <Plus aria-hidden="true" className="size-4" />}</button>;
-  }
 
   return (
     <div
@@ -363,7 +353,6 @@ function NexaNodeCard({
               {output.label}
               <Handle type="source" id={output.key} position={Position.Right}
                 aria-label={`Connect ${output.label}`} className="!-right-3 !h-3 !w-3 !bg-[var(--nx-live)]" />
-              {addButton(output.key, `Add step after ${data.action} ${output.label}`, "-right-12 top-1/2 -translate-y-1/2")}
             </div>
           ))}
         </div>
@@ -374,7 +363,15 @@ function NexaNodeCard({
           isConnectable={data.type !== "END" && data.type !== "LINK_BOT"}
           className="!h-3 !w-3 !bg-[var(--nx-live)]"
         />
-        {addButton(null, data.type === "START" ? "Add step after trigger" : `Add step after ${data.action}`, "-right-9 top-1/2 -translate-y-1/2")}
+        {data.canAddTriggerStep && (
+          <button type="button" aria-label="Add step after trigger" aria-pressed={Boolean(data.addingTriggerStep)}
+            title={data.addingTriggerStep ? "Cancel adding a step" : "Add step after trigger"}
+            className={`${triggerControl} absolute -right-9 top-1/2 z-10 -translate-y-1/2 ${data.addingTriggerStep ? triggerRemoveTone : triggerAddTone}`}
+            onClick={(event) => { event.stopPropagation(); data.beginConnectedAdd?.(event.currentTarget); }}
+            onKeyDown={(event) => event.stopPropagation()}>
+            {data.addingTriggerStep ? <X aria-hidden="true" className="size-4" /> : <Plus aria-hidden="true" className="size-4" />}
+          </button>
+        )}
       </>)}
     </div>
   );
@@ -391,16 +388,17 @@ type EditableFlowEdge = RFEdge<{
 
 function FlowConnection({ id, markerEnd, style, label, data, ...position }: EdgeProps<EditableFlowEdge>) {
   const [path, x, y] = getBezierPath(position);
-  const buttonClass = "grid size-7 place-items-center rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-sm hover:bg-[var(--nx-control-selected)]";
   return <>
     <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />
-    {data && <EdgeLabelRenderer>
-      <div className="nodrag nopan pointer-events-auto absolute z-[1001] flex items-center gap-1" style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
+    {(data || label) && <EdgeLabelRenderer>
+      <div className={`nodrag nopan absolute z-[1001] flex items-center gap-1 ${data ? "pointer-events-auto" : "pointer-events-none"}`} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
         {label && <span className="rounded bg-[var(--nx-surface)] px-1 text-[10px] text-[var(--nx-muted)]">{label}</span>}
-        <button type="button" className={buttonClass} aria-label={`${data.inserting ? "Cancel inserting a step between" : "Insert step between"} ${data.description}`} onClick={(event) => { event.stopPropagation(); data.insert(event.currentTarget); }}>
-          {data.inserting ? <X size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
-        </button>
-        <button type="button" className={buttonClass} aria-label={`Disconnect ${data.description}`} onClick={(event) => { event.stopPropagation(); data.disconnect(); }}><X size={14} aria-hidden="true" /></button>
+        {data && <>
+          <button type="button" className={`${triggerControl} ${data.inserting ? triggerRemoveTone : triggerAddTone}`} aria-label={`${data.inserting ? "Cancel inserting a step between" : "Insert step between"} ${data.description}`} onClick={(event) => { event.stopPropagation(); data.insert(event.currentTarget); }}>
+            {data.inserting ? <X size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+          </button>
+          <button type="button" className={`${triggerControl} ${triggerRemoveTone}`} aria-label={`Disconnect ${data.description}`} onClick={(event) => { event.stopPropagation(); data.disconnect(); }}><X size={16} aria-hidden="true" /></button>
+        </>}
       </div>
     </EdgeLabelRenderer>}
   </>;
@@ -722,28 +720,20 @@ export function FlowEditor({
   }, [connectedAdd]);
   const canvasNodes = useMemo(() => {
     const byId = new Map(nexaNodes.map((node) => [node.id, node]));
-    const usedOutputs = new Map<string, Set<ConnectedOutput>>();
-    for (const edge of rfEdges) {
-      let outputs = usedOutputs.get(edge.source);
-      if (!outputs) {
-        outputs = new Set();
-        usedOutputs.set(edge.source, outputs);
-      }
-      outputs.add(edge.sourceHandle ?? null);
-    }
+    const canAddTriggerStep = !rfEdges.some(({ source }) => source === startNode?.id);
     return rfNodes.map((canvasNode) => {
       const node = byId.get(canvasNode.id);
       if (!node) return canvasNode;
-      const outputs = branchOutputs(node)?.map(({ key }) => key) ?? (canSetNext(node) ? [null] : []);
+      const isTrigger = node.id === startNode?.id;
       return {
         ...canvasNode,
         data: {
           ...canvasNode.data,
           category: actionCategories.get(node.type),
-          ...(node.id === startNode?.id && triggerSummary ? { subtitle: triggerSummary } : {}),
-          addOutputs: outputs.filter((output) => !usedOutputs.get(node.id)?.has(output)),
-          activeOutput: connectedAdd?.id === node.id ? connectedAdd.output : undefined,
-          beginConnectedAdd,
+          ...(isTrigger && triggerSummary ? { subtitle: triggerSummary } : {}),
+          canAddTriggerStep: isTrigger && canAddTriggerStep,
+          addingTriggerStep: isTrigger && connectedAdd?.id === node.id && !connectedAdd.edgeId,
+          beginConnectedAdd: isTrigger ? (button: HTMLButtonElement) => beginConnectedAdd(node.id, null, button) : undefined,
         },
       };
     });
@@ -970,17 +960,24 @@ export function FlowEditor({
 
   const canvasEdges = useMemo(() => {
     const nodeNames = new Map(rfNodes.map((node) => [node.id, String(node.data.action ?? node.id)]));
-    return rfEdges.map((edge): EditableFlowEdge => ({ ...edge, type: "editable", data: {
-      description: `${nodeNames.get(edge.source) ?? edge.source} and ${nodeNames.get(edge.target) ?? edge.target}`,
-      inserting: connectedAdd?.edgeId === edge.id,
-      insert: (button) => beginConnectedAdd(edge.source, edge.sourceHandle ?? null, button, edge.id),
-      disconnect: () => {
-        if (connectedAdd?.edgeId === edge.id) setConnectedAdd(null);
-        onEdgesChange([{ id: edge.id, type: "remove" }]);
-        canvasRef.current?.focus();
-      },
-    } }));
-  }, [beginConnectedAdd, connectedAdd?.edgeId, onEdgesChange, rfEdges, rfNodes]);
+    const startEdge = rfEdges.find((edge) => edge.source === startNode?.id);
+    return rfEdges.map((edge): EditableFlowEdge => {
+      const source = nodeNames.get(edge.source) ?? edge.source;
+      const target = nodeNames.get(edge.target) ?? edge.target;
+      return { ...edge, type: "editable", ariaLabel: `Connection from ${source} to ${target}`,
+        data: edge.id === startEdge?.id ? {
+          description: `${source} and ${target}`,
+          inserting: connectedAdd?.edgeId === edge.id,
+          insert: (button) => beginConnectedAdd(edge.source, edge.sourceHandle ?? null, button, edge.id),
+          disconnect: () => {
+            if (connectedAdd?.edgeId === edge.id) setConnectedAdd(null);
+            onEdgesChange([{ id: edge.id, type: "remove" }]);
+            canvasRef.current?.focus();
+          },
+        } : undefined,
+      };
+    });
+  }, [beginConnectedAdd, connectedAdd?.edgeId, onEdgesChange, rfEdges, rfNodes, startNode?.id]);
 
   const isValidConnection = useCallback((connection: Connection | RFEdge) => {
     const source = nexaNodes.find((node) => node.id === connection.source);
@@ -1265,6 +1262,7 @@ export function FlowEditor({
     const edge = rfEdges.find(({ id }) => id === selectedEdge?.getAttribute("data-id"));
     if (!edge) return;
     event.preventDefault();
+    if (connectedAdd?.edgeId === edge.id) setConnectedAdd(null);
     onEdgesChange([{ type: "remove", id: edge.id }]);
     canvasRef.current?.focus();
   }

@@ -848,30 +848,64 @@ test("click-to-add connects the next step and a save keeps newer edits dirty", a
   expect(saves[2].nodes.find((node) => node.id === "start")?.next).toBeUndefined();
 });
 
-test("inserts a step into a connection and disconnects it without removing either node", async ({ page, baseURL }) => {
+test("Start connection has green insert and red disconnect controls while other connections use keyboard Delete", async ({ page, baseURL }) => {
   const { saves } = await mockBuilder(page, baseURL!);
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "light"));
   await page.goto("/flows/builder-fixture/edit");
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   const palette = page.getByRole("complementary", { name: "Bot actions" });
+  const triggerPlus = canvas.getByRole("button", { name: "Add step after trigger" });
+  await expect(triggerPlus).toHaveCSS("color", "rgb(6, 95, 70)");
+  await expect(canvas.getByRole("button", { name: /Add step after Send WhatsApp message/ })).toHaveCount(0);
   await canvas.getByTestId("rf__node-start").click();
   await page.getByRole("button", { name: "Add next step" }).click();
   await palette.getByRole("button", { name: "Send WhatsApp message", exact: true }).click();
   const insert = canvas.getByRole("button", { name: "Insert step between Start and Send WhatsApp message" });
+  const disconnect = canvas.getByRole("button", { name: "Disconnect Start and Send WhatsApp message" });
+  await expect(insert).toHaveCSS("background-color", "rgb(236, 253, 245)");
+  await expect(disconnect).toHaveCSS("background-color", "rgb(254, 242, 242)");
+  await expect(insert).toHaveCSS("color", "rgb(6, 95, 70)");
+  await expect(disconnect).toHaveCSS("color", "rgb(185, 28, 28)");
   await insert.click();
-  await canvas.getByRole("button", { name: "Cancel inserting a step between Start and Send WhatsApp message" }).click();
+  const cancel = canvas.getByRole("button", { name: "Cancel inserting a step between Start and Send WhatsApp message" });
+  await expect(cancel).toHaveCSS("color", "rgb(185, 28, 28)");
+  await cancel.click();
   await insert.click();
   await palette.getByRole("button", { name: "Send image", exact: true }).click();
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(2);
+  await expect(canvas.getByRole("button", { name: /^Insert step between/ })).toHaveCount(1);
+  await expect(canvas.getByRole("button", { name: /^Disconnect/ })).toHaveCount(1);
   const save = canvas.getByRole("button", { name: "Save draft" });
   await save.click();
   await expect(save).toBeDisabled();
   const image = saves[0].nodes.find((node) => node.type === "IMAGE")!;
   expect(saves[0].nodes.find((node) => node.id === "start")?.next).toBe(image.id);
   expect(image.next).toBe(saves[0].nodes.find((node) => node.config.text === "Hello!")?.id);
+  await page.evaluate(() => {
+    localStorage.setItem("nx-theme", "dark");
+    window.dispatchEvent(new Event("nx-theme-changed"));
+  });
+  const darkInsert = canvas.getByRole("button", { name: "Insert step between Start and Send image" });
+  const darkDisconnect = canvas.getByRole("button", { name: "Disconnect Start and Send image" });
+  await expect(darkInsert).toHaveCSS("background-color", "rgb(28, 73, 56)");
+  await darkDisconnect.hover();
+  await expect(darkDisconnect).toHaveCSS("background-color", "rgb(98, 48, 57)");
   await canvas.getByRole("button", { name: "Disconnect Start and Send image" }).click();
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(1);
   await expect(canvas.getByTestId(`rf__node-${image.id}`)).toBeVisible();
   await save.click();
   await expect(save).toBeDisabled();
   expect(saves[1].nodes.find((node) => node.id === "start")?.next).toBeUndefined();
+  await expect(triggerPlus).toBeVisible();
+  await expect(canvas.getByRole("button", { name: /^Disconnect/ })).toHaveCount(0);
+
+  const otherConnection = canvas.getByRole("group", { name: "Connection from Send image to Send WhatsApp message" });
+  await otherConnection.press("Enter");
+  await expect(otherConnection).toHaveClass(/\bselected\b/);
+  await otherConnection.press("Delete");
+  await expect(canvas.locator(".react-flow__edge")).toHaveCount(0);
+  await expect(canvas.getByTestId(`rf__node-${image.id}`)).toBeVisible();
+  await save.click();
+  await expect(save).toBeDisabled();
+  expect(saves[2].edges).toEqual([]);
 });

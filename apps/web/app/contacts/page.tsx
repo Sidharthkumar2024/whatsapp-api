@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, Download, Layers, MessageCircle, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, MessageCircle, Pencil, Plus, Sheet, Trash2, Upload, X } from "lucide-react";
 import type { ApiResponse } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -51,6 +52,8 @@ interface Contact {
   createdAt: string;
   lastInteractionAt?: string | null;
 }
+
+interface ImportFile { name: string; csv: string }
 
 const CALLBACK_TAG = "callback-requested";
 const PAGE_SIZE = 100;
@@ -130,7 +133,8 @@ export default function ContactsPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [importFile, setImportFile] = useState<string | null>(null);
+  const [importFile, setImportFile] = useState<ImportFile | null>(null);
+  const [showBulkImport, setShowBulkImport] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [sourceFilter, setSourceFilter] = useState("");
   const [callbackOnly, setCallbackOnly] = useState(false);
@@ -317,7 +321,8 @@ export default function ContactsPage() {
             event.currentTarget.value = "";
             if (!file) return;
             try {
-              setImportFile(await file.text());
+              setImportFile({ name: file.name, csv: await file.text() });
+              setShowBulkImport(true);
             } catch {
               setErr("Could not read the CSV file.");
             }
@@ -328,7 +333,7 @@ export default function ContactsPage() {
           <button type="button" onClick={downloadCsv} className={controlClass} aria-label="Export CSV" title="Export all contacts to CSV">
             <Download className="size-3.5" aria-hidden="true" /> Export
           </button>
-          <button type="button" onClick={() => setImportFile("")} className={controlClass} aria-label="Bulk import">
+          <button type="button" onClick={() => { setImportFile(null); setShowBulkImport(true); }} className={controlClass} aria-label="Bulk import">
             <Layers className="size-3.5" aria-hidden="true" /> Bulk
           </button>
           <button type="button" onClick={() => setShowCreate((value) => !value)} className={primaryControlClass} aria-expanded={showCreate}>
@@ -342,11 +347,11 @@ export default function ContactsPage() {
         <CreateContactForm onSaved={() => { setShowCreate(false); refresh(); }} />
       )}
 
-      {importFile !== null && (
+      {showBulkImport && (
         <BulkImportDrawer
-          initialCsv={importFile}
-          onClose={() => setImportFile(null)}
-          onDone={() => { setImportFile(null); refresh(); }}
+          initialFile={importFile}
+          onClose={() => setShowBulkImport(false)}
+          onDone={() => { setShowBulkImport(false); refresh(); }}
         />
       )}
 
@@ -727,10 +732,10 @@ function CreateContactForm({ onSaved }: { onSaved: () => void }) {
 }
 
 // ---------------------------------------------------------------------------
-// Bulk CSV import drawer.
+// Bulk contact import drawer.
 //
 // Flow:
-//   1. Operator pastes CSV OR uploads a .csv file.
+//   1. Operator pastes CSV, uploads a CSV file, or loads Google Sheets rows.
 //   2. We parse rows (native parser — no library), detect a header row.
 //   3. Operator confirms column mapping (which column is phone / name / email / tags).
 //      We auto-pick by header name when obvious.
@@ -744,6 +749,19 @@ function CreateContactForm({ onSaved }: { onSaved: () => void }) {
 // ---------------------------------------------------------------------------
 
 type ImportField = "phoneNumber" | "name" | "email" | "tags" | "_ignore";
+type ImportSource = "file" | "paste" | "sheets";
+interface SheetConnection { id: string; label: string; authMethod: string; status: string }
+
+const importSources = [
+  { id: "file", title: "CSV file", icon: FileSpreadsheet },
+  { id: "paste", title: "Paste CSV", icon: ClipboardPaste },
+  { id: "sheets", title: "Google Sheets", icon: Sheet },
+] as const;
+
+const importField = "nx-workspace-field mt-1.5 w-full";
+const importTable = "overflow-auto rounded-xl border border-[var(--nx-border)]";
+const importFooter = "flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nx-border)] pt-3";
+const importCheck = "size-4 shrink-0 accent-emerald-700";
 
 interface ParsedRow {
   raw: string[];
@@ -757,7 +775,7 @@ interface ParsedRow {
 
 const FIELD_LABELS: Record<ImportField, string> = {
   phoneNumber: "Phone (E.164, e.g. +15551234567)",
-  name: "Name",
+  name: "Name (optional)",
   email: "Email (optional)",
   tags: "Tags (semicolon-separated, optional)",
   _ignore: "— ignore —",
@@ -765,6 +783,9 @@ const FIELD_LABELS: Record<ImportField, string> = {
 
 function autoMapHeader(header: string): ImportField {
   const h = header.trim().toLowerCase();
+  if (/^(name|full[\s_-]?name|customer[\s_-]?name|contact[\s_-]?name)$/.test(h)) {
+    return "name";
+  }
   if (
     /^(phone|mobile|whatsapp|wa|number|tel|msisdn|contact)\b/.test(h) ||
     h.includes("phone") ||
@@ -849,21 +870,29 @@ function validateRow(row: ParsedRow): string[] {
 }
 
 function BulkImportDrawer({
-  initialCsv,
+  initialFile,
   onClose,
   onDone,
 }: {
-  initialCsv: string;
+  initialFile: ImportFile | null;
   onClose: () => void;
   onDone: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [step, setStep] = useState<"paste" | "map" | "preview" | "done">("paste");
+  const dialogHeading = useRef<HTMLHeadingElement>(null);
+  const sourceFileInput = useRef<HTMLInputElement>(null);
+  const [step, setStep] = useState<"source" | "map" | "preview" | "done">("source");
+  const [source, setSource] = useState<ImportSource>("file");
   // Like Meta asks: say where these people agreed to hear from you.
   const [importOptInSource, setImportOptInSource] = useState<string>("imported");
   const [importOptInDate, setImportOptInDate] = useState(today());
   const [importConsent, setImportConsent] = useState(false);
-  const [csvText, setCsvText] = useState(initialCsv);
+  const [csvText, setCsvText] = useState("");
+  const [csvFile, setCsvFile] = useState<ImportFile | null>(initialFile);
+  const [spreadsheetUrl, setSpreadsheetUrl] = useState("");
+  const [sheetConnections, setSheetConnections] = useState<SheetConnection[] | null>(null);
+  const [sheetSelection, setSheetSelection] = useState("");
+  const [sheetRange, setSheetRange] = useState("");
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [hasHeader, setHasHeader] = useState(true);
   const [mapping, setMapping] = useState<ImportField[]>([]);
@@ -881,27 +910,80 @@ function BulkImportDrawer({
     if (element && !element.open) element.showModal();
   }, []);
 
-  function onFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  useEffect(() => {
+    dialog.current?.scrollTo({ top: 0 });
+    dialogHeading.current?.focus({ preventScroll: true });
+  }, [step]);
+
+  useEffect(() => {
+    if (source !== "sheets" || sheetConnections !== null) return;
+    let active = true;
+    void api.get<SheetConnection[]>("/api/v1/sheet-row-send").then((connections) => {
+      if (active) setSheetConnections(connections.filter((sheet) => sheet.authMethod === "OAUTH" && sheet.status === "CONNECTED"));
+    }).catch(() => {
+      if (active) setSheetConnections([]);
+    });
+    return () => { active = false; };
+  }, [source, sheetConnections]);
+
+  async function onFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? "");
-      setCsvText(text);
-    };
-    reader.readAsText(file);
+    setBusy(true);
+    setErr(null);
+    try {
+      setCsvFile({ name: file.name, csv: await file.text() });
+    } catch {
+      setErr("Could not read the CSV file.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function goToMap() {
-    const rows = parseCsv(csvText);
+  function mapRows(rows: string[][]) {
     if (rows.length === 0) {
-      setErr("No rows found. Paste CSV text or upload a file.");
+      setErr("No rows found. Choose a source that contains contacts.");
       return;
     }
     setRawRows(rows);
+    setHasHeader(true);
     setMapping(rows[0].map((h) => autoMapHeader(h)));
     setErr(null);
     setStep("map");
+  }
+
+  async function goToMap(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    if (source !== "sheets") {
+      mapRows(parseCsv(source === "file" ? csvFile?.csv ?? "" : csvText));
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      const { rows } = await api.post<{ rows: string[][] }>("/api/v1/contacts/google-sheets/preview", sheetSelection
+        ? { integrationId: sheetSelection, range: sheetRange.trim() || undefined }
+        : { spreadsheetUrl: spreadsheetUrl.trim() });
+      mapRows(rows.filter((row) => row.some((cell) => cell.trim())));
+    } catch (error) {
+      setErr(error instanceof ApiClientError ? error.message : "Could not read this Google Sheet.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function goBack(previous: "source" | "map") {
+    setErr(null);
+    setStep(previous);
+  }
+
+  function closeDrawer() {
+    if (busy) return;
+    dialog.current?.close();
+    if (step === "done") onDone();
+    else onClose();
   }
 
   function goToPreview() {
@@ -913,8 +995,8 @@ function BulkImportDrawer({
       tags: mapping.indexOf("tags"),
       _ignore: -1,
     };
-    if (idx.phoneNumber < 0 || idx.name < 0) {
-      setErr("Map at least one column to Phone and one to Name.");
+    if (idx.phoneNumber < 0) {
+      setErr("Choose which column contains the phone numbers.");
       return;
     }
     const out: ParsedRow[] = dataRows.map((cols) => {
@@ -922,10 +1004,11 @@ function BulkImportDrawer({
       const nameRaw = idx.name >= 0 ? cols[idx.name] ?? "" : "";
       const emailRaw = idx.email >= 0 ? cols[idx.email] ?? "" : "";
       const tagsRaw = idx.tags >= 0 ? cols[idx.tags] ?? "" : "";
+      const phoneNumber = normalizePhone(phoneRaw);
       const row: ParsedRow = {
         raw: cols,
-        phoneNumber: normalizePhone(phoneRaw),
-        name: nameRaw.trim().slice(0, 120),
+        phoneNumber,
+        name: nameRaw.trim() || phoneNumber,
         email: emailRaw.trim(),
         tags: tagsRaw
           .split(/[;,]/)
@@ -982,99 +1065,129 @@ function BulkImportDrawer({
   }
 
   return (
-    <dialog ref={dialog} aria-labelledby="bulk-import-title" onClose={step === "done" ? onDone : onClose} onCancel={(event) => { if (busy) event.preventDefault(); }}
-      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55">
-        <header className="flex items-center justify-between border-b border-[var(--nx-border)] px-4 py-3">
-          <h2 id="bulk-import-title" className="text-base font-semibold">
-            Bulk import contacts
-            <span className="ml-2 text-xs font-normal text-slate-500">
-              Step {step === "paste" ? 1 : step === "map" ? 2 : step === "preview" ? 3 : 4} of 4
-            </span>
-          </h2>
-          <button
-            type="button"
-            onClick={() => dialog.current?.close()}
-            aria-label="Close"
-            disabled={busy}
-            className={controlClass}
-          >
+    <dialog ref={dialog} aria-labelledby="bulk-import-title" onCancel={(event) => {
+      event.preventDefault();
+      closeDrawer();
+    }}
+      className="m-auto max-h-[90dvh] w-[calc(100%-1.25rem)] max-w-3xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55">
+        <header className="flex items-center justify-between gap-3 border-b border-[var(--nx-border)] px-4 py-3.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"><Layers className="size-4" aria-hidden="true" /></span>
+            <div className="min-w-0">
+              <h2 id="bulk-import-title" ref={dialogHeading} tabIndex={-1} className="text-base font-semibold outline-none">Bulk import contacts</h2>
+              <p className="text-xs text-[var(--nx-muted)]">{
+                { source: "Choose a source", map: "Map columns", preview: "Review contacts", done: "Import results" }[step]
+              }</p>
+            </div>
+          </div>
+          <button type="button" onClick={closeDrawer} aria-label="Close" disabled={busy} className={`${controlClass} shrink-0 px-2.5`}>
             <X className="size-4" aria-hidden="true" />
           </button>
         </header>
 
         {err && (
-          <div className="mx-4 mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div role="alert" className="mx-4 mt-3 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-sm text-red-800 dark:text-red-200">
             {err}
           </div>
         )}
 
-        {step === "paste" && (
-          <div className="space-y-4 px-4 py-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Upload .csv file
-                <input
-                  type="file"
-                  accept=".csv,text/csv"
-                  onChange={onFile}
-                  className="mt-2 block w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-2 text-xs text-[var(--nx-text)] file:me-3 file:min-h-9 file:cursor-pointer file:rounded-lg file:border file:border-[var(--nx-border)] file:bg-[var(--nx-surface)] file:px-3 file:text-xs file:font-semibold file:text-[var(--nx-text)] hover:file:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]"
-                />
+        {step === "source" && (
+          <form onSubmit={(event) => void goToMap(event)} className="space-y-4 px-4 py-4 sm:px-5">
+            <div role="group" aria-label="Import source" className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-1">
+              {importSources.map(({ id, title, icon: Icon }) => (
+                <button type="button" key={id} disabled={busy} aria-pressed={source === id} onClick={() => { setSource(id); setErr(null); }}
+                  className={`flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-1 text-xs font-semibold transition-colors hover:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] sm:px-2 ${source === id
+                    ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-surface)] text-[var(--ag-green-strong)] shadow-sm"
+                    : "border-transparent text-[var(--nx-muted)]"}`}>
+                  <Icon aria-hidden="true" className="hidden size-4 shrink-0 min-[380px]:block" />{title}
+                </button>
+              ))}
+            </div>
+            {source === "file" && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-[var(--nx-border-strong)] px-3 py-4 sm:px-4">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"><FileSpreadsheet aria-hidden="true" className="size-5" /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-all text-sm font-semibold" aria-live="polite">{csvFile?.name ?? "Upload a CSV file"}</p>
+                  <p className="mt-0.5 text-xs text-[var(--nx-muted)]">A phone number column is required.</p>
+                </div>
+                <input ref={sourceFileInput} type="file" accept=".csv,text/csv" onChange={(event) => void onFile(event)} hidden />
+                <button type="button" disabled={busy} onClick={() => sourceFileInput.current?.click()} className={`${controlClass} shrink-0`}>
+                  <FileUp aria-hidden="true" className="size-4" />{csvFile ? "Change file" : "Choose file"}
+                </button>
+              </div>
+            )}
+            {source === "paste" && (
+              <label className="block text-sm font-medium">
+                Paste CSV
+                <textarea value={csvText} onChange={(event) => setCsvText(event.target.value)} rows={7}
+                  placeholder={"phone,name,email,tags\n+15551234567,Sid,sid@example.com,vip;trial\n+919876543210,Anjali,,prospect"}
+                  className={`${importField} resize-y py-2 font-mono text-xs`} />
               </label>
-            </div>
-            <div className="text-center text-[10px] uppercase tracking-wide text-slate-400">
-              or
-            </div>
-            <label className="block text-xs font-medium text-slate-700">
-              Paste CSV (first row should be the header)
-              <textarea
-                value={csvText}
-                onChange={(e) => setCsvText(e.target.value)}
-                rows={10}
-                placeholder={"phone,name,email,tags\n+15551234567,Sid,sid@example.com,vip;trial\n+919876543210,Anjali,,prospect"}
-                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
-              />
-            </label>
-            <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--nx-border)] pt-3">
-              <button
-                type="button"
-                onClick={onClose}
-                className={controlClass}
-              >
-                Cancel
+            )}
+            {source === "sheets" && (
+              <div className="space-y-3 rounded-xl border border-[var(--nx-border)] p-3 sm:p-4">
+                {!!sheetConnections?.length && (
+                  <label className="block text-sm font-medium">Google Sheets source
+                    <select disabled={busy} value={sheetSelection} onChange={(event) => { setSheetSelection(event.target.value); setErr(null); }} className={importField}>
+                      <option value="">Paste a shared link</option>
+                      {sheetConnections.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                    </select>
+                  </label>
+                )}
+                {sheetSelection ? (
+                  <label className="block text-sm font-medium">Range <span className="font-normal text-[var(--nx-muted)]">(optional)</span>
+                    <input disabled={busy} value={sheetRange} onChange={(event) => setSheetRange(event.target.value)} placeholder="Leads!A1:G500" className={importField} />
+                    <span className="mt-1 block text-xs font-normal text-[var(--nx-muted)]">Leave blank to use the connected sheet’s default range.</span>
+                  </label>
+                ) : (
+                  <label className="block text-sm font-medium">Google Sheets link
+                    <input type="url" required disabled={busy} value={spreadsheetUrl} onChange={(event) => setSpreadsheetUrl(event.target.value)}
+                      placeholder="https://docs.google.com/spreadsheets/d/…" className={importField} />
+                    <span className="mt-1 block text-xs font-normal text-[var(--nx-muted)]">Use a sheet you already share by link, or connect Google Sheets for a private lead list.</span>
+                  </label>
+                )}
+                {sheetConnections?.length === 0 && (
+                  <Link href="/dashboard/integrations" className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ag-green-strong)] underline-offset-2 hover:underline">
+                    Manage Google Sheets connections <ArrowRight aria-hidden="true" className="size-3" />
+                  </Link>
+                )}
+              </div>
+            )}
+            <div className={importFooter}>
+              <button type="button" disabled={busy} onClick={closeDrawer} className={controlClass}>Cancel</button>
+              <button type="submit"
+                disabled={busy || (source === "file" ? !csvFile : source === "paste" ? !csvText.trim() : !sheetSelection && !spreadsheetUrl.trim())}
+                className={primaryControlClass}>
+                {busy ? "Reading…" : source === "sheets" ? "Load sheet" : "Map columns"}<ArrowRight aria-hidden="true" className="size-4" />
               </button>
-              <button
-                type="button"
-                onClick={goToMap}
-                disabled={!csvText.trim()}
-                className={primaryControlClass}
-              >
-                Next: map columns →
-              </button>
             </div>
-          </div>
+          </form>
         )}
 
         {step === "map" && (
-          <div className="space-y-3 px-4 py-4">
-            <label className="flex items-center gap-2 text-xs">
+          <div className="space-y-3 px-4 py-4 sm:px-5">
+            <p className="text-sm text-[var(--nx-muted)]">Map the phone number column. A blank or unmapped name uses the phone number.</p>
+            <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={hasHeader}
+                className={importCheck}
                 onChange={(e) => setHasHeader(e.target.checked)}
               />
-              First row is a header (skip it when importing)
+              First row contains column names
             </label>
-            <div className="overflow-x-auto rounded-md border border-slate-200">
+            <div className={importTable} role="region" aria-label="Map import columns" tabIndex={0}>
               <table className="min-w-full text-xs">
-                <thead className="bg-slate-50 text-slate-700">
+                <thead className="bg-[var(--nx-surface-raised)] text-[var(--nx-text)]">
                   <tr>
                     {rawRows[0]?.map((col, i) => (
-                      <th key={i} className="border-b border-slate-200 px-2 py-2 text-left">
-                        <div className="font-mono text-[10px] text-slate-500">
+                      <th scope="col" key={i} className="min-w-36 border-b border-[var(--nx-border)] px-2.5 py-2 text-left">
+                        <div className="text-[10px] font-medium text-[var(--nx-muted)]">
                           column {i + 1}
                         </div>
-                        <div className="font-semibold">{col}</div>
+                        <div className="max-w-52 truncate font-semibold" title={col}>{col || "—"}</div>
                         <select
+                          aria-label={`Map column ${i + 1}${hasHeader && col ? `: ${col}` : ""}`}
                           value={mapping[i] ?? "_ignore"}
                           onChange={(e) =>
                             setMapping((m) => {
@@ -1083,7 +1196,7 @@ function BulkImportDrawer({
                               return next;
                             })
                           }
-                          className="mt-1 w-full rounded border border-slate-300 px-1 py-1 text-[10px]"
+                          className={`${importField} min-h-9 px-2 text-xs`}
                         >
                           {(Object.keys(FIELD_LABELS) as ImportField[]).map((f) => (
                             <option key={f} value={f}>
@@ -1096,15 +1209,15 @@ function BulkImportDrawer({
                   </tr>
                 </thead>
                 <tbody>
-                  {(hasHeader ? rawRows.slice(1, 4) : rawRows.slice(0, 4)).map(
+                  {(hasHeader ? rawRows.slice(1, 4) : rawRows.slice(0, 3)).map(
                     (row, ri) => (
                       <tr key={ri}>
-                        {row.map((cell, ci) => (
+                        {rawRows[0].map((_, ci) => (
                           <td
                             key={ci}
-                            className="max-w-[180px] truncate border-b border-slate-100 px-2 py-1.5 text-slate-700"
+                            className="max-w-[180px] truncate border-b border-[var(--nx-border)] px-2.5 py-1.5 text-[var(--nx-muted)]"
                           >
-                            {cell}
+                            {row[ci]}
                           </td>
                         ))}
                       </tr>
@@ -1112,54 +1225,54 @@ function BulkImportDrawer({
                   )}
                 </tbody>
               </table>
-              <div className="border-t border-slate-200 px-2 py-1 text-[10px] text-slate-500">
-                Showing first 3 data rows for preview (out of {hasHeader ? rawRows.length - 1 : rawRows.length} total)
+              <div className="px-2.5 py-2 text-xs text-[var(--nx-muted)]">
+                {Math.min(3, rawRows.length - Number(hasHeader))} shown of {rawRows.length - Number(hasHeader)} data rows
               </div>
             </div>
-            <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--nx-border)] pt-3">
+            <div className={importFooter}>
               <button
                 type="button"
-                onClick={() => setStep("paste")}
+                onClick={() => goBack("source")}
                 className={controlClass}
               >
-                ← Back
+                <ArrowLeft aria-hidden="true" className="size-4" /> Back
               </button>
               <button
                 type="button"
                 onClick={goToPreview}
                 className={primaryControlClass}
               >
-                Next: validate → preview
+                Preview contacts <ArrowRight aria-hidden="true" className="size-4" />
               </button>
             </div>
           </div>
         )}
 
         {step === "preview" && (
-          <div className="space-y-3 px-4 py-4">
+          <div className="space-y-3 px-4 py-4 sm:px-5">
             {(() => {
               const ok = parsed.filter((r) => r.errors.length === 0);
               const bad = parsed.filter((r) => r.errors.length > 0);
               return (
                 <>
                   <div className="flex gap-3 text-xs">
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-800">
+                    <span className="rounded-full bg-[var(--nx-control-selected)] px-2 py-0.5 font-semibold text-[var(--ag-green-strong)]">
                       {ok.length} valid
                     </span>
                     {bad.length > 0 && (
-                      <span className="rounded-full bg-red-100 px-2 py-0.5 font-medium text-red-800">
+                      <span className="rounded-full bg-red-500/10 px-2 py-0.5 font-semibold text-red-800 dark:text-red-200">
                         {bad.length} invalid
                       </span>
                     )}
                   </div>
                   {bad.length > 0 && (
-                    <div className="max-h-40 overflow-y-auto rounded-md border border-red-200 bg-red-50 p-2 text-[11px]">
-                      <div className="mb-1 font-semibold text-red-800">
+                    <div className="max-h-40 overflow-y-auto rounded-xl border border-red-500/35 bg-red-500/10 p-2 text-xs text-red-800 dark:text-red-200">
+                      <div className="mb-1 font-semibold">
                         Invalid rows (will be skipped)
                       </div>
                       <ul className="space-y-1">
                         {bad.slice(0, 10).map((r, i) => (
-                          <li key={i} className="text-red-700">
+                          <li key={i}>
                             <span className="font-mono">{r.raw.join(", ").slice(0, 80)}</span>{" "}
                             — {r.errors.join("; ")}
                           </li>
@@ -1170,59 +1283,57 @@ function BulkImportDrawer({
                       </ul>
                     </div>
                   )}
-                  <div className="max-h-60 overflow-y-auto rounded-md border border-slate-200">
+                  <div className={`${importTable} max-h-60`} role="region" aria-label="Valid contact preview" tabIndex={0}>
                     <table className="min-w-full text-xs">
-                      <thead className="bg-slate-50">
+                      <thead className="bg-[var(--nx-surface-raised)]">
                         <tr>
-                          <th className="border-b border-slate-200 px-2 py-1 text-left">Phone</th>
-                          <th className="border-b border-slate-200 px-2 py-1 text-left">Name</th>
-                          <th className="border-b border-slate-200 px-2 py-1 text-left">Email</th>
-                          <th className="border-b border-slate-200 px-2 py-1 text-left">Tags</th>
+                          {["Phone", "Name", "Email", "Tags"].map((label) => <th scope="col" key={label} className="px-2.5 py-2 text-left">{label}</th>)}
                         </tr>
                       </thead>
                       <tbody>
                         {ok.slice(0, 50).map((r, i) => (
-                          <tr key={i}>
-                            <td className="border-b border-slate-100 px-2 py-1 font-mono">{r.phoneNumber}</td>
-                            <td className="border-b border-slate-100 px-2 py-1">{r.name}</td>
-                            <td className="border-b border-slate-100 px-2 py-1">{r.email || "—"}</td>
-                            <td className="border-b border-slate-100 px-2 py-1">{r.tags.join(", ") || "—"}</td>
+                          <tr key={i} className="border-t border-[var(--nx-border)]">
+                            <td className="px-2.5 py-1.5 font-mono">{r.phoneNumber}</td>
+                            <td className="px-2.5 py-1.5">{r.name}</td>
+                            <td className="px-2.5 py-1.5">{r.email || "—"}</td>
+                            <td className="px-2.5 py-1.5">{r.tags.join(", ") || "—"}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                     {ok.length > 50 && (
-                      <div className="border-t border-slate-200 px-2 py-1 text-[10px] text-slate-500">
+                      <div className="border-t border-[var(--nx-border)] px-2.5 py-2 text-xs text-[var(--nx-muted)]">
                         Showing first 50 of {ok.length} valid rows. All will be imported.
                       </div>
                     )}
                   </div>
-                  <fieldset className="space-y-2 rounded-md border border-slate-200 p-3">
-                    <legend className="px-1 text-xs font-semibold text-slate-700">Consent</legend>
-                    <div className="flex flex-wrap gap-2">
-                      <label className="text-xs text-slate-600">Where they opted in
+                  <fieldset disabled={busy} className="min-w-0 space-y-3 rounded-xl border border-[var(--nx-border)] p-3">
+                    <legend className="px-1 text-sm font-semibold">WhatsApp consent</legend>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="text-xs font-medium text-[var(--nx-muted)]">Where they opted in
                         <select value={importOptInSource} onChange={(e) => setImportOptInSource(e.target.value)}
-                          className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-sm">
+                          className={importField}>
                           {MANUAL_OPT_IN.map((k) => <option key={k} value={k}>{OPT_IN_LABELS[k]}</option>)}
                         </select>
                       </label>
-                      <label className="text-xs text-slate-600">On
+                      <label className="text-xs font-medium text-[var(--nx-muted)]">Opt-in date
                         <input type="date" value={importOptInDate} max={today()} onChange={(e) => setImportOptInDate(e.target.value)}
-                          className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-sm" />
+                          className={importField} />
                       </label>
                     </div>
-                    <label className="flex items-start gap-2 text-xs text-slate-700">
-                      <input type="checkbox" checked={importConsent} onChange={(e) => setImportConsent(e.target.checked)} className="mt-0.5" />
-                      These people agreed to get WhatsApp messages from us. Messaging people without consent can get the number blocked by Meta.
+                    <label className="flex items-start gap-2 text-xs leading-5 text-[var(--nx-text)]">
+                      <input type="checkbox" checked={importConsent} onChange={(e) => setImportConsent(e.target.checked)} className={`${importCheck} mt-0.5`} />
+                      These people agreed to get WhatsApp messages from us.
                     </label>
                   </fieldset>
-                  <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--nx-border)] pt-3">
+                  <div className={importFooter}>
                     <button
                       type="button"
-                      onClick={() => setStep("map")}
+                      disabled={busy}
+                      onClick={() => goBack("map")}
                       className={controlClass}
                     >
-                      ← Back
+                      <ArrowLeft aria-hidden="true" className="size-4" /> Back
                     </button>
                     <button
                       type="button"
@@ -1230,7 +1341,7 @@ function BulkImportDrawer({
                       disabled={busy || ok.length === 0 || !importConsent || !importOptInDate}
                       className={primaryControlClass}
                     >
-                      {busy ? "Importing…" : `Import ${ok.length} contacts`}
+                      <Upload aria-hidden="true" className="size-4" />{busy ? "Importing…" : `Import ${ok.length} ${ok.length === 1 ? "contact" : "contacts"}`}
                     </button>
                   </div>
                 </>
@@ -1240,32 +1351,30 @@ function BulkImportDrawer({
         )}
 
         {step === "done" && result && (
-          <div className="space-y-3 px-4 py-6 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-lg text-white">
-              ✓
+          <div className="space-y-3 px-4 py-6 text-center sm:px-5">
+            <div className="mx-auto grid size-10 place-items-center rounded-full bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
+              <Check aria-hidden="true" className="size-5" />
             </div>
-            <h3 className="text-sm font-semibold text-slate-900">Import complete</h3>
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              <div className="rounded border border-emerald-200 bg-emerald-50 p-2">
-                <div className="text-lg font-semibold text-emerald-800">{result.created}</div>
-                <div className="text-emerald-700">Created</div>
-              </div>
-              <div className="rounded border border-amber-200 bg-amber-50 p-2">
-                <div className="text-lg font-semibold text-amber-800">{result.skipped}</div>
-                <div className="text-amber-700">Duplicates skipped</div>
-              </div>
-              <div className="rounded border border-red-200 bg-red-50 p-2">
-                <div className="text-lg font-semibold text-red-800">{result.invalid}</div>
-                <div className="text-red-700">Invalid (not sent)</div>
-              </div>
-            </div>
-            <div className="border-t border-slate-200 pt-3">
+            <h3 className="text-sm font-semibold">Import complete</h3>
+            <dl className="grid grid-cols-3 gap-2 text-xs">
+              {[
+                { label: "Created", count: result.created, color: "text-[var(--ag-green-strong)]" },
+                { label: "Duplicates skipped", count: result.skipped, color: "text-amber-800 dark:text-amber-200" },
+                { label: "Invalid rows", count: result.invalid, color: "text-red-800 dark:text-red-200" },
+              ].map(({ label, count, color }) => (
+                <div className="flex min-w-0 flex-col-reverse rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-2" key={label}>
+                  <dt className="text-[var(--nx-muted)]">{label}</dt>
+                  <dd className={`break-all text-lg font-semibold tabular-nums ${color}`}>{count}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="border-t border-[var(--nx-border)] pt-3">
               <button
                 type="button"
-                onClick={onDone}
-                className="rounded-md bg-slate-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
+                onClick={closeDrawer}
+                className={primaryControlClass}
               >
-                Done
+                <Check aria-hidden="true" className="size-4" /> Done
               </button>
             </div>
           </div>

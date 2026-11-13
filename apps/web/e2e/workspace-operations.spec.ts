@@ -74,10 +74,14 @@ test("Shopify setup shows supported order triggers and opens a credential-free O
       return reply([{
         provider: "SHOPIFY", name: "Shopify", category: "ecommerce", authType: "oauth",
         description: "Order events", supportedDirections: ["IMPORT"], codeComplete: true,
+      }, {
+        provider: "WOOCOMMERCE", name: "WooCommerce", category: "ecommerce", authType: "webhook",
+        description: "WooCommerce order events", supportedDirections: ["IMPORT"], codeComplete: true,
       }]);
     }
     if (pathname === "/api/v1/integrations") return reply([]);
     if (pathname === "/api/v1/integrations/oauth/readiness") return reply({ SHOPIFY: false });
+    if (pathname === "/api/v1/chatbot" || pathname === "/api/v1/flows" || pathname === "/api/v1/flow-templates") return reply([]);
     if (pathname === "/api/v1/integrations/oauth/start" && request.method() === "POST") {
       oauthRequests += 1;
       return reply({});
@@ -88,8 +92,15 @@ test("Shopify setup shows supported order triggers and opens a credential-free O
   await page.goto("/dashboard/integrations");
   await expect(page.getByText("Shopify order created", { exact: true })).toBeVisible();
   await expect(page.getByText("Shopify order paid", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open Flow Builder" })).toHaveAttribute("href", "/flows");
-  const connect = page.getByRole("button", { name: "Connect", exact: true });
+  const shopify = page.getByRole("heading", { name: "Shopify", exact: true }).locator("xpath=ancestor::section[1]");
+  const woocommerce = page.getByRole("heading", { name: "WooCommerce", exact: true }).locator("xpath=ancestor::section[1]");
+  const shopifyAutomation = shopify.getByRole("link", { name: "View automation flows", exact: true });
+  await expect(shopifyAutomation).toHaveAttribute("href", "/chatbot");
+  await expect(woocommerce.getByRole("link", { name: "View automation flows", exact: true })).toHaveAttribute("href", "/chatbot");
+  await shopify.getByText("Setup instructions", { exact: true }).click();
+  await expect(shopify.getByText(/Copy the signed webhook URL/)).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/integrations$/);
+  const connect = shopify.getByRole("button", { name: "Connect", exact: true });
   await connect.click();
   const dialog = page.getByRole("dialog", { name: "Connect Shopify" });
   await expect(dialog.getByLabel("Shopify store domain")).toBeFocused();
@@ -98,6 +109,11 @@ test("Shopify setup shows supported order triggers and opens a credential-free O
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(connect).toBeFocused();
+  await shopifyAutomation.click();
+  await expect(page).toHaveURL(/\/chatbot$/);
+  await expect(page.getByRole("heading", { name: "Automation", exact: true })).toBeVisible();
+  await page.goto("/flows");
+  await expect(page.getByRole("heading", { name: "Flows", exact: true })).toBeVisible();
   expect(oauthRequests).toBe(0);
 });
 

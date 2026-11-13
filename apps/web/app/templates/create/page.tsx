@@ -71,10 +71,12 @@ function buttonToPayload(b: DraftButton): Record<string, unknown> {
 }
 
 const CATEGORIES = {
-  MARKETING: { label: "Marketing", description: "Promotions, offers, and announcements." },
-  UTILITY: { label: "Utility", description: "Order updates, alerts, and account notifications." },
-  AUTHENTICATION: { label: "Authentication", description: "One-time passcodes for account verification." },
-} satisfies Record<Category, { label: string; description: string }>;
+  MARKETING: { label: "Marketing", description: "Offers, promotions and product announcements.", icon: ShoppingBag, tone: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200" },
+  UTILITY: { label: "Utility", description: "Order updates, appointment reminders and receipts.", icon: Receipt, tone: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" },
+  AUTHENTICATION: { label: "Authentication", description: "Verification codes for sign-in and account security.", icon: KeyRound, tone: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200" },
+} satisfies Record<Category, { label: string; description: string; icon: typeof MessageSquare; tone: string }>;
+const COMPONENT_CARD = "rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-5";
+const FIELD_LABEL = "text-sm font-semibold text-[var(--nx-text)]";
 
 const TEMPLATE_TYPES: Record<Category, readonly TemplateType[]> = {
   MARKETING: ["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL", "LIMITED_TIME_OFFER"],
@@ -164,6 +166,11 @@ function placeholders(text: string): string[] {
   return [...found].sort((a, b) => Number(a) - Number(b));
 }
 
+function sampleMediaUrl(value: string) {
+  const url = value.trim();
+  return /^https?:\/\/\S+$/.test(url) ? url : undefined;
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -246,6 +253,7 @@ export default function CreateTemplatePage() {
 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [saveAttempted, setSaveAttempted] = useState(false);
 
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const headerRef = useRef<HTMLInputElement | null>(null);
@@ -488,36 +496,50 @@ export default function CreateTemplatePage() {
   const activeIdx = Math.min(activeCard, cards.length - 1);
   const card = cards[activeIdx];
 
-  // --- Submit ---------------------------------------------------------------
-  async function submit() {
-    setErr(null);
-    const cleanName = name.trim();
-    if (!/^[a-z0-9_]+$/.test(cleanName))
-      return setErr("Template name must be lowercase letters, digits, or underscores.");
-    if (!isAuth && !bodyText.trim()) return setErr("Body text is required.");
+  function draftIssues() {
+    const issues: string[] = [];
+    if (!/^[a-z0-9_]+$/.test(name.trim())) issues.push("Use lowercase letters, digits or underscores for the template name.");
+    if (!isAuth) {
+      if (!bodyText.trim()) issues.push("Add the message body.");
+      else if (!bodyText.replace(/\{\{\s*\d+\s*\}\}/g, "").trim()) issues.push("Add text around the body variables.");
+      if (/\{\{\s*\d+\s*\}\}\s*\{\{\s*\d+\s*\}\}/.test(bodyText)) issues.push("Separate consecutive body variables with text.");
+      if (bodyVariables.some((value, index) => Number(value) !== index + 1)) issues.push("Number body variables starting with {{1}} without gaps.");
+      if (!isCarousel && !isOffer && placeholders(footerText).length) issues.push("Remove variables from the footer.");
+    }
     if (isOffer) {
-      if (!offerText.trim()) return setErr("Add the offer line, for example \"Ends soon!\".");
-      if (bodyText.length > 600) return setErr("The offer message must be 600 characters or fewer.");
-      if (buttons.filter((b) => b.type === "URL").length !== 1) return setErr("A limited-time offer needs exactly one website button.");
+      if (!offerText.trim()) issues.push("Add the offer line.");
+      if (bodyText.length > 600) issues.push("Keep the offer message to 600 characters or fewer.");
+      if (buttons.filter((b) => b.type === "URL").length !== 1) issues.push("Add exactly one website button to the offer.");
     }
-    // Header only applies to standard templates (Catalogue/Order Details have none).
-    const effHeaderType: HeaderType = isStandard ? headerType : "NONE";
     if (isStandard) {
-      if (headerType === "TEXT" && !headerText.trim())
-        return setErr("Add header text or set the header to None.");
-      if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl && !/^https?:\/\/\S+$/.test(headerMediaUrl))
-        return setErr("Header media must be a valid http(s) URL (or leave it blank).");
+      if (headerType === "TEXT" && !headerText.trim()) issues.push("Add header text or set the header to None.");
+      if (headerType === "TEXT" && placeholders(headerText).length > 1) issues.push("Use at most one header variable.");
+      if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl.trim() && !sampleMediaUrl(headerMediaUrl))
+        issues.push("Enter a valid HTTP(S) link for the header media.");
     }
+    if (isCarousel && cards.some((c) => !c.bodyText.trim())) issues.push("Add text to each carousel card.");
+    if (isCarousel && cards.some((c) => c.headerType !== "NONE" && c.headerMediaUrl.trim() && !sampleMediaUrl(c.headerMediaUrl)))
+      issues.push("Enter a valid HTTP(S) link for each carousel media sample.");
+    return issues;
+  }
 
-    // Carousel: every card needs body text; media headers need a valid URL.
+  const reviewIssues = [
+    ...draftIssues(),
+    ...(headerVariable && !headerSample.trim() ? ["Add an example for the header variable."] : []),
+    ...(!isAuth && bodyVariables.some((value) => !samples[value]?.trim()) ? ["Add an example for each body variable."] : []),
+  ];
+
+  async function saveDraft() {
+    if (busy) return;
+    setErr(null);
+    if (reviewIssues.length) {
+      setSaveAttempted(true);
+      return;
+    }
+    const cleanName = name.trim();
+    const effHeaderType: HeaderType = isStandard ? headerType : "NONE";
     let carouselPayload: Array<Record<string, unknown>> | undefined;
     if (isCarousel) {
-      if (cards.some((c) => !c.bodyText.trim()))
-        return setErr("Every carousel card needs body text.");
-      const badMedia = cards.find(
-        (c) => c.headerType !== "NONE" && c.headerMediaUrl.trim() && !/^https?:\/\/\S+$/.test(c.headerMediaUrl),
-      );
-      if (badMedia) return setErr("Carousel card media must be a valid http(s) URL (or leave it blank).");
       carouselPayload = cards.map((c) => {
         const cardSamples = placeholders(c.bodyText).map((n) => c.samples[n]?.trim() ?? "");
         return {
@@ -591,17 +613,27 @@ export default function CreateTemplatePage() {
       {starterLoading && <p role="status" className="mb-4 text-sm text-slate-600">Loading template starter…</p>}
       {starterError && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{starterError} <Link className="underline" href="/templates?view=library">Open the library</Link></p>}
       <div inert={starterLoading}>
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
-        <div>
+      <header className="mb-5 flex min-w-0 flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
           <nav aria-label="Template navigation" className="mb-2 text-xs">
             <Link href="/templates" className="inline-flex items-center gap-1.5 font-semibold text-[var(--nx-muted)] hover:text-[var(--nx-text)]">
               <ArrowLeft size={14} aria-hidden="true" />
               WhatsApp templates
             </Link>{" "}
           </nav>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">New template</h1>
+          <h1 className="break-words text-2xl font-bold tracking-tight text-[var(--nx-text)]">{step === 1 ? "New template" : name || "New template"}</h1>
+          {step === 2 && <p className="mt-1 text-sm text-[var(--nx-muted)]">{LANGUAGES.find((item) => item.code === language)?.label ?? language} · {CATEGORIES[category].label} · {FORMATS[templateType].label}</p>}
         </div>
-        <StepBadge step={step} />
+        {step === 1 ? <StepBadge step={step} /> : (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-1.5 text-xs font-semibold text-[var(--nx-muted)]">Draft</span>
+            <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${reviewIssues.length ? "bg-[var(--nx-warning-soft)] text-[var(--nx-warning)]" : "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"}`}>
+              {reviewIssues.length ? `${reviewIssues.length} ${reviewIssues.length === 1 ? "issue" : "issues"}` : "Ready for review"}
+            </span>
+            <button type="button" disabled={busy} onClick={() => setStep(1)} className="nx-workspace-button min-h-10 rounded-xl px-3"><ArrowLeft size={15} aria-hidden="true" /> Back</button>
+            <button type="button" disabled={busy} onClick={() => void saveDraft()} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{busy ? "Saving…" : "Save draft"}</button>
+          </div>
+        )}
       </header>
 
       {err && (
@@ -641,28 +673,23 @@ export default function CreateTemplatePage() {
           }}
         />
       ) : (
-        <div className="grid items-start gap-5 motion-safe:animate-fade-in xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.6fr)]">
-          {/* Builder */}
-          <section aria-label="Message editor" className="nx-surface min-w-0 space-y-5 p-4 sm:p-6">
-            <div className="border-b border-[var(--nx-border)] pb-4">
-              <h2 className="text-base font-semibold text-[var(--nx-text)]">Message details</h2>
-              <p className="mt-1 text-xs text-[var(--nx-muted)]">{CATEGORIES[category].label} · {FORMATS[templateType].label}</p>
-            </div>
-            <dl className="grid gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 sm:grid-cols-2">
-              <div className="min-w-0">
-                <dt className="text-xs text-[var(--nx-muted)]">Template name</dt>
-                <dd className="mt-1 break-all font-mono text-sm text-[var(--nx-text)]">{name}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[var(--nx-muted)]">Language</dt>
-                <dd className="mt-1 text-sm text-[var(--nx-text)]">{LANGUAGES.find((item) => item.code === language)?.label ?? language}</dd>
-              </div>
-            </dl>
+        <div className="grid items-start gap-5 motion-safe:animate-fade-in lg:grid-cols-[minmax(0,1fr)_minmax(270px,0.6fr)]">
+          <section aria-label="Message editor" className="min-w-0 space-y-4">
+            <h2 className="sr-only">Message details · {LANGUAGES.find((item) => item.code === language)?.label ?? language} · {CATEGORIES[category].label} · {FORMATS[templateType].label}</h2>
+            {reviewIssues.length > 0 && (
+              <section aria-labelledby="template-readiness" role={saveAttempted ? "alert" : undefined}
+                className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                <h3 id="template-readiness" className="font-semibold">Before saving this draft</h3>
+                <ul className="mt-1.5 list-disc space-y-1 ps-5 text-xs leading-5">
+                  {reviewIssues.map((issue) => <li key={issue}>{issue}</li>)}
+                </ul>
+              </section>
+            )}
 
             {/* Catalog format (Catalogue templates only) */}
             {isCatalogue && (
-              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
-                <span className="text-xs font-semibold text-slate-700">Catalog format</span>
+              <div className={COMPONENT_CARD}>
+                <span className={FIELD_LABEL}>Catalog format</span>
                 <p className="text-[10px] text-slate-400">Choose the message format that best fits your needs.</p>
                 <div className="mt-2 space-y-2">
                   {[
@@ -694,9 +721,9 @@ export default function CreateTemplatePage() {
 
             {/* Header (standard templates only) */}
             {isStandard && (
-            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+            <div className={COMPONENT_CARD}>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700">Header</span>
+                <span className={FIELD_LABEL}>Header</span>
                 <span className="text-[10px] text-slate-400">Optional</span>
               </div>
               <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(140px,0.35fr)_minmax(0,1fr)]">
@@ -741,9 +768,9 @@ export default function CreateTemplatePage() {
 
             {/* Body (hidden for authentication — body is the fixed OTP format) */}
             {!isAuth && (
-            <div>
+            <div className={COMPONENT_CARD}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-700">Body</span>
+                <span className={FIELD_LABEL}>Body</span>
                 <div className="flex flex-wrap items-center gap-1">
                   <FmtBtn label="B" title="Bold" onClick={() => wrapSelection("*")} bold />
                   <FmtBtn label="I" title="Italic" onClick={() => wrapSelection("_")} italic />
@@ -777,7 +804,7 @@ export default function CreateTemplatePage() {
 
             {/* Authentication (OTP) composer — mirrors Meta's auth template flow */}
             {isAuth && (
-              <div className="space-y-5">
+              <div className={`${COMPONENT_CARD} space-y-5`}>
                 {/* Code delivery setup */}
                 <div>
                   <span className="text-sm font-semibold text-slate-800">Code delivery setup</span>
@@ -868,9 +895,9 @@ export default function CreateTemplatePage() {
 
             {/* Carousel cards */}
             {isCarousel && card && (
-              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
+              <div className={COMPONENT_CARD}>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700">Carousel</span>
+                  <span className={FIELD_LABEL}>Carousel</span>
                   <span className="text-[10px] text-slate-400">{cards.length}/10 cards</span>
                 </div>
 
@@ -1063,7 +1090,7 @@ export default function CreateTemplatePage() {
 
             {/* Footer (hidden for carousel, authentication and offers) */}
             {!isCarousel && !isAuth && !isOffer && (
-            <label className="block text-xs font-medium text-slate-700">
+            <label className={`block ${COMPONENT_CARD} ${FIELD_LABEL}`}>
               Footer <span className="font-normal text-slate-400">(optional)</span>
               <input
                 maxLength={60}
@@ -1080,8 +1107,8 @@ export default function CreateTemplatePage() {
 
             {/* Catalogue: fixed system button (not editable) */}
             {isCatalogue && (
-              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
-                <span className="text-xs font-semibold text-slate-700">Button</span>
+              <div className={COMPONENT_CARD}>
+                <span className={FIELD_LABEL}>Button</span>
                 <p className="mt-1 rounded bg-slate-100 px-2 py-1.5 text-[11px] text-slate-500">
                   💡 Only one button is supported for this type of template. The button text is not editable.
                 </p>
@@ -1096,8 +1123,8 @@ export default function CreateTemplatePage() {
 
             {/* Order Details: action + editable button text */}
             {isOrderDetails && (
-              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
-                <span className="text-xs font-semibold text-slate-700">Button</span>
+              <div className={COMPONENT_CARD}>
+                <span className={FIELD_LABEL}>Button</span>
                 <p className="mt-1 rounded bg-slate-100 px-2 py-1.5 text-[11px] text-slate-500">
                   💡 Only one button is supported for this type of template.
                 </p>
@@ -1128,9 +1155,9 @@ export default function CreateTemplatePage() {
 
             {/* Buttons (standard templates only) */}
             {isStandard && (
-            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+            <div className={COMPONENT_CARD}>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700">Buttons</span>
+                <span className={FIELD_LABEL}>Buttons</span>
                 <AddButtonMenu options={BUTTON_MENU} onAdd={addButton} />
               </div>
 
@@ -1211,8 +1238,8 @@ export default function CreateTemplatePage() {
 
             {/* Sample values for placeholders → drives the preview */}
             {!isAuth && (headerVariable || bodyVariables.length > 0) && (
-              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
-                <span className="text-xs font-semibold text-slate-700">Sample values</span>
+              <div className={COMPONENT_CARD}>
+                <span className={FIELD_LABEL}>Sample values</span>
                 <p className="text-[10px] text-slate-400">
                   Saved as review examples. Enter the actual message values when creating a broadcast.
                 </p>
@@ -1246,29 +1273,13 @@ export default function CreateTemplatePage() {
               </div>
             )}
 
-            <div className="flex items-center justify-between border-t border-slate-200 pt-4">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="nx-workspace-button min-h-10 px-4"
-              >
-                ← Back
-              </button>
-              <button
-                type="button"
-                onClick={() => void submit()}
-                disabled={busy}
-                className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
-              >
-                {busy ? "Saving…" : "Save draft"}
-              </button>
-            </div>
           </section>
 
           {/* Live phone preview */}
-          <aside className="min-w-0 xl:sticky xl:top-20">
+          <aside className="min-w-0 lg:sticky lg:top-20">
             <PhonePreview
               headerType={isStandard ? headerType : "NONE"}
+              headerMediaUrl={headerMediaUrl}
               headerText={headerVariable && headerSample.trim()
                 ? headerText.replace(/\{\{\s*\d+\s*\}\}/g, () => headerSample.trim())
                 : headerText}
@@ -1327,46 +1338,57 @@ function Step1({
 
   return (
     <div className="grid max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(260px,0.72fr)] lg:gap-5">
-      <section aria-label="Template basics" className="nx-surface min-w-0 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--nx-border)] pb-4">
-          <h2 className="text-base font-semibold text-[var(--nx-text)]">Basics</h2>
+      <section aria-label="Template basics" className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="sr-only">Basics</h2>
           <Link href="/templates?view=library" className="nx-workspace-button min-h-9">
             <LayoutTemplate size={15} aria-hidden="true" /> Browse ready templates
           </Link>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">
+        <div className={COMPONENT_CARD}>
+          <label className={`grid gap-1.5 ${FIELD_LABEL}`}>
             Template name
             <input required value={name} maxLength={512} aria-describedby="template-name-help"
               onChange={(event) => onName(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))}
               placeholder="order_shipped" className="nx-workspace-field min-h-10 w-full font-mono" />
           </label>
-          <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">
+          <p id="template-name-help" className="mt-2 text-xs text-[var(--nx-muted)]">Use lowercase letters, numbers and underscores.</p>
+        </div>
+        <div className={COMPONENT_CARD}>
+          <label className={`grid gap-1.5 ${FIELD_LABEL}`}>
             Language
             <select value={language} onChange={(event) => onLanguage(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 w-full">
               {LANGUAGES.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
             </select>
           </label>
         </div>
-        <p id="template-name-help" className="mt-2 text-xs text-[var(--nx-muted)]">Use lowercase letters, numbers and underscores.</p>
-        <h3 id="template-category" className="mt-5 text-sm font-semibold text-[var(--nx-text)]">Category</h3>
-        <div role="group" aria-labelledby="template-category" className="mt-3 flex flex-wrap gap-2">
-          {(Object.keys(CATEGORIES) as Category[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={category === id}
-              onClick={() => onCategory(id)}
-              className="min-h-10 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-1.5 text-sm font-semibold text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
-            >
-              {CATEGORIES[id].label}
-            </button>
-          ))}
+        <div className={COMPONENT_CARD}>
+          <h3 id="template-category" className={FIELD_LABEL}>Category</h3>
+          <div role="group" aria-labelledby="template-category" className="mt-3 grid gap-2 sm:grid-cols-3">
+            {(Object.keys(CATEGORIES) as Category[]).map((id) => {
+              const { label, description, icon: Icon, tone } = CATEGORIES[id];
+              return <button
+                key={id}
+                type="button"
+                aria-label={label}
+                aria-describedby={`template-category-${id}`}
+                aria-pressed={category === id}
+                onClick={() => onCategory(id)}
+                className="flex min-w-0 gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-start transition-colors hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] sm:flex-col"
+              >
+                <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tone}`}><Icon size={16} aria-hidden="true" /></span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-[var(--nx-text)]">{label}</span>
+                  <span id={`template-category-${id}`} className="mt-1 block text-xs leading-4 text-[var(--nx-muted)]">{description}</span>
+                </span>
+              </button>;
+            })}
+          </div>
         </div>
-        <p className="mt-2 text-sm leading-5 text-[var(--nx-muted)]">{CATEGORIES[category].description}</p>
 
-        <h3 id="template-format" className="mt-5 text-sm font-semibold text-[var(--nx-text)]">Template type</h3>
-        <div role="group" aria-labelledby="template-format" className="mt-3 space-y-2">
+        <div className={COMPONENT_CARD}>
+        <h3 id="template-format" className={FIELD_LABEL}>Template type</h3>
+        <div role="group" aria-labelledby="template-format" className="mt-3 grid gap-2">
           {types.map((id) => {
             const { label, description, icon: Icon } = FORMATS[id];
             const selected = id === templateType;
@@ -1393,6 +1415,7 @@ function Step1({
               </button>
             );
           })}
+        </div>
         </div>
       </section>
 
@@ -1536,6 +1559,7 @@ function FmtBtn({
 
 function PhonePreview({
   headerType,
+  headerMediaUrl,
   headerText,
   bodyHtml,
   footerText,
@@ -1545,6 +1569,7 @@ function PhonePreview({
   format,
 }: {
   headerType: HeaderType;
+  headerMediaUrl?: string;
   headerText: string;
   bodyHtml: string;
   footerText: string;
@@ -1553,11 +1578,6 @@ function PhonePreview({
   previewTitle?: string;
   format?: { goodFor: string; customize: string };
 }) {
-  const mediaLabel: Record<string, string> = {
-    IMAGE: "🖼️  Image",
-    VIDEO: "🎬  Video",
-    DOCUMENT: "📄  Document",
-  };
   return (
     <section aria-label="Phone preview" className="nx-surface p-4 sm:p-5">
       <div className="mb-4 flex items-center gap-3">
@@ -1575,9 +1595,7 @@ function PhonePreview({
             <div className="mb-1 text-sm font-semibold text-slate-900">{headerText}</div>
           )}
           {headerType !== "NONE" && headerType !== "TEXT" && (
-            <div className="mb-1.5 grid h-24 place-items-center rounded-md bg-slate-100 text-xs text-slate-400">
-              {mediaLabel[headerType]}
-            </div>
+            <SampleMediaPreview type={headerType} url={headerMediaUrl} />
           )}
           <div
             className="whitespace-pre-wrap break-words text-[13px] leading-snug text-slate-800"
@@ -1612,9 +1630,7 @@ function PhonePreview({
             {cards.map((c) => (
               <div key={c.id} className="w-40 shrink-0 rounded-lg bg-white p-2 shadow-sm">
                 {c.headerType !== "NONE" && (
-                  <div className="mb-1 grid h-20 place-items-center rounded bg-slate-100 text-[10px] text-slate-400">
-                    {mediaLabel[c.headerType] ?? "Media"}
-                  </div>
+                  <SampleMediaPreview type={c.headerType} url={c.headerMediaUrl} compact />
                 )}
                 <div
                   className="break-words text-[11px] leading-snug text-slate-800"
@@ -1645,5 +1661,20 @@ function PhonePreview({
         </dl>
       )}
     </section>
+  );
+}
+
+function SampleMediaPreview({ type, url, compact }: { type: HeaderType; url?: string; compact?: boolean }) {
+  const source = sampleMediaUrl(url ?? "");
+  const [failedSource, setFailedSource] = useState<string>();
+  const label = type === "IMAGE" ? "Image" : type === "VIDEO" ? "Video" : "Document";
+  return (
+    <div className={`mb-1.5 grid place-items-center overflow-hidden rounded-md bg-[var(--nx-surface-raised)] text-center text-xs text-[var(--nx-muted)] ${compact ? "h-20" : "h-28"}`}>
+      {type === "IMAGE" && source && source !== failedSource ? (
+        // The URL is supplied by the author and may belong to any media host.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={source} alt="Sample image" referrerPolicy="no-referrer" className="h-full max-h-full w-full object-cover" onError={() => setFailedSource(source)} />
+      ) : <span>{type === "IMAGE" && failedSource === source && source ? "Image could not be loaded" : `${label} sample`}</span>}
+    </div>
   );
 }
