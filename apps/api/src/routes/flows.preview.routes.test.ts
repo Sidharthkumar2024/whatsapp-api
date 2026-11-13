@@ -83,6 +83,25 @@ function testRun(body: Record<string, unknown>, tenant = "tenant-a", role: UserR
 }
 
 describe("test a chatbot draft", () => {
+  it("continues through link, catalog and product-list steps without contacting providers", async () => {
+    const response = await testRun({ definition: { nodes: [
+      { id: "start", type: "START", next: "link" },
+      { id: "link", type: "CTA_URL", config: { body: "Visit our store", url: "https://shop.example.test", displayText: "Shop now" }, next: "catalog" },
+      { id: "catalog", type: "CATALOG", config: { body: "Our collection", thumbnailProductId: "item-1" }, next: "list" },
+      { id: "list", type: "PRODUCT_LIST", config: { catalogId: "catalog-1" }, next: "end" },
+      { id: "end", type: "END" },
+    ] } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: {
+      status: "COMPLETED",
+      transcript: [
+        { speaker: "bot", text: "Visit our store\n[Shop now]" },
+        { speaker: "bot", text: "Our collection\n[Product catalog]" },
+        { speaker: "bot", text: "Browse our products and add to cart:\n[Product list]" },
+      ],
+    } });
+  });
+
   it("uses unsaved edits and stops at a webhook without persisting or running it", async () => {
     const response = await testRun({ definition: { nodes: [
       savedNodes[0],
@@ -207,6 +226,71 @@ describe("test a chatbot draft", () => {
     const malformed = structuredClone(definition);
     malformed.nodes[1].branches = { ...malformed.nodes[1].branches!, "button:foreign": "typed" } as typeof malformed.nodes[1]["branches"];
     expect((await testRun({ definition: malformed })).status).toBe(400);
+  });
+
+  it("previews a list selection or typed input through Wait for reply", async () => {
+    const orderId = `orders_${"a".repeat(85)}`;
+    const definition = { nodes: [
+      { id: "list", type: "LIST", isEntry: true, next: "wait", config: { body: "Choose a topic", rows: [
+        { id: orderId, title: "Orders" }, { id: "returns", title: "Returns" },
+      ] } },
+      { id: "wait", type: "WAIT_FOR_REPLY", next: "switch" },
+      { id: "switch", type: "SWITCH", branches: { [orderId]: "orders", default: "other" } },
+      { id: "orders", type: "MESSAGE", config: { text: "Opening orders" } },
+      { id: "other", type: "MESSAGE", config: { text: "You wrote {{lastReplyText}}" } },
+    ] };
+    const prompt = await testRun({ definition, triggerText: "Hi" });
+    expect(await prompt.json()).toMatchObject({ data: {
+      status: "PAUSED", awaitingReply: { nodeId: "wait", buttons: [{ id: orderId, title: "Orders" }, { id: "returns", title: "Returns" }] },
+    } });
+    const selected = await testRun({ definition, triggerText: "Hi", replies: [{ nodeId: "wait", kind: "button", buttonId: orderId }] });
+    expect(await selected.json()).toMatchObject({ data: { status: "COMPLETED", transcript: [
+      { speaker: "customer", text: "Hi" }, { speaker: "bot", text: "Choose a topic" },
+      { speaker: "customer", text: "Orders" }, { speaker: "bot", text: "Opening orders" },
+    ] } });
+    const typed = await testRun({ definition, replies: [{ nodeId: "wait", kind: "text", text: "help" }] });
+    expect(await typed.json()).toMatchObject({ data: { status: "COMPLETED", transcript: [
+      { speaker: "bot", text: "Choose a topic" }, { speaker: "customer", text: "help" }, { speaker: "bot", text: "You wrote help" },
+    ] } });
+  });
+
+  it("validates answers, re-prompts, and exposes only values saved by the simulated question", async () => {
+    const definition = { nodes: [
+      { id: "ask", type: "ASK_QUESTION", isEntry: true, config: {
+        question: "What is your email?", answerType: "email", saveAs: "email", retries: 1,
+        retryMessage: "Enter a valid email.", saveToContactField: "custom_email",
+      }, branches: { answered: "done", gave_up: "failed" } },
+      { id: "done", type: "MESSAGE", config: { text: "Saved {{email}}" } },
+      { id: "failed", type: "MESSAGE", config: { text: "We will try again later" } },
+    ] };
+    const initial = { definition, vars: { unrelated: "do not return this", email: "before@example.com" } };
+    const invalid = { nodeId: "ask", kind: "text", text: "not an email" };
+    const retry = await testRun({ ...initial, replies: [invalid] });
+    expect(await retry.json()).toMatchObject({ data: { status: "PAUSED", awaitingReply: { nodeId: "ask", buttons: [] }, savedAnswers: {}, transcript: [
+      { speaker: "bot", text: "What is your email?" }, { speaker: "customer", text: "not an email" }, { speaker: "bot", text: "Enter a valid email." },
+    ] } });
+    const valid = await testRun({ ...initial, replies: [invalid, { ...invalid, text: "TEST@Example.com" }] });
+    const { data } = await valid.json();
+    expect(data).toMatchObject({ status: "COMPLETED", steps: [
+      { nodeId: "ask" }, { nodeId: "ask" }, { nodeId: "done", detail: "Saved test@example.com" },
+    ] });
+    expect(data.savedAnswers).toEqual({ email: "test@example.com" });
+    const gaveUp = await testRun({ ...initial, replies: [invalid, invalid] });
+    expect(await gaveUp.json()).toMatchObject({ data: { status: "COMPLETED", savedAnswers: {}, steps: [
+      { nodeId: "ask" }, { nodeId: "ask" }, { nodeId: "failed" },
+    ] } });
+  });
+
+  it("offers a choice question as clickable options while retaining typed choice matching", async () => {
+    const definition = { nodes: [
+      { id: "choice", type: "ASK_QUESTION", isEntry: true, config: { question: "Select size", answerType: "choice", saveAs: "size", options: ["Small", "Large"] } },
+    ] };
+    const prompt = await testRun({ definition });
+    expect(await prompt.json()).toMatchObject({ data: { awaitingReply: { nodeId: "choice", buttons: [{ id: "1", title: "Small" }, { id: "2", title: "Large" }] } } });
+    for (const reply of [{ kind: "button", buttonId: "2" }, { kind: "text", text: "large" }]) {
+      const result = await testRun({ definition, replies: [{ nodeId: "choice", ...reply }] });
+      expect(await result.json()).toMatchObject({ data: { status: "COMPLETED", savedAnswers: { size: "Large" } } });
+    }
   });
 });
 

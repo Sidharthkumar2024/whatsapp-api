@@ -18,7 +18,7 @@ import { useRouter } from "next/navigation";
 import { hasGroupedTemplateButtons, WA_TEMPLATE_BUTTON_LIMITS } from "@nexaflow/shared";
 import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ClipboardCopy, GalleryHorizontal, GripVertical, KeyRound, LayoutTemplate, Link2, MessageSquare, Phone, Plus, Receipt, ShoppingBag, Timer, Trash2, Upload, Workflow, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ClipboardCopy, GalleryHorizontal, GripVertical, KeyRound, LayoutTemplate, Link2, MapPin, MessageSquare, Phone, Plus, Receipt, ShoppingBag, Timer, Trash2, Upload, Workflow, type LucideIcon } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
@@ -27,7 +27,7 @@ import { TemplatePhoneFrame } from "../TemplatePhoneFrame";
 
 type Category = "MARKETING" | "UTILITY" | "AUTHENTICATION";
 type TemplateType = "CUSTOM" | "CATALOGUE" | "FLOWS" | "ORDER_DETAILS" | "CAROUSEL" | "LIMITED_TIME_OFFER" | "OTP";
-type HeaderType = "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
+type HeaderType = "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION" | "GIF";
 type ButtonType =
   | "QUICK_REPLY"
   | "URL"
@@ -140,17 +140,20 @@ const HEADER_OPTIONS: Array<{ value: HeaderType; label: string }> = [
   { value: "IMAGE", label: "Image" },
   { value: "VIDEO", label: "Video" },
   { value: "DOCUMENT", label: "Document" },
+  { value: "LOCATION", label: "Location" },
+  { value: "GIF", label: "GIF" },
 ];
 
 const TEMPLATE_MEDIA = {
-  IMAGE: { kind: "image", label: "Image", mime: ["image/jpeg", "image/png"], formats: "JPEG or PNG", maxMb: 5 },
-  VIDEO: { kind: "video", label: "Video", mime: ["video/mp4"], formats: "MP4", maxMb: 16 },
-  DOCUMENT: { kind: "document", label: "Document", mime: ["application/pdf"], formats: "PDF", maxMb: 20 },
+  IMAGE: { kind: "image", label: "Image", mime: ["image/jpeg", "image/png"], formats: "JPEG or PNG", maxMb: 5, maxBytes: 5 * 1024 * 1024 },
+  VIDEO: { kind: "video", label: "Video", mime: ["video/mp4"], formats: "MP4", maxMb: 16, maxBytes: 16 * 1024 * 1024 },
+  DOCUMENT: { kind: "document", label: "Document", mime: ["application/pdf"], formats: "PDF", maxMb: 20, maxBytes: 20 * 1024 * 1024 },
+  GIF: { kind: "gif", label: "GIF", mime: ["video/mp4"], formats: "MP4", maxMb: 3.5, maxBytes: 3_500_000 },
 } as const;
 type MediaHeaderType = keyof typeof TEMPLATE_MEDIA;
 
 function isMediaHeader(type: HeaderType): type is MediaHeaderType {
-  return type !== "NONE" && type !== "TEXT";
+  return type in TEMPLATE_MEDIA;
 }
 
 const BUTTON_ICONS: Record<ButtonType, LucideIcon> = {
@@ -234,9 +237,9 @@ function sampleMediaUrl(value: string) {
 }
 
 async function uploadTemplateMedia(file: File, type: MediaHeaderType) {
-  const { kind, mime, formats, maxMb } = TEMPLATE_MEDIA[type];
-  if (!(mime as readonly string[]).includes(file.type)) throw new Error(`Choose a ${formats} file.`);
-  if (!file.size || file.size > maxMb * 1024 * 1024) throw new Error(`Choose a non-empty file up to ${maxMb} MB.`);
+  const { kind, mime, formats, maxMb, maxBytes } = TEMPLATE_MEDIA[type];
+  if (!(mime as readonly string[]).includes(file.type)) throw new Error(`Supported formats: ${formats}.`);
+  if (!file.size || file.size > maxBytes) throw new Error(`Choose a non-empty file up to ${maxMb} MB.`);
   const token = await getBrowserAccessToken();
   const query = new URLSearchParams({ kind, fileName: file.name });
   const response = await fetch(`${API_BASE}/api/v1/media/template-upload?${query}`, {
@@ -391,7 +394,7 @@ export default function CreateTemplatePage() {
     setCategory(next);
     const nextType = TEMPLATE_TYPES[next][0];
     setTemplateType(nextType);
-    if (next === "AUTHENTICATION") setHeaderType("NONE");
+    if (next === "AUTHENTICATION" || (next !== "MARKETING" && headerType === "GIF")) setHeaderType("NONE");
   }
 
   // --- Body formatting helpers (wrap selection, or append marker pair) ------
@@ -632,7 +635,7 @@ export default function CreateTemplatePage() {
         return {
           headerType: c.headerType,
           headerMediaUrl:
-            c.headerType !== "NONE" && c.headerType !== "TEXT" && c.headerMediaUrl.trim()
+            isMediaHeader(c.headerType) && c.headerMediaUrl.trim()
               ? c.headerMediaUrl.trim()
               : undefined,
           bodyText: c.bodyText.trim(),
@@ -670,7 +673,7 @@ export default function CreateTemplatePage() {
         headerType: effHeaderType,
         headerText: effHeaderType === "TEXT" ? headerText.trim() || undefined : undefined,
         headerMediaUrl:
-          effHeaderType !== "NONE" && effHeaderType !== "TEXT" && headerMediaUrl.trim()
+          isMediaHeader(effHeaderType) && headerMediaUrl.trim()
             ? headerMediaUrl.trim()
             : undefined,
         bodyText: effBody.trim(),
@@ -745,6 +748,7 @@ export default function CreateTemplatePage() {
             if (templateType === "FLOWS" && buttons.length === 0) {
               setButtons([{ id: nextBtnId.current++, type: "FLOW", text: "View flow" }]);
             }
+            if (templateType !== "CUSTOM" && (headerType === "LOCATION" || headerType === "GIF")) setHeaderType("NONE");
             // Offers: a coupon button, then one website button.
             if (templateType === "LIMITED_TIME_OFFER") {
               if (buttons.length === 0) {
@@ -824,7 +828,11 @@ export default function CreateTemplatePage() {
                   }}
                   className="nx-workspace-field nx-workspace-select min-h-10 w-full"
                 >
-                  {HEADER_OPTIONS.filter((o) => !isOffer || o.value === "NONE" || o.value === "IMAGE" || o.value === "VIDEO").map((o) => (
+                  {HEADER_OPTIONS.filter(({ value }) => {
+                    if (isOffer) return value === "NONE" || value === "IMAGE" || value === "VIDEO";
+                    if (value === "GIF") return templateType === "CUSTOM" && category === "MARKETING";
+                    return value !== "LOCATION" || templateType === "CUSTOM";
+                  }).map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label}
                     </option>
@@ -848,6 +856,12 @@ export default function CreateTemplatePage() {
                   <HeaderMediaInput key={headerType} type={headerType} label="Header sample media URL" value={headerMediaUrl}
                     onChange={setHeaderMediaUrl} busy={busy} uploading={mediaUploading}
                     uploadPending={mediaUploadPending} onUploading={setMediaUploading} />
+                )}
+                {headerType === "LOCATION" && (
+                  <div className="flex items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2.5 text-xs text-[var(--nx-muted)]">
+                    <MapPin size={16} aria-hidden="true" className="shrink-0 text-[var(--ag-green-strong)]" />
+                    Enter the location coordinates when creating a campaign.
+                  </div>
                 )}
               </div>
             </div>
@@ -1798,8 +1812,14 @@ function PhonePreview({
           {headerType === "TEXT" && headerText.trim() && (
             <div className="mb-1 text-sm font-semibold text-slate-900">{headerText}</div>
           )}
-          {headerType !== "NONE" && headerType !== "TEXT" && (
+          {isMediaHeader(headerType) && (
             <SampleMediaPreview type={headerType} url={headerMediaUrl} />
+          )}
+          {headerType === "LOCATION" && (
+            <div className="mb-1.5 flex items-center gap-2 rounded-md bg-[var(--nx-surface-raised)] p-3 text-sm font-medium text-[var(--nx-text)]">
+              <MapPin size={17} aria-hidden="true" className="text-[var(--ag-green-strong)]" />
+              Location
+            </div>
           )}
           <div
             className="whitespace-pre-wrap break-words text-[13px] leading-snug text-slate-800"
@@ -1928,7 +1948,7 @@ function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploa
             placeholder="https://…" className="nx-workspace-field min-h-10 w-full" />
         </label>
       </div>
-      {type === "VIDEO" && <p className="text-xs text-[var(--nx-muted)]">For an animated header, convert your GIF to MP4.</p>}
+      {type === "GIF" && <p className="text-xs text-[var(--nx-muted)]">WhatsApp displays the MP4 as a looping GIF. Publishing requires Meta Marketing Messages.</p>}
     </div>
   );
 }
@@ -1936,7 +1956,7 @@ function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploa
 function SampleMediaPreview({ type, url, compact }: { type: HeaderType; url?: string; compact?: boolean }) {
   const source = sampleMediaUrl(url ?? "");
   const [failedSource, setFailedSource] = useState<string>();
-  const label = type === "IMAGE" ? "Image" : type === "VIDEO" ? "Video" : "Document";
+  const label = isMediaHeader(type) ? TEMPLATE_MEDIA[type].label : "Media";
   const failed = source && failedSource === source;
   return (
     <div className={`mb-1.5 grid place-items-center overflow-hidden rounded-md bg-[var(--nx-surface-raised)] text-center text-xs text-[var(--nx-muted)] ${compact ? "h-20" : "h-28"}`}>
@@ -1944,6 +1964,8 @@ function SampleMediaPreview({ type, url, compact }: { type: HeaderType; url?: st
         // The URL is supplied by the author and may belong to any media host.
         // eslint-disable-next-line @next/next/no-img-element
         <img src={source} alt="Sample image" referrerPolicy="no-referrer" className="h-full max-h-full w-full object-cover" onError={() => setFailedSource(source)} />
+      ) : type === "GIF" && source && !failed ? (
+        <video aria-label="Sample GIF" controls loop muted playsInline preload="metadata" src={source} className="h-full max-h-full w-full object-contain" onError={() => setFailedSource(source)} />
       ) : type === "VIDEO" && source && !failed ? (
         <video aria-label="Sample video" controls playsInline preload="metadata" src={source} className="h-full max-h-full w-full object-contain" onError={() => setFailedSource(source)} />
       ) : type === "DOCUMENT" && source ? (

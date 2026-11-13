@@ -16,6 +16,7 @@ import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { recordOutboundWhatsAppMessage } from "./whatsappConversation.service";
+import { bodyOnlyTemplateHeaderError } from "./whatsappTemplate.service";
 import {
   ComplianceScope,
   assertComplianceAllowed,
@@ -65,6 +66,31 @@ export async function sendTemplateToPhone(
   const phoneNumber = normalizePhone(args.phoneNumber);
   const languageCode = args.languageCode ?? "en";
 
+  // Template must exist locally so the Compliance Firewall can review it
+  // — same rule as the authed send-template route.
+  const languageCandidates = Array.from(
+    new Set([languageCode, languageCode.split("_")[0]].filter(Boolean)),
+  );
+  const templates = await prisma.whatsAppTemplate.findMany({
+    where: {
+      tenantId: args.tenantId,
+      name: args.templateName,
+      language: { in: languageCandidates },
+    },
+    select: { id: true, bodyText: true, language: true, headerType: true },
+  });
+  const exactTemplate = templates.find((template) => template.language === languageCode);
+  const template = exactTemplate ?? templates[0];
+  if (!template) {
+    throw new ApiError(
+      ErrorCodes.BAD_REQUEST,
+      400,
+      `Template "${args.templateName}" (${languageCode}) not found for this account.`,
+    );
+  }
+  const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);
+  if (unsupportedHeader) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, unsupportedHeader);
+
   const contact = await prisma.contact.upsert({
     where: {
       tenantId_phoneNumber: { tenantId: args.tenantId, phoneNumber },
@@ -83,29 +109,6 @@ export async function sendTemplateToPhone(
       ErrorCodes.OPTED_OUT,
       403,
       "Contact has opted out; cannot send.",
-    );
-  }
-
-  // Template must exist locally so the Compliance Firewall can review it
-  // — same rule as the authed send-template route.
-  const languageCandidates = Array.from(
-    new Set([languageCode, languageCode.split("_")[0]].filter(Boolean)),
-  );
-  const templates = await prisma.whatsAppTemplate.findMany({
-    where: {
-      tenantId: args.tenantId,
-      name: args.templateName,
-      language: { in: languageCandidates },
-    },
-    select: { id: true, bodyText: true, language: true },
-  });
-  const exactTemplate = templates.find((template) => template.language === languageCode);
-  const template = exactTemplate ?? templates[0];
-  if (!template) {
-    throw new ApiError(
-      ErrorCodes.BAD_REQUEST,
-      400,
-      `Template "${args.templateName}" (${languageCode}) not found for this account.`,
     );
   }
 

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   canSendNow: vi.fn(),
   recordSend: vi.fn(),
   sendTemplate: vi.fn(),
+  getNativeGifSender: vi.fn(),
   canAfford: vi.fn(),
   debit: vi.fn(),
   messageFindMany: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock("./sendThrottle.service", async (importOriginal) => ({
 }));
 
 vi.mock("./whatsapp.service", () => ({ sendWhatsAppTemplate: mocks.sendTemplate }));
+vi.mock("./whatsapp/metaMarketingMessages", () => ({ getNativeGifSender: mocks.getNativeGifSender }));
 vi.mock("./billing.service", async (importOriginal) => ({
   ...await importOriginal<typeof import("./billing.service")>(),
   assertCanAffordMessage: mocks.canAfford,
@@ -164,6 +166,18 @@ describe("campaign template readiness", () => {
     expect(() => campaignMediaHeader({ headerType: "IMAGE" })).toThrow(/public HTTPS/);
     expect(() => campaignMediaHeader(template, "http://files.example.test/image.jpg")).toThrow(/public HTTPS/);
     expect(() => campaignMediaHeader({ headerType: "NONE" }, template.headerMediaUrl)).toThrow(/does not use/);
+  });
+
+  it("validates location headers and preserves zero and optional labels", async () => {
+    const { campaignLocationHeader } = await import("./campaign.service");
+    const template = { headerType: "LOCATION" };
+    expect(campaignLocationHeader(template, { latitude: 0, longitude: -180, name: " Main store ", address: " " })).toEqual({
+      type: "header", parameters: [{ type: "location", location: { latitude: "0", longitude: "-180", name: "Main store" } }],
+    });
+    for (const input of [undefined, { latitude: 91, longitude: 10 }, { latitude: "0", longitude: 10 }, { latitude: 0, longitude: Infinity }]) {
+      expect(() => campaignLocationHeader(template, input)).toThrow(/valid latitude and longitude/);
+    }
+    expect(() => campaignLocationHeader({ headerType: "IMAGE" }, { latitude: 0, longitude: 0 })).toThrow(/does not use/);
   });
 });
 
@@ -681,6 +695,46 @@ describe("campaign recipient eligibility at send", () => {
       where: { id: campaign.id },
       data: { sentCount: { increment: 1 }, failedCount: { decrement: 1 } },
     });
+  });
+
+  it("sends the saved location with the exact same header on initial send and retry", async () => {
+    const { dispatchCampaign, retryCampaign } = await import("./campaign.service");
+    const headerLocation = { latitude: 19.076, longitude: 72.8777, name: "Main store", address: "Mumbai" };
+    const locationCampaign = {
+      ...campaign, template: { ...campaign.template, headerType: "LOCATION" },
+      targetContacts: JSON.stringify({ contactIds: [changed.id, eligible.id], headerLocation }), nextRetryAt: new Date(),
+    };
+    mocks.campaignFindUnique.mockResolvedValue(locationCampaign);
+    await dispatchCampaign(campaign.id);
+    mocks.messageFindMany.mockResolvedValue([changed, eligible].map(({ id }) => ({ status: "FAILED", metaMessageId: null, conversation: { contactId: id } })));
+    await retryCampaign(campaign.id);
+    expect(mocks.sendTemplate).toHaveBeenCalledTimes(2);
+    for (const [args] of mocks.sendTemplate.mock.calls) {
+      expect(args.extraComponents).toEqual([{ type: "header", parameters: [{ type: "location", location: { ...headerLocation, latitude: "19.076", longitude: "72.8777" } }] }]);
+    }
+  });
+
+  it("requires exact native GIF sender proof before both dispatch and retry", async () => {
+    const { dispatchCampaign, retryCampaign } = await import("./campaign.service");
+    const headerMediaUrl = "https://example.test/campaign.mp4";
+    const gifCampaign = {
+      ...campaign, template: { ...campaign.template, headerType: "GIF", category: "MARKETING" },
+      targetContacts: JSON.stringify({ contactIds: [changed.id, eligible.id], headerMediaUrl }), nextRetryAt: new Date(),
+    };
+    mocks.campaignFindUnique.mockResolvedValue(gifCampaign);
+    mocks.getNativeGifSender.mockResolvedValue(null);
+    await dispatchCampaign(campaign.id);
+    await retryCampaign(campaign.id);
+    expect(mocks.sendTemplate).not.toHaveBeenCalled();
+    expect(mocks.getNativeGifSender).toHaveBeenNthCalledWith(1, campaign.tenantId, { phoneNumberId: "phone-1", accessToken: "fixture-token" });
+    expect(mocks.getNativeGifSender).toHaveBeenNthCalledWith(2, campaign.tenantId, { phoneNumberId: "phone-1", accessToken: "fixture-token" });
+    const proof = { phoneNumberId: "phone-1", accessToken: "fixture-token" };
+    mocks.getNativeGifSender.mockResolvedValue(proof);
+    await dispatchCampaign(campaign.id);
+    expect(mocks.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({
+      marketingMessages: proof,
+      extraComponents: [{ type: "header", parameters: [{ type: "gif", gif: { link: headerMediaUrl } }] }],
+    }));
   });
 
   it.each([0, 4, 6, 12, 24, 48])("persists the retry time using the configured %s hour delay", async (retryAfterHours) => {

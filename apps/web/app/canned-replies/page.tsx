@@ -621,9 +621,9 @@ export default function QuickRepliesPage() {
                     {!!r.wabaNumberIds?.length && ` · ${r.wabaNumberIds.map(numberName).join(", ")}`}
                   </p>
                 </div>
-                <div className="flex gap-3 text-sm">
-                  <button type="button" aria-label={`Edit ${r.shortcut}`} aria-haspopup="dialog" onClick={(event) => openEditor({ kind: "edit", id: r.id, draft: draftFromReply(r) }, event.currentTarget)} className="nx-workspace-button">Edit</button>
-                  <button type="button" onClick={() => void remove(r)} className="text-red-600 hover:underline">Delete</button>
+                <div className="flex flex-wrap gap-2 text-sm">
+                  <button type="button" aria-label={`Edit ${r.shortcut}`} aria-haspopup="dialog" onClick={(event) => openEditor({ kind: "edit", id: r.id, draft: draftFromReply(r) }, event.currentTarget)} className="nx-workspace-button min-h-9 rounded-xl px-3">Edit</button>
+                  <button type="button" aria-label={`Delete ${r.shortcut}`} title="Delete quick reply" onClick={() => void remove(r)} className="nx-workspace-button size-9 rounded-xl px-0 !border-red-200 !text-red-700 hover:!bg-red-50 active:!bg-red-100 dark:!border-red-900 dark:!text-red-300 dark:hover:!bg-red-950 dark:active:!bg-red-900"><Trash2 size={15} aria-hidden="true" /></button>
                 </div>
               </li>
             );

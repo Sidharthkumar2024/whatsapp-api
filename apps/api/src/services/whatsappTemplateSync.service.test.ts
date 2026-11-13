@@ -33,6 +33,29 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Meta template pagination", () => {
+  it("preserves the location header type when syncing an approved template", async () => {
+    const base = template("location-template", "store_location");
+    mocks.fetch.mockResolvedValueOnce(Response.json({ data: [{ ...base, components: [
+      { type: "HEADER", format: "LOCATION" }, ...base.components,
+    ] }] }));
+    await syncTemplatesFromMeta("tenant-fixture");
+    expect(mocks.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      tenantId: "tenant-fixture", headerType: "LOCATION", headerMediaUrl: null, status: "APPROVED",
+    }) });
+  });
+
+  it("preserves the native GIF format and sample when syncing from Meta", async () => {
+    const base = template("gif-template", "weekend_launch");
+    const headerMediaUrl = "https://media.example.test/launch.mp4";
+    mocks.fetch.mockResolvedValueOnce(Response.json({ data: [{ ...base, category: "MARKETING", components: [
+      { type: "HEADER", format: "GIF", example: { header_handle: [headerMediaUrl] } }, ...base.components,
+    ] }] }));
+    await syncTemplatesFromMeta("tenant-fixture");
+    expect(mocks.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      tenantId: "tenant-fixture", headerType: "GIF", headerMediaUrl, status: "APPROVED",
+    }) });
+  });
+
   it("fetches all pages without following a provider-supplied URL", async () => {
     mocks.fetch.mockResolvedValueOnce(Response.json({ data: [template("a", "first")], paging: nextPage }))
       .mockResolvedValueOnce(Response.json({ data: [template("b", "second")] }));

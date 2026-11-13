@@ -87,6 +87,10 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
           return route.fulfill({ headers, status: 503, json: { success: false, error: { code: "SERVICE_UNAVAILABLE", message: "Try again." } } });
         }
         return success([{ id: "template-1", name: "order_update", language: "en", bodyText: "Hi {{1}}, your order is ready.", bodyParamsCount: 1 }]);
+      case "/api/v1/media/flow-library":
+        return success(url.searchParams.get("kind") === "image"
+          ? [{ id: "image-1", url: "https://example.test/reuse.png", fileName: "reuse.png", sizeBytes: 2048 }]
+          : []);
       case "/api/v1/media/flow-upload":
         if (url.searchParams.get("kind") === "image" && url.searchParams.get("fileName") === "order.png") {
           return success({ url: "https://example.test/order.png", mimeType: "image/png" });
@@ -307,28 +311,35 @@ test("message type switches to the corresponding editor and preserves saved wiri
   await step.click();
   await next.selectOption("start");
   await page.getByLabel("Step name").fill("Order message");
-  const type = page.getByRole("combobox", { name: "Message type" });
-  await expect(type.locator("option")).toContainText(["Text", "Image", "Reply buttons", "Template", "WhatsApp Flow"]);
-  await type.selectOption("IMAGE");
+  const type = page.getByRole("group", { name: "Message type" });
+  const choice = (name: string) => type.getByRole("button", { name, exact: true });
+  for (const name of ["Text", "Image", "Reply buttons", "Template", "WhatsApp Flow"]) await expect(choice(name)).toBeVisible();
+  await choice("Image").click();
   const media = page.getByLabel("Image URL (public https link)");
   await expect(page.getByText("Still to do: Add the file.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Upload", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  const library = page.getByRole("dialog", { name: "Image library" });
+  await library.getByRole("button", { name: /reuse.png/ }).click();
+  await expect(library).toBeHidden();
+  await expect(media).toHaveValue("https://example.test/reuse.png");
   await page.getByLabel("Image file upload").setInputFiles({ name: "order.png", mimeType: "image/png", buffer: Buffer.from("fixture png") });
   await expect(media).toHaveValue("https://example.test/order.png");
   await expect(page.getByText("order.png uploaded.")).toBeVisible();
   await page.getByLabel("Caption (optional)").fill("Order ready");
   await expect(next).toHaveValue("start");
-  await type.selectOption("AUDIO");
-  await expect(page.getByLabel("Audio file upload")).toBeVisible();
+  await choice("Audio").click();
+  await expect(page.getByLabel("Audio file upload")).toHaveAttribute("type", "file");
   await expect(page.getByLabel("Caption (optional)")).toBeHidden();
-  await type.selectOption("LOCATION");
+  await choice("Location").click();
   await expect(page.getByText("Still to do: Set the location.")).toBeVisible();
   await page.getByLabel("Latitude").fill("28.6139");
   await page.getByLabel("Longitude").fill("77.2090");
   await expect(page.getByText("Still to do: Set the location.")).toBeHidden();
-  await type.selectOption("STICKER");
+  await choice("Sticker").click();
   await expect(page.getByLabel("Sticker file upload")).toHaveAttribute("accept", "image/webp");
   await expect(page.getByText("Use a 512 × 512 WebP file up to 100 KB.")).toBeVisible();
-  await type.selectOption("CONTACT_CARD");
+  await choice("Contact card").click();
   await expect(page.getByText("Still to do: Add a contact name and phone.")).toBeVisible();
   await page.getByLabel("Contact 1 name").fill("Asha Patel");
   await page.getByLabel("Contact 1 phone").fill("+91 98100 00000");
@@ -338,12 +349,12 @@ test("message type switches to the corresponding editor and preserves saved wiri
   await expect(page.getByLabel("Contact 2 name")).toBeVisible();
   await page.getByRole("button", { name: "Remove contact 2" }).click();
   await expect(page.getByLabel("Contact 2 name")).toBeHidden();
-  await type.selectOption("BUTTONS");
+  await choice("Reply buttons").click();
   await expect(page.getByLabel("Wait for a reply and use separate paths")).not.toBeChecked();
   await expect(next).toHaveValue("start");
-  await type.selectOption("MESSAGE");
+  await choice("Text").click();
   await expect(page.getByLabel("Message text")).toHaveValue("Welcome");
-  await type.selectOption("IMAGE");
+  await choice("Image").click();
   await expect(media).toHaveValue("https://example.test/order.png");
   await expect(page.getByLabel("Caption (optional)")).toHaveValue("Order ready");
   await page.getByRole("button", { name: "Close step settings" }).click();
@@ -360,7 +371,7 @@ test("message type switches to the corresponding editor and preserves saved wiri
   expect(saves[0].edges).toEqual(expect.arrayContaining([{ from: "start", to: "reply" }, { from: "reply", to: "start" }]));
   await page.reload();
   await step.getByText("Order message").click();
-  await expect(type).toHaveValue("IMAGE");
+  await expect(choice("Image")).toHaveAttribute("aria-pressed", "true");
   await expect(media).toHaveValue("https://example.test/order.png");
   await expect(next).toHaveValue("start");
 });
@@ -433,6 +444,13 @@ test("Start node saves keyword matching and nested trigger rules in the same dra
   await start.click();
   const settings = page.getByRole("complementary", { name: "Step settings" });
   const match = settings.getByRole("button", { name: "Match keyword" });
+  await expect(match).toHaveAttribute("aria-pressed", "true");
+  await expect(settings.getByRole("group", { name: "Message triggers" }).getByRole("button")).toHaveCount(6);
+  await settings.getByText("More triggers", { exact: true }).click();
+  const categories = settings.getByRole("group", { name: "Trigger categories" });
+  await expect(categories.getByRole("button")).toHaveCount(5);
+  await categories.getByRole("button", { name: "Orders & payments" }).click();
+  await expect(settings.getByRole("button", { name: "Shopify order paid", exact: true })).toBeVisible();
   await expect(match).toHaveAttribute("aria-pressed", "true");
   await settings.getByRole("combobox", { name: "Keyword match" }).selectOption("regex");
   await settings.getByLabel("Regex patterns, one per line").fill("^order.{1,3}$\n^quote$");
@@ -654,11 +672,12 @@ test("reply buttons have independent canvas outputs, saved paths and interactive
 
   await canvas.getByRole("button", { name: "Test chatbot" }).click();
   const preview = page.getByRole("dialog", { name: "Test chatbot" });
-  await preview.getByRole("button", { name: "Run preview" }).click();
+  await preview.getByRole("button", { name: "Start", exact: true }).click();
   await preview.getByRole("button", { name: "Support" }).click();
   await expect(preview.getByText("Welcome")).toBeVisible();
   expect(tests.at(-1)?.replies).toEqual([{ nodeId: savedPrompt.id, kind: "button", buttonId: "btn_2" }]);
-  await preview.getByRole("button", { name: "Run preview" }).click();
+  await preview.getByRole("button", { name: "Start over" }).click();
+  await preview.getByRole("button", { name: "Start", exact: true }).click();
   await preview.getByLabel("Typed reply").fill("Sales");
   await preview.getByRole("button", { name: "Send test reply" }).click();
   await expect(preview.getByText("Welcome")).toBeVisible();
@@ -811,7 +830,7 @@ test("click-to-add connects the next step and a save keeps newer edits dirty", a
   await canvas.getByRole("button", { name: "Test chatbot" }).click();
   const preview = page.getByRole("dialog", { name: "Test chatbot" });
   await preview.getByLabel("Sample incoming message").fill("support");
-  await preview.getByRole("button", { name: "Run preview" }).click();
+  await preview.getByRole("button", { name: "Start", exact: true }).click();
   await expect(preview.getByText("This message exists only on the canvas")).toBeVisible();
   expect(saves).toEqual([]);
   expect(tests).toHaveLength(1);
@@ -820,6 +839,7 @@ test("click-to-add connects the next step and a save keeps newer edits dirty", a
   expect(draftMessage).toBeDefined();
   expect(tests[0].definition.edges).toEqual([{ from: "start", to: draftMessage?.id }]);
   await preview.getByRole("button", { name: "Close" }).click();
+  await expect(canvas.getByTestId(`rf__node-${draftMessage?.id}`).locator('[data-preview-visited="true"]')).toBeVisible();
 
   const save = canvas.getByRole("button", { name: "Save draft" });
   try {

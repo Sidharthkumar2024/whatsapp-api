@@ -9,6 +9,7 @@ const MiB = 1024 * 1024;
 const policies = {
   image: { mime: ["image/jpeg", "image/png"], max: 5 * MiB, label: "a JPEG or PNG up to 5 MB" },
   video: { mime: ["video/mp4"], max: 16 * MiB, label: "an MP4 up to 16 MB" },
+  gif: { mime: ["video/mp4"], max: 3_500_000, label: "an MP4 up to 3.5 MB for the GIF header" },
   document: { mime: ["application/pdf"], max: 20 * MiB, label: "a PDF up to 20 MB" },
 } satisfies Record<string, { mime: string[]; max: number; label: string }>;
 const sampleNames: Record<string, string> = {
@@ -25,7 +26,7 @@ function supportedKind(kind: string): kind is Kind {
 }
 
 export function assertTemplateMediaUpload(kind: string, mimeType: string, bytes: Buffer) {
-  if (!supportedKind(kind)) return bad("Choose an image, MP4 video, or PDF for this template. For animation, use an MP4 video.");
+  if (!supportedKind(kind)) return bad("Choose an image, MP4 video, GIF header MP4, or PDF for this template.");
   const policy = policies[kind];
   if (!policy.mime.includes(mimeType) || bytes.length === 0 || bytes.length > policy.max) {
     return bad(`Upload ${policy.label}.`);

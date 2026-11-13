@@ -202,6 +202,12 @@ test("Quick replies search, order and edit preserve the separate create draft", 
   const search = page.getByRole("searchbox", { name: "Search quick replies" });
   await expect(hours).toBeVisible();
   await expect(shipping).toBeVisible();
+  const deleteShipping = shipping.getByRole("button", { name: "Delete /ship", exact: true });
+  await expect(deleteShipping).toHaveText("");
+  await expect(deleteShipping).toHaveCSS("height", "36px");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await deleteShipping.click();
+  await expect(shipping).toBeVisible();
   for (const value of ["OPENING", "/hours", "Saturday"]) {
     await search.fill(value);
     await expect(hours).toBeVisible();

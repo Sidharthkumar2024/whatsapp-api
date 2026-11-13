@@ -13,6 +13,7 @@ const db = vi.hoisted(() => ({
   findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), transaction: vi.fn(),
   templateFind: vi.fn(), templateCreate: vi.fn(), templateUpdateMany: vi.fn(), templateFindOrThrow: vi.fn(), audit: vi.fn(),
   messageGroupBy: vi.fn(),
+  tenantFind: vi.fn(), gifCapability: vi.fn(), prepareMedia: vi.fn(),
 }));
 vi.mock("@nexaflow/db", async (original) => ({
   ...await original<typeof import("@nexaflow/db")>(),
@@ -20,6 +21,7 @@ vi.mock("@nexaflow/db", async (original) => ({
     cmsContent: { findMany: db.findMany, findFirst: db.findFirst, create: db.create, update: db.update },
     whatsAppTemplate: { findFirst: db.templateFind, create: db.templateCreate, updateMany: db.templateUpdateMany, findFirstOrThrow: db.templateFindOrThrow },
     message: { groupBy: db.messageGroupBy },
+    tenant: { findUnique: db.tenantFind },
     $transaction: db.transaction,
   },
 }));
@@ -41,6 +43,8 @@ vi.mock("../services/audit.service", () => ({ logAudit: db.audit, extractRequest
 vi.mock("../services/ai.service", () => ({}));
 vi.mock("../services/whatsappTemplateSync.service", () => ({}));
 vi.mock("../services/features.service", () => ({}));
+vi.mock("../services/templateMedia.service", () => ({ prepareMetaTemplateMedia: db.prepareMedia }));
+vi.mock("../services/whatsapp/metaMarketingMessages", () => ({ canUseNativeGifTemplates: db.gifCapability }));
 
 const savedId = "custom-1313456a-7464-4143-b511-c130916770a8";
 const starter = {
@@ -173,6 +177,52 @@ describe("template drafts", () => {
     bodyText: "आपका सत्यापन कोड {{1}} है।", footerText: "यह कोड 5 मिनट में समाप्त होगा।",
     samples: { authentication: { addSecurityRecommendation: true, codeExpirationMinutes: 5 } },
   };
+
+  it("stores a Standard location header without a media URL or header text", async () => {
+    db.templateFind.mockResolvedValue(null);
+    db.templateCreate.mockResolvedValue({ id: "store-directions", headerType: "LOCATION" });
+    const template = { name: "store_directions", category: "UTILITY", headerType: "LOCATION", bodyText: "Directions to our store." };
+    expect((await request("/templates", UserRole.BUSINESS_ADMIN, { method: "POST", body: template })).status).toBe(201);
+    expect(db.templateCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
+      tenantId: "tenant-a", headerType: "LOCATION", headerText: null, headerMediaUrl: null,
+    }) });
+  });
+
+  it.each(["AUTHENTICATION", "CAROUSEL"])("rejects the location header for %s", async (unsupported) => {
+    const template = { name: "store_directions", headerType: "LOCATION", bodyText: "Directions to our store.",
+      ...(unsupported === "AUTHENTICATION" ? { category: unsupported } : { category: "MARKETING", templateType: unsupported }),
+    };
+    expect((await request("/templates", UserRole.BUSINESS_ADMIN, { method: "POST", body: template })).status).toBe(400);
+    expect(db.templateCreate).not.toHaveBeenCalled();
+  });
+
+  const gif = { name: "store_launch", category: "MARKETING", headerType: "GIF", bodyText: "A new shop opens on Friday.",
+    headerMediaUrl: "https://cdn.example.test/launch.mp4" };
+
+  it("saves a Marketing GIF header draft independently of Meta capabilities", async () => {
+    db.templateFind.mockResolvedValue(null);
+    db.templateCreate.mockResolvedValue({ id: "gif-draft", headerType: "GIF" });
+    expect((await request("/templates", UserRole.BUSINESS_ADMIN, { method: "POST", body: gif })).status).toBe(201);
+    expect(db.templateCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ headerType: "GIF", headerMediaUrl: gif.headerMediaUrl }) });
+    expect(db.gifCapability).not.toHaveBeenCalled();
+  });
+
+  it.each([{ category: "UTILITY" }, { templateType: "CAROUSEL" }])("rejects a non-standard-Marketing GIF draft (%j)", async (override) => {
+    expect((await request("/templates", UserRole.BUSINESS_ADMIN, { method: "POST", body: { ...gif, ...override } })).status).toBe(400);
+    expect(db.templateCreate).not.toHaveBeenCalled();
+  });
+
+  it("checks GIF eligibility before uploading any sample or claiming the draft", async () => {
+    db.templateFind.mockResolvedValue({ ...gif, id: "gif-draft", status: "DRAFT", templateType: "CUSTOM", buttons: [], carousel: [] });
+    db.tenantFind.mockResolvedValue({ wabaId: "waba-id", wabaPhoneNumber: "phone-id", wabaAccessToken: "fixture-token" });
+    db.gifCapability.mockResolvedValue(false);
+    const result = await request("/templates/gif-draft/submit", UserRole.BUSINESS_ADMIN, { method: "POST" });
+    expect(result.status).toBe(400);
+    expect(await result.json()).toMatchObject({ error: expect.stringContaining("Marketing Messages") });
+    expect(db.gifCapability).toHaveBeenCalledWith("tenant-a", { phoneNumberId: "phone-id", accessToken: "fixture-token" });
+    expect(db.prepareMedia).not.toHaveBeenCalled();
+    expect(db.templateUpdateMany).not.toHaveBeenCalled();
+  });
 
   it("uses tenant, name and language for draft uniqueness and persists native auth options", async () => {
     db.templateFind.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "existing" });

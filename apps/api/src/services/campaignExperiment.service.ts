@@ -7,6 +7,7 @@ import {
   type Campaign,
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import type { CampaignHeaderLocation } from "./campaign.service";
 
 export const EXPERIMENT_METRICS = [
   "DELIVERY_RATE",
@@ -220,6 +221,8 @@ export async function createCampaignExperiment(input: {
   templateBId: string;
   bodyParamsA?: string[];
   bodyParamsB?: string[];
+  headerLocationA?: CampaignHeaderLocation;
+  headerLocationB?: CampaignHeaderLocation;
   contactIds: string[];
   allocationA: number;
   scheduledFor: Date | null;
@@ -254,6 +257,7 @@ export async function createCampaignExperiment(input: {
         targetContacts: JSON.stringify({
           contactIds: split.A,
           bodyParams: input.bodyParamsA,
+          ...(input.headerLocationA && { headerLocation: input.headerLocationA }),
           abTestGroupId: groupId,
           variant: "A",
           ...(input.requireRecordedOptIn && { requireRecordedOptIn: true }),
@@ -277,6 +281,7 @@ export async function createCampaignExperiment(input: {
         targetContacts: JSON.stringify({
           contactIds: split.B,
           bodyParams: input.bodyParamsB,
+          ...(input.headerLocationB && { headerLocation: input.headerLocationB }),
           abTestGroupId: groupId,
           variant: "B",
           ...(input.requireRecordedOptIn && { requireRecordedOptIn: true }),

@@ -5,6 +5,7 @@ import { getBusinessHours, isWithinBusinessHours } from "../businessHours.servic
 import { pickNextAgent } from "../routing.service";
 import { createNotification, notifyTenantRoles } from "../notification.service";
 import { interpolate } from "./interpolate";
+import { orderLookupHandler } from "./orderLookupNode";
 import { FlowRuntimeError, type FlowExecutionContext, type FlowNode, type NodeHandler, type NodeRunResult } from "./types";
 
 /**
@@ -434,6 +435,7 @@ export const actionFlowNodeHandlers: Record<string, NodeHandler> = {
   NOTIFY_AGENT: notifyAgentHandler,
   SET_CHAT_STATUS: setChatStatusHandler,
   MOVE_DEAL_STAGE: moveDealStageHandler,
+  LOOKUP_ORDER: orderLookupHandler,
 };
 
 /** Simulator preview for the steps above; null when the type is not one of them. */
@@ -442,6 +444,8 @@ export function previewActionNode(
   vars: Record<string, unknown>,
 ): { nextNodeId: string | null; detail?: string; paused?: boolean; vars?: Record<string, unknown> } | null {
   switch (node.type) {
+    case "LOOKUP_ORDER":
+      return { nextNodeId: null, paused: true, detail: "A live run looks up an order linked to this WhatsApp contact." };
     case "GO_TO_STEP": {
       const target = String(cfg(node, "targetNodeId", "")).trim();
       if (!target) throw new FlowRuntimeError("Go to step has no target", node.id);

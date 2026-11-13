@@ -24,8 +24,10 @@ describe("normalizeTemplateCategory", () => {
 describe("normalizeHeaderType", () => {
   it("maps known types and defaults unknown to NONE", () => {
     expect(normalizeHeaderType("image")).toBe("IMAGE");
+    expect(normalizeHeaderType("location")).toBe("LOCATION");
     expect(normalizeHeaderType("")).toBe("NONE");
     expect(normalizeHeaderType("banner")).toBe("NONE");
+    expect(normalizeHeaderType("gif")).toBe("GIF");
   });
 });
 
@@ -179,6 +181,19 @@ describe("validateCarousel", () => {
 });
 
 describe("mapMetaTemplate", () => {
+  it("round trips location header authoring and sync without sample media", () => {
+    const location = { type: "HEADER", format: "LOCATION" };
+    const payload = buildMetaTemplatePayload({
+      name: "store_location", language: "en_US", category: "UTILITY", headerType: "LOCATION",
+      headerMediaUrl: "https://example.test/old.jpg", bodyText: "Directions to the store.",
+    });
+    expect(payload.components[0]).toEqual(location);
+    expect(mapMetaTemplate({ ...payload, status: "APPROVED" })).toMatchObject({
+      headerType: "LOCATION", headerText: null, headerMediaUrl: null, status: "APPROVED",
+    });
+    expect(() => validateCarousel([{ headerType: "LOCATION", bodyText: "Card copy" }])).toThrow("cannot use a location header");
+  });
+
   it("maps a Meta marketing template (header/body/footer/buttons) to our shape", () => {
     const out = mapMetaTemplate({
       name: "ramadan_sale",

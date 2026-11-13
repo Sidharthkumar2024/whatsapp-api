@@ -46,6 +46,7 @@ import { actionFlowNodeHandlers, previewActionNode } from "./actionNodes";
 import { isReplyWindowOpen } from "../../lib/whatsappReplyWindow";
 import { parseVerifiedMetaBusinessId } from "../../lib/metaDirectBilling";
 import { prepareApprovedTextTemplate } from "../conversationTemplate.service";
+import { bodyOnlyTemplateHeaderError } from "../whatsappTemplate.service";
 import { recordOutboundWhatsAppMessage } from "../whatsappConversation.service";
 import { fieldsForCondition, loadConditionFields, matchesConditionGroups, type ConditionFields } from "./conditionGroups";
 
@@ -239,6 +240,12 @@ const sendTemplateHandler: NodeHandler = {
     if ("reason" in sender) {
       return { nextNodeId: node.next ?? null, trail: { skipped: chatbotSenderSkip[sender.reason] } };
     }
+    const template = await prisma.whatsAppTemplate.findFirst({
+      where: { tenantId: ctx.tenantId, name: templateName, language: languageCode },
+      select: { headerType: true },
+    });
+    const unsupportedHeader = bodyOnlyTemplateHeaderError(template?.headerType);
+    if (unsupportedHeader) return { nextNodeId: node.next ?? null, trail: { error: unsupportedHeader } };
     const gate = await canSendNow(ctx.tenantId, { phoneNumberId: sender.phoneNumberId });
     if (!gate.allowed) {
       return { nextNodeId: node.next ?? null, trail: { skipped: `throttled: ${gate.reason}` } };
@@ -958,35 +965,28 @@ const buttonsHandler: NodeHandler = {
   },
 };
 
+export function renderListMenu(node: FlowNode, vars: Record<string, unknown>) {
+  const body = interpolate(getConfig<string>(node, "body", ""), vars).trim();
+  if (!body) throw new FlowRuntimeError("LIST node missing 'body' config", node.id);
+  const buttonLabel = interpolate(getConfig<string>(node, "buttonLabel", "Menu"), vars).trim().slice(0, 20) || "Menu";
+  const raw = getConfig<Array<{ id?: string; title?: string; description?: string }>>(node, "rows", []);
+  const rows: InteractiveRow[] = (Array.isArray(raw) ? raw : [])
+    .map((row, index) => ({
+      id: (typeof row?.id === "string" && row.id ? row.id : `row_${index + 1}`).slice(0, 200),
+      title: interpolate(String(row?.title ?? ""), vars).trim().slice(0, 24),
+      description: row?.description ? interpolate(String(row.description), vars).trim().slice(0, 72) || undefined : undefined,
+    }))
+    .filter((row) => row.title)
+    .slice(0, 10);
+  if (rows.length === 0) throw new FlowRuntimeError("LIST node needs at least one row with a title", node.id);
+  return { body, buttonLabel, rows };
+}
+
 const listHandler: NodeHandler = {
   type: "LIST",
   label: "Send list menu",
   async run(node, ctx): Promise<NodeRunResult> {
-    const body = interpolate(getConfig<string>(node, "body", ""), ctx.vars).trim();
-    if (!body) {
-      throw new FlowRuntimeError("LIST node missing 'body' config", node.id);
-    }
-    const buttonLabel =
-      interpolate(getConfig<string>(node, "buttonLabel", "Menu"), ctx.vars).trim().slice(0, 20) ||
-      "Menu";
-    const raw = getConfig<Array<{ id?: string; title?: string; description?: string }>>(
-      node,
-      "rows",
-      [],
-    );
-    const rows: InteractiveRow[] = raw
-      .map((r, i) => ({
-        id: (typeof r.id === "string" && r.id ? r.id : `row_${i + 1}`).slice(0, 200),
-        title: interpolate(String(r.title ?? ""), ctx.vars).trim().slice(0, 24),
-        description: r.description
-          ? interpolate(String(r.description), ctx.vars).trim().slice(0, 72) || undefined
-          : undefined,
-      }))
-      .filter((r) => r.title)
-      .slice(0, 10);
-    if (rows.length === 0) {
-      throw new FlowRuntimeError("LIST node needs at least one row with a title", node.id);
-    }
+    const { body, buttonLabel, rows } = renderListMenu(node, ctx.vars);
     const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
     const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
     const sectionTitle =
@@ -1289,7 +1289,7 @@ function askTimeout(node: FlowNode): Date | undefined {
   return seconds > 0 ? new Date(Date.now() + seconds * 1000) : undefined;
 }
 
-function askVariable(node: FlowNode): string {
+export function askVariable(node: FlowNode): string {
   const name = getConfig<string>(node, "saveAs", "").trim();
   if (!/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(name)) {
     throw new FlowRuntimeError("Ask steps need a variable name to save the answer in", node.id);
@@ -1534,7 +1534,7 @@ const NODE_CATEGORIES: Record<string, string> = {
   AGENT_TRANSFER: "Team", ASSIGN: "Team", ADD_NOTE: "Team", NOTIFY_AGENT: "Team", SET_CHAT_STATUS: "Team",
   AI_ROUTE_BEST_AGENT: "Team",
   CREATE_LEAD: "Sales", MOVE_DEAL_STAGE: "Sales",
-  PAYMENT: "Commerce",
+  PAYMENT: "Commerce", LOOKUP_ORDER: "Commerce",
 };
 
 export function listNodeTypes(): Array<{ type: string; label: string; category: string }> {
@@ -1575,6 +1575,24 @@ export function previewFlowNode(node: FlowNode, vars: Record<string, unknown>, t
       const message = getConfig<string>(node, "text", "");
       if (!message) throw new FlowRuntimeError("Message text is missing", node.id);
       return { nextNodeId, detail: interpolate(message, { ...contactMessageVariables({ name: "Asha Patel", phoneNumber: "+919000000000" }), ...vars }) };
+    }
+    case "CTA_URL": {
+      const body = interpolate(getConfig<string>(node, "body", ""), vars).trim();
+      const url = interpolate(getConfig<string>(node, "url", ""), vars).trim();
+      if (!body || !url) throw new FlowRuntimeError("The link button needs message text and a URL.", node.id);
+      const label = interpolate(getConfig<string>(node, "displayText", "Open"), vars).trim().slice(0, 20) || "Open";
+      return { nextNodeId, detail: `${body}\n[${label}]` };
+    }
+    case "CATALOG":
+    case "PRODUCT_LIST": {
+      const catalog = node.type === "CATALOG";
+      const setting = catalog ? "thumbnailProductId" : "catalogId";
+      if (!getConfig<string>(node, setting, "").trim()) {
+        throw new FlowRuntimeError(catalog ? "Choose a catalog thumbnail product." : "Choose a product catalog.", node.id);
+      }
+      const body = interpolate(getConfig<string>(node, "body", catalog ? "" : "Browse our products and add to cart:"), vars).trim();
+      if (!body && catalog) throw new FlowRuntimeError("Enter a message for the product catalog.", node.id);
+      return { nextNodeId, detail: `${body || "Browse our products and add to cart:"}\n[${catalog ? "Product catalog" : "Product list"}]` };
     }
     case "SEND_TEMPLATE": {
       const template = getConfig<string>(node, "templateName", "");

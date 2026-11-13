@@ -16,6 +16,7 @@ import {
 import { getPlatformWhatsAppNotificationConfig, getWebUrl } from "./platformSettings.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { sendWhatsAppTemplate } from "./whatsapp.service";
+import { bodyOnlyTemplateHeaderError } from "./whatsappTemplate.service";
 import { conversationViewers } from "./conversationAccess";
 import { maskPhoneLabel } from "../middleware/privacy";
 
@@ -145,12 +146,13 @@ async function dispatch(input: {
 
   const template = await prisma.whatsAppTemplate.findFirst({
     where: { id: templateId, status: TemplateStatus.APPROVED },
-    select: { name: true, language: true, bodyText: true },
+    select: { name: true, language: true, bodyText: true, headerType: true },
   });
-  if (!template) {
+  const unsupportedHeader = bodyOnlyTemplateHeaderError(template?.headerType);
+  if (!template || unsupportedHeader) {
     await prisma.whatsAppNotificationDelivery.update({
       where: { id: delivery.id },
-      data: { status: WhatsAppNotificationDeliveryStatus.FAILED, failureReason: "Configured template is not approved." },
+      data: { status: WhatsAppNotificationDeliveryStatus.FAILED, failureReason: unsupportedHeader ?? "Configured template is not approved." },
     });
     return { outcome: "template_unavailable" as const };
   }

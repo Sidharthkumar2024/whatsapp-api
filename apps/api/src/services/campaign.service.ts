@@ -1,6 +1,7 @@
 import { scheduleNextForeverRun } from "./campaignRecurrence.service";
 import { cleanOfferValues, isOfferTemplate, offerExpired, offerSendComponents, type OfferValues } from "./limitedTimeOffer";
 import { Worker } from "bullmq";
+import { z } from "zod";
 import {
   prisma,
   CampaignType,
@@ -26,6 +27,7 @@ import { specToWhere, type SegmentFilterSpec } from "./segment.service";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
+import { getNativeGifSender } from "./whatsapp/metaMarketingMessages";
 import { getTenantFeatures } from "./features.service";
 import {
   CAMPAIGN_RECURRENCE_PREFIX,
@@ -64,6 +66,7 @@ export interface CampaignAudience {
   recipientParams?: Record<string, string[]>;
   retryAfterHours?: number;
   headerMediaUrl?: string;
+  headerLocation?: CampaignHeaderLocation;
   optedOut?: false;
 }
 
@@ -245,7 +248,31 @@ const MAX_AUTO_RETRIES = 1;
 export const CAMPAIGN_RETRY_HOURS: readonly number[] = [0, 4, 6, 12, 24, 48];
 const retryHours = (audience: CampaignAudience) =>
   audience.retryAfterHours !== undefined && CAMPAIGN_RETRY_HOURS.includes(audience.retryAfterHours) ? audience.retryAfterHours : 24;
-const MEDIA_HEADER_TYPES = ["IMAGE", "VIDEO", "DOCUMENT"];
+const MEDIA_HEADER_TYPES = ["IMAGE", "VIDEO", "DOCUMENT", "GIF"];
+
+export const campaignHeaderLocationSchema = z.object({
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  name: z.string().trim().max(200).optional(),
+  address: z.string().trim().max(500).optional(),
+});
+export type CampaignHeaderLocation = z.infer<typeof campaignHeaderLocationSchema>;
+
+export function campaignLocationHeader(
+  template: { headerType?: string | null },
+  value: unknown,
+): Record<string, unknown> | undefined {
+  if (template.headerType?.toUpperCase() !== "LOCATION") {
+    if (value !== undefined) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This template does not use a location header.");
+    return undefined;
+  }
+  const parsed = campaignHeaderLocationSchema.safeParse(value);
+  if (!parsed.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Enter valid latitude and longitude for the template location header.");
+  const { latitude, longitude, name, address } = parsed.data;
+  return { type: "header", parameters: [{ type: "location", location: {
+    latitude: String(latitude), longitude: String(longitude), ...(name && { name }), ...(address && { address }),
+  } }] };
+}
 
 export function campaignMediaHeader(
   template: { headerType?: string | null; headerMediaUrl?: string | null },
@@ -270,14 +297,22 @@ export function campaignMediaHeader(
   return { type: "header", parameters: [{ type: mediaType, [mediaType]: { link: url.href } }] };
 }
 
+export function campaignUsesNativeGif(template: { headerType?: string | null }) {
+  return template.headerType?.toUpperCase() === "GIF";
+}
+
 function broadcastTemplateComponents(
-  template: Parameters<typeof offerSendComponents>[0] & Parameters<typeof campaignMediaHeader>[0],
+  template: Parameters<typeof offerSendComponents>[0] & Parameters<typeof campaignMediaHeader>[0] & { category: string },
   offer: OfferValues | null,
-  headerMediaUrl?: string,
+  { headerMediaUrl, headerLocation }: Pick<CampaignAudience, "headerMediaUrl" | "headerLocation">,
 ) {
+  if (campaignUsesNativeGif(template) && template.category !== "MARKETING") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF headers are supported on marketing templates.");
+  }
   const parts = offer ? offerSendComponents({ ...template, headerMediaUrl: headerMediaUrl ?? template.headerMediaUrl }, offer) : [];
+  const location = campaignLocationHeader(template, headerLocation);
   if (parts.some((part) => part.type === "header")) return parts;
-  const header = campaignMediaHeader(template, headerMediaUrl);
+  const header = campaignMediaHeader(template, headerMediaUrl) ?? location;
   if (header) parts.unshift(header);
   return parts.length ? parts : undefined;
 }
@@ -651,10 +686,10 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
   }
   let offerParts: Array<Record<string, unknown>> | undefined;
   try {
-    offerParts = reviewCampaign ? undefined : broadcastTemplateComponents(campaign.template, offerValues, audience.headerMediaUrl);
+    offerParts = reviewCampaign ? undefined : broadcastTemplateComponents(campaign.template, offerValues, audience);
   } catch (error) {
     await setPreflightStatus(CampaignStatus.FAILED);
-    console.warn(`[campaign:${campaign.id}] offer not sendable: ${error instanceof Error ? error.message : error}`);
+    console.warn(`[campaign:${campaign.id}] template header or offer not sendable: ${error instanceof Error ? error.message : error}`);
     return;
   }
   let reviewConfig = null;
@@ -695,7 +730,15 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
     return;
   }
 
-  const billing = await resolveWhatsAppMessageBilling(
+  const nativeGif = !reviewCampaign && campaignUsesNativeGif(campaign.template);
+  const marketingMessages = nativeGif ? await getNativeGifSender(campaign.tenantId, { phoneNumberId, accessToken }) : null;
+  if (nativeGif && !marketingMessages) {
+    await setPreflightStatus(CampaignStatus.FAILED);
+    console.warn(`[campaign:${campaign.id}] the configured sender cannot send native GIF templates.`);
+    return;
+  }
+
+  const billing = marketingMessages ? { metaBillingDirect: true } : await resolveWhatsAppMessageBilling(
     campaign.tenantId,
     !reviewConfig || reviewConfig.ownership === "CUSTOMER_OWNED"
       ? { phoneNumberId, accessToken }
@@ -822,6 +865,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
         languageCode: campaign.template.language ?? "en_US",
         bodyParams: params,
         extraComponents: offerParts,
+        ...(marketingMessages && { marketingMessages }),
         deliveryFee,
       });
       acceptedMessageId = metaMessageId;
@@ -914,7 +958,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
   }
   let offerParts: Array<Record<string, unknown>> | undefined;
   try {
-    offerParts = reviewCampaign ? undefined : broadcastTemplateComponents(campaign.template, offerValues, audience.headerMediaUrl);
+    offerParts = reviewCampaign ? undefined : broadcastTemplateComponents(campaign.template, offerValues, audience);
   } catch {
     return void (await clear());
   }
@@ -950,7 +994,10 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       ? decryptTokenIfNeeded(campaign.tenant.wabaAccessToken)
       : null);
   if (!phoneNumberId || !accessToken) return void (await clear());
-  const billing = await resolveWhatsAppMessageBilling(
+  const nativeGif = !reviewCampaign && campaignUsesNativeGif(campaign.template);
+  const marketingMessages = nativeGif ? await getNativeGifSender(campaign.tenantId, { phoneNumberId, accessToken }) : null;
+  if (nativeGif && !marketingMessages) return void (await clear());
+  const billing = marketingMessages ? { metaBillingDirect: true } : await resolveWhatsAppMessageBilling(
     campaign.tenantId,
     !reviewConfig || reviewConfig.ownership === "CUSTOMER_OWNED"
       ? { phoneNumberId, accessToken }
@@ -1012,6 +1059,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
         languageCode: campaign.template.language ?? "en_US",
         bodyParams: params,
         extraComponents: offerParts,
+        ...(marketingMessages && { marketingMessages }),
         deliveryFee,
       });
       acceptedMessageId = metaMessageId;

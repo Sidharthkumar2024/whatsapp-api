@@ -1,4 +1,4 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import type { AutomationEvent, RuleCondition } from "./automationRule.service";
 import type { MacroAction } from "./macro.service";
@@ -36,9 +36,11 @@ const CONVERSATION_SELECT = {
   contactId: true,
 } as const;
 
-async function loadConversation(tenantId: string, conversationId: string): Promise<ConversationRow> {
+type ConversationScope = Pick<Prisma.ConversationWhereInput, "agentId" | "AND">;
+
+async function loadConversation(tenantId: string, conversationId: string, scope: ConversationScope = {}): Promise<ConversationRow> {
   const convo = await prisma.conversation.findFirst({
-    where: { id: conversationId, tenantId },
+    where: { id: conversationId, tenantId, ...scope },
     select: CONVERSATION_SELECT,
   });
   if (!convo) {
@@ -211,13 +213,13 @@ export async function testRule(
   ruleId: string,
   conversationId: string,
   apply: boolean,
-  contextOverrides?: AutomationContext,
+  { contextOverrides, conversationScope }: { contextOverrides?: AutomationContext; conversationScope?: ConversationScope } = {},
 ): Promise<TestRuleResult> {
   const rule = await prisma.automationRule.findFirst({ where: { id: ruleId, tenantId } });
   if (!rule) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Automation rule not found.");
   }
-  const convo = await loadConversation(tenantId, conversationId);
+  const convo = await loadConversation(tenantId, conversationId, conversationScope);
   const context = buildContext(convo, contextOverrides);
   const conditions = (Array.isArray(rule.conditions) ? rule.conditions : []) as unknown as RuleCondition[];
   const matched = ruleMatches(conditions, context);
@@ -239,7 +241,7 @@ export async function testRule(
   const computed = await computeEligibleUpdate(tenantId, convo, actions);
   let updated = false;
   if (apply && Object.keys(computed.data).length > 0) {
-    await prisma.conversation.update({ where: { id: convo.id, tenantId }, data: computed.data });
+    await prisma.conversation.update({ where: { id: convo.id, tenantId, ...conversationScope }, data: computed.data });
     updated = true;
   }
   // Auto-replies + notes only fire on a real apply, never on a dry-run preview.

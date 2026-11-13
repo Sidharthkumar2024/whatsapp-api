@@ -3,11 +3,11 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Calendar, Check, ChevronDown, Download, FileSpreadsheet, LayoutTemplate, ListFilter, MessageSquare, Phone, RefreshCw, Search, Send, Target, Upload, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Calendar, Check, ChevronDown, Download, FileSpreadsheet, LayoutTemplate, ListFilter, MapPin, MessageSquare, Phone, RefreshCw, Search, Send, Target, Upload, Users, X } from "lucide-react";
 import { Permissions, RolePermissions, validateMediaUpload, WA_MEDIA } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
-import { api, ApiClientError, uploadInboxMedia } from "../../../src/lib/api";
+import { api, ApiClientError, uploadCampaignGif, uploadInboxMedia } from "../../../src/lib/api";
 
 interface TemplateButtonLite {
   type: string;
@@ -79,10 +79,13 @@ const MIN_REPEAT_RUNS = 2;
 const MAX_REPEAT_RUNS = 24;
 const REPEAT_FREQUENCIES = { DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly", YEARLY: "Yearly" } as const;
 const MAX_PERSONAL_ROWS = 20_000;
-const HEADER_MEDIA = { IMAGE: "image", VIDEO: "video", DOCUMENT: "document" } as const;
+const HEADER_MEDIA = { IMAGE: "image", VIDEO: "video", DOCUMENT: "document", GIF: "gif" } as const;
 type HeaderMediaKind = (typeof HEADER_MEDIA)[keyof typeof HEADER_MEDIA];
+type LocationFields = { latitude: string; longitude: string; name: string; address: string };
+const EMPTY_LOCATION: LocationFields = { latitude: "", longitude: "", name: "", address: "" };
 const RETRY_HOURS = [0, 4, 6, 12, 24, 48] as const;
 const MAX_HEADER_UPLOAD_BYTES = 20 * 1024 * 1024;
+const MAX_GIF_UPLOAD_BYTES = 3_500_000;
 const COUNTRIES = [
   { id: "IN", name: "India", code: "91", lengths: [10], trunk: "0" },
   { id: "US", name: "United States and Canada", code: "1", lengths: [10] },
@@ -120,6 +123,53 @@ function normalizeNumber(input: string, country?: DialCountry) {
 function headerMediaKind(headerType?: string | null): HeaderMediaKind | undefined {
   const type = headerType?.toUpperCase();
   return type && Object.hasOwn(HEADER_MEDIA, type) ? HEADER_MEDIA[type as keyof typeof HEADER_MEDIA] : undefined;
+}
+
+function locationValues(fields: LocationFields) {
+  const latitude = Number(fields.latitude);
+  const longitude = Number(fields.longitude);
+  if (!fields.latitude.trim() || !fields.longitude.trim() || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+    !Number.isFinite(longitude) || Math.abs(longitude) > 180) return null;
+  const name = fields.name.trim();
+  const address = fields.address.trim();
+  return { latitude, longitude, ...(name && { name }), ...(address && { address }) };
+}
+
+function CampaignLocationFields({ value, onChange, variant }: {
+  value: LocationFields;
+  onChange: (value: LocationFields) => void;
+  variant?: "A" | "B";
+}) {
+  const fieldClass = "nx-workspace-field mt-1 min-h-10 w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:[outline-color:var(--ag-green-strong)]";
+  const fields = [
+    { key: "latitude", label: "Latitude", limit: 90, example: "19.076" },
+    { key: "longitude", label: "Longitude", limit: 180, example: "72.8777" },
+  ] as const;
+  return (
+    <fieldset className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 pb-4">
+      <legend className="px-1 text-sm font-semibold text-[var(--nx-text)]">{variant ? `Variant ${variant} location header` : "Campaign location header"}</legend>
+      <p className="text-xs text-[var(--nx-muted)]">Recipients will see a map pin above the message.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {fields.map(({ key, label, limit, example }) => (
+          <label key={key} className="min-w-0 text-sm text-[var(--nx-text)]">
+            {label}
+            <input type="number" inputMode="decimal" min={-limit} max={limit} step="any" value={value[key]} placeholder={example}
+              aria-required="true" aria-invalid={value[key] !== "" && Math.abs(Number(value[key])) > limit}
+              onChange={(event) => onChange({ ...value, [key]: event.target.value })} className={fieldClass} />
+            <span className="mt-1 block text-xs text-[var(--nx-muted)]">−{limit} to {limit}</span>
+          </label>
+        ))}
+        <label className="min-w-0 text-sm text-[var(--nx-text)]">
+          Location name <span className="text-[var(--nx-muted)]">(optional)</span>
+          <input value={value.name} maxLength={200} onChange={(event) => onChange({ ...value, name: event.target.value })} className={fieldClass} />
+        </label>
+        <label className="min-w-0 text-sm text-[var(--nx-text)]">
+          Address <span className="text-[var(--nx-muted)]">(optional)</span>
+          <input value={value.address} maxLength={500} onChange={(event) => onChange({ ...value, address: event.target.value })} className={fieldClass} />
+        </label>
+      </div>
+    </fieldset>
+  );
 }
 
 function publicMediaUrl(value?: string | null) {
@@ -340,6 +390,8 @@ export default function CreateBroadcastPage() {
   const [headerMediaError, setHeaderMediaError] = useState<string | null>(null);
   const [headerMediaUploading, setHeaderMediaUploading] = useState(false);
   const [headerMediaName, setHeaderMediaName] = useState<string | null>(null);
+  const [locationA, setLocationA] = useState<LocationFields>(EMPTY_LOCATION);
+  const [locationB, setLocationB] = useState<LocationFields>(EMPTY_LOCATION);
   const [valuesA, setValuesA] = useState<string[]>([]);
   const [abEnabled, setAbEnabled] = useState(false);
   // Limited-time offer values (ADR-075): when the countdown ends, and the coupon.
@@ -358,6 +410,7 @@ export default function CreateBroadcastPage() {
   const [confirmed, setConfirmed] = useState(false);
   const [scheduleAt, setScheduleAt] = useState("");
   const [recurrenceEnabledFor, setRecurrenceEnabledFor] = useState<string | null>(null);
+  const [gifEnabledFor, setGifEnabledFor] = useState<string | null>(null);
   const [repeat, setRepeat] = useState(false);
   const [frequency, setFrequency] = useState<RepeatFrequency>("WEEKLY");
   const [repeatInterval, setRepeatInterval] = useState("1");
@@ -401,6 +454,7 @@ export default function CreateBroadcastPage() {
     (!access || access.permissions.includes(Permissions.WABA_CONFIGURE));
   const missingTemplateConnection = templateConnection?.userId === userId && templateConnection?.configured === false;
   const recurrenceEnabled = recurrenceEnabledFor === userId;
+  const nativeGifEnabled = Boolean(userId && gifEnabledFor === userId);
 
   useEffect(() => {
     if (step !== 2 || templateState !== "ready" || templates.length || !userId || !canConfigureWhatsApp) return;
@@ -475,14 +529,16 @@ export default function CreateBroadcastPage() {
     const controller = new AbortController();
     void loadTemplates(controller.signal);
     void loadGroups(controller.signal);
-    void api.get<{ recurrenceEnabled: boolean; dailyLimit?: number | null }>("/api/v1/campaigns/capabilities", {
+    void api.get<{ recurrenceEnabled: boolean; dailyLimit?: number | null; nativeGifEnabled?: boolean }>("/api/v1/campaigns/capabilities", {
       signal: controller.signal,
       cache: "no-store",
-    }).then(({ recurrenceEnabled, dailyLimit: limit }) => {
+    }).then(({ recurrenceEnabled, dailyLimit: limit, nativeGifEnabled }) => {
       if (!controller.signal.aborted) setRecurrenceEnabledFor(recurrenceEnabled === true ? userId : null);
+      if (!controller.signal.aborted) setGifEnabledFor(nativeGifEnabled === true ? userId : null);
       if (!controller.signal.aborted) setDailyLimit(limit ?? null);
     }).catch(() => {
       if (!controller.signal.aborted) setRecurrenceEnabledFor(null);
+      if (!controller.signal.aborted) setGifEnabledFor(null);
     });
     return () => controller.abort();
   }, [loadGroups, loadTemplates, userId]);
@@ -565,14 +621,20 @@ export default function CreateBroadcastPage() {
   const previewTemplate =
     previewVariant === "B" && abEnabled ? selectedTemplateB : selectedTemplate;
   const headerKind = headerMediaKind(selectedTemplate?.headerType);
+  const variantBKind = headerMediaKind(selectedTemplateB?.headerType);
   const previewKind = headerMediaKind(previewTemplate?.headerType);
   const isOffer = selectedTemplate?.templateType === "LIMITED_TIME_OFFER";
-  const mayOverrideHeader = Boolean(headerKind && !isOffer && !abEnabled);
+  const mayOverrideHeader = Boolean(headerKind && !isOffer && !abEnabled && (headerKind !== "gif" || nativeGifEnabled));
   const enteredHeaderUrl = headerMediaUrl.trim();
   const primaryHeaderUrl = publicMediaUrl(mayOverrideHeader && enteredHeaderUrl ? enteredHeaderUrl : selectedTemplate?.headerMediaUrl);
   const usesSavedHeader = Boolean(primaryHeaderUrl && (!enteredHeaderUrl || !mayOverrideHeader));
   const variantBHeaderUrl = publicMediaUrl(selectedTemplateB?.headerMediaUrl);
   const previewHeaderUrl = previewVariant === "B" && abEnabled ? variantBHeaderUrl : primaryHeaderUrl;
+  const hasLocationA = selectedTemplate?.headerType?.toUpperCase() === "LOCATION";
+  const hasLocationB = selectedTemplateB?.headerType?.toUpperCase() === "LOCATION";
+  const headerLocationA = hasLocationA ? locationValues(locationA) : null;
+  const headerLocationB = hasLocationB ? locationValues(locationB) : null;
+  const previewLocation = previewVariant === "B" && abEnabled ? headerLocationB : headerLocationA;
   const csvColumns = activeCsv && !abEnabled ? activeCsv.headers.filter((_, i) => i !== activeCsv.phoneCol) : [];
   const variablesA = templateVariables(selectedTemplate);
   const variablesB = templateVariables(selectedTemplateB);
@@ -644,15 +706,19 @@ export default function CreateBroadcastPage() {
     event.target.value = "";
     if (!file || !headerKind || !mayOverrideHeader || headerMediaUploading) return;
     setHeaderMediaError(null);
+    if (headerKind === "gif" && (file.type !== "video/mp4" || file.size === 0 || file.size > MAX_GIF_UPLOAD_BYTES)) {
+      setHeaderMediaError("Upload a non-empty MP4 up to 3.5 MB for the GIF header.");
+      return;
+    }
     if (file.size > MAX_HEADER_UPLOAD_BYTES) {
       setHeaderMediaError("Upload a file up to 20 MB or paste a public HTTPS link.");
       return;
     }
-    const issues = validateMediaUpload(headerKind, file.type, file.size);
+    const issues = headerKind === "gif" ? [] : validateMediaUpload(headerKind, file.type, file.size);
     if (issues.length > 0) { setHeaderMediaError(issues.join(" ")); return; }
     setHeaderMediaUploading(true);
     try {
-      const uploaded = await uploadInboxMedia(file, headerKind);
+      const uploaded = await (headerKind === "gif" ? uploadCampaignGif(file) : uploadInboxMedia(file, headerKind));
       if (!publicMediaUrl(uploaded.url)) {
         setHeaderMediaError("This upload does not have a public HTTPS URL. Paste a public HTTPS link instead.");
         return;
@@ -680,9 +746,9 @@ export default function CreateBroadcastPage() {
     (!offerNeedsEnd || (Number.isFinite(offerEndMs) && offerEndMs > sendTime + 60_000)) &&
     (!offerHasCoupon || /^[A-Za-z0-9_-]{1,15}$/.test(offerCoupon.trim())));
   const messageReady = templateState === "ready" && Boolean(selectedTemplate) && valuesAComplete && !headerMediaUploading &&
-    (!headerKind || Boolean(primaryHeaderUrl)) &&
+    (!headerKind || Boolean(primaryHeaderUrl)) && (headerKind !== "gif" || nativeGifEnabled) && (!hasLocationA || Boolean(headerLocationA)) &&
     (!abEnabled || (audienceSize >= 2 && Boolean(selectedTemplateB) && valuesBComplete && templateBId !== templateId &&
-      (!headerMediaKind(selectedTemplateB?.headerType) || Boolean(variantBHeaderUrl))));
+      (!variantBKind || Boolean(variantBHeaderUrl)) && (variantBKind !== "gif" || nativeGifEnabled) && (!hasLocationB || Boolean(headerLocationB))));
   const stepValid = [
     name.trim().length > 0 && (sendMode !== "schedule" || scheduleValid) && (!isRecurring || (recurrenceEnabled && repeatRunsValid && !hasSkippedRunTime)),
     audienceValid,
@@ -704,6 +770,7 @@ export default function CreateBroadcastPage() {
       if (id !== templateBId) {
         setTemplateBId(id);
         setValuesB([]);
+        setLocationB(EMPTY_LOCATION);
       }
       setPreviewVariant("B");
     } else {
@@ -713,7 +780,8 @@ export default function CreateBroadcastPage() {
         setHeaderMediaUrl("");
         setHeaderMediaError(null);
         setHeaderMediaName(null);
-        if (id === templateBId) { setTemplateBId(""); setValuesB([]); }
+        setLocationA(EMPTY_LOCATION);
+        if (id === templateBId) { setTemplateBId(""); setValuesB([]); setLocationB(EMPTY_LOCATION); }
       }
       setPreviewVariant("A");
     }
@@ -772,6 +840,8 @@ export default function CreateBroadcastPage() {
           templateBId,
           bodyParamsA: variablesA.map((number) => valuesA[number - 1].trim()),
           bodyParamsB: variablesB.map((number) => valuesB[number - 1].trim()),
+          ...(headerLocationA && { headerLocationA }),
+          ...(headerLocationB && { headerLocationB }),
           allocationA,
           audience,
           scheduledFor,
@@ -790,6 +860,7 @@ export default function CreateBroadcastPage() {
           scheduledFor,
           ...(!saveRecurrence && retryAfterHours !== 24 ? { retryAfterHours } : {}),
           ...(mayOverrideHeader && enteredHeaderUrl && primaryHeaderUrl ? { headerMediaUrl: primaryHeaderUrl } : {}),
+          ...(headerLocationA && { headerLocation: headerLocationA }),
           ...(isOffer ? { offer: { expiresAt: offerNeedsEnd ? new Date(offerEnds).toISOString() : undefined, couponCode: offerHasCoupon ? offerCoupon.trim() : undefined } } : {}),
           ...(saveRecurrence ? { recurrence: {
             frequency, timeZone, ...(interval > 1 ? { interval } : {}),
@@ -1202,9 +1273,10 @@ export default function CreateBroadcastPage() {
                       {headerKind && (
                         <div className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
                           <div>
-                            <p className="text-sm font-semibold capitalize text-[var(--nx-text)]">Campaign header · {headerKind}</p>
-                            <p className="mt-1 text-xs text-[var(--nx-muted)]">This file is what recipients will see above the message.</p>
+                            <p className="text-sm font-semibold capitalize text-[var(--nx-text)]">Campaign header · {headerKind === "gif" ? "GIF" : headerKind}</p>
+                            <p className="mt-1 text-xs text-[var(--nx-muted)]">{headerKind === "gif" ? "GIF headers use an MP4 up to 3.5 MB and require Meta Marketing Messages." : "This file is what recipients will see above the message."}</p>
                           </div>
+                          {headerKind === "gif" && !nativeGifEnabled && <p role="status" className="text-sm text-[var(--nx-muted)]">Connect an eligible WhatsApp number to Meta Marketing Messages to use this GIF template.</p>}
                           {mayOverrideHeader ? (
                             <>
                               <label className="block text-sm text-[var(--nx-text)]">
@@ -1216,8 +1288,8 @@ export default function CreateBroadcastPage() {
                                 }} disabled={headerMediaUploading} placeholder="https://" className="nx-workspace-field mt-1 min-h-10 w-full focus-visible:[outline-color:var(--ag-green-strong)] focus-visible:outline-2 focus-visible:-outline-offset-2" aria-invalid={Boolean(enteredHeaderUrl && !primaryHeaderUrl)} />
                               </label>
                               <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--ag-green-strong)] has-[:disabled]:cursor-default has-[:disabled]:opacity-50">
-                                <Upload size={16} aria-hidden="true" /> Upload campaign {headerKind}
-                                <input type="file" accept={WA_MEDIA[headerKind].mime.join(",")} onChange={(event) => void uploadHeader(event)} disabled={headerMediaUploading} className="sr-only" />
+                                <Upload size={16} aria-hidden="true" /> Upload campaign {headerKind === "gif" ? "GIF MP4" : headerKind}
+                                <input type="file" accept={headerKind === "gif" ? "video/mp4" : WA_MEDIA[headerKind].mime.join(",")} onChange={(event) => void uploadHeader(event)} disabled={headerMediaUploading} className="sr-only" />
                               </label>
                               {headerMediaUploading && <p role="status" className="text-sm text-[var(--nx-muted)]">Uploading header…</p>}
                               {headerMediaName && <p role="status" className="text-sm text-[var(--nx-text)]">Uploaded {headerMediaName}</p>}
@@ -1225,9 +1297,10 @@ export default function CreateBroadcastPage() {
                             </>
                           ) : null}
                           {usesSavedHeader && <p className="text-xs text-[var(--nx-muted)]">The saved template file will be sent unless you replace it here.</p>}
-                          {!primaryHeaderUrl && <p role="status" className="text-xs text-[var(--nx-muted)]">Upload a campaign file or enter a public HTTPS link before continuing.</p>}
+                          {!primaryHeaderUrl && (headerKind !== "gif" || nativeGifEnabled) && <p role="status" className="text-xs text-[var(--nx-muted)]">{mayOverrideHeader ? "Upload a campaign file or enter a public HTTPS link before continuing." : "This template needs a saved public HTTPS header file."}</p>}
                         </div>
                       )}
+                      {hasLocationA && <CampaignLocationFields value={locationA} onChange={setLocationA} variant={abEnabled ? "A" : undefined} />}
                       <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} csvColumns={csvColumns} />
                       {isOffer && (
                         <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
@@ -1286,6 +1359,8 @@ export default function CreateBroadcastPage() {
                           <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-[var(--nx-muted)]" />
                         </button>
                       </div>
+                      {hasLocationB && <CampaignLocationFields value={locationB} onChange={setLocationB} variant="B" />}
+                      {variantBKind === "gif" && (!nativeGifEnabled || !variantBHeaderUrl) && <p role="status" className="text-sm text-[var(--nx-muted)]">{nativeGifEnabled ? "Variant B needs a saved public HTTPS GIF header file." : "Variant B requires an eligible WhatsApp number connected to Meta Marketing Messages."}</p>}
                       <TemplateVariableFields variables={variablesB} values={valuesB} onChange={setValuesB} />
                       <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                         Audience allocation
@@ -1359,6 +1434,7 @@ export default function CreateBroadcastPage() {
                   <div><dt className="text-xs font-semibold text-slate-600">Audience</dt><dd className="mt-1 break-words text-slate-900">{audienceMode === "group" ? selectedGroup?.name : isDirectAudience ? `${audienceSize.toLocaleString()} unique numbers` : `${AUDIENCE_SOURCES.find(({ value }) => value === audienceMode)?.label} · ${audienceSize.toLocaleString()} eligible`}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-600">Template{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplate?.name}</dd></div>
                   {headerKind && <div><dt className="text-xs font-semibold text-slate-600">Header {headerKind}</dt><dd className="mt-1 break-words text-slate-900">{headerMediaName || (mayOverrideHeader && enteredHeaderUrl ? "Public HTTPS link" : "Saved template header")}</dd></div>}
+                  {headerLocationA && <div><dt className="text-xs font-semibold text-slate-600">Location{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{[headerLocationA.name, headerLocationA.address, `${headerLocationA.latitude}, ${headerLocationA.longitude}`].filter(Boolean).join(" · ")}</dd></div>}
                   <div>
                     <dt className="text-xs font-semibold text-slate-600">{isRecurring ? "First run" : "Timing"}</dt>
                     <dd className="mt-1 text-slate-900">
@@ -1368,6 +1444,7 @@ export default function CreateBroadcastPage() {
                   </div>
                   {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{interval > 1 ? `Every ${interval} ${cadenceUnit}s` : REPEAT_FREQUENCIES[frequency]} at the same local time · {repeatEnd === "forever" ? "until you stop it" : `${totalRuns} total runs${repeatEnd === "date" ? ` until ${repeatUntil}` : ""}`}</dd></div>}
                   {abEnabled && <div><dt className="text-xs font-semibold text-slate-600">Template B and split</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplateB?.name} · {allocationA}% A / {100 - allocationA}% B</dd></div>}
+                  {abEnabled && headerLocationB && <div><dt className="text-xs font-semibold text-slate-600">Location B</dt><dd className="mt-1 break-words text-slate-900">{[headerLocationB.name, headerLocationB.address, `${headerLocationB.latitude}, ${headerLocationB.longitude}`].filter(Boolean).join(" · ")}</dd></div>}
                   <div><dt className="text-xs font-semibold text-slate-600">Inbox</dt><dd className="mt-1 text-slate-900">{showInInbox ? "Show campaign messages" : "Hide campaign messages"}</dd></div>
                 </dl>
                 {!abEnabled && !isRecurring && (
@@ -1460,9 +1537,21 @@ export default function CreateBroadcastPage() {
                       <div className="mb-1.5 overflow-hidden rounded-md bg-slate-100 text-center text-xs text-slate-600">
                         {previewKind === "image" && previewHeaderUrl ? (
                           <img src={previewHeaderUrl} alt="Template header preview" loading="lazy" referrerPolicy="no-referrer" className="max-h-36 w-full object-contain" />
+                        ) : previewKind === "gif" && previewHeaderUrl ? (
+                          <video src={previewHeaderUrl} aria-label="GIF header preview" muted loop controls playsInline preload="none" className="max-h-36 w-full object-contain" />
                         ) : previewHeaderUrl ? (
                           <a href={previewHeaderUrl} target="_blank" rel="noreferrer" className="block p-3 underline">Open header {previewKind}</a>
                         ) : <span className="block p-3 capitalize">{previewKind} header</span>}
+                      </div>
+                    )}
+                    {previewTemplate.headerType?.toUpperCase() === "LOCATION" && (
+                      <div className="mb-1.5 flex items-start gap-2 rounded-lg bg-[var(--nx-live-soft)] p-2.5 text-xs text-[var(--nx-text)]">
+                        <MapPin size={16} className="mt-0.5 shrink-0 text-[var(--ag-green-strong)]" aria-hidden="true" />
+                        <div className="min-w-0 break-words">
+                          <p className="font-semibold">{previewLocation?.name || "Location pin"}</p>
+                          {previewLocation?.address && <p className="mt-0.5">{previewLocation.address}</p>}
+                          <p className="mt-0.5 text-[var(--nx-muted)]">{previewLocation ? `${previewLocation.latitude}, ${previewLocation.longitude}` : "Add coordinates to preview the location."}</p>
+                        </div>
                       </div>
                     )}
                     <MessagePreviewBody body={previewTemplate.bodyText} values={previewVariant === "B" && abEnabled ? valuesB : valuesA} />

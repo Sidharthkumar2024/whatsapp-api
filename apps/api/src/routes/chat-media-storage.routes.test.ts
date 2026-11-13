@@ -9,8 +9,8 @@ import { decryptToken, encryptToken } from "../lib/tokenCrypto";
 import adminRouter from "./admin-storage-config.routes";
 import mediaRouter from "./media.routes";
 
-const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), upsert: vi.fn(), putObject: vi.fn(), storeMedia: vi.fn(), audit: vi.fn() }));
-vi.mock("@nexaflow/db", () => ({ prisma: { objectStorageConfig: { findUnique: mocks.findUnique, upsert: mocks.upsert } } }));
+const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), upsert: vi.fn(), putObject: vi.fn(), storeMedia: vi.fn(), audit: vi.fn(), findAudit: vi.fn(), gifReady: vi.fn() }));
+vi.mock("@nexaflow/db", () => ({ prisma: { objectStorageConfig: { findUnique: mocks.findUnique, upsert: mocks.upsert }, auditLog: { findMany: mocks.findAudit } } }));
 vi.mock("../lib/publicObjectStorage", () => ({ putPublicObject: mocks.putObject }));
 vi.mock("../lib/mediaStorage", async (original) => ({ ...await original<typeof import("../lib/mediaStorage")>(), storeMedia: mocks.storeMedia }));
 vi.mock("../middleware/auth", () => ({
@@ -19,14 +19,18 @@ vi.mock("../middleware/auth", () => ({
     if (!role) return next(new ApiError("UNAUTHORIZED", 401, "Authentication required"));
     req.userId = "user-a";
     req.userRole = role as UserRole;
-    req.tenantId = "tenant-a";
+    req.tenantId = req.get("x-test-tenant") ?? "tenant-a";
     req.platformRole = req.get("x-test-platform-role") as RequestWithAuth["platformRole"];
     next();
   },
   requireTenantScope: (_req: RequestWithAuth, _res: Response, next: NextFunction) => next(),
 }));
-vi.mock("../services/features.service", () => ({ requireFeature: () => (_req: RequestWithAuth, _res: Response, next: NextFunction) => next() }));
+vi.mock("../services/features.service", () => ({ requireFeature: (feature: string) => (req: RequestWithAuth, _res: Response, next: NextFunction) => {
+  if (feature === "flows" && req.get("x-test-flows-disabled")) return next(new ApiError("FORBIDDEN", 403, "Flows feature required"));
+  next();
+} }));
 vi.mock("../services/audit.service", () => ({ logAudit: mocks.audit, extractRequestMeta: () => ({}) }));
+vi.mock("../services/whatsapp/metaMarketingMessages", () => ({ canUseNativeGifTemplates: mocks.gifReady }));
 
 type StorageRow = {
   id: string;
@@ -105,7 +109,34 @@ function upload(kind: string, mimeType: string, ext: string, role: UserRole = Us
   });
 }
 
+function library(kind: string | null, role: UserRole | null = UserRole.BUSINESS_ADMIN, headers: Record<string, string> = {}) {
+  return localFetch(`${base}/media/flow-library${kind ? `?kind=${kind}` : ""}`, {
+    headers: { ...(role && { "x-test-role": role }), ...headers },
+  });
+}
+
 describe("WhatsApp upload provider API", () => {
+  it("limits campaign GIF uploads to authorized senders and MP4 files of 3.5 MB", async () => {
+    const mp4 = Buffer.alloc(3_500_000);
+    mp4.write("ftyp", 4);
+    const oversized = Buffer.concat([mp4, Buffer.from([0])]);
+    const role = UserRole.BUSINESS_ADMIN;
+    const path = "campaign-upload";
+    expect((await upload("gif", "video/mp4", "mp4", UserRole.AGENT, path, mp4)).status).toBe(403);
+    expect((await upload("gif", "video/mp4", "mp4", role, path, oversized)).status).toBe(400);
+    expect((await upload("gif", "image/gif", "gif", role, path, Buffer.from("GIF89a"))).status).toBe(400);
+    expect(mocks.gifReady).not.toHaveBeenCalled();
+    mocks.gifReady.mockResolvedValue(false);
+    expect((await upload("gif", "video/mp4", "mp4", role, path, mp4)).status).toBe(400);
+    expect(mocks.storeMedia).not.toHaveBeenCalled();
+    mocks.gifReady.mockResolvedValue(true);
+    mocks.storeMedia.mockResolvedValue({ id: "sample-id", fileName: "sample-id.mp4", url: "/api/v1/media/file/tenant-a/sample-id.mp4", sizeBytes: mp4.length });
+    expect((await upload("gif", "video/mp4", "mp4", role, path, mp4)).status).toBe(201);
+    expect(mocks.gifReady).toHaveBeenCalledWith("tenant-a");
+    expect(mocks.storeMedia).toHaveBeenCalledWith({ tenantId: "tenant-a", mimeType: "video/mp4", ext: "mp4", buffer: mp4 });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", resource: "CampaignMedia", resourceId: "sample-id" }));
+  });
+
   it("accepts template sample files only with template permission and validates actual file signatures", async () => {
     const sample = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
     mocks.storeMedia.mockResolvedValue({ id: "sample-id", fileName: "sample-id.png", url: "/api/v1/media/file/tenant-a/sample-id.png", sizeBytes: sample.length });
@@ -130,7 +161,47 @@ describe("WhatsApp upload provider API", () => {
     expect(mocks.storeMedia).toHaveBeenCalledWith({ tenantId: "tenant-a", ext: "png", buffer: mediaBytes, mimeType: "image/png" });
     const flow = await upload("image", "image/png", "png", UserRole.BUSINESS_ADMIN, "flow-upload");
     expect(flow.status).toBe(201);
-    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", resource: "FlowMedia", resourceId: "disk-id" }));
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", resource: "FlowMedia", resourceId: "disk-id", newValues: {
+      kind: "image", sizeBytes: 3, mimeType: "image/png", url: "/api/v1/media/file/tenant-a/disk-id.png", fileName: "example.png",
+    } }));
+  });
+
+  it("keeps the flow library private, validates kind and enforces access before reading", async () => {
+    expect((await library("image", null)).status).toBe(401);
+    expect((await library("image", UserRole.AGENT)).status).toBe(403);
+    expect((await library("image", UserRole.BUSINESS_ADMIN, { "x-test-flows-disabled": "true" })).status).toBe(403);
+    expect((await library("gif")).status).toBe(400);
+    expect((await library(null)).status).toBe(400);
+    expect(mocks.findAudit).not.toHaveBeenCalled();
+  });
+
+  it("lists only complete, scoped upload records for the requested kind and retains stable provider URLs", async () => {
+    const createdAt = new Date("2026-11-13T12:00:00Z");
+    const meta = { kind: "image", mimeType: "image/png", fileName: "greeting.png", sizeBytes: 3 };
+    const localUrl = "/api/v1/media/file/tenant-b/local.png";
+    const cloudUrl = "https://res.cloudinary.com/demo/image/upload/v1/whatsapp-media/tenant-b/cloud.png";
+    const records = [
+      { resourceId: "cloud", newValues: JSON.stringify({ ...meta, url: cloudUrl }), createdAt },
+      { resourceId: "local", newValues: JSON.stringify({ ...meta, url: localUrl }), createdAt },
+      { resourceId: "old", newValues: JSON.stringify({ kind: "image", sizeBytes: 3 }), createdAt },
+      { resourceId: "broken", newValues: "{bad json", createdAt },
+      { resourceId: "foreign", newValues: JSON.stringify({ ...meta, url: "/api/v1/media/file/tenant-a/foreign.png" }), createdAt },
+      { resourceId: "insecure", newValues: JSON.stringify({ ...meta, url: "https://example.test/asset?secret=token" }), createdAt },
+      { resourceId: "different-kind", newValues: JSON.stringify({ ...meta, kind: "video", url: cloudUrl }), createdAt },
+    ];
+    mocks.findAudit.mockResolvedValue(records);
+    const response = await library("image", UserRole.BUSINESS_ADMIN, { "x-test-tenant": "tenant-b" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ success: true, data: [
+      { id: "cloud", ...meta, url: cloudUrl, createdAt: createdAt.toISOString() },
+      { id: "local", ...meta, url: localUrl, createdAt: createdAt.toISOString() },
+    ] });
+    expect(mocks.findAudit).toHaveBeenCalledWith({
+      where: { tenantId: "tenant-b", action: "CREATE", resource: "FlowMedia", resourceId: { not: null }, newValues: { contains: '"kind":"image"' } },
+      select: { resourceId: true, newValues: true, createdAt: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
+    });
   });
 
   it.each([

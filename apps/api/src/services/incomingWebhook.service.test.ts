@@ -112,4 +112,13 @@ describe("deliveries", () => {
     expect((await deliver()).status).toBe(409);
     expect(send).not.toHaveBeenCalled();
   });
+  it.each(["LOCATION", "GIF"])("rejects a synced %s template before calling the send adapter", async (headerType) => {
+    m.tplFindFirst.mockResolvedValue({ name: "rich_header", language: "en", status: "APPROVED", headerType });
+    const result = await deliver({ idempotencyKey: "rich-header" });
+    expect(result.status).toBe(409);
+    expect(result.body.error?.message).toMatch(/require/i);
+    expect(m.evCreate.mock.calls.at(-1)?.[0].data).toMatchObject({ ok: false, outcome: "not_sent" });
+    expect(send).not.toHaveBeenCalled();
+    expect(m.redis.size).toBe(0);
+  });
 });

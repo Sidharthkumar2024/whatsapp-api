@@ -9,8 +9,12 @@ import { ApiError, ErrorCodes, hasGroupedTemplateButtons, WA_TEMPLATE_BUTTON_LIM
 export const TEMPLATE_CATEGORIES = ["MARKETING", "UTILITY", "AUTHENTICATION"] as const;
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 
-export const HEADER_TYPES = ["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"] as const;
+export const HEADER_TYPES = ["NONE", "TEXT", "IMAGE", "VIDEO", "GIF", "DOCUMENT", "LOCATION"] as const;
 export type HeaderType = (typeof HEADER_TYPES)[number];
+
+export function isTemplateMediaHeader(value: HeaderType): value is "IMAGE" | "VIDEO" | "GIF" | "DOCUMENT" {
+  return value === "IMAGE" || value === "VIDEO" || value === "GIF" || value === "DOCUMENT";
+}
 
 // Composer sub-types within a category (drive which builder/preview is used).
 export const TEMPLATE_TYPES = ["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL", "OTP", "LIMITED_TIME_OFFER"] as const;
@@ -75,6 +79,15 @@ export function normalizeTemplateCategory(value: unknown): TemplateCategory {
 export function normalizeHeaderType(value: unknown): HeaderType {
   const v = String(value ?? "").trim().toUpperCase();
   return (HEADER_TYPES as readonly string[]).includes(v) ? (v as HeaderType) : "NONE";
+}
+
+/** Only a send surface supplying the corresponding rich header may send these templates. */
+export function bodyOnlyTemplateHeaderError(value: unknown): string | null {
+  switch (normalizeHeaderType(value)) {
+    case "LOCATION": return "Location templates require map coordinates. Send this template from Campaigns.";
+    case "GIF": return "GIF templates require a supported Marketing Messages send.";
+    default: return null;
+  }
 }
 
 /**
@@ -166,11 +179,12 @@ export function validateCarousel(raw: unknown): CarouselCard[] {
 
   return (raw as Array<Record<string, unknown>>).map((card, i) => {
     const headerType = normalizeHeaderType(card?.headerType);
+    if (headerType === "LOCATION" || headerType === "GIF") return bad(`Carousel card ${i + 1} cannot use a ${headerType === "GIF" ? "GIF" : "location"} header.`);
     const bodyText = String(card?.bodyText ?? "").trim();
     if (!bodyText) return bad(`Carousel card ${i + 1} needs body text.`);
     if (bodyText.length > 160) return bad(`Carousel card ${i + 1} body must be 160 characters or fewer.`);
     const headerMediaUrl = String(card?.headerMediaUrl ?? "").trim();
-    if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl && !/^https?:\/\/\S+$/.test(headerMediaUrl)) {
+    if (isTemplateMediaHeader(headerType) && headerMediaUrl && !/^https?:\/\/\S+$/.test(headerMediaUrl)) {
       return bad(`Carousel card ${i + 1} media must be a valid http(s) URL.`);
     }
     const buttons = validateTemplateButtons(card?.buttons);
@@ -178,7 +192,7 @@ export function validateCarousel(raw: unknown): CarouselCard[] {
       return bad(`Carousel card ${i + 1} can have at most ${WA_TEMPLATE_BUTTON_LIMITS.carouselCard} buttons.`);
     }
     const out: CarouselCard = { headerType, bodyText, buttons };
-    if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl) out.headerMediaUrl = headerMediaUrl;
+    if (isTemplateMediaHeader(headerType) && headerMediaUrl) out.headerMediaUrl = headerMediaUrl;
     const cardSamples = Array.isArray(card?.samples)
       ? (card.samples as unknown[]).map((value) => String(value).trim())
       : [];
@@ -402,7 +416,9 @@ export function buildMetaTemplatePayload(t: {
       h.example = { header_text: [headerSample] };
     }
     components.push(h);
-  } else if (headerType !== "NONE" && headerType !== "TEXT") {
+  } else if (headerType === "LOCATION") {
+    components.push({ type: "HEADER", format: "LOCATION" });
+  } else if (isTemplateMediaHeader(headerType)) {
     const h: Record<string, unknown> = { type: "HEADER", format: headerType };
     if (t.headerMediaUrl) h.example = { header_handle: [t.headerMediaUrl] };
     components.push(h);
@@ -432,7 +448,7 @@ export function buildMetaTemplatePayload(t: {
       cards: carousel.map((c) => {
         const cardComponents: Array<Record<string, unknown>> = [];
         const ht = normalizeHeaderType(c.headerType);
-        if (ht !== "NONE" && ht !== "TEXT") {
+        if (isTemplateMediaHeader(ht)) {
           const h: Record<string, unknown> = { type: "HEADER", format: ht };
           if (c.headerMediaUrl) h.example = { header_handle: [c.headerMediaUrl] };
           cardComponents.push(h);
@@ -477,7 +493,7 @@ export function mapMetaTemplate(raw: unknown): MappedMetaTemplate {
       headerType = normalizeHeaderType(c?.format);
       if (headerType === "TEXT") {
         headerText = String(c?.text ?? "").trim() || null;
-      } else if (headerType !== "NONE") {
+      } else if (isTemplateMediaHeader(headerType)) {
         const ex = c?.example as Record<string, unknown> | undefined;
         const handle = Array.isArray(ex?.header_handle) ? ex?.header_handle[0] : undefined;
         headerMediaUrl = handle ? String(handle) : null;

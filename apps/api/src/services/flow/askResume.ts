@@ -71,7 +71,7 @@ export function decideAskReply(
   };
 }
 
-function retryText(node: FlowNode, vars: Record<string, unknown>): string {
+export function askRetryText(node: FlowNode, vars: Record<string, unknown>): string {
   const custom = interpolate(String(node.config?.retryMessage ?? ""), vars).trim();
   if (custom) return custom;
   return node.type === "ASK_LOCATION"
@@ -120,7 +120,7 @@ export async function resumeAskRun(args: {
     // Lazy: the node registry pulls in every provider adapter.
     const { nodeRegistry } = await import("./nodes");
     await nodeRegistry.MESSAGE.run(
-      { id: `${node.id}:retry`, type: "MESSAGE", config: { text: retryText(node, nextVars) } },
+      { id: `${node.id}:retry`, type: "MESSAGE", config: { text: askRetryText(node, nextVars) } },
       {
         tenantId: args.tenantId, flowId: run.flowId, runId: run.id,
         contactId: args.contactId, conversationId: args.conversationId, vars: nextVars,

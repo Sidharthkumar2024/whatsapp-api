@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Rocket } from "lucide-react";
+import { ArrowLeft, CalendarClock, PlayCircle, Link2, Rocket, ShoppingBag, Users, Zap } from "lucide-react";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
@@ -64,6 +64,14 @@ const FLOW_TRIGGERS = [
   { value: "payment_failed", label: "Razorpay payment link failed or expired" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
+const TRIGGER_GROUPS = [
+  { label: "Contacts & deals", icon: Users, values: ["lead_created", "lead_stage_changed", "tag_added", "opt_in"] },
+  { label: "Orders & payments", icon: ShoppingBag, values: ["order_created", "order_status_changed", "payment_confirmed", "payment_failed", "shopify_order_created", "shopify_order_paid", "shopify_order_fulfilled", "shopify_payment_failed", "woo_order_created", "woo_order_completed"] },
+  { label: "Dates & appointments", icon: CalendarClock, values: ["scheduled_date", "appointment_booked", "contact_date", "no_reply"] },
+  { label: "Forms & webhooks", icon: Link2, values: ["form_submitted", "incoming_webhook"] },
+  { label: "Manual", icon: PlayCircle, values: ["manual"] },
+];
+const triggerLabels = new Map<string, string>(FLOW_TRIGGERS.map(({ value, label }) => [value, label]));
 const inboundTriggers = new Set<string>(["keyword", "message_received", "ad_referral", "first_message", "outside_business_hours", "unmatched_message"]);
 const triggerField = "mt-1 block w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-2 py-1.5 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--ag-green-strong)] focus:ring-1 focus:ring-[var(--ag-green-strong)]";
 
@@ -100,6 +108,7 @@ export default function FlowEditPage() {
   const [limitsNote, setLimitsNote] = useState<string | null>(null);
   const [fallbackMessage, setFallbackMessage] = useState("");
   const [trigger, setTrigger] = useState("keyword");
+  const [triggerGroup, setTriggerGroup] = useState<string | null>(null);
   const [keywords, setKeywords] = useState("");
   const [changingStatus, setChangingStatus] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -137,7 +146,7 @@ export default function FlowEditPage() {
       .catch(() => setStepStats(undefined));
   }, [user, id]);
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
 
   if (err) {
     return (
@@ -152,7 +161,7 @@ export default function FlowEditPage() {
   if (!flow) {
     return (
       <DashboardShell user={user} signOut={signOut}>
-        <div className="p-10 text-sm text-slate-500">Loading flow…</div>
+        <div className="p-10 text-sm text-[var(--nx-muted)]">Loading flow…</div>
       </DashboardShell>
     );
   }
@@ -298,18 +307,18 @@ export default function FlowEditPage() {
 
 
       <details className="mt-3 rounded-md border border-slate-200 bg-white p-3">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-800">Loop limits</summary>
-        <p className="mt-2 text-xs text-slate-500">
+        <summary className="cursor-pointer text-sm font-semibold text-[var(--nx-text)]">Loop limits</summary>
+        <p className="mt-2 text-xs text-[var(--nx-muted)]">
           Stop a chat that keeps going round in circles. Applies right away to this chatbot, without publishing.
         </p>
         <div className="mt-2 flex flex-wrap items-end gap-3">
-          <label className="text-xs font-medium text-slate-600">Steps per run (max 50)
+          <label className="text-xs font-medium text-[var(--nx-muted)]">Steps per run (max 50)
             <input type="number" min={1} max={50} value={limits.maxSteps} onChange={(e) => setLimits({ ...limits, maxSteps: Number(e.target.value) })} className="mt-1 block w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
           </label>
-          <label className="text-xs font-medium text-slate-600">Same step without a reply
+          <label className="text-xs font-medium text-[var(--nx-muted)]">Same step without a reply
             <input type="number" min={1} max={20} value={limits.maxStepVisits} placeholder="No limit" onChange={(e) => setLimits({ ...limits, maxStepVisits: e.target.value })} className="mt-1 block w-28 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
           </label>
-          <label className="text-xs font-medium text-slate-600">Jumps to other chatbots (max 5)
+          <label className="text-xs font-medium text-[var(--nx-muted)]">Jumps to other chatbots (max 5)
             <input type="number" min={0} max={5} value={limits.maxJumps} onChange={(e) => setLimits({ ...limits, maxJumps: Number(e.target.value) })} className="mt-1 block w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
           </label>
           <button
@@ -334,8 +343,8 @@ export default function FlowEditPage() {
             Save loop limits
           </button>
         </div>
-        <p className="mt-2 text-xs text-slate-500">&quot;Same step without a reply&quot; counts how often one step runs before the customer answers; a menu the customer keeps using is fine. Suggested: 3.</p>
-        {limitsNote && <p role="status" className="mt-1 text-xs text-slate-700">{limitsNote}</p>}
+        <p className="mt-2 text-xs text-[var(--nx-muted)]">&quot;Same step without a reply&quot; counts how often one step runs before the customer answers; a menu the customer keeps using is fine. Suggested: 3.</p>
+        {limitsNote && <p role="status" className="mt-1 text-xs text-[var(--nx-text)]">{limitsNote}</p>}
       </details>
 
       <FlowSchedulePanel key={flow.id} flowId={flow.id} configured={flow.trigger === "scheduled_date"}
@@ -367,18 +376,45 @@ export default function FlowEditPage() {
             else setKeywords("");
           };
           return <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="WhatsApp triggers">
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2.5">
+              <Zap size={16} aria-hidden="true" className="shrink-0 text-[var(--ag-green-strong)]" />
+              <div className="min-w-0">
+                <p className="text-[11px] text-[var(--nx-muted)]">Starts when</p>
+                <p className="break-words text-sm font-semibold text-[var(--nx-text)]">{triggerLabels.get(trigger) ?? trigger}</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Message triggers">
               {FLOW_TRIGGERS.filter(({ value }) => inboundTriggers.has(value)).map(({ value, label }) => (
-                <button key={value} type="button" aria-pressed={trigger === value} onClick={() => chooseTrigger(value)}
-                  className="min-h-10 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 py-1.5 text-start text-xs text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)]">{label}</button>
+                <button key={value} type="button" aria-pressed={trigger === value} onClick={() => { chooseTrigger(value); setTriggerGroup(null); }}
+                  className="nx-workspace-button min-h-9 min-w-0 justify-start px-2 text-start text-xs">
+                  {label}
+                </button>
               ))}
             </div>
-            <label className="block text-xs font-medium text-[var(--nx-text)]">
-              Trigger
-              <select aria-label="Trigger" value={trigger} className={triggerField} onChange={(event) => chooseTrigger(event.target.value)}>
-                {FLOW_TRIGGERS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
+            <details
+              className="rounded-lg border border-[var(--nx-border)] px-2.5 py-2">
+              <summary className="cursor-pointer text-xs font-medium text-[var(--nx-text)]">More triggers</summary>
+              <div className="mt-2 grid grid-cols-2 gap-1.5" role="group" aria-label="Trigger categories">
+                {TRIGGER_GROUPS.map(({ label, icon: Icon, values }) => {
+                  const expanded = (triggerGroup ?? TRIGGER_GROUPS.find((group) => group.values.includes(trigger))?.label) === label;
+                  return (
+                    <button key={label} type="button" aria-pressed={expanded} onClick={() => setTriggerGroup(label)}
+                      className="nx-workspace-button min-w-0 justify-start px-2 py-1.5 text-start text-xs">
+                      <Icon size={14} aria-hidden="true" className="shrink-0" />
+                      <span className="min-w-0 break-words">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div role="group" aria-label="Triggers in this category" className="mt-2 grid gap-1.5">
+                {(TRIGGER_GROUPS.find((group) => group.label === triggerGroup) ?? TRIGGER_GROUPS.find((group) => group.values.includes(trigger)))?.values.map((value) => (
+                  <button key={value} type="button" aria-pressed={trigger === value} onClick={() => chooseTrigger(value)}
+                    className="nx-workspace-button min-h-9 justify-start px-2 text-start text-xs">
+                    {triggerLabels.get(value)}
+                  </button>
+                ))}
+              </div>
+            </details>
             {trigger === "keyword" && start && <label className="block text-xs font-medium text-[var(--nx-text)]">
               Keyword match
               <select className={triggerField} value={typeof options.keywordMatch === "string" ? options.keywordMatch : "legacy"}
@@ -397,11 +433,11 @@ export default function FlowEditPage() {
               </select>
             </label>}
             {trigger === "outside_business_hours" && (
-              <p className="max-w-48 self-center text-xs text-slate-600">
+              <p className="max-w-48 self-center text-xs text-[var(--nx-muted)]">
                 {user.role === "BUSINESS_ADMIN" ? (
                   <>
                     Enable and set your weekly schedule in{" "}
-                    <Link className="font-medium text-emerald-700 underline" href="/settings/business-hours">Business Hours</Link>.
+                    <Link className="font-medium text-[var(--ag-green-strong)] underline" href="/settings/business-hours">Business Hours</Link>.
                   </>
                 ) : "This trigger uses the weekly schedule set by your account admin."}
               </p>
@@ -412,7 +448,7 @@ export default function FlowEditPage() {
                 <span className="mt-1 block text-[var(--nx-muted)]">Up to 20 patterns, 40 characters each. Backreferences and lookaround are unavailable in RE2.</span>
               </label>
             ) : (trigger === "keyword" || trigger === "tag_added") && (
-              <label className="min-w-[12rem] flex-1 text-xs font-medium text-slate-600">
+              <label className="min-w-[12rem] flex-1 text-xs font-medium text-[var(--nx-muted)]">
                 {trigger === "tag_added" ? "Tags (comma-separated)" : "Keywords (comma-separated)"}
                 <input
                   value={keywords}
@@ -431,43 +467,43 @@ export default function FlowEditPage() {
               const cls = triggerField;
               return (
                 <div className="flex flex-1 flex-wrap items-end gap-2">
-                  <label className="min-w-[9rem] flex-1 text-xs font-medium text-slate-600">Contact field with the date
+                  <label className="min-w-[9rem] flex-1 text-xs font-medium text-[var(--nx-muted)]">Contact field with the date
                     <input value={field} onChange={(e) => write({ field: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="birthday" className={cls} />
                   </label>
-                  <label className="w-28 text-xs font-medium text-slate-600">Days before (−) / after (+)
+                  <label className="w-28 text-xs font-medium text-[var(--nx-muted)]">Days before (−) / after (+)
                     <input type="number" min={-365} max={365} value={offset} onChange={(e) => write({ offset: e.target.value || "0" })} className={cls} />
                   </label>
-                  <label className="w-24 text-xs font-medium text-slate-600">At
+                  <label className="w-24 text-xs font-medium text-[var(--nx-muted)]">At
                     <input type="time" value={time} onChange={(e) => write({ time: e.target.value })} className={cls} />
                   </label>
-                  <label className="w-28 text-xs font-medium text-slate-600">Repeat
+                  <label className="w-28 text-xs font-medium text-[var(--nx-muted)]">Repeat
                     <select value={repeat} onChange={(e) => write({ repeat: e.target.value })} className={cls}>
                       <option value="yearly">Every year</option>
                       <option value="once">Once</option>
                     </select>
                   </label>
-                  <p className="basis-full text-xs text-slate-500">
+                  <p className="basis-full text-xs text-[var(--nx-muted)]">
                     Dates as YYYY-MM-DD or DD/MM/YYYY in the contact field. Time uses your business hours time zone. Outside the 24-hour window, start with a template step.
                   </p>
                 </div>
               );
             })()}
             {trigger === "no_reply" && (
-              <label className="w-48 text-xs font-medium text-slate-600">
+              <label className="w-48 text-xs font-medium text-[var(--nx-muted)]">
                 Hours without a reply
                 <input type="number" min={1} max={720} value={keywords.split(",")[0]?.trim() || "24"}
                   onChange={(e) => setKeywords(String(Math.min(720, Math.max(1, Number(e.target.value) || 1))))}
                   className={triggerField} />
-                <span className="mt-1 block font-normal text-slate-500">Runs once per silence, after our last message. After 24 hours, start with a template step.</span>
+                <span className="mt-1 block font-normal text-[var(--nx-muted)]">Runs once per silence, after our last message. After 24 hours, start with a template step.</span>
               </label>
             )}
             {trigger === "payment_failed" && (
-              <p className="max-w-64 self-center text-xs text-slate-600">
+              <p className="max-w-64 self-center text-xs text-[var(--nx-muted)]">
                 Runs when a live Razorpay payment link sent in a chat is cancelled or expires. Use it to resend the link or hand over to your team.
               </p>
             )}
             {trigger === "incoming_webhook" && (
-              <label className="min-w-[12rem] flex-1 text-xs font-medium text-slate-600">
+              <label className="min-w-[12rem] flex-1 text-xs font-medium text-[var(--nx-muted)]">
                 Webhook name
                 <input
                   value={keywords}
@@ -482,7 +518,7 @@ export default function FlowEditPage() {
               </label>
             )}
             {start && inboundTriggers.has(trigger) && <ConditionGroupFields value={options.conditions} onChange={(conditions) => update({ ...options, conditions })} />}
-            <label className="block text-xs font-medium text-slate-600">
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">
               Bot timeout (minutes)
               <input
                 type="number"
@@ -493,7 +529,7 @@ export default function FlowEditPage() {
                 className={triggerField}
               />
             </label>
-            <label className="min-w-[16rem] flex-1 text-xs font-medium text-slate-600">
+            <label className="min-w-[16rem] flex-1 text-xs font-medium text-[var(--nx-muted)]">
               Fallback message (sent when no node matches)
               <input
                 value={fallbackMessage}
@@ -532,7 +568,7 @@ export default function FlowEditPage() {
         className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55">
         <form onSubmit={publish}>
           <h2 id="publish-chatbot-title" className="text-base font-semibold">{isPublished ? "Publish chatbot changes" : "Publish chatbot"}</h2>
-          <p className="mt-1 text-sm text-slate-600">Publishing saves a version for new runs. Conversations in progress keep their starting version.</p>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">Publishing saves a version for new runs. Conversations in progress keep their starting version.</p>
           <label className="mt-3 block text-sm font-medium">
             What changed? (optional)
             <textarea value={publishNote} onChange={(event) => setPublishNote(event.target.value)} maxLength={500} rows={3}

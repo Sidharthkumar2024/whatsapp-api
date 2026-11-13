@@ -14,6 +14,8 @@ import {
 } from "../services/ai.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
+  HEADER_TYPES,
+  isTemplateMediaHeader,
   normalizeHeaderType,
   normalizeTemplateType,
   normalizeCatalogFormat,
@@ -33,6 +35,7 @@ import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { getTenantFeatures } from "../services/features.service";
 import { listTemplateStarters } from "../services/templateStarter.service";
 import { prepareMetaTemplateMedia } from "../services/templateMedia.service";
+import { canUseNativeGifTemplates } from "../services/whatsapp/metaMarketingMessages";
 import { isChatRestricted } from "../services/conversationAccess";
 
 const router = Router();
@@ -48,7 +51,7 @@ const createSchema = z.object({
   offer: z.object({ text: z.string().max(16), hasExpiration: z.boolean().optional() }).optional(),
   catalogFormat: z.enum(["CATALOG_MESSAGE", "MPM"]).optional(),
   language: z.string().min(2).max(10).default("en_US"),
-  headerType: z.enum(["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"]).optional(),
+  headerType: z.enum(HEADER_TYPES).optional(),
   headerText: z.string().max(60).optional(),
   headerMediaUrl: z.string().url().max(2000).optional(),
   bodyText: z.string().min(1).max(1024),
@@ -181,6 +184,12 @@ router.post(
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "OTP templates require the Authentication category.");
       }
       const templateType = authentication ? "OTP" : normalizeTemplateType(body.templateType);
+      if (headerType === "LOCATION" && (templateType !== "CUSTOM" || !["MARKETING", "UTILITY"].includes(category))) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Location headers are available on Standard Marketing and Utility templates.");
+      }
+      if (headerType === "GIF" && (templateType !== "CUSTOM" || category !== "MARKETING")) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF headers are available on Standard Marketing templates.");
+      }
       const carousel = validateCarousel(body.carousel);
       // catalogFormat only meaningful for Catalogue templates.
       const catalogFormat = templateType === "CATALOGUE" ? normalizeCatalogFormat(body.catalogFormat) : null;
@@ -196,7 +205,7 @@ router.post(
         language: body.language,
         headerType,
         headerText: headerType === "TEXT" ? body.headerText : null,
-        headerMediaUrl: headerType !== "NONE" && headerType !== "TEXT" ? body.headerMediaUrl ?? null : null,
+        headerMediaUrl: isTemplateMediaHeader(headerType) ? body.headerMediaUrl ?? null : null,
         bodyText: body.bodyText,
         footerText: body.footerText,
         buttons: buttons.length ? (buttons as unknown as object) : undefined,
@@ -371,7 +380,7 @@ router.post(
       }
       const tenant = await prisma.tenant.findUnique({
         where: { id: req.tenantId! },
-        select: { wabaId: true, wabaAccessToken: true },
+        select: { wabaId: true, wabaPhoneNumber: true, wabaAccessToken: true },
       });
       if (!tenant?.wabaId || !tenant?.wabaAccessToken) {
         throw new ApiError(
@@ -383,6 +392,15 @@ router.post(
       const accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
       if (!accessToken) {
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "WhatsApp access token failed to decrypt.");
+      }
+
+      if (normalizeHeaderType(template.headerType) === "GIF") {
+        if (normalizeTemplateType(template.templateType) !== "CUSTOM" || template.category !== "MARKETING") {
+          throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF headers are available on Standard Marketing templates.");
+        }
+        if (!await canUseNativeGifTemplates(req.tenantId!, { phoneNumberId: tenant.wabaPhoneNumber ?? undefined, accessToken })) {
+          throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This WhatsApp account is not enabled for native GIF templates through Marketing Messages.");
+        }
       }
 
       const payload = buildMetaTemplatePayload(await prepareMetaTemplateMedia(template, req.tenantId!, accessToken));

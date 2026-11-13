@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => {
     findNumber: vi.fn(),
     logMessage: vi.fn(),
     getContact: vi.fn(),
+    getTemplate: vi.fn(),
     getTenant: vi.fn(),
     prepareTemplate: vi.fn(),
     canSend: vi.fn(),
@@ -110,6 +111,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
       update: vi.fn(),
     },
     tenant: { findUnique: mocks.getTenant, findFirst: mocks.getTenant },
+    whatsAppTemplate: { findFirst: mocks.getTemplate },
     message: { findFirst: mocks.inbound, create: mocks.logMessage },
     conversation: { update: vi.fn(), findFirst: (args: { where: { chatbotPaused?: boolean } }) => (
       args.where.chatbotPaused ? mocks.pausedChat(args) : mocks.scheduledChat(args)
@@ -226,6 +228,7 @@ beforeEach(() => {
   mocks.logMessage.mockReset().mockResolvedValue({ id: "outbound-message" });
   mocks.getContact.mockReset().mockResolvedValue(null);
   mocks.getTenant.mockReset().mockResolvedValue(null);
+  mocks.getTemplate.mockReset().mockResolvedValue(null);
   mocks.prepareTemplate.mockReset();
   mocks.canSend.mockReset().mockResolvedValue({ ok: true });
 });
@@ -638,6 +641,21 @@ describe("executeFlowRun — conversation sender scope", () => {
 
     expect(mocks.sendTemplate).not.toHaveBeenCalled();
     expect(JSON.parse(run.trail).at(-1).result).toEqual({ skipped: "This step requires the primary WhatsApp number" });
+  });
+
+  it.each(["LOCATION", "GIF"])("rejects a %s header before the body-only template send", async (headerType) => {
+    mocks.getTemplate.mockResolvedValue({ headerType });
+    mocks.scheduledChat.mockResolvedValue({ contactId: "contact-1" });
+    const flowId = seedFlow([{ id: "reply", type: "SEND_TEMPLATE", config: { templateName: "welcome", languageCode: "en_US" } }]);
+    const run = seedRun(flowId, { contactId: "contact-1" });
+
+    await executeFlowRun(run.id);
+
+    expect(mocks.getTemplate).toHaveBeenCalledWith({
+      where: { tenantId: "t1", name: "welcome", language: "en_US" }, select: { headerType: true },
+    });
+    expect(mocks.sendTemplate).not.toHaveBeenCalled();
+    expect(JSON.parse(run.trail).at(-1).result).toEqual({ error: expect.stringMatching(/require/i) });
   });
 
   it("stops an expired text step and does not run the next node", async () => {

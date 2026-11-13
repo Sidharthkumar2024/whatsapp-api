@@ -4,12 +4,14 @@ import { readFile } from "node:fs/promises";
 const approvedTemplates = [
   { id: "template-a", name: "appointment_offer", bodyText: "Hi {{1}}, your offer is ready.", language: "en_US", category: "MARKETING" },
   { id: "template-b", name: "order_update", bodyText: "Your order is on the way.", language: "hi", category: "UTILITY" },
+  { id: "template-location", name: "shop_location", bodyText: "Find us here.", language: "en_US", category: "UTILITY", headerType: "LOCATION" },
+  { id: "template-gif", name: "offer_animation", bodyText: "Watch the new collection.", language: "en_US", category: "MARKETING", headerType: "GIF" },
   ...Array.from({ length: 24 }, (_, index) => ({
     id: `template-${index}`, name: `existing_template_${index}`, bodyText: `Business update ${index}`, language: "en_US", category: "UTILITY",
   })),
 ].map((template) => ({ ...template, status: "APPROVED" }));
 
-async function mockCampaignApi(page: Page, baseURL: string) {
+async function mockCampaignApi(page: Page, baseURL: string, nativeGifEnabled = false) {
   const origin = new URL(baseURL).origin;
   const writes: Array<{ path: string; payload: unknown }> = [];
   await page.addInitScript(() => localStorage.setItem("nx_access", "campaign-creation-fixture"));
@@ -30,7 +32,12 @@ async function mockCampaignApi(page: Page, baseURL: string) {
       case "/api/v1/templates":
         return success([...approvedTemplates, { id: "pending", name: "pending_template", status: "PENDING" }]);
       case "/api/v1/campaigns/capabilities":
-        return success({ recurrenceEnabled: true });
+        return success({ recurrenceEnabled: true, nativeGifEnabled });
+      case "/api/v1/media/campaign-upload":
+        if (request.method() === "POST" && nativeGifEnabled) {
+          return success({ url: "https://media.example.test/uploaded.mp4", mimeType: "video/mp4" });
+        }
+        break;
       case "/api/v1/campaigns/audience-preview":
         return success(request.postDataJSON()?.audience?.allContacts ? { count: 8, excluded: 2 }
           : request.postDataJSON()?.audience?.retarget ? { count: 3, excluded: 2 } : { count: 12, excluded: 1 });
@@ -141,6 +148,66 @@ test("CSV recipients and their mapped values are saved as a draft without schedu
       recipientParams: { "919876543210": ["Anu"], "919812345678": ["Ravi"] },
     },
   } }]);
+});
+
+test("Location header validates coordinates, previews the map pin and saves the campaign draft", async ({ page, baseURL }) => {
+  const writes = await mockCampaignApi(page, baseURL!);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/broadcast/create");
+  await page.getByLabel("Campaign name").fill("Location update");
+  await page.getByRole("button", { name: "Continue to audience" }).click();
+  await page.getByRole("radio", { name: "Paste numbers" }).check();
+  await page.getByLabel("Recipient phone numbers").fill("+12025550100");
+  await page.getByRole("button", { name: "Continue to message" }).click();
+  await primaryPicker(page).click();
+  await page.getByRole("dialog").getByRole("button", { name: /shop_location/ }).click();
+  const group = page.getByRole("group", { name: "Campaign location header" });
+  const save = page.getByRole("button", { name: "Save draft", exact: true });
+  await expect(group).toBeVisible();
+  await expect(save).toBeDisabled();
+  await group.getByRole("spinbutton", { name: /Latitude/ }).fill("91");
+  await group.getByRole("spinbutton", { name: /Longitude/ }).fill("-180");
+  await expect(group.getByRole("spinbutton", { name: /Latitude/ })).toHaveAttribute("aria-invalid", "true");
+  await expect(save).toBeDisabled();
+  await group.getByRole("spinbutton", { name: /Latitude/ }).fill("0");
+  await group.getByLabel(/Location name/).fill("Main store");
+  await group.getByLabel(/Address/).fill("Mumbai");
+  const preview = page.getByRole("complementary", { name: "Message preview" });
+  await expect(preview).toContainText("Main store");
+  await expect(preview).toContainText("0, -180");
+  await save.click();
+  await expect(page).toHaveURL(/\/dashboard\/campaigns$/);
+  expect(writes).toEqual([{ path: "/api/v1/campaigns", payload: expect.objectContaining({
+    headerLocation: { latitude: 0, longitude: -180, name: "Main store", address: "Mumbai" },
+  }) }]);
+});
+
+test("GIF headers can save only with a supported Meta Marketing Messages sender", async ({ page, baseURL }) => {
+  const writes = await mockCampaignApi(page, baseURL!, true);
+  await page.goto("/broadcast/create");
+  await page.getByLabel("Campaign name").fill("GIF campaign");
+  await page.getByRole("button", { name: "Continue to audience" }).click();
+  await page.getByRole("radio", { name: "Paste numbers" }).check();
+  await page.getByLabel("Recipient phone numbers").fill("+12025550100");
+  await page.getByRole("button", { name: "Continue to message" }).click();
+  await primaryPicker(page).click();
+  await page.getByRole("dialog").getByRole("button", { name: /offer_animation/ }).click();
+  const save = page.getByRole("button", { name: "Save draft", exact: true });
+  await expect(save).toBeDisabled();
+  const upload = page.getByLabel("Upload campaign GIF MP4");
+  await expect(upload).toHaveAttribute("accept", "video/mp4");
+  await upload.setInputFiles({ name: "old.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") });
+  await expect(page.getByRole("alert").filter({ hasText: "MP4 up to 3.5 MB" })).toBeVisible();
+  const uploadRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/media/campaign-upload"));
+  await upload.setInputFiles({ name: "animation.mp4", mimeType: "video/mp4", buffer: Buffer.from("0000ftypisom") });
+  expect(new URL((await uploadRequest).url()).searchParams.get("kind")).toBe("gif");
+  await expect(page.getByText("Uploaded animation.mp4", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("GIF header preview")).toHaveAttribute("src", "https://media.example.test/uploaded.mp4");
+  await page.getByLabel("Use a public HTTPS link").fill("https://example.test/campaign.mp4");
+  await expect(page.getByLabel("GIF header preview")).toHaveAttribute("src", "https://example.test/campaign.mp4");
+  await save.click();
+  await expect(page).toHaveURL(/\/dashboard\/campaigns$/);
+  expect(writes).toEqual([{ path: "/api/v1/campaigns", payload: expect.objectContaining({ headerMediaUrl: "https://example.test/campaign.mp4" }) }]);
 });
 
 test("the Campaign Audience CSV sample downloads and imports through the file chooser", async ({ page, baseURL }) => {

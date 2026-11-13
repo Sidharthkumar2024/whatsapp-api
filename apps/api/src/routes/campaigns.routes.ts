@@ -31,7 +31,10 @@ import {
   campaignTemplateIssue,
   enqueueCampaign,
   CAMPAIGN_RETRY_HOURS,
+  campaignHeaderLocationSchema,
+  campaignLocationHeader,
   campaignMediaHeader,
+  campaignUsesNativeGif,
   enqueueCampaignResume,
   parseAudience,
   renderCampaignTemplateBody,
@@ -40,6 +43,7 @@ import {
   type CampaignAudience,
 } from "../services/campaign.service";
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
+import { canUseNativeGifTemplates } from "../services/whatsapp/metaMarketingMessages";
 import { countAudience, tierDailyLimit } from "../services/campaignPersonalize";
 import { requireFeature } from "../services/features.service";
 import { campaignReportCsv, findCampaignReport,
@@ -119,6 +123,7 @@ const createSchema = z.object({
   recurrence: campaignRecurrenceSchema.optional(),
   retryAfterHours: z.number().int().refine((hours) => CAMPAIGN_RETRY_HOURS.includes(hours), "Choose an available retry delay.").optional(),
   headerMediaUrl: z.string().trim().max(2048).optional(),
+  headerLocation: campaignHeaderLocationSchema.optional(),
   // Limited-time offer templates only (ADR-075).
   offer: z.object({ expiresAt: z.string().datetime().optional(), couponCode: z.string().trim().max(15).optional() }).optional(),
   // ADR-086: false keeps these messages out of inbox threads.
@@ -135,6 +140,15 @@ const requireCampaignSchedule = (req: RequestWithAuth, res: Response, next: Next
   req.body?.scheduledFor === undefined ? next() : requireCampaignSend(req, res, next);
 const recurrenceEnabled = () => process.env.CAMPAIGN_RECURRENCE_ENABLED === "true";
 
+async function requireCampaignGif(tenantId: string, template: { category?: string; headerType?: string | null; headerMediaUrl?: string | null }, override?: string) {
+  if (!campaignUsesNativeGif(template)) return;
+  if (template.category !== "MARKETING") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF headers are supported on marketing templates.");
+  if (!await canUseNativeGifTemplates(tenantId)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A GIF header needs an eligible WhatsApp number connected to Meta Marketing Messages.");
+  }
+  campaignMediaHeader(template, override);
+}
+
 const experimentCreateSchema = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(2000).optional(),
@@ -142,6 +156,8 @@ const experimentCreateSchema = z.object({
   templateBId: z.string().cuid(),
   bodyParamsA: bodyParamsSchema,
   bodyParamsB: bodyParamsSchema,
+  headerLocationA: campaignHeaderLocationSchema.optional(),
+  headerLocationB: campaignHeaderLocationSchema.optional(),
   allocationA: z.number().int().min(10).max(90).default(50),
   audience: audienceSchema,
   scheduledFor: scheduledForSchema,
@@ -174,12 +190,15 @@ router.get(
     const tenant = await Promise.resolve()
       .then(() => prisma.tenant.findUnique({ where: { id: (_req as RequestWithAuth).tenantId! }, select: { wabaMessagingLimitTier: true } }))
       .catch(() => null);
+    const nativeGifEnabled = process.env.META_NATIVE_GIF_ENABLED === "true"
+      && await canUseNativeGifTemplates((_req as RequestWithAuth).tenantId!).catch(() => false);
     res.json({
       success: true,
       data: {
         recurrenceEnabled: recurrenceEnabled(),
         messagingLimitTier: tenant?.wabaMessagingLimitTier ?? null,
         dailyLimit: tierDailyLimit(tenant?.wabaMessagingLimitTier),
+        ...(nativeGifEnabled && { nativeGifEnabled }),
       },
     });
   },
@@ -283,7 +302,12 @@ router.post(
       const issue = campaignTemplateIssue(template, body.audience.bodyParams, isOffer ? body.offer ?? null : undefined, firstSendAt);
       if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
       const templateOffer = isOffer ? cleanOfferValues(template, body.offer ?? null, firstSendAt) : null;
-      if (body.type === CampaignType.BROADCAST || body.headerMediaUrl) campaignMediaHeader(template, body.headerMediaUrl);
+      if (body.type === CampaignType.REVIEW_REQUEST && ["GIF", "LOCATION"].includes(template.headerType?.toUpperCase() ?? "")) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Use a broadcast for a location or GIF header.");
+      }
+      campaignLocationHeader(template, body.headerLocation);
+      if (campaignUsesNativeGif(template)) await requireCampaignGif(req.tenantId!, template, body.headerMediaUrl);
+      else if (body.type === CampaignType.BROADCAST || body.headerMediaUrl) campaignMediaHeader(template, body.headerMediaUrl);
 
       // Pre-send Compliance Firewall check. Throws ComplianceBlockedError
       // (→ 403) when the tenant's mode enforces the verdict; otherwise
@@ -329,6 +353,7 @@ router.post(
         ...(cleanNumbers && { numbers: cleanNumbers }),
         ...(body.retryAfterHours !== undefined && { retryAfterHours: body.retryAfterHours }),
         ...(body.headerMediaUrl !== undefined && { headerMediaUrl: body.headerMediaUrl }),
+        ...(body.headerLocation && { headerLocation: body.headerLocation }),
       };
       const totalContacts = eligibleCount ??
         (cleanNumbers?.length ?? 0) + (body.audience.contactIds?.length ?? 0);
@@ -426,6 +451,8 @@ router.post(
       for (const template of templates) {
         const issue = campaignTemplateIssue(template, template.id === body.templateAId ? body.bodyParamsA : body.bodyParamsB);
         if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
+        campaignLocationHeader(template, template.id === body.templateAId ? body.headerLocationA : body.headerLocationB);
+        await requireCampaignGif(req.tenantId!, template);
       }
       await Promise.all(
         templates.map((template) =>
@@ -457,6 +484,8 @@ router.post(
         templateBId: body.templateBId,
         bodyParamsA: body.bodyParamsA,
         bodyParamsB: body.bodyParamsB,
+        ...(body.headerLocationA && { headerLocationA: body.headerLocationA }),
+        ...(body.headerLocationB && { headerLocationB: body.headerLocationB }),
         contactIds: contacts.map((contact) => contact.id),
         allocationA: body.allocationA,
         scheduledFor: body.scheduledFor ? new Date(body.scheduledFor) : null,
@@ -522,12 +551,17 @@ router.post(
       const dispatchable = variants.filter((variant) => variant.status === CampaignStatus.PAUSED || variant.status === CampaignStatus.DRAFT || variant.status === CampaignStatus.SCHEDULED);
       const templates = await prisma.whatsAppTemplate.findMany({
         where: { tenantId: req.tenantId, id: { in: dispatchable.map((variant) => variant.templateId) } },
-        select: { id: true, status: true, bodyText: true, templateType: true },
+        select: { id: true, status: true, bodyText: true, templateType: true, category: true, headerType: true, headerMediaUrl: true },
       });
       for (const variant of dispatchable) {
         const template = templates.find((entry) => entry.id === variant.templateId);
-        const issue = template ? campaignTemplateIssue(template, parseAudience(variant.targetContacts).bodyParams) : "Campaign template was not found.";
+        const audience = parseAudience(variant.targetContacts);
+        const issue = template ? campaignTemplateIssue(template, audience.bodyParams) : "Campaign template was not found.";
         if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
+        if (template) {
+          campaignLocationHeader(template, audience.headerLocation);
+          await requireCampaignGif(req.tenantId!, template, audience.headerMediaUrl);
+        }
       }
       for (const variant of dispatchable) {
         if (variant.status === CampaignStatus.PAUSED) {
@@ -605,7 +639,7 @@ router.post(
     try {
       const campaign = await prisma.campaign.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
-        include: { template: { select: { status: true, bodyText: true, templateType: true, offer: true, buttons: true } } },
+        include: { template: { select: { status: true, bodyText: true, templateType: true, offer: true, buttons: true, category: true, headerType: true, headerMediaUrl: true } } },
       });
       if (!campaign) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
@@ -614,8 +648,11 @@ router.post(
         throw new ApiError(ErrorCodes.CONFLICT, 409, "Repeating broadcasts send only on their scheduled dates.");
       }
       if (campaign.type !== CampaignType.REVIEW_REQUEST) {
-        const issue = campaignTemplateIssue(campaign.template, parseAudience(campaign.targetContacts).bodyParams, (campaign.templateOffer as OfferValues | null) ?? null);
+        const audience = parseAudience(campaign.targetContacts);
+        const issue = campaignTemplateIssue(campaign.template, audience.bodyParams, (campaign.templateOffer as OfferValues | null) ?? null);
         if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
+        campaignLocationHeader(campaign.template, audience.headerLocation);
+        await requireCampaignGif(req.tenantId!, campaign.template, audience.headerMediaUrl);
       }
       // The worker claims the campaign atomically if this send races its schedule.
       if (campaign.status === CampaignStatus.PAUSED) {
@@ -740,6 +777,7 @@ const retargetSchema = z.object({
   // different (approved) template though.
   templateId: z.string().cuid().optional(),
   bodyParams: bodyParamsSchema,
+  headerLocation: campaignHeaderLocationSchema.optional(),
   scheduledFor: scheduledForSchema,
 });
 
@@ -768,9 +806,14 @@ router.post(
       if (!template) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
       }
-      const bodyParams = body.bodyParams ?? (templateId === source.templateId ? parseAudience(source.targetContacts).bodyParams : undefined);
+      const sourceAudience = templateId === source.templateId ? parseAudience(source.targetContacts) : undefined;
+      const bodyParams = body.bodyParams ?? sourceAudience?.bodyParams;
+      const headerLocation = body.headerLocation ?? sourceAudience?.headerLocation;
+      const gifHeaderUrl = campaignUsesNativeGif(template) ? sourceAudience?.headerMediaUrl : undefined;
       const issue = campaignTemplateIssue(template, bodyParams);
       if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
+      campaignLocationHeader(template, headerLocation);
+      await requireCampaignGif(req.tenantId!, template, gifHeaderUrl);
 
       const audience = await resolveRetargetAudience({
         tenantId: req.tenantId!,
@@ -812,6 +855,8 @@ router.post(
           targetContacts: JSON.stringify({
             contactIds: audience.contactIds,
             bodyParams,
+            ...(headerLocation && { headerLocation }),
+            ...(gifHeaderUrl && { headerMediaUrl: gifHeaderUrl }),
             retargetOf: source.id,
             retargetStates: body.states,
           }),

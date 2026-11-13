@@ -55,7 +55,18 @@ test("template composer shows draft readiness and saves a reviewable draft witho
   await expect.poll(() => preview.getByRole("img", { name: "Sample image" }).evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(1);
   await editor.getByRole("combobox", { name: "Header type" }).selectOption("TEXT");
   await editor.getByRole("textbox", { name: "Header text" }).fill("Order {{1}}");
-  await editor.getByRole("textbox", { name: "Template body" }).fill("Hi {{1}}, your order is ready.");
+  const body = editor.getByRole("textbox", { name: "Template body" });
+  await body.fill("Hi {{1}}, your order is ready.");
+  await body.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(0, 2));
+  await editor.getByRole("button", { name: "Bold", exact: true }).click();
+  await expect(body).toHaveValue("*Hi* {{1}}, your order is ready.");
+  await body.evaluate((field: HTMLTextAreaElement) => {
+    const start = field.value.indexOf("ready");
+    field.setSelectionRange(start, start + "ready".length);
+  });
+  await editor.getByRole("button", { name: "Italic", exact: true }).click();
+  await expect(preview.locator("strong").filter({ hasText: "Hi" })).toBeVisible();
+  await expect(preview.locator("em").filter({ hasText: "ready" })).toBeVisible();
   const save = page.getByRole("button", { name: "Save draft", exact: true });
   await save.click();
   await expect(editor.getByRole("alert")).toContainText("Add an example for the header variable.");
@@ -94,7 +105,7 @@ test("template composer shows draft readiness and saves a reviewable draft witho
   await expect(page).toHaveURL(/\/templates\?draft=order-template$/, { timeout: 15_000 });
   expect(writes).toEqual([{ path: "/api/v1/templates", payload: expect.objectContaining({
     name: "order_ready", language: "hi", category: "UTILITY", templateType: "CUSTOM",
-    headerType: "TEXT", headerText: "Order {{1}}", bodyText: "Hi {{1}}, your order is ready.",
+    headerType: "TEXT", headerText: "Order {{1}}", bodyText: "*Hi* {{1}}, your order is _ready_.",
     samples: { header: "1048", body: ["Asha"] },
     buttons: ["Contact us", "Check status", "Get help"].map((text) => ({ type: "QUICK_REPLY", text })),
   }) }]);
@@ -206,9 +217,17 @@ test("uploads an image header through the authenticated endpoint and keeps its U
   await page.getByRole("textbox", { name: "Template name" }).fill("header_upload");
   await page.getByRole("button", { name: "Continue" }).click();
   const header = page.getByRole("combobox", { name: "Header type" });
+  await expect(header.getByRole("option")).toHaveText(["None", "Text", "Image", "Video", "Document", "Location", "GIF"]);
   await header.selectOption("VIDEO");
   await expect(page.getByRole("button", { name: "Upload video" })).toBeVisible();
-  await expect(page.getByText("For an animated header, convert your GIF to MP4.")).toBeVisible();
+  await header.selectOption("LOCATION");
+  await expect(page.getByText("Enter the location coordinates when creating a campaign.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Phone preview" }).getByText("Location", { exact: true })).toBeVisible();
+  await header.selectOption("GIF");
+  await expect(page.getByLabel("Choose gif file")).toHaveAttribute("accept", "video/mp4");
+  await expect(page.getByText("MP4 · up to 3.5 MB")).toBeVisible();
+  await page.getByLabel("Choose gif file").setInputFiles({ name: "animation.gif", mimeType: "image/gif", buffer: samplePng });
+  await expect(page.getByRole("alert").filter({ hasText: "Supported formats: MP4." })).toBeVisible();
   await header.selectOption("DOCUMENT");
   await expect(page.getByLabel("Choose document file")).toHaveAttribute("accept", "application/pdf");
   await header.selectOption("IMAGE");

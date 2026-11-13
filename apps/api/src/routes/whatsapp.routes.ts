@@ -10,7 +10,7 @@ import {
   Permissions,
   TemplateStatus,
 } from "@nexaflow/shared";
-import { mapMetaTemplateStatus } from "../services/whatsappTemplate.service";
+import { bodyOnlyTemplateHeaderError, mapMetaTemplateStatus } from "../services/whatsappTemplate.service";
 import {
   requireAuth,
   requireTenantScope,
@@ -1359,7 +1359,7 @@ router.post(
           name: body.templateName,
           language: { in: languageCandidates },
         },
-        select: { id: true, bodyText: true, language: true },
+        select: { id: true, bodyText: true, language: true, headerType: true },
       });
       const exactTemplate = templates.find((template) => template.language === body.languageCode);
       const template = exactTemplate ?? templates[0];
@@ -1416,3 +1416,5 @@ router.post(
 );
 
 export default router;
+      const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);
+      if (unsupportedHeader) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, unsupportedHeader);

@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import type { Server } from "node:http";
 import { ApiError, UserRole } from "@nexaflow/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 import router from "./campaigns.routes";
 
 const mocks = vi.hoisted(() => ({
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   messageGroupBy: vi.fn(), queryRaw: vi.fn(),
   assertQuota: vi.fn(), createExperiment: vi.fn(), resolveRetarget: vi.fn(), resolveAudience: vi.fn(),
   contactCount: vi.fn(), contactFind: vi.fn(),
+  canUseNativeGifTemplates: vi.fn(),
 }));
 vi.mock("@nexaflow/shared", async (importOriginal) => {
   const shared = await importOriginal<typeof import("@nexaflow/shared")>();
@@ -29,6 +31,10 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
   },
 }));
 vi.mock("../services/quota.service", () => ({ assertCampaignQuota: mocks.assertQuota }));
+vi.mock("../services/whatsapp/metaMarketingMessages", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/whatsapp/metaMarketingMessages")>(),
+  canUseNativeGifTemplates: mocks.canUseNativeGifTemplates,
+}));
 vi.mock("../services/audit.service", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/audit.service")>(),
   logAudit: async () => undefined,
@@ -76,8 +82,8 @@ beforeAll(async () => {
     next();
   });
   app.use("/api/v1/campaigns", router);
-  app.use((error: ApiError, _req: Request, res: Response, _next: NextFunction) => {
-    res.status(error.statusCode ?? 500).json({ error: error.message });
+  app.use((error: ApiError | ZodError, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(error instanceof ZodError ? 400 : error.statusCode ?? 500).json({ error: error.message });
   });
   await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
   const address = server.address();
@@ -276,6 +282,49 @@ describe("explicit audiences", () => {
     mocks.resolveRetarget.mockRejectedValue(new ApiError("NOT_FOUND", 404, "Campaign not found."));
     expect((await send("", { name: "Follow-up", templateId, audience: retarget })).status).toBe(404);
     expect(mocks.createCampaign).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("campaign dynamic headers", () => {
+  const audience = { numbers: ["+12025550100"] };
+  const input = { name: "Location updates", templateId, audience };
+  const send = (data: object, path = "") => fetch(`${url}${path}`, {
+    method: "POST", headers: ownerHeaders, body: JSON.stringify(data),
+  });
+
+  beforeEach(() => {
+    mocks.enforceCompliance.mockResolvedValue({ verdict: "PASS", mode: "AUTOPILOT" });
+    mocks.createCampaign.mockImplementation(async ({ data }) => ({ id: "created", ...data }));
+  });
+
+  it("requires finite coordinates and saves the location with a scheduled campaign", async () => {
+    mocks.templateFind.mockResolvedValue({ id: templateId, status: "APPROVED", bodyText: "Hello", headerType: "LOCATION" });
+    expect((await send(input)).status).toBe(400);
+    expect((await send({ ...input, headerLocation: { latitude: 91, longitude: 0 } })).status).toBe(400);
+    expect(mocks.createCampaign).not.toHaveBeenCalled();
+    const headerLocation = { latitude: 0, longitude: -180, name: " Main store ", address: "Mumbai" };
+    const result = await send({ ...input, scheduledFor: new Date(Date.now() + 60_000).toISOString(), headerLocation });
+    expect(result.status).toBe(201);
+    const { data } = await result.json();
+    expect(data.status).toBe("SCHEDULED");
+    expect(JSON.parse(data.targetContacts).headerLocation).toEqual({ ...headerLocation, name: "Main store" });
+    mocks.templateFind.mockResolvedValue({ id: templateId, status: "APPROVED", bodyText: "Hello", headerType: "TEXT" });
+    expect((await send({ ...input, headerLocation })).status).toBe(400);
+    expect(mocks.createCampaign).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects GIF campaigns without Marketing Messages and keeps the validated URL when enabled", async () => {
+    const headerMediaUrl = "https://files.example.test/campaign.mp4";
+    mocks.templateFind.mockResolvedValue({ id: templateId, status: "APPROVED", bodyText: "Hello", headerType: "GIF", category: "MARKETING" });
+    mocks.canUseNativeGifTemplates.mockResolvedValue(false);
+    const rejected = await send({ ...input, headerMediaUrl });
+    expect(rejected.status).toBe(400);
+    expect((await rejected.json()).error).toMatch(/Meta Marketing Messages/);
+    expect(mocks.createCampaign).not.toHaveBeenCalled();
+    mocks.canUseNativeGifTemplates.mockResolvedValue(true);
+    const accepted = await send({ ...input, headerMediaUrl });
+    expect(accepted.status).toBe(201);
+    expect(JSON.parse((await accepted.json()).data.targetContacts).headerMediaUrl).toBe(headerMediaUrl);
   });
 });
 

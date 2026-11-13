@@ -1,6 +1,7 @@
 import { templateComponents } from "./templateComponents";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { META_GRAPH_BASE } from "../../../lib/metaGraph";
+import { hasGifTemplateHeader, isNativeGifSender } from "../metaMarketingMessages";
 import type {
   SendButtonsArgs,
   SendCatalogArgs,
@@ -90,9 +91,15 @@ export const metaProvider: WhatsAppProvider = {
     args: SendTemplateArgs,
     _ctx?: SendContext,
   ): Promise<SendResult> {
-    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const nativeGif = hasGifTemplateHeader(args.extraComponents);
+    if (nativeGif && !isNativeGifSender(args.marketingMessages, args)) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF templates require a WhatsApp number enrolled in Meta Marketing Messages.");
+    }
+    const endpoint = nativeGif ? "marketing_messages" : "messages";
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/${endpoint}`;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
+      ...(nativeGif ? { recipient_type: "individual", product_policy: "STRICT" } : {}),
       to: args.to,
       type: "template",
       ...(args.bizOpaqueCallbackData ? { biz_opaque_callback_data: args.bizOpaqueCallbackData } : {}),

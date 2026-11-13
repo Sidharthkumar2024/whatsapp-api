@@ -6,7 +6,7 @@ import { validateMediaUpload, WA_MEDIA, type WaMediaKind } from "@nexaflow/share
 import {
   BarChart3, Braces, ClipboardPaste, Clock3, Copy, FileText, FlaskConical, GitBranch, Image as ImageIcon, Mic,
   LayoutGrid, List, ListChecks, MapPin, MessageSquare, Play, Plus, Redo2, Save, Search, ShoppingBag, Sparkles,
-  Square, Trash2, Undo2, Users, Video, Workflow, X,
+  Square, Trash2, Undo2, Upload, Users, Video, Workflow, X, CreditCard, ExternalLink, Contact, Sticker, Package,
 } from "lucide-react";
 import {
   ReactFlow,
@@ -33,7 +33,7 @@ import {
   useUpdateNodeInternals,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { api, uploadFlowMedia } from "../lib/api";
+import { api, listFlowMedia, uploadFlowMedia, type FlowMediaAsset } from "../lib/api";
 import { removeNodeRoutingReferences, switchBranchHandle, switchNextHandle, syncNodeRoutingFromEdges } from "../lib/flowRouting";
 import { checkFlow, tidyLayout, type FlowProblem } from "../lib/flowTools";
 import { usePortalAppearance } from "./PortalAppearance";
@@ -75,6 +75,8 @@ export interface FlowPreview {
   status: "COMPLETED" | "PAUSED" | "FAILED";
   steps: Array<{ nodeId: string; label: string; detail?: string }>;
   error?: string;
+  transcript?: Array<{ speaker: "bot" | "customer"; text: string }>;
+  savedAnswers?: Record<string, string>;
   awaitingReply?: { nodeId: string; buttons: { id: string; title: string }[] };
 }
 
@@ -94,16 +96,19 @@ const PALETTE_GROUP_ORDER = ["Messages", "Logic", "Data", "Team", "Sales", "AI",
 const GROUP_ICONS = { Messages: MessageSquare, Logic: GitBranch, Data: Braces, Team: Users, Sales: ShoppingBag, AI: Sparkles, Commerce: ShoppingBag };
 const GROUP_TONES: Record<string, string> = {
   Messages: "bg-blue-50 text-blue-700",
-  Logic: "bg-violet-50 text-violet-800 dark:text-violet-200",
-  Data: "bg-slate-100 text-slate-700",
+  Logic: "bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
+  Data: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
   Team: "bg-emerald-50 text-emerald-800",
   Sales: "bg-amber-50 text-amber-800",
   AI: "bg-indigo-50 text-indigo-700",
-  Commerce: "bg-rose-50 text-rose-700 dark:text-rose-300",
+  Commerce: "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
 };
 const ACTION_ICONS: Record<string, typeof Workflow> = {
   START: Play, END: Square, MESSAGE: MessageSquare, IMAGE: ImageIcon, VIDEO: Video, AUDIO: Mic,
   DOCUMENT: FileText, LOCATION: MapPin, BUTTONS: ListChecks, LIST: List, SEND_FORM: FileText, DELAY: Clock3,
+  BOOK_APPOINTMENT: Clock3, LOOKUP_ORDER: ShoppingBag, PAYMENT: CreditCard, WEBHOOK: ExternalLink,
+  CONTACT_CARD: Contact, STICKER: Sticker, CTA_URL: ExternalLink, ASK_LOCATION: MapPin,
+  CATALOG: Package, PRODUCT_LIST: LayoutGrid, SEND_TEMPLATE: ClipboardPaste,
   WAIT_FOR_REPLY: Clock3, SWITCH: GitBranch, CONDITION: GitBranch,
 };
 const ACTION_DESCRIPTIONS: Record<string, string> = {
@@ -113,6 +118,9 @@ const ACTION_DESCRIPTIONS: Record<string, string> = {
   LIST: "Offer a list of choices", CTA_URL: "Open a link with a button", SEND_FORM: "Send a published WhatsApp form",
   DELAY: "Wait before the next step", WAIT_FOR_REPLY: "Pause for a customer reply", SWITCH: "Route by a value",
   CONDITION: "Follow a path when rules match", WEBHOOK: "Call an HTTP endpoint",
+  BOOK_APPOINTMENT: "Offer available times and confirm the customer’s selection",
+  LOOKUP_ORDER: "Find an order linked to this customer",
+  PAYMENT: "Send a WhatsApp payment request for an order",
 };
 const MESSAGE_TYPES: Record<string, { label: string; defaults: Record<string, unknown> }> = {
   MESSAGE: { label: "Text", defaults: { text: "Hello!" } },
@@ -240,6 +248,7 @@ function weightedPaths(config: NexaNode["config"]): { id: string; label?: string
 /** Steps with named outputs: reply buttons, A/B and random splits, business-hours check. */
 function replyOutputs(node: NexaNode): BranchOutput[] | undefined {
   if (node.type === "CONDITION" && node.config.conditions) return CONDITION_OUTPUTS;
+  if (node.type === "LOOKUP_ORDER") return [{ key: "found", label: "Found" }, { key: "not_found", label: "Not found" }];
   if (node.type === "BOOK_APPOINTMENT") {
     return [
       { key: "booked", label: "Booked" },
@@ -296,6 +305,7 @@ function NexaNodeCard({
   data: {
     label: string; action: string; type: string; category?: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[];
     stats?: { reached: number; stopped: number };
+    inPreview?: boolean;
     canAddTriggerStep?: boolean;
     addingTriggerStep?: boolean;
     beginConnectedAdd?: (button: HTMLButtonElement) => void;
@@ -312,8 +322,9 @@ function NexaNodeCard({
   return (
     <div
       data-selected={selected}
+      data-preview-visited={data.inPreview || undefined}
       className={`w-[184px] rounded-xl border-2 text-[var(--nx-text)] shadow-sm transition-colors group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[var(--ag-green-strong)] ${
-        selected ? "border-[var(--ag-green-strong)] bg-[var(--nx-live-soft)]" : "border-[var(--nx-border-strong)] bg-[var(--nx-surface)]"
+        selected || data.inPreview ? "border-[var(--ag-green-strong)] bg-[var(--nx-live-soft)]" : "border-[var(--nx-border-strong)] bg-[var(--nx-surface)]"
       }`}
     >
       <Handle
@@ -718,6 +729,7 @@ export function FlowEditor({
       paletteSearchRef.current?.focus();
     }
   }, [connectedAdd]);
+  const previewPath = useMemo(() => preview?.steps.map((step) => step.nodeId) ?? [], [preview]);
   const canvasNodes = useMemo(() => {
     const byId = new Map(nexaNodes.map((node) => [node.id, node]));
     const canAddTriggerStep = !rfEdges.some(({ source }) => source === startNode?.id);
@@ -730,6 +742,7 @@ export function FlowEditor({
         data: {
           ...canvasNode.data,
           category: actionCategories.get(node.type),
+          inPreview: previewPath.includes(node.id),
           ...(isTrigger && triggerSummary ? { subtitle: triggerSummary } : {}),
           canAddTriggerStep: isTrigger && canAddTriggerStep,
           addingTriggerStep: isTrigger && connectedAdd?.id === node.id && !connectedAdd.edgeId,
@@ -737,7 +750,7 @@ export function FlowEditor({
         },
       };
     });
-  }, [actionCategories, beginConnectedAdd, connectedAdd, nexaNodes, rfEdges, rfNodes, startNode?.id, triggerSummary]);
+  }, [actionCategories, beginConnectedAdd, connectedAdd, nexaNodes, previewPath, rfEdges, rfNodes, startNode?.id, triggerSummary]);
   const matchingSteps = useMemo(() => {
     const search = stepQuery.trim().toLowerCase();
     return nexaNodes.map((node) => ({
@@ -964,7 +977,9 @@ export function FlowEditor({
     return rfEdges.map((edge): EditableFlowEdge => {
       const source = nodeNames.get(edge.source) ?? edge.source;
       const target = nodeNames.get(edge.target) ?? edge.target;
-      return { ...edge, type: "editable", ariaLabel: `Connection from ${source} to ${target}`,
+      const followed = previewPath.some((nodeId, index) => nodeId === edge.source && previewPath[index + 1] === edge.target);
+      return { ...edge, ...(followed && { style: { ...edge.style, stroke: "var(--ag-green-strong)", strokeWidth: 3 } }),
+        type: "editable", ariaLabel: `Connection from ${source} to ${target}`,
         data: edge.id === startEdge?.id ? {
           description: `${source} and ${target}`,
           inserting: connectedAdd?.edgeId === edge.id,
@@ -977,7 +992,7 @@ export function FlowEditor({
         } : undefined,
       };
     });
-  }, [beginConnectedAdd, connectedAdd?.edgeId, onEdgesChange, rfEdges, rfNodes, startNode?.id]);
+  }, [beginConnectedAdd, connectedAdd?.edgeId, onEdgesChange, previewPath, rfEdges, rfNodes, startNode?.id]);
 
   const isValidConnection = useCallback((connection: Connection | RFEdge) => {
     const source = nexaNodes.find((node) => node.id === connection.source);
@@ -1014,6 +1029,7 @@ export function FlowEditor({
         SET_CHAT_STATUS: { status: "done" },
         MOVE_DEAL_STAGE: { status: "QUALIFIED" },
         ASK_QUESTION: { question: "", answerType: "text", saveAs: "answer", retries: 2, retryMessage: "", timeoutSeconds: 0 },
+        LOOKUP_ORDER: { orderReference: "", saveAs: "order" },
         BOOK_APPOINTMENT: { question: "Choose a time that suits you.", serviceId: "", days: 7, timeoutMinutes: 60 },
       };
       const defaultConfig: Record<string, unknown> = MESSAGE_TYPES[type]?.defaults ?? extraDefaults[type] ?? (
@@ -1178,7 +1194,7 @@ export function FlowEditor({
       config: { ...nextCleanConfig, _editor: selectedNode.config._editor },
     };
     const outputs = replyOutputs(nextNode);
-    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT", "CONDITION"].includes(selectedNode.type)) {
+    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT", "LOOKUP_ORDER", "CONDITION"].includes(selectedNode.type)) {
       setRfEdges((edges) => edges.filter((edge) => edge.source !== nextNode.id ||
         (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
       if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK" || selectedNode.type === "CONDITION")) delete nextNode.branches;
@@ -1352,6 +1368,12 @@ export function FlowEditor({
     }
   }
 
+  function resetTest() {
+    previewSession.current = null;
+    setPreview(null);
+    setPreviewTextReply("");
+  }
+
   async function handleTest(reply?: PreviewReply) {
     if (previewing) return;
     const session = reply ? previewSession.current : { triggerText: sampleMessage, definition: getDefinition(), replies: [] };
@@ -1430,7 +1452,7 @@ export function FlowEditor({
           aria-expanded={openDialog === "test"}
           disabled={!configValid || rfNodes.length === 0}
           onClick={() => {
-            setPreview(null);
+            resetTest();
             previewDialogRef.current?.showModal();
             setOpenDialog("test");
           }}
@@ -1572,7 +1594,7 @@ export function FlowEditor({
           )}
           {problems && problems.length > 0 && (
             <>
-              <p className="mt-2 text-xs text-slate-600">
+              <p className="mt-2 text-xs text-[var(--nx-muted)]">
                 {problems.filter((p) => p.severity === "error").length} to fix · {problems.filter((p) => p.severity === "warning").length} to review
               </p>
               <ul className="mt-3 space-y-1">
@@ -1583,7 +1605,7 @@ export function FlowEditor({
                         {problem.severity === "error" ? "Fix" : "Review"}
                       </span>
                       {problem.message}
-                      {problem.nodeId && <span className="ms-1 text-xs text-slate-500">({problem.nodeId})</span>}
+                      {problem.nodeId && <span className="ms-1 text-xs text-[var(--nx-muted)]">({problem.nodeId})</span>}
                     </span>
                     {problem.nodeId && (
                       <button type="button" className="shrink-0 text-xs font-semibold text-emerald-800 underline"
@@ -1628,13 +1650,13 @@ export function FlowEditor({
                   <button type="button" onClick={() => focusCanvasStep(node.id)}
                     className="block w-full rounded-md border border-[var(--nx-border)] px-3 py-2 text-start text-sm hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
                     <span className="font-semibold">{label}</span>
-                    <span className="ms-2 text-xs text-slate-500">{node.id}</span>
-                    {subtitle && <span className="mt-0.5 block truncate text-xs text-slate-600">{subtitle}</span>}
+                    <span className="ms-2 text-xs text-[var(--nx-muted)]">{node.id}</span>
+                    {subtitle && <span className="mt-0.5 block truncate text-xs text-[var(--nx-muted)]">{subtitle}</span>}
                   </button>
                 </li>
               ))}
             </ul>
-          ) : <p role="status" className="mt-3 text-sm text-slate-600">No steps match your search.</p>}
+          ) : <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">No steps match your search.</p>}
         </dialog>
         <dialog
           ref={previewDialogRef}
@@ -1645,70 +1667,83 @@ export function FlowEditor({
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 id="chatbot-preview-title" className="font-semibold">Test chatbot</h2>
-              <p className="mt-1 text-sm text-slate-600">Preview the current canvas safely. Test runs send no WhatsApp messages.</p>
+              <p className="mt-1 text-sm text-[var(--nx-muted)]">Preview the current canvas safely. Test runs send no WhatsApp messages.</p>
             </div>
             <button type="button" onClick={() => previewDialogRef.current?.close()} className={editorControl}>Close</button>
           </div>
-          <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
-            event.preventDefault();
-            void handleTest();
-          }}>
-            <label className="min-w-40 flex-1 text-sm text-slate-700">
-              Sample incoming message
-              <input
-                value={sampleMessage}
-                maxLength={2000}
-                onChange={(event) => setSampleMessage(event.target.value)}
-                className={`mt-1 block w-full px-2 py-1.5 ${editorField}`}
-              />
-            </label>
-            <button type="submit" disabled={previewing} className="rounded-md bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
-              {previewing ? "Previewing…" : "Run preview"}
-            </button>
-          </form>
-          {preview && (
-            <div className="mt-4 text-sm" aria-live="polite">
-              <p className="font-semibold">
-                {preview.status === "COMPLETED" ? "Preview completed" : preview.status === "PAUSED" ? "Preview paused" : "Preview failed"}
-              </p>
-              {preview.error && <p className="mt-1 text-red-700">{preview.error}</p>}
-              <ol className="mt-2 list-decimal space-y-2 pl-5">
-                {preview.steps.map((step, index) => (
-                  <li key={`${step.nodeId}-${index}`}>
-                    <span className="font-medium">{step.label}</span>
-                    {step.detail && <p className="break-words text-slate-600">{step.detail}</p>}
-                  </li>
-                ))}
-              </ol>
-            </div>
+          {!preview && (
+            <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+              event.preventDefault();
+              void handleTest();
+            }}>
+              <label className="min-w-40 flex-1 text-sm text-[var(--nx-text)]">
+                Sample incoming message
+                <input value={sampleMessage} maxLength={2000} placeholder="Optional, e.g. hello"
+                  onChange={(event) => setSampleMessage(event.target.value)} className={fieldInput} />
+              </label>
+              <button type="submit" disabled={previewing} className="nx-workspace-button nx-workspace-button-primary min-h-9">
+                {previewing ? "Starting…" : "Start"}
+              </button>
+            </form>
           )}
-          {preview?.awaitingReply && (
-            <div className="mt-4 space-y-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-live-soft)] p-3">
-              <p className="text-sm font-semibold text-[var(--nx-text)]">Try a reply</p>
-              <div className="flex flex-wrap gap-2">
-                {preview.awaitingReply.buttons.map((button) => (
-                  <button key={button.id} type="button" disabled={previewing}
-                    onClick={() => void handleTest({ kind: "button", nodeId: preview.awaitingReply!.nodeId, buttonId: button.id })}
-                    className={editorControl}>
-                    {button.title}
-                  </button>
+          {preview && (
+            <>
+              <div className="mt-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm" aria-live="polite">
+                {(preview.transcript?.length ? preview.transcript : preview.steps.filter((step) => step.detail).map((step) => ({
+                  speaker: "bot" as const, text: step.detail!,
+                }))).map(({ speaker, text }, index) => (
+                  <p key={index} className={`mb-2 max-w-[90%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 ${speaker === "customer" ? "ms-auto bg-[var(--nx-live-soft)]" : "bg-[var(--nx-surface)]"}`}>
+                    <span className="sr-only">{speaker === "customer" ? "Customer: " : "Chatbot: "}</span>{text}
+                  </p>
                 ))}
+                <p className="text-xs font-semibold text-[var(--nx-muted)]">
+                  {preview.awaitingReply ? "Waiting for the customer’s reply" : preview.status === "COMPLETED" ? "Preview completed" : preview.status === "PAUSED" ? "Preview paused" : "Preview failed"}
+                </p>
+                {preview.error && <p className="mt-1 text-red-700">{preview.error}</p>}
               </div>
-              <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
-                event.preventDefault();
-                if (previewTextReply.trim()) void handleTest({ kind: "text", nodeId: preview.awaitingReply!.nodeId, text: previewTextReply });
-              }}>
-                <label className="min-w-40 flex-1 text-sm text-[var(--nx-text)]">
-                  Typed reply
-                  <input className={fieldInput} value={previewTextReply} maxLength={2000}
-                    onChange={(event) => setPreviewTextReply(event.target.value)} />
-                </label>
-                <button type="submit" disabled={previewing || !previewTextReply.trim()}
-                  className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm text-white disabled:opacity-50">
-                  Send test reply
-                </button>
-              </form>
-            </div>
+              {preview.awaitingReply && (
+                <div className="mt-3 space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    {preview.awaitingReply.buttons.map((button) => (
+                      <button key={button.id} type="button" disabled={previewing}
+                        onClick={() => void handleTest({ kind: "button", nodeId: preview.awaitingReply!.nodeId, buttonId: button.id })}
+                        className={editorControl}>{button.title}</button>
+                    ))}
+                  </div>
+                  <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+                    event.preventDefault();
+                    if (previewTextReply.trim()) void handleTest({ kind: "text", nodeId: preview.awaitingReply!.nodeId, text: previewTextReply });
+                  }}>
+                    <label className="min-w-40 flex-1 text-sm text-[var(--nx-text)]">
+                      Typed reply
+                      <input className={fieldInput} value={previewTextReply} maxLength={2000} placeholder="Reply as the customer"
+                        onChange={(event) => setPreviewTextReply(event.target.value)} />
+                    </label>
+                    <button type="submit" disabled={previewing || !previewTextReply.trim()}
+                      className="nx-workspace-button nx-workspace-button-primary min-h-9">Send test reply</button>
+                  </form>
+                </div>
+              )}
+              {preview.savedAnswers && Object.keys(preview.savedAnswers).length > 0 && (
+                <details className="mt-3 rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm">
+                  <summary className="cursor-pointer font-semibold">Saved answers</summary>
+                  <dl className="mt-2 space-y-1">
+                    {Object.entries(preview.savedAnswers).map(([key, value]) => (
+                      <div key={key} className="grid grid-cols-2 gap-2 break-words"><dt className="text-[var(--nx-muted)]">{key}</dt><dd>{value}</dd></div>
+                    ))}
+                  </dl>
+                </details>
+              )}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <button type="button" disabled={previewing} onClick={resetTest} className={editorControl}>Start over</button>
+                <details className="text-xs text-[var(--nx-muted)]">
+                  <summary className="cursor-pointer">Steps tested ({preview.steps.length})</summary>
+                  <ol className="list-decimal space-y-1 ps-5 pt-1">
+                    {preview.steps.map((step, index) => <li key={`${step.nodeId}-${index}`}>{step.label}</li>)}
+                  </ol>
+                </details>
+              </div>
+            </>
           )}
         </dialog>
       </div>
@@ -1759,15 +1794,27 @@ export function FlowEditor({
             </label>
 
             {MESSAGE_TYPES[selectedNode.type] && (
-              <label className="block text-xs font-medium text-[var(--nx-text)]">
-                Message type
-                <select value={selectedNode.type} onChange={(event) => changeMessageType(event.target.value)} className={fieldInput}>
-                  {!actionLabels.has(selectedNode.type) && <option value={selectedNode.type}>{MESSAGE_TYPES[selectedNode.type].label}</option>}
-                  {messageTypes.map(([type, { label }]) => <option key={type} value={type}>{label}</option>)}
-                </select>
-              </label>
+              <fieldset>
+                <legend className="mb-1.5 text-xs font-medium text-[var(--nx-text)]">Message type</legend>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {messageTypes.map(([type, { label }]) => {
+                    const Icon = ACTION_ICONS[type] ?? MessageSquare;
+                    return <button key={type} type="button" aria-pressed={selectedNode.type === type}
+                      onClick={() => changeMessageType(type)}
+                      className={`${editorControl} min-h-12 min-w-0 flex-col gap-1 whitespace-normal px-1 py-1 text-center text-[11px] leading-tight`}>
+                      <Icon aria-hidden="true" size={15} />
+                      {label}
+                    </button>;
+                  })}
+                </div>
+              </fieldset>
             )}
 
+            {MEDIA_MESSAGE_KINDS[selectedNode.type] && <MediaStepFields
+              key={`media:${selectedNode.id}:${selectedNode.type}`} type={selectedNode.type}
+              config={selectedNode.config} patch={patchSelectedConfig} />}
+            {MEDIA_MESSAGE_KINDS[selectedNode.type] && <MessageFallbackFields
+              key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
             <div>
               <label className="flex items-center gap-2 text-xs">
                 <input
@@ -1780,8 +1827,8 @@ export function FlowEditor({
             </div>
 
             {canSetNext(selectedNode) && (
-              <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
-                <label className="block text-xs font-medium text-slate-700">
+              <div className="space-y-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
+                <label className="block text-xs font-medium text-[var(--nx-text)]">
                   Next step
                   <select
                     aria-label="Next step"
@@ -1809,13 +1856,13 @@ export function FlowEditor({
             )}
 
             {(isReplyBranchNode(selectedNode) || (selectedNode.type === "CONDITION" && selectedNode.config.conditions != null)) && (
-              <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
-                <h3 className="text-xs font-semibold text-slate-900">{selectedNode.type === "CONDITION" ? "Condition paths" : "Reply paths"}</h3>
-                <p className="text-xs text-slate-600">Choose a next step or connect each output on the canvas.{selectedNode.type === "BUTTONS" && " The prompt expires after 24 hours."}</p>
+              <div className="space-y-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
+                <h3 className="text-xs font-semibold text-[var(--nx-text)]">{selectedNode.type === "CONDITION" ? "Condition paths" : "Reply paths"}</h3>
+                <p className="text-xs text-[var(--nx-muted)]">Choose a next step or connect each output on the canvas.{selectedNode.type === "BUTTONS" && " The prompt expires after 24 hours."}</p>
                 {replyOutputs(selectedNode)?.map((output) => {
                   const targetId = rfEdges.find((edge) => edge.source === selectedNode.id && edge.sourceHandle === output.key)?.target ?? "";
                   return <div key={output.key} className="flex items-end gap-1.5">
-                    <label className="min-w-0 flex-1 text-xs font-medium text-slate-700">
+                    <label className="min-w-0 flex-1 text-xs font-medium text-[var(--nx-text)]">
                     {output.label} next step
                     <select
                       aria-label={`${output.label} next step`}
@@ -1842,9 +1889,9 @@ export function FlowEditor({
             )}
 
             {selectedNode.type === "SWITCH" && (
-              <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
-                <h3 className="text-xs font-semibold text-slate-900">Switch paths</h3>
-                <label className="block text-xs font-medium text-slate-700">
+              <div className="space-y-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
+                <h3 className="text-xs font-semibold text-[var(--nx-text)]">Switch paths</h3>
+                <label className="block text-xs font-medium text-[var(--nx-text)]">
                   Variable to match
                   <input
                     value={typeof selectedNode.config.field === "string" ? selectedNode.config.field : ""}
@@ -1853,7 +1900,7 @@ export function FlowEditor({
                     className={fieldInput}
                   />
                 </label>
-                <p className="text-xs text-slate-600">Match the whole value, ignoring case. Choose a next step or connect an output on the canvas.</p>
+                <p className="text-xs text-[var(--nx-muted)]">Match the whole value, ignoring case. Choose a next step or connect an output on the canvas.</p>
                 {"branches" in selectedNode.config && (
                   <p className="text-xs text-amber-800">Older config-only branches were inactive. Use these controls to add their paths.</p>
                 )}
@@ -1862,7 +1909,7 @@ export function FlowEditor({
                   const emptyLabel = output.key === switchNextHandle ? "Finish this path" :
                     output.key === switchBranchHandle("default") ? (selectedNode.next ? "Use the legacy next step" : "Finish this path") : "Use the default route";
                   return (
-                    <label key={output.key} className="block text-xs font-medium text-slate-700">
+                    <label key={output.key} className="block text-xs font-medium text-[var(--nx-text)]">
                       {output.key === switchNextHandle ? output.label : `${output.label} next step`}
                       <select
                         value={target}
@@ -1896,15 +1943,15 @@ export function FlowEditor({
 
             {selectedNode.type === "WAIT_FOR_REPLY" && (
               <div className="space-y-3 rounded-md border border-rose-200 bg-rose-50 p-3">
-                <label className="block text-xs font-medium text-slate-700">
+                <label className="block text-xs font-medium text-[var(--nx-text)]">
                   No-reply timeout in seconds
                   <input type="number" min={0} max={2592000} step={1}
                     value={typeof selectedNode.config.timeoutSeconds === "number" ? selectedNode.config.timeoutSeconds : 0}
                     onChange={(event) => patchSelectedConfig({ timeoutSeconds: Number(event.target.value) })}
                     className={fieldInput} />
                 </label>
-                <p className="text-xs text-slate-600">Use 0 to wait without a deadline. A reply follows the normal connection.</p>
-                <label className="block text-xs font-medium text-slate-700">
+                <p className="text-xs text-[var(--nx-muted)]">Use 0 to wait without a deadline. A reply follows the normal connection.</p>
+                <label className="block text-xs font-medium text-[var(--nx-text)]">
                   If there is no reply
                   <select value={typeof selectedNode.config.timeoutNodeId === "string" ? selectedNode.config.timeoutNodeId : ""}
                     onChange={(event) => patchSelectedConfig({ timeoutNodeId: event.target.value })}
@@ -1923,7 +1970,7 @@ export function FlowEditor({
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-violet-700">
                   AI Agent
                 </div>
-                <label className="mt-2 block text-xs font-medium text-slate-700">
+                <label className="mt-2 block text-xs font-medium text-[var(--nx-text)]">
                   Active agent
                   <select
                     value={
@@ -1957,7 +2004,7 @@ export function FlowEditor({
                   </p>
                 )}
                 {!agentLoadError && agentOptions.length === 0 && (
-                  <p className="mt-2 text-[10px] text-slate-500">
+                  <p className="mt-2 text-[10px] text-[var(--nx-muted)]">
                     No active agents yet. Create and publish one in{" "}
                     <a className="font-semibold text-violet-700 underline" href="/dashboard/ai-agents">
                       AI Agents
@@ -1966,7 +2013,7 @@ export function FlowEditor({
                   </p>
                 )}
                 <div className="mt-3 grid grid-cols-2 gap-2">
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label className="block text-xs font-medium text-[var(--nx-text)]">
                     Reply var
                     <input
                       value={
@@ -1980,7 +2027,7 @@ export function FlowEditor({
                       className="mt-1 w-full rounded-md border border-violet-200 bg-white px-2 py-1.5 font-mono text-[11px] focus:border-violet-500 focus:outline-none"
                     />
                   </label>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label className="block text-xs font-medium text-[var(--nx-text)]">
                     Lookback
                     <input
                       type="number"
@@ -1999,7 +2046,7 @@ export function FlowEditor({
                       className="mt-1 w-full rounded-md border border-violet-200 bg-white px-2 py-1.5 text-xs focus:border-violet-500 focus:outline-none"
                     />
                   </label>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label className="block text-xs font-medium text-[var(--nx-text)]">
                     Reason var
                     <input
                       value={
@@ -2013,7 +2060,7 @@ export function FlowEditor({
                       className="mt-1 w-full rounded-md border border-violet-200 bg-white px-2 py-1.5 font-mono text-[11px] focus:border-violet-500 focus:outline-none"
                     />
                   </label>
-                  <label className="block text-xs font-medium text-slate-700">
+                  <label className="block text-xs font-medium text-[var(--nx-text)]">
                     Tool var
                     <input
                       value={
@@ -2028,7 +2075,7 @@ export function FlowEditor({
                     />
                   </label>
                 </div>
-                <p className="mt-2 text-[10px] leading-4 text-slate-500">
+                <p className="mt-2 text-[10px] leading-4 text-[var(--nx-muted)]">
                   Wire this node into a MESSAGE node that sends{" "}
                   <code>{"{{aiAgentReply}}"}</code>. Tool calls mutate CRM state
                   through the existing backend allowlist.
@@ -2039,7 +2086,7 @@ export function FlowEditor({
             {selectedNode.type === "MESSAGE" && <MessageStepFields key={selectedNode.id} config={selectedNode.config} patch={patchSelectedConfig} nodes={nexaNodes} />}
             {selectedNode.type === "CONDITION" && selectedNode.config.conditions != null && <ConditionGroupFields allowAnswers value={selectedNode.config.conditions} onChange={(conditions) => patchSelectedConfig({ conditions })} />}
             {selectedNode.type === "CONDITION" && selectedNode.config.conditions == null && <LegacyConditionFields config={selectedNode.config} steps={nexaNodes.filter((node) => node.id !== selectedNode.id)} patch={patchSelectedConfig} />}
-            {selectedNode.type !== "AI_AGENT" && selectedNode.type !== "MESSAGE" && selectedNode.type !== "CONDITION" && (
+            {selectedNode.type !== "AI_AGENT" && selectedNode.type !== "MESSAGE" && selectedNode.type !== "CONDITION" && !MEDIA_MESSAGE_KINDS[selectedNode.type] && (
               <NodeConfigForm
                 key={`settings:${selectedNode.id}:${selectedNode.type}`}
                 type={selectedNode.type}
@@ -2052,7 +2099,7 @@ export function FlowEditor({
                 }))}
               />
             )}
-            {FALLBACK_MESSAGE_TYPES.has(selectedNode.type) && <MessageFallbackFields key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
+            {FALLBACK_MESSAGE_TYPES.has(selectedNode.type) && !MEDIA_MESSAGE_KINDS[selectedNode.type] && <MessageFallbackFields key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
 
             <div>
               <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -2129,11 +2176,11 @@ function SwitchCaseForm({ nodes, cases, addCase }: {
       setTarget("");
       setError(null);
     }}>
-      <label className="block text-xs font-medium text-slate-700">
+      <label className="block text-xs font-medium text-[var(--nx-text)]">
         Case value
         <input value={value} maxLength={80} onChange={(event) => { setValue(event.target.value); setError(null); }} className={fieldInput} />
       </label>
-      <label className="block text-xs font-medium text-slate-700">
+      <label className="block text-xs font-medium text-[var(--nx-text)]">
         New case next step
         <select value={target} onChange={(event) => setTarget(event.target.value)} className={fieldInput}>
           <option value="">Choose a step</option>
@@ -2199,11 +2246,11 @@ function ConfigHint({ type }: { type: string }) {
   })();
   if (!hint) return null;
   return (
-    <div className="rounded-md border border-slate-200 bg-slate-50 p-2">
+    <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-2">
       <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
         Example
       </div>
-      <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] text-slate-700">
+      <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] text-[var(--nx-text)]">
         {hint}
       </pre>
     </div>
@@ -2552,10 +2599,39 @@ function MediaStepFields({ type, config, patch }: { type: string; config: NexaNo
   const [uploading, setUploading] = useState(false);
   const [fileName, setFileName] = useState("");
   const [error, setError] = useState("");
+  const [library, setLibrary] = useState<FlowMediaAsset[] | null>(null);
+  const [libraryError, setLibraryError] = useState("");
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const libraryDialog = useRef<HTMLDialogElement>(null);
+  const libraryRequest = useRef<AbortController | null>(null);
   const active = useRef(false);
   const currentConfig = useRef({ config, patch });
   useEffect(() => { currentConfig.current = { config, patch }; }, [config, patch]);
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; libraryRequest.current?.abort(); };
+  }, []);
+
+  function selectMedia(url: string, name: string) {
+    const current = currentConfig.current;
+    current.patch({ mediaUrl: url, ...(kind === "document" && !current.config.filename ? { filename: name } : {}) });
+    setFileName(name);
+  }
+
+  async function openLibrary() {
+    if (!libraryDialog.current?.open) libraryDialog.current?.showModal();
+    libraryRequest.current?.abort();
+    const request = new AbortController();
+    libraryRequest.current = request;
+    setLibrary(null);
+    setLibraryError("");
+    try {
+      const assets = await listFlowMedia(kind, request.signal);
+      if (!request.signal.aborted) setLibrary(assets);
+    } catch (cause) {
+      if (!request.signal.aborted) setLibraryError(cause instanceof Error ? cause.message : "Unable to load uploads.");
+    }
+  }
 
   async function upload(file: File) {
     const problems = validateMediaUpload(kind, file.type, file.size);
@@ -2569,9 +2645,7 @@ function MediaStepFields({ type, config, patch }: { type: string; config: NexaNo
     try {
       const { url } = await uploadFlowMedia(file, kind);
       if (!active.current) return;
-      const current = currentConfig.current;
-      current.patch({ mediaUrl: url, ...(kind === "document" && !current.config.filename ? { filename: file.name } : {}) });
-      setFileName(file.name);
+      selectMedia(url, file.name);
     } catch (cause) {
       if (active.current) setError(cause instanceof Error ? cause.message : "Upload failed. Try again.");
     } finally {
@@ -2580,16 +2654,43 @@ function MediaStepFields({ type, config, patch }: { type: string; config: NexaNo
   }
 
   return <div className="space-y-2">
-    <label className="block text-xs font-medium text-[var(--nx-text)]">
-      {label} file upload
-      <input type="file" accept={spec.mime.join(",")} disabled={uploading}
-        className={`${fieldInput} file:me-2 file:rounded file:border-0 file:bg-[var(--nx-live-soft)] file:px-2 file:py-1 file:text-[var(--ag-green-strong)] disabled:opacity-60`}
+    <fieldset>
+      <legend className="mb-1.5 text-xs font-medium text-[var(--nx-text)]">File</legend>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" disabled={uploading} onClick={() => uploadInput.current?.click()} className={editorControl}>
+          <Upload size={15} aria-hidden="true" /> Upload
+        </button>
+        <button type="button" aria-haspopup="dialog" disabled={uploading} onClick={() => void openLibrary()} className={editorControl}>
+          <ImageIcon size={15} aria-hidden="true" /> Library
+        </button>
+      </div>
+      <input ref={uploadInput} type="file" aria-label={`${label} file upload`} accept={spec.mime.join(",")} disabled={uploading} hidden
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (file) void upload(file);
         }} />
-    </label>
+    </fieldset>
+    <dialog ref={libraryDialog} onClose={() => libraryRequest.current?.abort()} aria-label={`${label} library`} className={`${editorDialog} max-w-md`}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="font-semibold">{label} library</h3>
+        <button type="button" onClick={() => libraryDialog.current?.close()} aria-label="Close media library" className={editorControl}><X size={16} aria-hidden="true" /></button>
+      </div>
+      {libraryError ? <div className="space-y-2"><p role="alert" className="text-sm">{libraryError}</p><button type="button" onClick={() => void openLibrary()} className={editorControl}>Retry</button></div>
+        : library === null ? <p role="status" className="text-sm text-[var(--nx-muted)]">Loading recent uploads…</p>
+        : library.length === 0 ? <p className="text-sm text-[var(--nx-muted)]">No recent uploads of this type.</p>
+        : <ul className="grid gap-1.5">
+          {library.map((asset) => <li key={asset.id}>
+            <button type="button" className={`${editorControl} w-full justify-start break-all text-start`} onClick={() => {
+              selectMedia(asset.url, asset.fileName);
+              libraryDialog.current?.close();
+            }}>
+              <span className="min-w-0 flex-1">{asset.fileName}</span>
+              <span className="shrink-0 text-xs text-[var(--nx-muted)]">{Math.max(1, Math.round(asset.sizeBytes / 1024))} KB</span>
+            </button>
+          </li>)}
+        </ul>}
+    </dialog>
     {uploading && <p role="status" className="text-xs text-[var(--nx-muted)]">Uploading {label.toLowerCase()}…</p>}
     {fileName && !uploading && <p role="status" className="break-words text-xs text-[var(--ag-green-strong)]">{fileName} uploaded.</p>}
     {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
@@ -2602,7 +2703,7 @@ function MediaStepFields({ type, config, patch }: { type: string; config: NexaNo
     {!mediaUrl.trim() && !uploading && <p className="text-xs font-medium text-amber-700">Still to do: Add the file.</p>}
     {kind !== "audio" && kind !== "sticker" && <label className="block text-xs font-medium text-[var(--nx-text)]">
       Caption (optional)
-      <input value={typeof config.caption === "string" ? config.caption : ""} disabled={uploading} onChange={(event) => patch({ caption: event.target.value })} className={fieldInput} />
+      <textarea rows={3} value={typeof config.caption === "string" ? config.caption : ""} disabled={uploading} onChange={(event) => patch({ caption: event.target.value })} className={fieldInput} />
     </label>}
     {kind === "document" && <label className="block text-xs font-medium text-[var(--nx-text)]">
       Filename (optional)
@@ -2636,7 +2737,7 @@ function SendFormConfig({
 
   return (
     <div className="space-y-2">
-      <label className="block text-xs font-medium text-slate-600">
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">
         Form
         <select
           value={str("formId")}
@@ -2659,7 +2760,7 @@ function SendFormConfig({
           No sendable forms yet — publish a form and connect the WhatsApp Business API first.
         </p>
       )}
-      <label className="block text-xs font-medium text-slate-600">
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">
         Message text (optional)
         <textarea
           rows={2}
@@ -2669,7 +2770,7 @@ function SendFormConfig({
           className={fieldInput}
         />
       </label>
-      <label className="block text-xs font-medium text-slate-600">
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">
         Button label
         <input
           value={str("ctaLabel")}
@@ -2679,7 +2780,7 @@ function SendFormConfig({
           className={fieldInput}
         />
       </label>
-      <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+      <label className="flex items-center gap-2 text-xs font-medium text-[var(--nx-muted)]">
         <input
           type="checkbox"
           checked={Boolean(config.waitForSubmission)}
@@ -2717,7 +2818,7 @@ function NodeConfigForm({
         : "";
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Template name
             <input
               value={str("templateName")}
@@ -2725,7 +2826,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Language code
             <input
               value={str("languageCode", "en")}
@@ -2733,7 +2834,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Body params (comma-separated)
             <input
               value={params}
@@ -2756,7 +2857,7 @@ function NodeConfigForm({
       return <SendFormConfig config={config} patch={patch} />;
     case "DELAY":
       return (
-        <label className="block text-xs font-medium text-slate-600">
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">
           Wait (seconds)
           <input
             type="number"
@@ -2769,7 +2870,7 @@ function NodeConfigForm({
       );
     case "ADD_TAG":
       return (
-        <label className="block text-xs font-medium text-slate-600">
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">
           Tag
           <input
             value={str("tag")}
@@ -2781,7 +2882,7 @@ function NodeConfigForm({
       );
     case "CREATE_LEAD":
       return (
-        <label className="block text-xs font-medium text-slate-600">
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">
           Lead title
           <input
             value={str("title")}
@@ -2794,7 +2895,7 @@ function NodeConfigForm({
     case "WEBHOOK":
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             URL
             <input
               value={str("url", "https://")}
@@ -2802,7 +2903,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Method
             <select
               value={str("method", "POST")}
@@ -2819,12 +2920,23 @@ function NodeConfigForm({
           <WebhookMappingFields config={config} patch={patch} />
         </div>
       );
-    case "IMAGE":
-    case "VIDEO":
-    case "DOCUMENT":
-    case "AUDIO":
-    case "STICKER":
-      return <MediaStepFields type={type} config={config} patch={patch} />;
+    case "LOOKUP_ORDER": {
+      const prefix = str("saveAs") || "order";
+      return (
+        <div className="space-y-2 text-xs text-[var(--nx-text)]">
+          <label className="block font-medium">Order reference (optional)
+            <input value={str("orderReference")} maxLength={120} onChange={(event) => patch({ orderReference: event.target.value })}
+              placeholder="{{order_reference}}" className={fieldInput} />
+          </label>
+          <p className="text-[var(--nx-muted)]">Leave blank to check the latest order linked to this contact.</p>
+          <label className="block font-medium">Save order as
+            <input value={str("saveAs", "order")} maxLength={40}
+              onChange={(event) => patch({ saveAs: event.target.value })} className={fieldInput} />
+          </label>
+          <p className="text-[var(--nx-muted)]">Use {`{{${prefix}.status}}`} and {`{{${prefix}.reference}}`} after Found.</p>
+        </div>
+      );
+    }
     case "BOOK_APPOINTMENT":
       return <BookingStepForm config={config} patch={patch} />;
     case "ASK_QUESTION":
@@ -2833,11 +2945,11 @@ function NodeConfigForm({
       const options = Array.isArray(config.options) ? (config.options as string[]) : [];
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">{type === "ASK_LOCATION" ? "Message above the Send location button" : "Question"}
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">{type === "ASK_LOCATION" ? "Message above the Send location button" : "Question"}
             <textarea rows={3} value={str("question")} onChange={(e) => patch({ question: e.target.value })} placeholder={type === "ASK_LOCATION" ? "Please share your location." : "What is your email address?"} className={fieldInput} />
           </label>
           {type === "ASK_QUESTION" && (
-            <label className="block text-xs font-medium text-slate-600">Answer must be
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">Answer must be
               <select value={answerType} onChange={(e) => patch({ answerType: e.target.value })} className={fieldInput}>
                 <option value="text">Any text</option>
                 <option value="number">A number</option>
@@ -2849,40 +2961,40 @@ function NodeConfigForm({
             </label>
           )}
           {type === "ASK_QUESTION" && answerType === "choice" && (
-            <label className="block text-xs font-medium text-slate-600">Options (one per line; customers can reply with the number)
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">Options (one per line; customers can reply with the number)
               <textarea rows={3} value={options.join("\n")} onChange={(e) => patch({ options: e.target.value.split("\n").slice(0, 20) })} className={fieldInput} />
             </label>
           )}
           {type === "ASK_QUESTION" && answerType === "number" && (
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-xs font-medium text-slate-600">Minimum
+              <label className="block text-xs font-medium text-[var(--nx-muted)]">Minimum
                 <input type="number" value={String(config.min ?? "")} onChange={(e) => patch({ min: e.target.value === "" ? undefined : Number(e.target.value) })} className={fieldInput} />
               </label>
-              <label className="block text-xs font-medium text-slate-600">Maximum
+              <label className="block text-xs font-medium text-[var(--nx-muted)]">Maximum
                 <input type="number" value={String(config.max ?? "")} onChange={(e) => patch({ max: e.target.value === "" ? undefined : Number(e.target.value) })} className={fieldInput} />
               </label>
             </div>
           )}
-          <label className="block text-xs font-medium text-slate-600">Save the answer as variable
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Save the answer as variable
             <input value={str("saveAs")} onChange={(e) => patch({ saveAs: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="email" className={fieldInput} />
           </label>
           {type === "ASK_QUESTION" && (
-            <label className="block text-xs font-medium text-slate-600">Also save on the contact as field (optional)
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">Also save on the contact as field (optional)
               <input value={str("saveToContactField")} onChange={(e) => patch({ saveToContactField: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="email" className={fieldInput} />
             </label>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <label className="block text-xs font-medium text-slate-600">Retries
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">Retries
               <input type="number" min={0} max={5} value={num("retries", 2)} onChange={(e) => patch({ retries: Math.min(5, Math.max(0, Number(e.target.value) || 0)) })} className={fieldInput} />
             </label>
-            <label className="block text-xs font-medium text-slate-600">No-reply timeout (minutes, 0 = wait)
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">No-reply timeout (minutes, 0 = wait)
               <input type="number" min={0} value={Math.round(num("timeoutSeconds", 0) / 60)} onChange={(e) => patch({ timeoutSeconds: Math.min(43200, Math.max(0, Number(e.target.value) || 0)) * 60 })} className={fieldInput} />
             </label>
           </div>
-          <label className="block text-xs font-medium text-slate-600">Message when the answer is not valid (optional)
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Message when the answer is not valid (optional)
             <input value={str("retryMessage")} onChange={(e) => patch({ retryMessage: e.target.value })} placeholder="Sorry, I didn't get that. Please try again." className={fieldInput} />
           </label>
-          <p className="text-[10px] text-slate-500">Outputs: Answered, Gave up after the retries{num("timeoutSeconds", 0) > 0 ? ", and No reply" : ""}.</p>
+          <p className="text-[10px] text-[var(--nx-muted)]">Outputs: Answered, Gave up after the retries{num("timeoutSeconds", 0) > 0 ? ", and No reply" : ""}.</p>
         </div>
       );
     }
@@ -2895,18 +3007,18 @@ function NodeConfigForm({
       return (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
-            <label className="block text-xs font-medium text-slate-600">Latitude
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">Latitude
               <input inputMode="decimal" value={latitude} onChange={(e) => patch({ latitude: e.target.value })} placeholder="28.6139" className={fieldInput} />
             </label>
-            <label className="block text-xs font-medium text-slate-600">Longitude
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">Longitude
               <input inputMode="decimal" value={longitude} onChange={(e) => patch({ longitude: e.target.value })} placeholder="77.2090" className={fieldInput} />
             </label>
           </div>
           {invalidCoordinates && <p className="text-xs font-medium text-amber-700">Still to do: Set the location.</p>}
-          <label className="block text-xs font-medium text-slate-600">Place name (optional)
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Place name (optional)
             <input value={str("name")} onChange={(e) => patch({ name: e.target.value })} className={fieldInput} />
           </label>
-          <label className="block text-xs font-medium text-slate-600">Address (optional)
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Address (optional)
             <input value={str("address")} onChange={(e) => patch({ address: e.target.value })} className={fieldInput} />
           </label>
         </div>
@@ -2920,7 +3032,7 @@ function NodeConfigForm({
         <div className="space-y-2">
           {contacts.map((c, index) => (
             <fieldset key={index} className="space-y-1 rounded-md border border-slate-200 p-2">
-              <legend className="px-1 text-[10px] font-semibold text-slate-500">Contact {index + 1}</legend>
+              <legend className="px-1 text-[10px] font-semibold text-[var(--nx-muted)]">Contact {index + 1}</legend>
               <label className="block text-xs text-[var(--nx-text)]">Name<input aria-label={`Contact ${index + 1} name`} value={c.name ?? ""} onChange={(e) => setContact(index, "name", e.target.value)} className={fieldInput} /></label>
               <label className="block text-xs text-[var(--nx-text)]">Phone<input aria-label={`Contact ${index + 1} phone`} inputMode="tel" value={c.phone ?? ""} onChange={(e) => setContact(index, "phone", e.target.value)} placeholder="+91 98100 00000" className={fieldInput} /></label>
               <label className="block text-xs text-[var(--nx-text)]">Email (optional)<input aria-label={`Contact ${index + 1} email`} inputMode="email" value={c.email ?? ""} onChange={(e) => setContact(index, "email", e.target.value)} className={fieldInput} /></label>
@@ -2937,12 +3049,12 @@ function NodeConfigForm({
     }
     case "GO_TO_STEP":
       return (
-        <label className="block text-xs font-medium text-slate-600">Jump to step
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">Jump to step
           <select value={str("targetNodeId")} onChange={(e) => patch({ targetNodeId: e.target.value })} className={fieldInput}>
             <option value="">Choose a step</option>
             {steps.map((step) => <option key={step.id} value={step.id}>{step.label}</option>)}
           </select>
-          <span className="mt-1 block text-[10px] text-slate-500">A run stops after its step limit, so loops cannot run forever.</span>
+          <span className="mt-1 block text-[10px] text-[var(--nx-muted)]">A run stops after its step limit, so loops cannot run forever.</span>
         </label>
       );
     case "AB_SPLIT":
@@ -2953,18 +3065,18 @@ function NodeConfigForm({
         patch({ paths: paths.map((p, i) => (i === index ? { ...p, ...change } : p)) });
       return (
         <div className="space-y-2">
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-[var(--nx-muted)]">
             {type === "AB_SPLIT" ? "Each contact always gets the same path." : "Each run picks a path at random."} Connect each path from its dot on the step.
           </p>
           {paths.map((p, index) => (
             <div key={p.id} className="grid grid-cols-[1fr_4.5rem_auto] items-end gap-1">
-              <label className="block text-[11px] text-slate-600">Path name
+              <label className="block text-[11px] text-[var(--nx-muted)]">Path name
                 <input value={p.label ?? ""} onChange={(e) => setPath(index, { label: e.target.value })} className={fieldInput} />
               </label>
-              <label className="block text-[11px] text-slate-600">Weight
+              <label className="block text-[11px] text-[var(--nx-muted)]">Weight
                 <input type="number" min={1} value={p.weight ?? 1} onChange={(e) => setPath(index, { weight: Math.max(1, Number(e.target.value) || 1) })} className={fieldInput} />
               </label>
-              <span className="pb-2 text-[11px] text-slate-500">{total ? Math.round(((Number(p.weight) || 0) / total) * 100) : 0}%</span>
+              <span className="pb-2 text-[11px] text-[var(--nx-muted)]">{total ? Math.round(((Number(p.weight) || 0) / total) * 100) : 0}%</span>
             </div>
           ))}
           <div className="flex gap-3">
@@ -2979,17 +3091,17 @@ function NodeConfigForm({
       );
     }
     case "BUSINESS_HOURS_CHECK":
-      return <p className="text-xs text-slate-600">Follows <strong>Open</strong> during your business hours and <strong>Closed</strong> outside them. If business hours are switched off, the chat counts as open.</p>;
+      return <p className="text-xs text-[var(--nx-muted)]">Follows <strong>Open</strong> during your business hours and <strong>Closed</strong> outside them. If business hours are switched off, the chat counts as open.</p>;
     case "SET_VARIABLE":
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">Variable name
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Variable name
             <input value={str("name")} onChange={(e) => patch({ name: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="city" className={fieldInput} />
           </label>
-          <label className="block text-xs font-medium text-slate-600">Value
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Value
             <input value={str("value")} onChange={(e) => patch({ value: e.target.value })} placeholder="{{lastReplyText}}" className={fieldInput} />
           </label>
-          <label className="flex items-center gap-2 text-xs text-slate-600">
+          <label className="flex items-center gap-2 text-xs text-[var(--nx-muted)]">
             <input type="checkbox" checked={config.saveToContact === true} onChange={(e) => patch({ saveToContact: e.target.checked })} />
             Also save it on the contact as a custom field
           </label>
@@ -2998,21 +3110,21 @@ function NodeConfigForm({
     case "SAVE_WHATSAPP_NUMBER":
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">Save in variable
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Save in variable
             <input value={str("name", "whatsapp_number")} onChange={(e) => patch({ name: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} className={fieldInput} />
           </label>
-          <label className="flex items-center gap-2 text-xs text-slate-600">
+          <label className="flex items-center gap-2 text-xs text-[var(--nx-muted)]">
             <input type="checkbox" checked={config.saveToContact === true} onChange={(e) => patch({ saveToContact: e.target.checked })} />
             Also save it on the contact as a custom field
           </label>
-          <p className="text-xs text-slate-500">Saves the customer&apos;s WhatsApp number, e.g. to send to a sheet or another system.</p>
+          <p className="text-xs text-[var(--nx-muted)]">Saves the customer&apos;s WhatsApp number, e.g. to send to a sheet or another system.</p>
         </div>
       );
     case "SHEETS_ADD_ROW":
       return <SheetsAddRowFields config={config} patch={patch} />;
     case "REMOVE_TAG":
       return (
-        <label className="block text-xs font-medium text-slate-600">Tag to remove
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">Tag to remove
           <input value={str("tag")} onChange={(e) => patch({ tag: e.target.value })} placeholder="vip" className={fieldInput} />
         </label>
       );
@@ -3021,13 +3133,13 @@ function NodeConfigForm({
       const entries = Object.entries(fields);
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">Name (leave empty to keep)
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Name (leave empty to keep)
             <input value={str("name")} onChange={(e) => patch({ name: e.target.value })} placeholder="{{full_name}}" className={fieldInput} />
           </label>
-          <label className="block text-xs font-medium text-slate-600">Email (leave empty to keep)
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Email (leave empty to keep)
             <input value={str("email")} onChange={(e) => patch({ email: e.target.value })} placeholder="{{email}}" className={fieldInput} />
           </label>
-          <p className="text-[11px] font-medium text-slate-600">Custom fields</p>
+          <p className="text-[11px] font-medium text-[var(--nx-muted)]">Custom fields</p>
           {entries.map(([key, value]) => (
             <div key={key} className="grid grid-cols-[1fr_1fr_auto] gap-1">
               <input aria-label="Field name" value={key} readOnly className={fieldInput} />
@@ -3050,7 +3162,7 @@ function NodeConfigForm({
     case "ASSIGN":
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">Assign to
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Assign to
             <select value={str("mode", "next_available")} onChange={(e) => patch({ mode: e.target.value })} className={fieldInput}>
               <option value="next_available">Next available agent</option>
               <option value="team">A team (round-robin)</option>
@@ -3058,12 +3170,12 @@ function NodeConfigForm({
             </select>
           </label>
           {str("mode") === "team" && (
-            <label className="block text-xs font-medium text-slate-600">Team ID
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">Team ID
               <input value={str("teamId")} onChange={(e) => patch({ teamId: e.target.value })} className={fieldInput} />
             </label>
           )}
           {str("mode") === "agent" && (
-            <label className="block text-xs font-medium text-slate-600">Agent user ID
+            <label className="block text-xs font-medium text-[var(--nx-muted)]">Agent user ID
               <input value={str("agentId")} onChange={(e) => patch({ agentId: e.target.value })} className={fieldInput} />
             </label>
           )}
@@ -3071,25 +3183,25 @@ function NodeConfigForm({
       );
     case "ADD_NOTE":
       return (
-        <label className="block text-xs font-medium text-slate-600">Internal note (customers never see it)
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">Internal note (customers never see it)
           <textarea rows={3} value={str("text")} onChange={(e) => patch({ text: e.target.value })} placeholder="Asked for a callback about {{service}}" className={fieldInput} />
         </label>
       );
     case "NOTIFY_AGENT":
       return (
         <div className="space-y-2">
-          <p className="text-[11px] text-slate-500">Alerts the assigned agent, or Business Admins and Team Leads when nobody is assigned.</p>
-          <label className="block text-xs font-medium text-slate-600">Title
+          <p className="text-[11px] text-[var(--nx-muted)]">Alerts the assigned agent, or Business Admins and Team Leads when nobody is assigned.</p>
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Title
             <input value={str("title")} onChange={(e) => patch({ title: e.target.value })} placeholder="{{contactName}} wants a person" className={fieldInput} />
           </label>
-          <label className="block text-xs font-medium text-slate-600">Details (optional)
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">Details (optional)
             <textarea rows={2} value={str("body")} onChange={(e) => patch({ body: e.target.value })} className={fieldInput} />
           </label>
         </div>
       );
     case "SET_CHAT_STATUS":
       return (
-        <label className="block text-xs font-medium text-slate-600">Chat status
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">Chat status
           <select value={str("status", "done")} onChange={(e) => patch({ status: e.target.value })} className={fieldInput}>
             <option value="open">Open</option>
             <option value="done">Done</option>
@@ -3098,7 +3210,7 @@ function NodeConfigForm({
       );
     case "MOVE_DEAL_STAGE":
       return (
-        <label className="block text-xs font-medium text-slate-600">Move the contact&apos;s open deal to
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">Move the contact&apos;s open deal to
           <select value={str("status", "QUALIFIED")} onChange={(e) => patch({ status: e.target.value })} className={fieldInput}>
             {[["NEW", "New"], ["QUALIFIED", "Qualified"], ["PROPOSAL_SENT", "Proposal sent"], ["NEGOTIATION", "Negotiation"],
               ["NEGOTIATION_FAILED", "Negotiation failed"], ["CLOSED_WON", "Won"], ["CLOSED_LOST", "Lost"]].map(([value, label]) => (
@@ -3114,7 +3226,7 @@ function NodeConfigForm({
     case "CTA_URL":
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Body text
             <textarea
               rows={3}
@@ -3123,7 +3235,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Button label
             <input
               value={str("displayText", "Open")}
@@ -3132,7 +3244,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             URL
             <input
               value={str("url", "https://")}
@@ -3146,7 +3258,7 @@ function NodeConfigForm({
     case "CATALOG":
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Body text
             <textarea
               rows={3}
@@ -3155,7 +3267,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Thumbnail product retailer ID
             <input
               value={str("thumbnailProductId")}
@@ -3169,7 +3281,7 @@ function NodeConfigForm({
     case "PRODUCT_LIST":
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Commerce catalog ID
             <input
               value={str("catalogId")}
@@ -3182,7 +3294,7 @@ function NodeConfigForm({
               products are sent as a browse-and-cart product list.
             </span>
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Header
             <input
               value={str("header")}
@@ -3191,7 +3303,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Body text
             <textarea
               rows={2}
@@ -3201,7 +3313,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Section title
             <input
               value={str("sectionTitle")}
@@ -3210,7 +3322,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Footer (optional)
             <input
               value={str("footer")}
@@ -3222,7 +3334,7 @@ function NodeConfigForm({
       );
     case "LINK_BOT":
       return (
-        <label className="block text-xs font-medium text-slate-600">
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">
           Target bot
           <select
             value={str("flowId")}
@@ -3243,7 +3355,7 @@ function NodeConfigForm({
     case "API_CONTROLLED_MESSAGE":
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             API URL
             <input
               value={str("url", "https://")}
@@ -3251,7 +3363,7 @@ function NodeConfigForm({
               className={fieldInput}
             />
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Method
             <select
               value={str("method", "GET")}
@@ -3265,7 +3377,7 @@ function NodeConfigForm({
               ))}
             </select>
           </label>
-          <label className="block text-xs font-medium text-slate-600">
+          <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Response text path (dot path, optional)
             <input
               value={str("responsePath")}
@@ -3298,24 +3410,24 @@ function BookingStepForm({
   const str = (k: string) => (typeof config[k] === "string" ? (config[k] as string) : "");
   return (
     <div className="space-y-2">
-      <p className="text-[11px] text-slate-500">
+      <p className="text-[11px] text-[var(--nx-muted)]">
         Offers up to 10 free times from Appointments → Availability, holds the chosen one while the customer confirms, then books it without double-booking.
         Use {"{{appointment_day}}"}, {"{{appointment_time}}"} and {"{{appointment_service}}"} after Booked.
       </p>
-      <label className="block text-xs font-medium text-slate-600">Message above the list
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">Message above the list
         <textarea rows={2} value={str("question")} onChange={(e) => patch({ question: e.target.value })} className={fieldInput} />
       </label>
-      <label className="block text-xs font-medium text-slate-600">Service
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">Service
         <select value={str("serviceId")} onChange={(e) => patch({ serviceId: e.target.value })} className={fieldInput}>
           <option value="">Default service from Availability</option>
           {services.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.durationMinutes} min</option>)}
         </select>
       </label>
       <div className="grid grid-cols-2 gap-2">
-        <label className="block text-xs font-medium text-slate-600">Offer days ahead
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">Offer days ahead
           <input type="number" min={1} max={30} value={Number(config.days ?? 7)} onChange={(e) => patch({ days: Math.min(30, Math.max(1, Number(e.target.value) || 1)) })} className={fieldInput} />
         </label>
-        <label className="block text-xs font-medium text-slate-600">No reply after (minutes, 0 = wait)
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">No reply after (minutes, 0 = wait)
           <input type="number" min={0} max={1440} value={Number(config.timeoutMinutes ?? 60)} onChange={(e) => patch({ timeoutMinutes: Math.min(1440, Math.max(0, Number(e.target.value) || 0)) })} className={fieldInput} />
         </label>
       </div>
@@ -3337,7 +3449,7 @@ function WebhookMappingFields({
     patch({ responseMappings: mappings.map((m, i) => (i === index ? { ...m, ...change } : m)) });
   return (
     <div className="space-y-2 border-t border-slate-200 pt-2">
-      <p className="text-[11px] font-medium text-slate-600">Save response fields as variables</p>
+      <p className="text-[11px] font-medium text-[var(--nx-muted)]">Save response fields as variables</p>
       {mappings.map((m, index) => (
         <div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-1">
           <input aria-label="Response path" value={m.path ?? ""} onChange={(e) => setMapping(index, { path: e.target.value })} placeholder="data.status" className={fieldInput} />
@@ -3348,7 +3460,7 @@ function WebhookMappingFields({
       {mappings.length < 20 && (
         <button type="button" onClick={() => patch({ responseMappings: [...mappings, { path: "", var: "" }] })} className="text-xs font-semibold text-emerald-800 underline">Add field</button>
       )}
-      <label className="flex items-center gap-2 text-xs text-slate-600">
+      <label className="flex items-center gap-2 text-xs text-[var(--nx-muted)]">
         <input type="checkbox" checked={config.useErrorPath === true} onChange={(e) => patch({ useErrorPath: e.target.checked })} />
         Separate Success and Error outputs (errors are non-2xx answers or no answer)
       </label>
@@ -3368,7 +3480,7 @@ function ButtonsForm({
   const branching = config.waitForButtonReply === true;
   return (
     <div className="space-y-2">
-      <label className="block text-xs font-medium text-slate-600">
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">
         Body text
         <textarea
           rows={3}
@@ -3377,7 +3489,7 @@ function ButtonsForm({
           className={fieldInput}
         />
       </label>
-      <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+      <label className="flex items-center gap-2 text-xs font-medium text-[var(--nx-text)]">
         <input type="checkbox" checked={branching} onChange={(event) => {
           if (!event.target.checked) {
             patch({ waitForButtonReply: false });
@@ -3394,7 +3506,7 @@ function ButtonsForm({
         }} />
         Wait for a reply and use separate paths
       </label>
-      <p className="text-xs text-slate-600">Changing this option clears this step’s outgoing connections.</p>
+      <p className="text-xs text-[var(--nx-muted)]">Changing this option clears this step’s outgoing connections.</p>
       <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
         Buttons (max 3)
       </div>
@@ -3461,7 +3573,7 @@ function ListForm({
     patch({ rows: rows.map((x, idx) => (idx === i ? { ...x, ...p } : x)) });
   return (
     <div className="space-y-2">
-      <label className="block text-xs font-medium text-slate-600">
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">
         Body text
         <textarea
           rows={3}
@@ -3470,7 +3582,7 @@ function ListForm({
           className={fieldInput}
         />
       </label>
-      <label className="block text-xs font-medium text-slate-600">
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">
         List button label
         <input
           value={buttonLabel}
@@ -3542,7 +3654,7 @@ function PaymentForm({
   );
   return (
     <div className="space-y-2">
-      <label className="block text-xs font-medium text-slate-600">
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">
         Body text
         <textarea
           rows={2}
@@ -3552,7 +3664,7 @@ function PaymentForm({
         />
       </label>
       <div className="grid grid-cols-2 gap-2">
-        <label className="block text-xs font-medium text-slate-600">
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">
           Currency
           <input
             value={str("currency", "INR")}
@@ -3560,7 +3672,7 @@ function PaymentForm({
             className={fieldInput}
           />
         </label>
-        <label className="block text-xs font-medium text-slate-600">
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">
           Reference ID
           <input
             value={str("referenceId")}
@@ -3570,7 +3682,7 @@ function PaymentForm({
           />
         </label>
       </div>
-      <label className="block text-xs font-medium text-slate-600">
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">
         Payment configuration (Business Manager)
         <input
           value={str("paymentConfiguration")}
@@ -3643,16 +3755,16 @@ function SheetsAddRowFields({ config, patch }: { config: Record<string, unknown>
   const input = "mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
   return (
     <div className="space-y-2">
-      <label className="block text-xs font-medium text-slate-600">Sheet
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">Sheet
         <select value={typeof config.integrationId === "string" ? config.integrationId : ""} onChange={(e) => patch({ integrationId: e.target.value })} className={input}>
           <option value="">{sheets === null ? "Loading…" : sheets.length ? "Choose a sheet" : "No sheet connected with Google sign-in"}</option>
           {(sheets ?? []).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
         </select>
       </label>
-      <label className="block text-xs font-medium text-slate-600">Tab (optional)
+      <label className="block text-xs font-medium text-[var(--nx-muted)]">Tab (optional)
         <input value={typeof config.tab === "string" ? config.tab : ""} onChange={(e) => patch({ tab: e.target.value })} placeholder="Leads" className={input} />
       </label>
-      <p className="text-xs font-medium text-slate-600">Values for each column, left to right</p>
+      <p className="text-xs font-medium text-[var(--nx-muted)]">Values for each column, left to right</p>
       {values.map((v, i) => (
         <div key={i} className="flex gap-1">
           <input value={v} onChange={(e) => { const next = [...values]; next[i] = e.target.value; patch({ values: next }); }} placeholder={`Column ${String.fromCharCode(65 + i)}, e.g. {{name}}`} className={input} />
@@ -3660,7 +3772,7 @@ function SheetsAddRowFields({ config, patch }: { config: Record<string, unknown>
         </div>
       ))}
       {values.length < 26 && <button type="button" onClick={() => patch({ values: [...values, ""] })} className="text-xs font-semibold text-emerald-800 underline">Add column</button>}
-      <p className="text-xs text-slate-500">Values are saved as plain text. Connect the sheet under Integrations with Google sign-in. Follows <strong>Added</strong> or <strong>Failed</strong>.</p>
+      <p className="text-xs text-[var(--nx-muted)]">Values are saved as plain text. Connect the sheet under Integrations with Google sign-in. Follows <strong>Added</strong> or <strong>Failed</strong>.</p>
     </div>
   );
 }

@@ -25,7 +25,7 @@ import { getQueueConnection, getSheetRowSendQueue, QueueNames, trackWorker } fro
 import { downloadCsv, parseCsv } from "./googleSheetsSync.service";
 import { readSheetValuesOAuth } from "./googleWorkspaceSync.service";
 import { sendTemplateToPhone } from "./templateSend.service";
-import { variableNumbers } from "./whatsappTemplate.service";
+import { bodyOnlyTemplateHeaderError, variableNumbers } from "./whatsappTemplate.service";
 
 export const MAX_ROWS_PER_RUN = 50;
 const SWEEP_EVERY_MS = 2 * 60 * 1000;
@@ -128,11 +128,13 @@ export async function enableRowSend(tenantId: string, id: string, input: { templ
   const row = await ownSheet(tenantId, id);
   const template = await prisma.whatsAppTemplate.findFirst({
     where: { id: input.templateId, tenantId },
-    select: { status: true, bodyText: true, templateType: true },
+    select: { status: true, bodyText: true, templateType: true, headerType: true },
   });
   if (!template) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
   if (template.status !== TemplateStatus.APPROVED) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a template approved by Meta.");
   if (template.templateType === "LIMITED_TIME_OFFER") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Limited-time offers can only be sent from broadcasts.");
+  const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);
+  if (unsupportedHeader) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, unsupportedHeader);
   const needed = variableNumbers(template.bodyText).length;
   if (needed !== input.paramColumns.length) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `This template has ${needed} variable${needed === 1 ? "" : "s"}; choose a column for each.`);
 
@@ -180,9 +182,10 @@ export async function runRowSend(integrationId: string, send = sendTemplateToPho
   });
   const settings = row ? settingsOf(row.config) : null;
   if (!row || !settings?.enabled) return { handled: 0, sent: 0, stopped: null as string | null };
-  const template = await prisma.whatsAppTemplate.findFirst({ where: { id: settings.templateId, tenantId: row.tenantId }, select: { name: true, language: true, status: true } });
-  if (!template || template.status !== TemplateStatus.APPROVED) {
-    await prisma.integration.update({ where: { id: row.id }, data: { error: "The template for new rows is missing or no longer approved." } });
+  const template = await prisma.whatsAppTemplate.findFirst({ where: { id: settings.templateId, tenantId: row.tenantId }, select: { name: true, language: true, status: true, headerType: true } });
+  const unsupportedHeader = bodyOnlyTemplateHeaderError(template?.headerType);
+  if (!template || template.status !== TemplateStatus.APPROVED || unsupportedHeader) {
+    await prisma.integration.update({ where: { id: row.id }, data: { error: unsupportedHeader ?? "The template for new rows is missing or no longer approved." } });
     return { handled: 0, sent: 0, stopped: "template" };
   }
 

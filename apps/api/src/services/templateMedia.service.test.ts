@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { prepareMetaTemplateMedia } from "./templateMedia.service";
+import { assertTemplateMediaUpload, prepareMetaTemplateMedia } from "./templateMedia.service";
 import { buildMetaTemplatePayload } from "./whatsappTemplate.service";
 
 const mocks = vi.hoisted(() => ({ readMedia: vi.fn(), download: vi.fn(), fetch: vi.fn(), credentials: vi.fn() }));
@@ -26,6 +26,22 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("template media samples", () => {
+  it("accepts the native GIF MP4 format, with its separate 3.5 MB upload cap", async () => {
+    const mp4 = Buffer.alloc(3_500_000);
+    mp4.write("ftyp", 4);
+    expect(() => assertTemplateMediaUpload("gif", "video/mp4", mp4)).not.toThrow();
+    expect(() => assertTemplateMediaUpload("gif", "video/mp4", Buffer.concat([mp4, Buffer.alloc(1)]))).toThrow("3.5 MB");
+    expect(() => assertTemplateMediaUpload("gif", "image/gif", Buffer.from("GIF89a"))).toThrow("MP4");
+    expect(() => assertTemplateMediaUpload("gif", "video/mp4", Buffer.from("invalid media"))).toThrow("contents");
+
+    const gifUrl = "https://public.example/header.mp4";
+    mocks.download.mockResolvedValue({ status: 200, contentType: "video/mp4", body: mp4 });
+    mocks.fetch.mockResolvedValueOnce(Response.json({ id: "upload:fixture" })).mockResolvedValueOnce(Response.json({ h: handle }));
+    const ready = await prepareMetaTemplateMedia({ ...template, headerType: "GIF", headerMediaUrl: gifUrl }, "workspace", "fixture-token");
+    expect(mocks.download).toHaveBeenCalledWith(gifUrl, expect.objectContaining({ maxResponseBytes: 3_500_000 }));
+    expect(buildMetaTemplatePayload(ready).components[0]).toEqual({ type: "HEADER", format: "GIF", example: { header_handle: [handle] } });
+  });
+
   it("reads the workspace file and sends only a resumable handle in the Meta template payload", async () => {
     mocks.fetch.mockResolvedValueOnce(Response.json({ id: "upload:MTphdHRhY2htZW50OjZ?sig=fixture_signature" }))
       .mockResolvedValueOnce(Response.json({ h: handle }));

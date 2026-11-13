@@ -86,6 +86,12 @@ describe("turning it on", () => {
     expect(await runRowSend("gs1", send)).toMatchObject({ handled: 0, sent: 0 });
     expect(send).not.toHaveBeenCalled();
   });
+  it.each(["LOCATION", "GIF"])("refuses a %s header before activating row sends", async (headerType) => {
+    m.tplFindFirst.mockResolvedValue({ status: "APPROVED", bodyText: "Order {{1}} is ready", headerType });
+    await expect(enableRowSend("t1", "gs1", { templateId: "tpl1", ...settings })).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/require/i) });
+    expect(m.csv).not.toHaveBeenCalled();
+    expect(config.rowSend).toBeUndefined();
+  });
   it("refuses a template with a different number of variables, or missing columns", async () => {
     await expect(enableRowSend("t1", "gs1", { templateId: "tpl1", ...settings, paramColumns: [] })).rejects.toThrow(/1 variable/);
     await expect(enableRowSend("t1", "gs1", { templateId: "tpl1", ...settings, phoneColumn: "Mobile" })).rejects.toThrow(/Mobile/);
@@ -96,6 +102,15 @@ describe("new rows", () => {
   beforeEach(async () => {
     await enableRowSend("t1", "gs1", { templateId: "tpl1", ...settings });
     m.csv.mockResolvedValue(`${SHEET}Meera,+919800000101,1003\nNoPhone,,1004\n`);
+  });
+  it("keeps new rows untouched if the configured template syncs with a location header", async () => {
+    m.tplFindFirst.mockResolvedValue({ name: "order_ready", language: "en", status: "APPROVED", headerType: "LOCATION" });
+    const send = vi.fn();
+    expect(await runRowSend("gs1", send)).toEqual({ handled: 0, sent: 0, stopped: "template" });
+    expect(m.intUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ data: { error: expect.stringContaining("coordinates") } }));
+    expect(send).not.toHaveBeenCalled();
+    expect(m.claims.size).toBe(0);
+    expect((config.rowSend as { lastRow: number }).lastRow).toBe(2);
   });
   it("sends each new row once and moves on past bad rows", async () => {
     const send = vi.fn().mockResolvedValue({ messageId: "m1" });

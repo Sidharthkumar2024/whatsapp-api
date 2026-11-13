@@ -30,6 +30,7 @@ import { recordSample } from "../providerRouter.service";
 import { isCircuitOpen } from "../providerCircuit.service";
 import { isRetryableSendError } from "./retry";
 import { resolveWhatsAppMessageBilling, type WhatsAppMessageBilling } from "./metaBilling";
+import { hasGifTemplateHeader, isNativeGifSender } from "./metaMarketingMessages";
 import type { TemplateDeliveryFeeSource } from "../templateDeliveryFee.service";
 
 // Factory + back-compat thin wrappers (T-005 steps 1 + 2).
@@ -412,7 +413,7 @@ export async function sendWhatsAppText(
 /** Limited-time offers and other Meta-format parts need Meta Cloud or 360dialog. */
 function assertExtraComponentsSupported(providerKey: string, parts: Array<Record<string, unknown>>) {
   if (providerKey !== "meta" && providerKey !== "360dialog") {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This WhatsApp provider can't send limited-time offers yet.");
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This WhatsApp provider can't send these template components.");
   }
   return parts;
 }
@@ -423,7 +424,12 @@ export async function sendWhatsAppTemplate(
   },
 ): Promise<string> {
   let bizOpaqueCallbackData: string | undefined;
-  if (args.tenantId && args.metaBillingDirect === true && args.deliveryFee) {
+  const nativeGif = hasGifTemplateHeader(args.extraComponents);
+  if (nativeGif && (!isNativeGifSender(args.marketingMessages, args) || args.marketingMessages.tenantId !== args.tenantId)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "GIF templates require a WhatsApp number enrolled in Meta Marketing Messages.");
+  }
+  const metaBillingDirect = nativeGif || args.metaBillingDirect;
+  if (args.tenantId && metaBillingDirect === true && args.deliveryFee) {
     const { prepareTemplateDeliveryFee } = await import("../templateDeliveryFee.service");
     bizOpaqueCallbackData = await prepareTemplateDeliveryFee({
       tenantId: args.tenantId,
@@ -437,7 +443,7 @@ export async function sendWhatsAppTemplate(
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
-    metaBillingDirect: args.metaBillingDirect,
+    metaBillingDirect,
     kind: WhatsAppSendKind.TEMPLATE,
     send: (provider) =>
       provider.sendTemplate({
@@ -449,6 +455,7 @@ export async function sendWhatsAppTemplate(
         bodyParams: args.bodyParams,
         ...(args.extraComponents?.length ? { extraComponents: assertExtraComponentsSupported(provider.key, args.extraComponents) } : {}),
         ...(provider.key === "meta" && bizOpaqueCallbackData ? { bizOpaqueCallbackData } : {}),
+        ...(nativeGif ? { marketingMessages: args.marketingMessages } : {}),
       }),
   });
   return result.providerMessageId;

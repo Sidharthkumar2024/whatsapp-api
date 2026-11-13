@@ -251,10 +251,26 @@ export async function uploadFlowMedia(file: File, kind: "image" | "video" | "aud
   return uploadWhatsAppMedia(file, kind, "flow-upload");
 }
 
+export interface FlowMediaAsset {
+  id: string;
+  url: string;
+  fileName: string;
+  sizeBytes: number;
+}
+
+export async function listFlowMedia(kind: Parameters<typeof uploadFlowMedia>[1], signal: AbortSignal) {
+  const assets = await api.get<FlowMediaAsset[]>(`/api/v1/media/flow-library?kind=${kind}`, { signal });
+  return assets.map((asset) => ({ ...asset, url: resolveMediaUrl(asset.url) }));
+}
+
+export async function uploadCampaignGif(file: File) {
+  return uploadWhatsAppMedia(file, "gif", "campaign-upload");
+}
+
 async function uploadWhatsAppMedia(
   file: File,
-  kind: "image" | "video" | "audio" | "document" | "sticker",
-  path: "upload" | "flow-upload",
+  kind: "image" | "video" | "audio" | "document" | "sticker" | "gif",
+  path: "upload" | "flow-upload" | "campaign-upload",
 ): Promise<{ url: string; mimeType: string }> {
   const token = await getBrowserAccessToken();
   const qs = `?kind=${kind}&fileName=${encodeURIComponent(file.name || "file")}`;
@@ -275,11 +291,14 @@ async function uploadWhatsAppMedia(
     );
   }
   // storeMedia returns a relative /api/v1/media/file/... path; absolutize it.
-  const rel = parsed.data.url;
   return {
-    url: rel.startsWith("http") ? rel : `${API_BASE}${rel}`,
+    url: resolveMediaUrl(parsed.data.url),
     mimeType: parsed.data.mimeType,
   };
+}
+
+function resolveMediaUrl(url: string) {
+  return url.startsWith("/") ? `${API_BASE}${url}` : url;
 }
 
 // ----------------------------------------------------------------------------

@@ -29,6 +29,19 @@ describe("createCampaignExperiment", () => {
       { tenantId: "tenant-a", variantId: "B", status: CampaignStatus.DRAFT, showInInbox: expected },
     ]);
   });
+
+  it("persists a separate location with each scheduled variant", async () => {
+    const headerLocationA = { latitude: 0, longitude: -180, name: "West" };
+    const headerLocationB = { latitude: 90, longitude: 0, address: "North" };
+    const result = await createCampaignExperiment({
+      tenantId: "tenant-a", name: "Campaign", templateAId: "template-a", templateBId: "template-b",
+      contactIds: ["a", "b"], allocationA: 50, scheduledFor: new Date(), headerLocationA, headerLocationB,
+    });
+    expect(result.variants.map(({ status, targetContacts }) => ({ status, location: JSON.parse(targetContacts).headerLocation }))).toEqual([
+      { status: CampaignStatus.SCHEDULED, location: headerLocationA },
+      { status: CampaignStatus.SCHEDULED, location: headerLocationB },
+    ]);
+  });
 });
 
 function variant(

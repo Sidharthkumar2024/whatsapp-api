@@ -17,7 +17,7 @@ import crypto from "node:crypto";
 import { prisma, IntegrationProvider, IntegrationStatus, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, TemplateStatus } from "@nexaflow/shared";
 import { getRedis } from "../lib/redis";
-import { variableNumbers } from "./whatsappTemplate.service";
+import { bodyOnlyTemplateHeaderError, variableNumbers } from "./whatsappTemplate.service";
 
 export const MAX_INCOMING_WEBHOOKS = 25;
 const MAX_EVENTS_KEPT = 200;
@@ -77,11 +77,13 @@ export function tokenMatches(presented: string | null | undefined, storedHash: s
 async function checkTemplate(tenantId: string, templateId: string, paramCount: number) {
   const template = await prisma.whatsAppTemplate.findFirst({
     where: { id: templateId, tenantId },
-    select: { id: true, name: true, language: true, status: true, bodyText: true, templateType: true },
+    select: { id: true, name: true, language: true, status: true, bodyText: true, templateType: true, headerType: true },
   });
   if (!template) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
   if (template.status !== TemplateStatus.APPROVED) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a template approved by Meta.");
   if (template.templateType === "LIMITED_TIME_OFFER") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Limited-time offers can only be sent from broadcasts.");
+  const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);
+  if (unsupportedHeader) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, unsupportedHeader);
   const needed = variableNumbers(template.bodyText).length;
   if (needed !== paramCount) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `This template has ${needed} variable${needed === 1 ? "" : "s"}; map a field for each.`);
@@ -253,11 +255,13 @@ export async function handleIncomingDelivery(args: {
     }
   }
 
-  const template = await prisma.whatsAppTemplate.findFirst({ where: { id: config.templateId, tenantId: row.tenantId }, select: { name: true, language: true, status: true } });
-  if (!template || template.status !== TemplateStatus.APPROVED) {
+  const template = await prisma.whatsAppTemplate.findFirst({ where: { id: config.templateId, tenantId: row.tenantId }, select: { name: true, language: true, status: true, headerType: true } });
+  const unsupportedHeader = bodyOnlyTemplateHeaderError(template?.headerType);
+  if (!template || template.status !== TemplateStatus.APPROVED || unsupportedHeader) {
+    const detail = unsupportedHeader ?? "The template is missing or no longer approved.";
     if (dedupeKey) await (await getRedis()).del(dedupeKey);
-    await logEvent({ ...base, ok: false, outcome: "not_sent", phone, detail: "The template is missing or no longer approved." });
-    return fail(409, "TEMPLATE_UNAVAILABLE", "The template is missing or no longer approved.");
+    await logEvent({ ...base, ok: false, outcome: "not_sent", phone, detail });
+    return fail(409, "TEMPLATE_UNAVAILABLE", detail);
   }
 
   try {

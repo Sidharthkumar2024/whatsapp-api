@@ -639,7 +639,7 @@ const testRunSchema = z.object({
   vars: z.record(z.unknown()).optional(),
   definition: flowDefinitionSchema.optional(),
   replies: z.array(z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("button"), nodeId: z.string().min(1).max(80), buttonId: z.string().min(1).max(80) }),
+    z.object({ kind: z.literal("button"), nodeId: z.string().min(1).max(80), buttonId: z.string().min(1).max(200) }),
     z.object({ kind: z.literal("text"), nodeId: z.string().min(1).max(80), text: z.string().trim().min(1).max(2000) }),
   ])).max(50).optional(),
 });
