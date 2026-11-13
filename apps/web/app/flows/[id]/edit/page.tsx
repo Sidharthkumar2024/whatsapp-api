@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CalendarClock, PlayCircle, Link2, Rocket, ShoppingBag, Users, Zap } from "lucide-react";
+import { ArrowLeft, Rocket, Zap } from "lucide-react";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
@@ -64,13 +64,6 @@ const FLOW_TRIGGERS = [
   { value: "payment_failed", label: "Razorpay payment link failed or expired" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
-const TRIGGER_GROUPS = [
-  { label: "Contacts & deals", icon: Users, values: ["lead_created", "lead_stage_changed", "tag_added", "opt_in"] },
-  { label: "Orders & payments", icon: ShoppingBag, values: ["order_created", "order_status_changed", "payment_confirmed", "payment_failed", "shopify_order_created", "shopify_order_paid", "shopify_order_fulfilled", "shopify_payment_failed", "woo_order_created", "woo_order_completed"] },
-  { label: "Dates & appointments", icon: CalendarClock, values: ["scheduled_date", "appointment_booked", "contact_date", "no_reply"] },
-  { label: "Forms & webhooks", icon: Link2, values: ["form_submitted", "incoming_webhook"] },
-  { label: "Manual", icon: PlayCircle, values: ["manual"] },
-];
 const triggerLabels = new Map<string, string>(FLOW_TRIGGERS.map(({ value, label }) => [value, label]));
 const inboundTriggers = new Set<string>(["keyword", "message_received", "ad_referral", "first_message", "outside_business_hours", "unmatched_message"]);
 const triggerField = "mt-1 block w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-2 py-1.5 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--ag-green-strong)] focus:ring-1 focus:ring-[var(--ag-green-strong)]";
@@ -108,7 +101,6 @@ export default function FlowEditPage() {
   const [limitsNote, setLimitsNote] = useState<string | null>(null);
   const [fallbackMessage, setFallbackMessage] = useState("");
   const [trigger, setTrigger] = useState("keyword");
-  const [triggerGroup, setTriggerGroup] = useState<string | null>(null);
   const [keywords, setKeywords] = useState("");
   const [changingStatus, setChangingStatus] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -383,38 +375,14 @@ export default function FlowEditPage() {
                 <p className="break-words text-sm font-semibold text-[var(--nx-text)]">{triggerLabels.get(trigger) ?? trigger}</p>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Message triggers">
-              {FLOW_TRIGGERS.filter(({ value }) => inboundTriggers.has(value)).map(({ value, label }) => (
-                <button key={value} type="button" aria-pressed={trigger === value} onClick={() => { chooseTrigger(value); setTriggerGroup(null); }}
-                  className="nx-workspace-button min-h-9 min-w-0 justify-start px-2 text-start text-xs">
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Triggers">
+              {FLOW_TRIGGERS.map(({ value, label }) => (
+                <button key={value} type="button" aria-pressed={trigger === value} onClick={() => chooseTrigger(value)}
+                  className="nx-workspace-button min-h-9 min-w-0 justify-start whitespace-normal px-2 py-1.5 text-start text-xs">
                   {label}
                 </button>
               ))}
             </div>
-            <details
-              className="rounded-lg border border-[var(--nx-border)] px-2.5 py-2">
-              <summary className="cursor-pointer text-xs font-medium text-[var(--nx-text)]">More triggers</summary>
-              <div className="mt-2 grid grid-cols-2 gap-1.5" role="group" aria-label="Trigger categories">
-                {TRIGGER_GROUPS.map(({ label, icon: Icon, values }) => {
-                  const expanded = (triggerGroup ?? TRIGGER_GROUPS.find((group) => group.values.includes(trigger))?.label) === label;
-                  return (
-                    <button key={label} type="button" aria-pressed={expanded} onClick={() => setTriggerGroup(label)}
-                      className="nx-workspace-button min-w-0 justify-start px-2 py-1.5 text-start text-xs">
-                      <Icon size={14} aria-hidden="true" className="shrink-0" />
-                      <span className="min-w-0 break-words">{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div role="group" aria-label="Triggers in this category" className="mt-2 grid gap-1.5">
-                {(TRIGGER_GROUPS.find((group) => group.label === triggerGroup) ?? TRIGGER_GROUPS.find((group) => group.values.includes(trigger)))?.values.map((value) => (
-                  <button key={value} type="button" aria-pressed={trigger === value} onClick={() => chooseTrigger(value)}
-                    className="nx-workspace-button min-h-9 justify-start px-2 text-start text-xs">
-                    {triggerLabels.get(value)}
-                  </button>
-                ))}
-              </div>
-            </details>
             {trigger === "keyword" && start && <label className="block text-xs font-medium text-[var(--nx-text)]">
               Keyword match
               <select className={triggerField} value={typeof options.keywordMatch === "string" ? options.keywordMatch : "legacy"}
