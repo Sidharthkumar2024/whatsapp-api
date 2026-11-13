@@ -1157,7 +1157,7 @@ function TemplatesWorkspace() {
                         </div>
                       </>
                     )}
-                    <div className="mt-2 rounded bg-violet-50 px-2 py-1 text-[10px] italic text-violet-800">
+                    <div className="mt-2 rounded bg-[var(--nx-brand-soft)] px-2 py-1 text-[10px] italic text-[#5b21b6] [[data-portal-appearance=dark]_&]:text-[#ddd6fe]">
                       Why this works: {v.rationale}
                     </div>
                   </div>
@@ -1204,15 +1204,15 @@ function TemplateRowActions({ template, busy, canManage, onView, onCopy, onDelet
 
 function StatusPill({ status }: { status: TemplateStatus }) {
   const styles: Record<TemplateStatus, string> = {
-    DRAFT: "bg-slate-200 text-slate-700",
-    SUBMITTED: "bg-blue-100 text-blue-700",
-    APPROVED: "bg-emerald-100 text-emerald-700",
-    REJECTED: "bg-red-100 text-red-700",
-    FLAGGED: "bg-amber-100 text-amber-700",
+    DRAFT: "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-text)]",
+    SUBMITTED: "border-transparent bg-[var(--nx-brand-soft)] text-[#4338ca] [[data-portal-appearance=dark]_&]:text-[#ddd6fe]",
+    APPROVED: "border-transparent bg-[var(--nx-live-soft)] text-[#126248]",
+    REJECTED: "border-transparent bg-red-100 text-red-800",
+    FLAGGED: "border-transparent bg-[var(--nx-warning-soft)] text-amber-800",
   };
   return (
     <span
-      className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold ${styles[status] ?? "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"}`}
+      className={`inline-flex whitespace-nowrap rounded-full border px-2 py-1 text-[11px] font-semibold ${styles[status] ?? styles.DRAFT}`}
     >
       {status === "SUBMITTED" ? "In review" : status === "FLAGGED" ? "Unavailable" : status}
     </span>

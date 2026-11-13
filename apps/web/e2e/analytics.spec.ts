@@ -21,7 +21,14 @@ test("WhatsApp analytics keeps dates when switching numbers and exports the visi
       case "/api/v1/analytics/activity": {
         requests.push(url.search);
         const totals = { sent: url.searchParams.has("wabaNumberId") ? 8 : 9, delivered: 7, read: 5, failed: 1, received: 3 };
-        return success({ days: [{ day: url.searchParams.get("to"), ...totals }], totals, conversations: { started: 2, open: 1, unassigned: 0, closed: 0, medianFirstResponseSeconds: 10, firstResponseSamples: 2, medianFirstHumanReplySeconds: null, firstHumanReplySamples: 0 } });
+        const from = url.searchParams.get("from")!;
+        const to = url.searchParams.get("to")!;
+        const length = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+        const days = Array.from({ length }, (_, index) => ({
+          day: new Date(Date.parse(from) + index * 86_400_000).toISOString().slice(0, 10),
+          ...(index === length - 1 ? totals : { sent: 0, delivered: 0, read: 0, failed: 0, received: 0 }),
+        }));
+        return success({ days, totals, conversations: { started: 2, open: 1, unassigned: 0, closed: 0, medianFirstResponseSeconds: 10, firstResponseSamples: 2, medianFirstHumanReplySeconds: null, firstHumanReplySamples: 0 } });
       }
       case "/api/v1/analytics/activity.csv":
         exported.push(url.search);
@@ -46,8 +53,15 @@ test("WhatsApp analytics keeps dates when switching numbers and exports the visi
   await expect(activity.getByLabel("From")).toHaveValue(from);
   await expect(activity.getByText("New conversations with a recorded Inbox reply")).toBeVisible();
   const chart = activity.getByRole("region", { name: "Messages over time" });
-  await chart.locator("[aria-hidden='true'].h-36 > div").first().hover();
-  await expect(chart.getByRole("status")).toContainText("Failed1");
+  const inspector = chart.getByRole("group", { name: "Inspect daily message counts" });
+  await inspector.focus();
+  await inspector.press("Home");
+  await expect(chart.getByRole("status")).toContainText("Failed 0");
+  await inspector.press("End");
+  await expect(chart.getByRole("status")).toContainText("Failed 1");
+  await chart.locator(`[data-chart-day="${from}"]`).hover();
+  await expect(chart.getByRole("status")).toContainText("Sent 0");
+  expect(await chart.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 1440, height: 900 });
   const controls = [
     activity.getByRole("button", { name: "7 days", exact: true }),
@@ -233,4 +247,59 @@ test("report scheduling has one rounded focus ring and keeps the scroll position
     { enabled: true, recipientEmail: "reports@example.test", frequency: "WEEKLY", format: "CSV" },
   ]);
   expect(attempts).toBe(2);
+});
+
+test("Analytics distribution bars show accurate shares and semantic colors in both themes", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem("nx_access", "analytics-distributions-fixture");
+    localStorage.setItem("nx-theme", "light");
+  });
+  await page.route(/https?:\/\/fonts\.(?:googleapis|gstatic)\.com\//, (route) => route.abort());
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    switch (new URL(request.url()).pathname) {
+      case "/api/v1/auth/me": return success({ user: { id: "owner", tenantId: "workspace", role: "BUSINESS_ADMIN", name: "Owner", email: "owner@example.test" } });
+      case "/api/v1/analytics/summary": return success({
+        scope: "tenant", totals: { leads: 100, campaigns: 2001, conversations: 20 },
+        leadsByStatus: { NEW: 50, QUALIFIED: 30, NEGOTIATION: 10, CLOSED_WON: 9, CLOSED_LOST: 1 },
+        campaignsByStatus: { COMPLETED: 2000, FAILED: 1 },
+        conversationsByChannel: { WHATSAPP: 15, INSTAGRAM: 5 },
+      });
+      case "/api/v1/analytics/activity": return success({ days: [], totals: { sent: 0, delivered: 0, read: 0, failed: 0, received: 0 }, conversations: { started: 0, closed: 0, open: 0, unassigned: 0 } });
+      case "/api/v1/analytics/report-schedule": return success(null);
+      case "/api/v1/whatsapp/numbers": return success([]);
+      default: return route.fulfill({ headers, status: 404, json: { success: false } });
+    }
+  });
+
+  await page.goto("/dashboard/analytics", { waitUntil: "domcontentloaded" });
+  const leads = page.getByRole("region", { name: "Leads", exact: true });
+  const leadRow = (label: string) => leads.getByRole("listitem").filter({ hasText: label });
+  const bar = (label: string) => leadRow(label).locator("[aria-hidden='true'] > div");
+  await expect(leadRow("New")).toContainText("50%");
+  await expect(leadRow("Qualified")).toContainText("30%");
+  await expect(bar("New")).toHaveAttribute("style", "width: 50%;");
+  await expect(bar("New")).toHaveCSS("background-color", "rgb(61, 113, 166)");
+  await expect(bar("Qualified")).toHaveCSS("background-color", "rgb(38, 127, 125)");
+  await expect(bar("Closed Won")).toHaveCSS("background-color", "rgb(49, 130, 94)");
+  await expect(bar("Closed Lost")).toHaveCSS("background-color", "rgb(174, 82, 96)");
+  const failed = page.getByRole("region", { name: "Campaigns", exact: true }).getByRole("listitem").filter({ hasText: "Failed" });
+  await expect(failed).toContainText("<0.1%");
+  expect(await failed.locator("[aria-hidden='true'] > div").evaluate((element) => parseFloat((element as HTMLElement).style.width))).toBeCloseTo(100 / 2001);
+  await expect(page.getByRole("region", { name: "Conversation channels" }).getByText("WhatsApp", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await page.evaluate(() => {
+    localStorage.setItem("nx-theme", "dark");
+    window.dispatchEvent(new Event("nx-theme-changed"));
+  });
+  await expect(bar("New")).toHaveCSS("background-color", "rgb(128, 175, 226)");
+  await expect(bar("Qualified")).toHaveCSS("background-color", "rgb(104, 196, 188)");
+  await expect(bar("Closed Won")).toHaveCSS("background-color", "rgb(118, 196, 156)");
+  await expect(bar("Closed Lost")).toHaveCSS("background-color", "rgb(229, 148, 160)");
 });

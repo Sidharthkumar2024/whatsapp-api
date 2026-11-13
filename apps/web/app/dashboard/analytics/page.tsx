@@ -19,6 +19,7 @@ import { DashboardShell } from "../../../src/components/DashboardShell";
 import { ReportsTabs } from "../../../src/components/ReportsTabs";
 import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
 import { WhatsAppActivity } from "./WhatsAppActivity";
+import distribution from "./distribution.module.css";
 
 interface AnalyticsSummary {
   scope: "platform" | "tenant";
@@ -61,6 +62,24 @@ interface ReportScheduleForm {
   format: "CSV" | "PDF";
   enabled: boolean;
 }
+
+type DistributionTone = "neutral" | "blue" | "green" | "teal" | "violet" | "amber" | "red";
+
+const campaignTones: Record<string, DistributionTone> = {
+  DRAFT: "neutral", SCHEDULED: "blue", RUNNING: "teal", PAUSED: "amber", COMPLETED: "green", FAILED: "red",
+};
+const leadTones: Record<string, DistributionTone> = {
+  NEW: "blue", QUALIFIED: "teal", NEGOTIATION: "amber", PROPOSAL_SENT: "violet",
+  NEGOTIATION_FAILED: "red", CLOSED_WON: "green", CLOSED_LOST: "red",
+};
+const channelTones: Record<string, DistributionTone> = {
+  WHATSAPP: "green", INSTAGRAM: "violet", FACEBOOK: "blue", WEBCHAT: "teal",
+};
+const platformTones: Record<string, DistributionTone> = {
+  tenants: "violet", contacts: "blue", conversations: "teal", campaigns: "green",
+};
+const distributionCount = new Intl.NumberFormat("en-IN");
+const distributionShare = new Intl.NumberFormat("en-IN", { style: "percent", maximumFractionDigits: 1 });
 
 function compact(value: number | undefined) {
   return new Intl.NumberFormat("en-IN", {
@@ -333,17 +352,21 @@ export default function AnalyticsPage() {
           title="Campaigns"
           icon={<BarChart3 className="h-4 w-4" />}
           rows={summary?.campaignsByStatus}
+          tones={campaignTones}
         />
         {summary?.scope === "tenant" ? (
           <StatusPanel
             title="Leads"
             icon={<TrendingUp className="h-4 w-4" />}
             rows={summary.leadsByStatus}
+            tones={leadTones}
           />
         ) : (
           <StatusPanel
             title="Platform Totals"
             icon={<TrendingUp className="h-4 w-4" />}
+            tones={platformTones}
+            showShare={false}
             rows={{
               tenants: summary?.totals.tenants ?? 0,
               contacts: summary?.totals.contacts ?? 0,
@@ -360,6 +383,7 @@ export default function AnalyticsPage() {
             title="Conversation channels"
             icon={<Send className="h-4 w-4" />}
             rows={summary.conversationsByChannel}
+            tones={channelTones}
           />
         </section>
       )}
@@ -596,42 +620,47 @@ function StatusPanel({
   title,
   rows,
   icon,
+  tones,
+  showShare = true,
 }: {
   title: string;
   rows?: Record<string, number>;
   icon: ReactNode;
+  tones: Readonly<Record<string, DistributionTone>>;
+  showShare?: boolean;
 }) {
   const entries = Object.entries(rows ?? {}).filter(([, value]) => value > 0);
-  const total = entries.reduce((sum, [, value]) => sum + value, 0);
+  const scale = showShare
+    ? entries.reduce((sum, [, value]) => sum + value, 0)
+    : Math.max(0, ...entries.map(([, value]) => value));
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5">
-      <div className="flex items-center gap-2 text-sm font-semibold text-slate-950">
-        <span className="text-emerald-700">{icon}</span>
+    <section aria-label={title} className={`nx-surface min-w-0 p-4 sm:p-5 ${distribution.panel}`}>
+      <h2 className="flex items-center gap-2.5 text-sm font-semibold text-[var(--nx-text)]">
+        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">{icon}</span>
         {title}
-      </div>
-      <div className="mt-4 space-y-3">
-        {entries.map(([key, value]) => {
-          const width = total ? Math.max(6, Math.round((value / total) * 100)) : 0;
-          return (
-            <div key={key}>
-              <div className="mb-1 flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-700">{titleize(key)}</span>
-                <span className="text-slate-500">{compact(value)}</span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full bg-slate-900" style={{ width: `${width}%` }} />
-              </div>
-            </div>
-          );
-        })}
-        {entries.length === 0 && (
-          <div className="rounded-md border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-            No data yet.
-          </div>
-        )}
-      </div>
-    </div>
+      </h2>
+      {entries.length ? (
+        <ul className="mt-4 space-y-4">
+          {entries.map(([key, value]) => {
+            const share = value / scale;
+            const label = key === "WHATSAPP" ? "WhatsApp" : key === "WEBCHAT" ? "Web chat" : titleize(key);
+            return (
+              <li key={key}>
+                <div className="mb-1.5 flex items-baseline gap-2.5 text-xs">
+                  <span className="min-w-0 flex-1 break-words font-medium text-[var(--nx-text)]">{label}</span>
+                  <span className="font-semibold tabular-nums text-[var(--nx-text)]">{distributionCount.format(value)}</span>
+                  {showShare && <span className="min-w-[3.25rem] text-right tabular-nums text-[var(--nx-muted)]">{share < 0.001 ? "<0.1%" : distributionShare.format(share)}</span>}
+                </div>
+                <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[var(--nx-border)]">
+                  <div className={`h-full min-w-px rounded-full ${distribution[tones[key] ?? "neutral"]}`} style={{ width: `${share * 100}%` }} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="mt-4 rounded-xl border border-dashed border-[var(--nx-border)] px-4 py-7 text-center text-sm text-[var(--nx-muted)]">No data yet.</p>}
+    </section>
   );
 }
 

@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
+import { MessageTrendChart } from "../../../src/components/MessageTrendChart";
 import { ReportsTabs } from "../../../src/components/ReportsTabs";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -30,9 +32,9 @@ const shortDate = (value: string) => dateFormat.format(new Date(value));
 const count = (value: number) => value.toLocaleString("en-IN");
 const readRate = (read: number, delivered: number) => delivered > 0 ? `${(100 * read / delivered).toFixed(1)}%` : "—";
 const SERIES = [
-  { key: "sent", label: "Sent", color: "bg-[#5147c3]" },
-  { key: "delivered", label: "Delivered", color: "bg-[#159669]" },
-  { key: "read", label: "Read", color: "bg-[#2885b5]" },
+  { key: "sent", label: "Sent" },
+  { key: "delivered", label: "Delivered" },
+  { key: "read", label: "Read" },
 ] as const;
 
 export default function CampaignReportsPage() {
@@ -163,35 +165,30 @@ export default function CampaignReportsPage() {
 }
 
 function CampaignActivity({ days, period }: { days: Day[]; period: CampaignDelivery["period"] }) {
-  const max = Math.max(0, ...days.map((day) => Math.max(day.sent, day.delivered, day.read)));
+  const hasActivity = days.some(({ sent, delivered, read }) => sent > 0 || delivered > 0 || read > 0);
   return (
-    <section aria-labelledby="campaign-activity-heading" className="rounded-xl border border-slate-200 bg-white p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="campaign-activity-heading" className="text-base font-semibold text-slate-950">Last 30 days</h2>
-          <p className="mt-1 text-xs text-slate-600">{shortDate(period.from)} – {shortDate(period.through)} ({period.timeZone}) · Current receipt status by send day</p>
-        </div>
-        <div className="flex flex-wrap gap-3 text-xs text-slate-600">
-          {SERIES.map(({ key, label, color }) => <span key={key} className="inline-flex items-center gap-1"><span aria-hidden="true" className={`h-2 w-2 rounded-sm ${color}`} />{label}</span>)}
-        </div>
+    <section aria-labelledby="campaign-activity-heading" className="nx-surface min-w-0 p-4 sm:p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="campaign-activity-heading" className="text-base font-semibold text-[var(--nx-text)]">Last 30 days</h2>
+        <p className="text-xs tabular-nums text-[var(--nx-muted)]">{shortDate(period.from)} – {shortDate(period.through)} ({period.timeZone})</p>
       </div>
-      {max === 0 ? <p className="py-8 text-center text-sm text-slate-600">No campaign sending activity in this period.</p> : (
-        <div aria-hidden="true" className="mt-4 grid h-28 grid-cols-[repeat(30,minmax(0,1fr))] gap-px border-b border-slate-200 sm:gap-1">
-          {days.map((day) => (
-            <div key={day.day} className="flex min-w-0 items-end gap-px" title={`${shortDate(day.day)} · ${day.sent} sent · ${day.delivered} delivered · ${day.read} read`}>
-              {SERIES.map(({ key, color }) => <span key={key} className={`min-w-0 flex-1 rounded-t-sm ${color}`} style={{ height: `${100 * day[key] / max}%` }} />)}
-            </div>
-          ))}
-        </div>
+      <p className="mt-1 text-sm text-[var(--nx-muted)]">Current delivery status by send date.</p>
+      {hasActivity ? (
+        <div className="mt-4 min-w-0"><MessageTrendChart days={days} includeFailed={false} /></div>
+      ) : (
+        <p className="my-4 rounded-xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-4 py-10 text-center text-sm text-[var(--nx-muted)]">No campaign sending activity in this period.</p>
       )}
-      <details className="mt-3 text-sm">
-        <summary className="cursor-pointer font-semibold text-[#5147c3]">View daily campaign counts</summary>
-        <div className="mt-2 overflow-x-auto">
-          <table className="w-full text-left text-xs tabular-nums">
+      <details className="group mt-4 border-t border-[var(--nx-border)] pt-2 text-sm">
+        <summary className="nx-home-disclosure justify-between">
+          View daily campaign counts
+          <ChevronDown aria-hidden="true" className="nx-home-chevron group-open:rotate-180" />
+        </summary>
+        <div className="mt-2 overflow-x-auto px-3.5">
+          <table className="w-full text-left text-xs tabular-nums text-[var(--nx-text)]">
             <caption className="sr-only">Daily campaign delivery</caption>
-            <thead><tr className="border-b border-slate-200"><th scope="col" className="py-2">Date (UTC)</th>{SERIES.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}</tr></thead>
-            <tbody className="divide-y divide-slate-100">
-              {days.map((day) => <tr key={day.day}><th scope="row" className="py-2 font-medium">{shortDate(day.day)}</th>{SERIES.map(({ key }) => <td key={key}>{count(day[key])}</td>)}</tr>)}
+            <thead className="text-[var(--nx-muted)]"><tr className="border-b border-[var(--nx-border)]"><th scope="col" className="py-2">Date (UTC)</th>{SERIES.map(({ key, label }) => <th key={key} scope="col" className="text-right">{label}</th>)}</tr></thead>
+            <tbody className="divide-y divide-[var(--nx-border)]">
+              {days.map((day) => <tr key={day.day}><th scope="row" className="py-2 font-medium">{shortDate(day.day)}</th>{SERIES.map(({ key }) => <td key={key} className="text-right">{count(day[key])}</td>)}</tr>)}
             </tbody>
           </table>
         </div>

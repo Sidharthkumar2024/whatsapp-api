@@ -13,11 +13,12 @@
 // inline quick-create form on /templates still exists for power users; this
 // is the friendly, preview-driven path.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { hasGroupedTemplateButtons, WA_TEMPLATE_BUTTON_LIMITS } from "@nexaflow/shared";
 import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ClipboardCopy, GalleryHorizontal, KeyRound, LayoutTemplate, Link2, MessageSquare, Phone, Plus, Receipt, ShoppingBag, Timer, Trash2, Upload, Workflow, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ClipboardCopy, GalleryHorizontal, GripVertical, KeyRound, LayoutTemplate, Link2, MessageSquare, Phone, Plus, Receipt, ShoppingBag, Timer, Trash2, Upload, Workflow, type LucideIcon } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
@@ -59,13 +60,27 @@ interface CarouselCardDraft {
   samples: Record<string, string>; // example values for this card's {{n}}
 }
 
-function moveButton(buttons: DraftButton[], id: number, offset: -1 | 1): DraftButton[] {
-  const from = buttons.findIndex((button) => button.id === id);
-  const to = from + offset;
-  if (from < 0 || to < 0 || to >= buttons.length) return buttons;
+function reorderButtons(buttons: DraftButton[], sourceId: number, targetId: number, isOffer = false): DraftButton[] {
+  const from = buttons.findIndex((button) => button.id === sourceId);
+  const to = buttons.findIndex((button) => button.id === targetId);
+  if (from < 0 || to < 0 || from === to) return buttons;
   const reordered = [...buttons];
-  [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
-  return reordered;
+  const [moved] = reordered.splice(from, 1);
+  reordered.splice(to, 0, moved);
+  const validOfferOrder = !isOffer || reordered.length < 2 || reordered[0].type === "COPY_CODE";
+  return validOfferOrder && hasGroupedTemplateButtons(reordered) ? reordered : buttons;
+}
+
+function moveButton(buttons: DraftButton[], id: number, offset: -1 | 1, isOffer = false): DraftButton[] {
+  const from = buttons.findIndex((button) => button.id === id);
+  const neighbor = from >= 0 ? buttons[from + offset] : undefined;
+  return neighbor ? reorderButtons(buttons, id, neighbor.id, isOffer) : buttons;
+}
+
+const BUTTON_DRAG_TYPE = "application/x-nexaflow-template-button";
+
+function buttonDragType(listId: string) {
+  return `${BUTTON_DRAG_TYPE}.${listId}`;
 }
 
 /** Map a draft button to the API payload shape (only its type-specific field). */
@@ -80,9 +95,9 @@ function buttonToPayload(b: DraftButton): Record<string, unknown> {
 }
 
 const CATEGORIES = {
-  MARKETING: { label: "Marketing", description: "Offers, promotions and product announcements.", icon: ShoppingBag, tone: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200" },
-  UTILITY: { label: "Utility", description: "Order updates, appointment reminders and receipts.", icon: Receipt, tone: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" },
-  AUTHENTICATION: { label: "Authentication", description: "Verification codes for sign-in and account security.", icon: KeyRound, tone: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200" },
+  MARKETING: { label: "Marketing", description: "Offers, promotions and product announcements.", icon: ShoppingBag, tone: "bg-[var(--nx-brand-soft)] text-[#5b21b6] [[data-portal-appearance=dark]_&]:text-[#ddd6fe]" },
+  UTILITY: { label: "Utility", description: "Order updates, appointment reminders and receipts.", icon: Receipt, tone: "bg-[var(--nx-live-soft)] text-[#126248]" },
+  AUTHENTICATION: { label: "Authentication", description: "Verification codes for sign-in and account security.", icon: KeyRound, tone: "bg-[var(--nx-warning-soft)] text-amber-800" },
 } satisfies Record<Category, { label: string; description: string; icon: typeof MessageSquare; tone: string }>;
 const COMPONENT_CARD = "rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-5";
 const FIELD_LABEL = "text-sm font-semibold text-[var(--nx-text)]";
@@ -150,6 +165,23 @@ const BUTTON_MENU: Array<{ type: ButtonType; label: string; defaultText: string 
   { type: "COPY_CODE", label: "Copy offer code", defaultText: "Copy code" },
   { type: "FLOW", label: "Complete flow", defaultText: "Get started" },
 ];
+
+function buttonLimitReason(buttons: DraftButton[], type: ButtonType, max: number, isOffer = false): string | undefined {
+  if (buttons.length >= max) return `Up to ${max} buttons`;
+  const limits: Partial<Record<ButtonType, number>> = WA_TEMPLATE_BUTTON_LIMITS;
+  const limit = isOffer && type === "URL" ? 1 : limits[type];
+  if (limit && buttons.filter((button) => button.type === type).length >= limit) {
+    return limit === 1 ? "Limit of 1 reached" : `Limit of ${limit} reached`;
+  }
+}
+
+function makeDraftButton(type: ButtonType, id: number, buttons: DraftButton[]): DraftButton {
+  const { defaultText } = BUTTON_MENU.find((option) => option.type === type)!;
+  const used = new Set(buttons.map((button) => button.text.trim()));
+  let text = defaultText;
+  for (let suffix = 2; used.has(text); suffix++) text = `${defaultText} ${suffix}`;
+  return { id, type, text };
+}
 
 const VARIABLE_SUGGESTIONS = [
   { label: "First name", sample: "Asha" },
@@ -426,15 +458,17 @@ export default function CreateTemplatePage() {
   // --- Buttons --------------------------------------------------------------
   function addButton(type: ButtonType) {
     setErr(null);
-    if (buttons.length >= 10) return setErr("A template can have at most 10 buttons.");
-    if (type === "PHONE_NUMBER" && buttons.some((b) => b.type === "PHONE_NUMBER"))
-      return setErr("Only 1 phone-number button is allowed.");
-    if (type === "URL" && buttons.filter((b) => b.type === "URL").length >= 2)
-      return setErr("At most 2 website buttons are allowed.");
-    if (type === "COPY_CODE" && buttons.some((b) => b.type === "COPY_CODE"))
-      return setErr("Only 1 copy-code button is allowed.");
-    const preset = BUTTON_MENU.find((m) => m.type === type)!;
-    setButtons((bs) => [...bs, { id: nextBtnId.current++, type, text: preset.defaultText }]);
+    const reason = buttonLimitReason(buttons, type, WA_TEMPLATE_BUTTON_LIMITS.total, isOffer);
+    if (reason) return setErr(reason);
+    const button = makeDraftButton(type, nextBtnId.current++, buttons);
+    setButtons((current) => {
+      if (buttonLimitReason(current, type, WA_TEMPLATE_BUTTON_LIMITS.total, isOffer)) return current;
+      if (isOffer && type === "COPY_CODE") return [button, ...current];
+      const added = [...current, button];
+      if (hasGroupedTemplateButtons(added)) return added;
+      const firstOpposite = current.findIndex((item) => (item.type === "QUICK_REPLY") !== (type === "QUICK_REPLY"));
+      return [...current.slice(0, firstOpposite), button, ...current.slice(firstOpposite)];
+    });
   }
 
   function updateButton(id: number, patch: Partial<DraftButton>) {
@@ -467,14 +501,15 @@ export default function CreateTemplatePage() {
 
   function addCardButton(idx: number, type: ButtonType) {
     setErr(null);
-    const preset = BUTTON_MENU.find((m) => m.type === type)!;
-    setCards((cs) =>
-      cs.map((c, i) => {
-        if (i !== idx) return c;
-        if (c.buttons.length >= 2) return c; // Meta allows ≤2 buttons per card
-        return { ...c, buttons: [...c.buttons, { id: nextBtnId.current++, type, text: preset.defaultText }] };
-      }),
-    );
+    const list = cards[idx]?.buttons ?? [];
+    const reason = buttonLimitReason(list, type, WA_TEMPLATE_BUTTON_LIMITS.carouselCard);
+    if (reason) return setErr(reason);
+    const button = makeDraftButton(type, nextBtnId.current++, list);
+    setCards((current) => current.map((entry, index) => (
+      index === idx && !buttonLimitReason(entry.buttons, type, WA_TEMPLATE_BUTTON_LIMITS.carouselCard)
+        ? { ...entry, buttons: [...entry.buttons, button] }
+        : entry
+    )));
   }
 
   function updateCardButton(idx: number, bid: number, patch: Partial<DraftButton>) {
@@ -1041,7 +1076,7 @@ export default function CreateTemplatePage() {
 
                 {/* Card sample values (for this card's body variables) */}
                 {placeholders(card.bodyText).length > 0 && (
-                  <div className="mt-2 rounded border border-slate-100 bg-white p-2">
+                  <div className="mt-2 rounded border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2">
                     <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Card sample values
                     </span>
@@ -1069,19 +1104,22 @@ export default function CreateTemplatePage() {
                     <span className="text-[11px] font-semibold text-slate-600">Card buttons</span>
                     <AddButtonMenu
                       options={BUTTON_MENU.filter((item) => ["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(item.type))}
-                      disabled={card.buttons.length >= 2}
+                      buttons={card.buttons} max={WA_TEMPLATE_BUTTON_LIMITS.carouselCard}
                       onAdd={(type) => addCardButton(activeIdx, type)}
                     />
                   </div>
                   {card.buttons.length > 0 && (
                     <ol aria-label="Carousel card button order" className="mt-1.5 space-y-1.5">
                       {card.buttons.map((b, index) => (
-                        <li key={b.id} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5">
+                        <ButtonOrderRow key={b.id} listId={`carousel-${card.id}`} buttonId={b.id} className="p-2.5"
+                          onDropButton={(sourceId) => setCards((current) => current.map((entry) =>
+                            entry.id === card.id ? { ...entry, buttons: reorderButtons(entry.buttons, sourceId, b.id) } : entry,
+                          ))}>
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                               {BUTTON_MENU.find((m) => m.type === b.type)?.label ?? b.type.replaceAll("_", " ")}
                             </span>
-                            <ButtonOrderActions button={b} index={index} count={card.buttons.length}
+                            <ButtonOrderActions listId={`carousel-${card.id}`} button={b} index={index} count={card.buttons.length}
                               onMove={(offset) => setCards((current) => current.map((entry) =>
                                 entry.id === card.id ? { ...entry, buttons: moveButton(entry.buttons, b.id, offset) } : entry,
                               ))}
@@ -1113,7 +1151,7 @@ export default function CreateTemplatePage() {
                               />
                             )}
                           </div>
-                        </li>
+                        </ButtonOrderRow>
                       ))}
                     </ol>
                   )}
@@ -1161,7 +1199,7 @@ export default function CreateTemplatePage() {
             {isCatalogue && (
               <div className={COMPONENT_CARD}>
                 <span className={FIELD_LABEL}>Button</span>
-                <p className="mt-1 rounded bg-slate-100 px-2 py-1.5 text-[11px] text-slate-500">
+                <p className="mt-1 rounded bg-[var(--nx-surface-raised)] px-2 py-1.5 text-[11px] text-[var(--nx-muted)]">
                   💡 Only one button is supported for this type of template. The button text is not editable.
                 </p>
                 <div className="mt-2 text-xs text-slate-600">
@@ -1177,7 +1215,7 @@ export default function CreateTemplatePage() {
             {isOrderDetails && (
               <div className={COMPONENT_CARD}>
                 <span className={FIELD_LABEL}>Button</span>
-                <p className="mt-1 rounded bg-slate-100 px-2 py-1.5 text-[11px] text-slate-500">
+                <p className="mt-1 rounded bg-[var(--nx-surface-raised)] px-2 py-1.5 text-[11px] text-[var(--nx-muted)]">
                   💡 Only one button is supported for this type of template.
                 </p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -1210,23 +1248,41 @@ export default function CreateTemplatePage() {
             <div className={COMPONENT_CARD}>
               <div className="flex items-center justify-between">
                 <span className={FIELD_LABEL}>Buttons</span>
-                <AddButtonMenu options={BUTTON_MENU} onAdd={addButton} showCallingAvailability />
+                <AddButtonMenu options={isOffer ? BUTTON_MENU.filter(({ type }) => type === "URL" || type === "COPY_CODE") : BUTTON_MENU}
+                  buttons={buttons} max={isOffer ? 2 : WA_TEMPLATE_BUTTON_LIMITS.total} isOffer={isOffer} onAdd={addButton} showCallingAvailability={!isOffer} />
               </div>
 
               {buttons.length === 0 ? (
                 <p className="mt-2 text-[11px] text-slate-400">
-                  No buttons. Add quick replies, a website link, a call button or a copy-code button.
+                  {isOffer ? "Add a website button for this offer." : "No buttons yet."}
                 </p>
               ) : (
-                <ol aria-label="Template button order" className="mt-2 space-y-2">
+                <>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-[var(--nx-muted)]">{buttons.length} / {isOffer ? 2 : WA_TEMPLATE_BUTTON_LIMITS.total} buttons. {isOffer ? "Place the offer code before the website link." : "Keep quick replies together."}</p>
+                    {buttons.some((button) => button.type === "QUICK_REPLY") && buttons.some((button) => button.type !== "QUICK_REPLY") && (
+                      <button type="button" className="nx-workspace-button min-h-8 px-2.5 text-xs"
+                        onClick={() => setButtons((current) => {
+                          const replies = current.filter((button) => button.type === "QUICK_REPLY");
+                          const actions = current.filter((button) => button.type !== "QUICK_REPLY");
+                          return current[0]?.type === "QUICK_REPLY" ? [...actions, ...replies] : [...replies, ...actions];
+                        })}>
+                        {buttons[0].type === "QUICK_REPLY" ? "Move quick replies last" : "Move quick replies first"}
+                      </button>
+                    )}
+                  </div>
+                  <ol aria-label="Template button order" className="mt-2 space-y-2">
                   {buttons.map((b, index) => (
-                    <li key={b.id} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+                    <ButtonOrderRow key={b.id} listId="standard" buttonId={b.id} className="p-3"
+                      onDropButton={(sourceId) => setButtons((current) => reorderButtons(current, sourceId, b.id, isOffer))}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[var(--nx-text)]">
                           {BUTTON_MENU.find((m) => m.type === b.type)?.label ?? b.type.replaceAll("_", " ")}
                         </span>
-                        <ButtonOrderActions button={b} index={index} count={buttons.length}
-                          onMove={(offset) => setButtons((current) => moveButton(current, b.id, offset))}
+                        <ButtonOrderActions listId="standard" button={b} index={index} count={buttons.length}
+                          canMoveUp={moveButton(buttons, b.id, -1, isOffer) !== buttons}
+                          canMoveDown={moveButton(buttons, b.id, 1, isOffer) !== buttons}
+                          onMove={(offset) => setButtons((current) => moveButton(current, b.id, offset, isOffer))}
                           onRemove={() => removeButton(b.id)} />
                       </div>
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -1276,9 +1332,10 @@ export default function CreateTemplatePage() {
                           />
                         )}
                       </div>
-                    </li>
+                    </ButtonOrderRow>
                   ))}
                 </ol>
+                </>
               )}
             </div>
             )}
@@ -1545,10 +1602,51 @@ function TemplateButtonIcon({ type }: { type: ButtonType }) {
   return <Icon size={14} aria-hidden="true" className="shrink-0" />;
 }
 
-function ButtonOrderActions({ button, index, count, onMove, onRemove }: {
+function ButtonOrderRow({ listId, buttonId, onDropButton, className, children }: {
+  listId: string;
+  buttonId: number;
+  onDropButton: (sourceId: number) => void;
+  className: string;
+  children: ReactNode;
+}) {
+  const [over, setOver] = useState(false);
+  const dragType = buttonDragType(listId);
+
+  function accept(event: DragEvent<HTMLLIElement>) {
+    if (!event.dataTransfer.types.includes(dragType)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    setOver(true);
+  }
+
+  return (
+    <li data-button-order-row={buttonId}
+      className={`rounded-xl border bg-[var(--nx-surface)] ${over ? "border-[var(--nx-control-selected-border)] ring-1 ring-[var(--nx-control-selected-border)]" : "border-[var(--nx-border)]"} ${className}`}
+      onDragOver={accept}
+      onDragLeave={(event) => {
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setOver(false);
+      }}
+      onDragEnd={() => setOver(false)}
+      onDrop={(event) => {
+        setOver(false);
+        if (!event.dataTransfer.types.includes(dragType)) return;
+        event.preventDefault();
+        const value = event.dataTransfer.getData(dragType);
+        const sourceId = Number(value);
+        if (value && Number.isSafeInteger(sourceId) && sourceId !== buttonId) onDropButton(sourceId);
+      }}>
+      {children}
+    </li>
+  );
+}
+
+function ButtonOrderActions({ listId, button, index, count, canMoveUp = index > 0, canMoveDown = index < count - 1, onMove, onRemove }: {
+  listId: string;
   button: DraftButton;
   index: number;
   count: number;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
   onMove: (offset: -1 | 1) => void;
   onRemove: () => void;
 }) {
@@ -1557,12 +1655,22 @@ function ButtonOrderActions({ button, index, count, onMove, onRemove }: {
   return (
     <div className="flex items-center gap-1">
       {count > 1 && <>
+        <span draggable aria-hidden="true" title={`Drag to reorder ${label}`}
+          className={`${iconButton} cursor-grab active:cursor-grabbing`}
+          onDragStart={(event) => {
+            event.dataTransfer.setData(buttonDragType(listId), String(button.id));
+            event.dataTransfer.effectAllowed = "move";
+            const row = event.currentTarget.closest("li");
+            if (row) event.dataTransfer.setDragImage(row, 18, 18);
+          }}>
+          <GripVertical size={16} aria-hidden="true" />
+        </span>
         <button type="button" className={iconButton} aria-label={`Move ${label} up`} title="Move up"
-          disabled={index === 0} onClick={() => onMove(-1)}>
+          disabled={!canMoveUp} onClick={() => onMove(-1)}>
           <ArrowUp size={16} aria-hidden="true" />
         </button>
         <button type="button" className={iconButton} aria-label={`Move ${label} down`} title="Move down"
-          disabled={index === count - 1} onClick={() => onMove(1)}>
+          disabled={!canMoveDown} onClick={() => onMove(1)}>
           <ArrowDown size={16} aria-hidden="true" />
         </button>
       </>}
@@ -1576,33 +1684,39 @@ function ButtonOrderActions({ button, index, count, onMove, onRemove }: {
 
 function AddButtonMenu({
   options,
-  disabled,
+  buttons,
+  max = WA_TEMPLATE_BUTTON_LIMITS.total,
+  isOffer = false,
   onAdd,
   showCallingAvailability = false,
 }: {
   options: typeof BUTTON_MENU;
-  disabled?: boolean;
+  buttons: DraftButton[];
+  max?: number;
+  isOffer?: boolean;
   onAdd: (type: ButtonType) => void;
   showCallingAvailability?: boolean;
 }) {
   return (
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger type="button" disabled={disabled} className="nx-workspace-button min-h-9">
+      <DropdownMenu.Trigger type="button" className="nx-workspace-button min-h-9">
         <Plus size={15} aria-hidden="true" />
         Add a button
         <ChevronDown size={13} aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" sideOffset={6} className="z-50 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 text-[var(--nx-text)] shadow-lg">
-        {options.map((option) => (
-          <DropdownMenu.Item
+        {options.map((option) => {
+          const reason = buttonLimitReason(buttons, option.type, max, isOffer);
+          return <DropdownMenu.Item
             key={option.type}
+            disabled={!!reason}
             onSelect={() => onAdd(option.type)}
-            className="nx-popover-item flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-[var(--nx-control-selected)]"
+            className="nx-popover-item flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-[var(--nx-control-selected)] data-[disabled]:cursor-default data-[disabled]:opacity-65"
           >
             <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><TemplateButtonIcon type={option.type} /></span>
-            {option.label}
-          </DropdownMenu.Item>
-        ))}
+            <span className="grid gap-0.5">{option.label}{reason && <span className="text-xs text-[var(--nx-muted)]">{reason}</span>}</span>
+          </DropdownMenu.Item>;
+        })}
         {showCallingAvailability && <>
           <DropdownMenu.Separator className="my-1 border-t border-[var(--nx-border)]" />
           <DropdownMenu.Item disabled className="flex items-start gap-2.5 rounded-lg px-2 py-1.5 text-[var(--nx-muted)]">
@@ -1758,6 +1872,8 @@ function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploa
   onUploading: (value: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const linkFieldId = useId();
+  const [showLink, setShowLink] = useState(false);
   const [filename, setFilename] = useState("");
   const [error, setError] = useState("");
   const media = TEMPLATE_MEDIA[type];
@@ -1771,6 +1887,7 @@ function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploa
       const url = await uploadTemplateMedia(file, type);
       onChange(url);
       setFilename(file.name);
+      setShowLink(false);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not upload the media sample.");
     } finally {
@@ -1791,20 +1908,26 @@ function HeaderMediaInput({ type, label, value, onChange, busy, uploading, uploa
         <button type="button" disabled={busy || uploading} onClick={() => input.current?.click()} className="nx-workspace-button min-h-10">
           <Upload size={15} aria-hidden="true" /> {uploading ? "Uploading…" : `Upload ${media.label.toLowerCase()}`}
         </button>
-        <span className="text-xs text-[var(--nx-muted)]">{media.formats} · up to {media.maxMb} MB</span>
+        <button type="button" aria-expanded={showLink} aria-controls={linkFieldId} disabled={busy || uploading}
+          onClick={() => setShowLink(!showLink)} className="nx-workspace-button min-h-10">
+          <Link2 size={15} aria-hidden="true" /> {value && !filename ? "Edit media link" : "Use a link"}
+        </button>
       </div>
+      <p className="text-xs text-[var(--nx-muted)]">{media.formats} · up to {media.maxMb} MB</p>
       {filename && <p role="status" className="break-all text-xs text-[var(--ag-green-strong)]">Uploaded {filename}</p>}
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
-      <label className="grid gap-1 text-xs font-medium text-[var(--nx-text)]">
-        Or enter a sample URL
-        <input type="url" aria-label={label} value={value} maxLength={2000} disabled={busy || uploading}
-          onChange={(event) => {
-            setFilename("");
-            setError("");
-            onChange(event.target.value);
-          }}
-          placeholder="https://…" className="nx-workspace-field min-h-10 w-full" />
-      </label>
+      <div id={linkFieldId} hidden={!showLink}>
+        <label className="grid gap-1 text-xs font-medium text-[var(--nx-text)]">
+          Public media link
+          <input type="url" aria-label={label} value={value} maxLength={2000} disabled={busy || uploading}
+            onChange={(event) => {
+              setFilename("");
+              setError("");
+              onChange(event.target.value);
+            }}
+            placeholder="https://…" className="nx-workspace-field min-h-10 w-full" />
+        </label>
+      </div>
       {type === "VIDEO" && <p className="text-xs text-[var(--nx-muted)]">For an animated header, convert your GIF to MP4.</p>}
     </div>
   );

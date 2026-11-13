@@ -49,6 +49,7 @@ test("public booking picks workspace slots and refreshes when another customer t
 });
 
 test("appointment calendar uses the workspace date for Day, Week and Today", async ({ page, baseURL }) => {
+  test.setTimeout(70_000);
   await page.clock.install({ time: new Date("2026-11-14T02:00:00Z") });
   await page.addInitScript(() => localStorage.setItem("nx_access", "calendar-fixture"));
   const origin = new URL(baseURL!).origin;
@@ -74,8 +75,9 @@ test("appointment calendar uses the workspace date for Day, Week and Today", asy
       default: return route.fulfill({ status: 404, headers, json: { success: false } });
     }
   });
-  await page.goto("/appointments");
+  await page.goto("/appointments", { waitUntil: "domcontentloaded", timeout: 55_000 });
   const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "Appointments", exact: true })).toBeVisible({ timeout: 30_000 });
   await main.getByRole("button", { name: "Day", exact: true }).click();
   const date = main.getByRole("textbox", { name: "Calendar date" }).or(main.locator('input[type="date"]'));
   await expect(date).toHaveValue("2026-11-14");
@@ -88,4 +90,72 @@ test("appointment calendar uses the workspace date for Day, Week and Today", asy
   await main.getByRole("button", { name: "Today", exact: true }).click();
   await expect.poll(() => dates.at(-1)).toBe("2026-11-14:7");
   await expect(main.getByText(/09:00.*Calendar customer/)).toBeVisible();
+});
+
+test("Appointment actions remain usable in dark mode on a narrow screen", async ({ page, baseURL }) => {
+  test.setTimeout(70_000);
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.addInitScript(() => {
+    localStorage.setItem("nx_access", "appointment-actions-fixture");
+    localStorage.setItem("nx-theme", "dark");
+  });
+  const origin = new URL(baseURL!).origin;
+  const writes: unknown[] = [];
+  const availability = {
+    configured: false, selfBookingEnabled: false, timezone: "Asia/Kolkata",
+    weekly: Array.from({ length: 7 }, () => ({ open: false, ranges: [] })),
+    slotMinutes: 30, capacity: 1, bufferMinutes: 0, minNoticeMinutes: 0, horizonDays: 30, holdMinutes: 0, defaultServiceId: null,
+  };
+  const appointment = {
+    id: "fixture", scheduledAt: "2026-11-14T03:30:00.000Z", durationMinutes: 30, status: "PENDING",
+    assignedAgentId: null, contact: { name: "Customer fixture", phoneNumber: "+12025550101" }, service: { name: "Consultation" },
+  };
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, PATCH, OPTIONS", "Access-Control-Allow-Headers": "Authorization, Content-Type" };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    switch (url.pathname) {
+      case "/api/v1/auth/me": return success({ user: { id: "owner", tenantId: "test-tenant", role: "BUSINESS_ADMIN", name: "Owner", email: "owner@example.test" } });
+      case "/api/v1/appointments/availability": return success(availability);
+      case "/api/v1/appointments": return success(url.searchParams.has("from") ? [appointment] : []);
+      case "/api/v1/appointments/fixture":
+        writes.push(request.postDataJSON());
+        return success(appointment);
+      case "/api/v1/services":
+      case "/api/v1/appointments/blocks":
+      case "/api/v1/contacts": return success([]);
+      case "/api/v1/teams/members": return success({ members: [{ id: "agent", name: "Agent fixture", role: "AGENT", status: "ACTIVE" }] });
+      default: return route.fulfill({ status: 404, headers, json: { success: false } });
+    }
+  });
+  await page.goto("/appointments", { waitUntil: "domcontentloaded", timeout: 55_000 });
+  const main = page.getByRole("main");
+  const actions = main.getByRole("group", { name: "Appointment actions" });
+  await expect(actions).toBeVisible({ timeout: 30_000 });
+  for (const name of ["Availability", "Block time", "New appointment"]) {
+    const trigger = actions.getByRole("button", { name, exact: true });
+    await expect(trigger).toHaveCSS("min-height", "40px");
+    await trigger.hover();
+    await expect(trigger).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name, exact: true });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+  const setup = main.getByRole("button", { name: "Set availability" });
+  await expect(setup).toHaveCSS("border-top-width", "1px");
+  const row = main.getByRole("row", { name: /Customer fixture/ });
+  await expect(row.getByText("Pending", { exact: true })).toBeVisible();
+  await row.getByRole("combobox").selectOption("agent");
+  await row.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(row.getByText("Confirmed", { exact: true })).toBeVisible();
+  expect(writes).toEqual([{ assignedAgentId: "agent" }, { status: "CONFIRMED" }]);
+  expect(await page.locator("body").evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(320);
+  await main.getByRole("button", { name: "All", exact: true }).click();
+  const services = main.getByRole("link", { name: "Services", exact: true });
+  await expect(services).toHaveAttribute("href", "/services");
+  await expect(services).toHaveCSS("min-height", "40px");
 });

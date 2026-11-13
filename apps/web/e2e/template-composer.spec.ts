@@ -49,6 +49,8 @@ test("template composer shows draft readiness and saves a reviewable draft witho
   const preview = page.getByRole("region", { name: "Phone preview" });
   await expect(editor.getByText("Add the message body.")).toBeVisible();
   await editor.getByRole("combobox", { name: "Header type" }).selectOption("IMAGE");
+  await expect(editor.getByRole("textbox", { name: "Header sample media URL" })).toBeHidden();
+  await editor.getByRole("button", { name: "Use a link" }).click();
   await editor.getByRole("textbox", { name: "Header sample media URL" }).fill("https://media.example.test/sample.png");
   await expect.poll(() => preview.getByRole("img", { name: "Sample image" }).evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(1);
   await editor.getByRole("combobox", { name: "Header type" }).selectOption("TEXT");
@@ -73,9 +75,18 @@ test("template composer shows draft readiness and saves a reviewable draft witho
   await expect(order.getByRole("button", { name: "Move Check status up" })).toBeDisabled();
   await expect(order.getByRole("button", { name: "Move Contact us down" })).toBeDisabled();
   await order.getByRole("button", { name: "Move Contact us up" }).press("Enter");
-  await order.getByRole("button", { name: "Move Check status down" }).click();
+  await order.getByTitle("Drag to reorder Contact us").dragTo(order.getByRole("listitem").first());
   await expect(preview.getByRole("list", { name: "Preview button order" }).getByRole("listitem"))
     .toHaveText(["Contact us", "Check status", "Get help"]);
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Call phone number" }).click();
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: /Call phone number/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(order.getByRole("button", { name: "Move Call us up" })).toBeDisabled();
+  await editor.getByRole("button", { name: "Move quick replies last" }).click();
+  await expect(preview.getByRole("list", { name: "Preview button order" }).getByRole("listitem").first()).toHaveText("Call us");
+  await order.getByRole("button", { name: "Remove Call us" }).click();
   await expect(page.getByText("Ready for review", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Publish|Submit to Meta/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -87,6 +98,66 @@ test("template composer shows draft readiness and saves a reviewable draft witho
     samples: { header: "1048", body: ["Asha"] },
     buttons: ["Contact us", "Check status", "Get help"].map((text) => ({ type: "QUICK_REPLY", text })),
   }) }]);
+});
+
+test("carousel drag reorders buttons within one card and preserves the other card", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  const writes: unknown[] = [];
+  await page.addInitScript(() => localStorage.setItem("nx_access", "template-carousel-fixture"));
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith("/api/v1/")) return url.origin === origin ? route.continue() : route.abort();
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    if (url.pathname === "/api/v1/auth/me") return success({ user: {
+      id: "owner", tenantId: "tenant", name: "Owner", email: "owner@example.test", role: "BUSINESS_ADMIN",
+    } });
+    if (url.pathname === "/api/v1/templates") {
+      if (request.method() === "POST") {
+        writes.push(request.postDataJSON());
+        return success({ id: "carousel-template" });
+      }
+      return success([]);
+    }
+    return route.fulfill({ headers, status: 404, json: { success: false } });
+  });
+
+  await page.goto("/templates/create", { waitUntil: "domcontentloaded" });
+  await page.getByRole("textbox", { name: "Template name" }).fill("carousel_order");
+  await page.getByRole("group", { name: "Template type" }).getByRole("button", { name: "Carousel" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const editor = page.getByRole("region", { name: "Message editor" });
+  await editor.getByRole("textbox", { name: "Template body" }).fill("Pick a collection below.");
+  const cards = editor.getByRole("group", { name: "Carousel cards" });
+  const order = editor.getByRole("list", { name: "Carousel card button order" });
+  async function fillCard(name: string, labels: string[]) {
+    await editor.getByRole("combobox", { name: "Card header" }).selectOption("NONE");
+    await editor.getByRole("textbox", { name: "Carousel card body" }).fill(name);
+    for (const label of labels) {
+      await editor.getByRole("button", { name: "Add a button" }).click();
+      await page.getByRole("menuitem", { name: "Custom (quick reply)" }).click();
+      await order.getByRole("textbox", { name: "Card button label" }).last().fill(label);
+    }
+  }
+  await fillCard("First collection", ["See details", "Ask a question"]);
+  await cards.getByRole("button", { name: "Add Card" }).click();
+  await fillCard("Second collection", ["Show items", "Contact team"]);
+  await cards.getByRole("button", { name: "Card 1", exact: true }).click();
+  await order.getByTitle("Drag to reorder Ask a question").dragTo(order.getByRole("listitem").first());
+
+  const previewOrders = page.getByRole("list", { name: "Carousel preview button order" });
+  await expect(previewOrders.nth(0).getByRole("listitem")).toHaveText(["Ask a question", "See details"]);
+  await expect(previewOrders.nth(1).getByRole("listitem")).toHaveText(["Show items", "Contact team"]);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page).toHaveURL(/\/templates\?draft=carousel-template$/, { timeout: 15_000 });
+  expect(writes).toEqual([expect.objectContaining({
+    templateType: "CAROUSEL",
+    carousel: [["Ask a question", "See details"], ["Show items", "Contact team"]].map((labels) => expect.objectContaining({
+      buttons: labels.map((text) => ({ type: "QUICK_REPLY", text })),
+    })),
+  })]);
 });
 
 test("uploads an image header through the authenticated endpoint and keeps its URL in the draft", async ({ page, baseURL }) => {
@@ -157,6 +228,7 @@ test("uploads an image header through the authenticated endpoint and keeps its U
   await expect(page.getByRole("status").filter({ hasText: "Uploaded sample.png" })).toBeVisible();
   const sample = page.getByRole("img", { name: "Sample image" });
   await expect.poll(() => sample.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(1);
+  await page.getByRole("button", { name: "Use a link" }).click();
   const mediaUrl = await page.getByRole("textbox", { name: "Header sample media URL" }).inputValue();
   expect(new URL(mediaUrl).pathname).toBe(mediaPath);
   await save.click();

@@ -449,9 +449,10 @@ export default function ContactsPage() {
                       )}
                       {user.role !== "AGENT" && (
                         <button
+                          type="button"
                           onClick={() => reOptIn(c.id, c.name, c.optedOutAt)}
-                          className="block text-[11px] text-emerald-700 hover:underline"
-                          title="Only re-opt-in with explicit consent (Meta policy)"
+                          className="nx-workspace-button mt-1.5 min-h-8 rounded-lg px-2.5 text-xs font-medium"
+                          title="Restore WhatsApp consent after the contact explicitly opts in again"
                         >
                           Re-opt-in
                         </button>

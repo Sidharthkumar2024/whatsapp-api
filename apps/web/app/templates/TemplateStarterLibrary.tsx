@@ -142,7 +142,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
                   <span className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[var(--nx-muted)]">
                     <TemplateCategoryBadge category={starter.category} />
                     {[STARTER_INDUSTRIES[starter.industry], STARTER_LANGUAGES[starter.language], starter.category === "AUTHENTICATION" ? "OTP" : starter.quickReplies?.length ? "Reply buttons" : "Text"].map((badge) => (
-                      <span key={badge} className="rounded-full bg-[#edf1ef] px-2 py-0.5">{badge}</span>
+                      <span key={badge} className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5">{badge}</span>
                     ))}
                   </span>
                   <span className="mt-2 block text-sm font-semibold text-[#0f1f1a]">{starter.title}</span>

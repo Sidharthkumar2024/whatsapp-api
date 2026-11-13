@@ -146,6 +146,8 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
       case `/api/v1/conversations/${openedConvo.id}/notes`:
       case "/api/v1/conversations/resolved/notes":
         return success([]);
+      case `/api/v1/conversations/${openedConvo.id}/customer-activity`:
+        return success({ orders: [], appointments: [], deals: [] });
       case `/api/v1/conversations/${openedConvo.id}/react`:
         reactions.push(request.postDataJSON());
         return success({});
@@ -634,6 +636,50 @@ test("Inbox keeps the latest server filter when an older request is delayed", as
   } finally {
     releaseOpen();
   }
+});
+
+test("Inbox customer activity and composer actions use aligned theme-aware buttons", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
+  const { sends, templateSends, quickReplySends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", new Date(Date.now() - 60 * 60 * 1000).toISOString());
+  await page.goto(`/dashboard/inbox?number=${number.id}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const templates = page.getByRole("button", { name: "Templates", exact: true });
+  const quickReplies = page.getByRole("button", { name: "Quick replies", exact: true });
+  const boxes = await Promise.all([templates.boundingBox(), quickReplies.boundingBox()]);
+  expect(boxes.map((box) => [box?.y, box?.height])).toEqual(Array(2).fill([boxes[0]?.y, 32]));
+  await templates.hover();
+  await expect(templates).toHaveCSS("background-color", "rgb(36, 53, 45)");
+  await templates.click();
+  await expect(templates).toHaveAttribute("aria-expanded", "true");
+  await expect(templates).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(page.getByRole("region", { name: "Approved WhatsApp templates" })).toBeVisible();
+  await templates.press("Escape");
+  await expect(templates).toBeFocused();
+  await quickReplies.click();
+  await expect(page.getByRole("searchbox", { name: "Search quick replies" })).toBeVisible();
+  await quickReplies.click();
+
+  await page.getByRole("button", { name: "Contact details", exact: true }).click();
+  const details = page.getByRole("complementary", { name: "Contact details" });
+  await details.getByText("Customer activity", { exact: true }).click();
+  for (const [label, href] of [["All orders", "/commerce/orders"], ["All appointments", "/appointments"], ["All deals", "/leads"]]) {
+    const link = details.getByRole("link", { name: label, exact: true });
+    await expect(link).toHaveAttribute("href", href);
+    await expect(link).toHaveCSS("height", "32px");
+    await expect(link).toHaveCSS("border-top-width", "1px");
+    await expect(link).toHaveCSS("text-decoration-line", "none");
+    await link.hover();
+    await expect(link).toHaveCSS("background-color", "rgb(36, 53, 45)");
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.evaluate(() => {
+    localStorage.setItem("nx-theme", "light");
+    window.dispatchEvent(new Event("nx-theme-changed"));
+  });
+  const allDeals = details.getByRole("link", { name: "All deals", exact: true });
+  await expect(allDeals).toHaveCSS("background-color", "rgb(234, 240, 237)");
+  expect([...sends, ...templateSends, ...quickReplySends]).toEqual([]);
 });
 
 test("Inbox Quick replies support slash selection and search without sending a message", async ({ page, baseURL }) => {

@@ -101,7 +101,9 @@ async function fixture(page: Page, baseURL: string, account: {
           period: { from: "2026-10-16T00:00:00.000Z", through: "2026-11-14T08:30:00.000Z", timeZone: "UTC" },
           days: Array.from({ length: 30 }, (_, index) => ({
             day: new Date(Date.UTC(2026, 9, 16 + index)).toISOString().slice(0, 10),
-            sent: index === 29 ? 3 : 0, delivered: index === 29 ? 2 : 0, read: index === 29 ? 1 : 0,
+            sent: index === 29 ? 3 : index === 1 ? 8 : 0,
+            delivered: index === 29 ? 2 : index === 1 ? 5 : 0,
+            read: index === 29 ? 1 : index === 1 ? 4 : 0,
           })),
           campaigns: cursor
             ? [{ id: "second", name: "Older draft", status: "DRAFT", totalContacts: 0, sentCount: 0, deliveredCount: 0, readCount: 0, failedCount: 0, createdAt: "2026-10-08T08:30:00.000Z" }]
@@ -346,17 +348,37 @@ test("Reports Overview recovers its snapshot and identifies campaign and inbox d
   await expect(destinations.getByRole("link", { name: /Campaign results/ })).toHaveAttribute("href", "/reports/campaigns");
 });
 
-test("Campaign Reports show recorded totals, 30 daily rows and a paginated funnel", async ({ page, baseURL }) => {
+test("Campaign Reports show an inspectable trend, 30 daily rows and a paginated funnel", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const data = await fixture(page, baseURL!);
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
   await page.goto("/reports/overview");
   await page.getByRole("navigation", { name: "Report sections" }).getByRole("link", { name: "Campaigns", exact: true }).click();
   await expect(page).toHaveURL(/\/reports\/campaigns$/);
   const totals = page.getByRole("region", { name: "All-time campaign totals" });
   await expect(totals.getByText("23", { exact: true })).toBeVisible();
   await expect(totals.getByText("Failed", { exact: true })).toBeVisible();
-  await page.getByText("View daily campaign counts").click();
-  await expect(page.getByRole("table", { name: "Daily campaign delivery" }).getByRole("row")).toHaveCount(31);
+  const trend = page.getByRole("region", { name: "Last 30 days" });
+  const inspector = trend.getByRole("group", { name: "Inspect daily message counts" });
+  const readings = trend.getByRole("status");
+  await expect(inspector).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await inspector.focus();
+  await inspector.press("Home");
+  await expect(readings).toContainText(/Sent\s*0/i);
+  await inspector.press("ArrowRight");
+  await expect(readings).toContainText(/Sent\s*8/i);
+  await expect(readings).toContainText(/Delivered\s*5/i);
+  await expect(readings).toContainText(/Read\s*4/i);
+  await expect(readings).not.toContainText("Failed");
+  await inspector.press("End");
+  await expect(readings).toContainText(/Read\s*1/i);
+  await trend.locator('[data-chart-day="2026-10-17"]').hover();
+  await expect(readings).toContainText(/Sent\s*8/i);
+  await trend.getByText("View daily campaign counts").click();
+  const daily = trend.getByRole("table", { name: "Daily campaign delivery" });
+  await expect(daily.getByRole("row")).toHaveCount(31);
+  await expect(daily.getByRole("row").filter({ hasText: "17 Oct" }).getByRole("cell").first()).toHaveText("8");
   const funnel = page.getByRole("table", { name: "Campaign delivery funnel" });
   await expect(funnel.getByRole("link", { name: "November offer" })).toHaveAttribute("href", "/campaigns/first/report");
   await expect(funnel.getByText("60.0%", { exact: true })).toBeVisible();

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { MessageStatus, type AuthUserPublic } from "@nexaflow/shared";
 import { api, ApiClientError, uploadInboxMedia, API_BASE } from "../lib/api";
 import { inboxMessageText, resolveSendKind, previewText } from "../lib/inboxFormat";
+import { INBOX_ACTION_BUTTON } from "../lib/inboxStyles";
 import { renderQuickReply } from "../lib/quickReplyVariables";
 import { useInbox } from "../hooks/useInbox";
 import { platformAppHref } from "../lib/platformOrigins";
@@ -1898,24 +1899,27 @@ export function WhatsAppInbox({
                     )}
                   </p>
                 )}
-                {isWhatsApp && selectedId && thread?.id === selectedId && (
-                  <InboxTemplatePicker key={selectedId} conversationId={selectedId} onSent={() => { void loadThread(selectedId); void refresh(); }} />
-                )}
-                {!windowExpired && !activeSequence && !activeQuickReplyReview && (
-                  <button
-                    type="button"
-                    aria-expanded={showQuickReplies}
-                    disabled={sendingQuickReply}
-                    aria-controls={showQuickReplies ? "inbox-quick-replies" : undefined}
-                    onClick={() => {
-                      setQuickReplySearch("");
-                      setQuickReplyPickerId(showQuickReplies ? null : selectedId);
-                    }}
-                    className="ml-auto rounded-md px-2 py-1 font-medium text-[#056852] hover:bg-[#00a884]/10 dark:text-[#7fe0b6]"
-                  >
-                    Quick replies
-                  </button>
-                )}
+                <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+                  {isWhatsApp && selectedId && thread?.id === selectedId && (
+                    <InboxTemplatePicker key={selectedId} conversationId={selectedId} onSent={() => { void loadThread(selectedId); void refresh(); }} />
+                  )}
+                  {!windowExpired && !activeSequence && !activeQuickReplyReview && (
+                    <button
+                      type="button"
+                      aria-expanded={showQuickReplies}
+                      disabled={sendingQuickReply}
+                      aria-controls={showQuickReplies ? "inbox-quick-replies" : undefined}
+                      onClick={() => {
+                        setQuickReplySearch("");
+                        setQuickReplyPickerId(showQuickReplies ? null : selectedId);
+                      }}
+                      className={INBOX_ACTION_BUTTON}
+                    >
+                      <ClipboardList aria-hidden="true" className="size-3.5" />
+                      Quick replies
+                    </button>
+                  )}
+                </div>
               </div>
               {activeQuickReplyReview && (
                 <section aria-label="Review quick reply" className="mt-2 rounded-lg border border-[#d8dedc] p-3 text-sm dark:border-[#2a3942]">
@@ -2336,8 +2340,8 @@ export function WhatsAppInbox({
                 </button>
               )}
               {thread && dealNotice?.conversationId === thread.id && (
-                <p role="status" className="text-xs text-[#54656f] dark:text-[#8696a0]">
-                  {dealNotice.text} <a href="/pipelines" className="font-semibold underline">Open pipeline</a>
+                <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-[#54656f] dark:text-[#8696a0]">
+                  {dealNotice.text} <a href="/pipelines" className={INBOX_ACTION_BUTTON}>Open pipeline</a>
                 </p>
               )}
             </div>

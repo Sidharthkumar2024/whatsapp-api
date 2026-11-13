@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { FileText } from "lucide-react";
 import { api } from "../lib/api";
+import { INBOX_ACTION_BUTTON } from "../lib/inboxStyles";
 
 interface ApprovedTemplate {
   id: string;
@@ -121,7 +123,7 @@ export function InboxTemplatePicker({
 
   return (
     <div
-      className="ml-auto flex items-center gap-2"
+      className="flex flex-wrap items-center gap-2"
       onKeyDown={(event) => {
         if (event.key === "Escape" && open) {
           event.stopPropagation();
@@ -137,8 +139,9 @@ export function InboxTemplatePicker({
         aria-controls={open ? panelId : undefined}
         disabled={sending}
         onClick={toggle}
-        className="rounded-md px-2 py-1 text-xs font-medium text-[#056852] hover:bg-[#00a884]/10 disabled:opacity-50 dark:text-[#7fe0b6]"
+        className={INBOX_ACTION_BUTTON}
       >
+        <FileText aria-hidden="true" className="size-3.5" />
         Templates
       </button>
       {open && (
@@ -198,7 +201,7 @@ export function InboxTemplatePicker({
                   type="button"
                   onClick={() => { setSelected(null); setSendError(null); }}
                   disabled={sending}
-                  className="rounded-md px-2 py-1 hover:bg-[#f0f2f5] disabled:opacity-50 dark:hover:bg-[#202c33]"
+                  className={INBOX_ACTION_BUTTON}
                 >
                   Choose another
                 </button>
@@ -206,7 +209,7 @@ export function InboxTemplatePicker({
                   type="button"
                   onClick={() => void sendTemplate()}
                   disabled={sending || !hasRequiredValues}
-                  className="rounded-md bg-[#056852] px-2 py-1 font-medium text-white hover:bg-[#045442] disabled:opacity-50"
+                  className={`${INBOX_ACTION_BUTTON} nx-workspace-button-primary`}
                 >
                   {sending ? "Submitting…" : "Confirm template send"}
                 </button>

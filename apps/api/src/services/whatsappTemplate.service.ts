@@ -1,4 +1,4 @@
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, hasGroupedTemplateButtons, WA_TEMPLATE_BUTTON_LIMITS } from "@nexaflow/shared";
 
 // =====================================================================
 // WhatsApp template components — pure validation/normalization for the
@@ -86,7 +86,7 @@ export function normalizeHeaderType(value: unknown): HeaderType {
 export function validateTemplateButtons(raw: unknown): TemplateButton[] {
   if (raw == null) return [];
   if (!Array.isArray(raw)) return bad("buttons must be an array.");
-  if (raw.length > 10) return bad("A template can have at most 10 buttons.");
+  if (raw.length > WA_TEMPLATE_BUTTON_LIMITS.total) return bad("A template can have at most 10 buttons.");
 
   const out: TemplateButton[] = [];
   let phone = 0;
@@ -106,17 +106,17 @@ export function validateTemplateButtons(raw: unknown): TemplateButton[] {
       const u = String(item?.url ?? "").trim();
       if (!/^https?:\/\/\S+$/.test(u)) return bad("URL buttons need a valid http(s) link.");
       btn.url = u;
-      if (++url > 2) return bad("At most 2 URL buttons are allowed.");
+      if (++url > WA_TEMPLATE_BUTTON_LIMITS.URL) return bad("At most 2 URL buttons are allowed.");
     } else if (type === "PHONE_NUMBER") {
       const p = String(item?.phoneNumber ?? "").trim();
       if (!/^\+?[1-9]\d{6,14}$/.test(p)) return bad("Phone buttons need a valid number (E.164).");
       btn.phoneNumber = p;
-      if (++phone > 1) return bad("Only 1 phone-number button is allowed.");
+      if (++phone > WA_TEMPLATE_BUTTON_LIMITS.PHONE_NUMBER) return bad("Only 1 phone-number button is allowed.");
     } else if (type === "COPY_CODE") {
       const c = String(item?.offerCode ?? "").trim();
       if (!c || c.length > 15) return bad("Copy-code buttons need an offer code of 1–15 characters.");
       btn.offerCode = c;
-      if (++copy > 1) return bad("Only 1 copy-code button is allowed.");
+      if (++copy > WA_TEMPLATE_BUTTON_LIMITS.COPY_CODE) return bad("Only 1 copy-code button is allowed.");
     } else if (type === "FLOW") {
       const f = String(item?.flowId ?? "").trim();
       if (f) btn.flowId = f;
@@ -126,7 +126,7 @@ export function validateTemplateButtons(raw: unknown): TemplateButton[] {
       const ot = String(item?.otpType ?? "COPY_CODE").trim().toUpperCase();
       btn.otpType = (OTP_TYPES as readonly string[]).includes(ot) ? (ot as OtpType) : "COPY_CODE";
       singles.OTP = (singles.OTP ?? 0) + 1;
-      if (singles.OTP > 1) return bad("Only 1 OTP button is allowed.");
+      if (singles.OTP > WA_TEMPLATE_BUTTON_LIMITS.OTP) return bad("Only 1 OTP button is allowed.");
     } else if (SINGLETON_TEXT_BUTTONS.includes(type)) {
       // CATALOG / MPM / ORDER_DETAILS — text-only, at most one per template.
       singles[type] = (singles[type] ?? 0) + 1;
@@ -136,6 +136,7 @@ export function validateTemplateButtons(raw: unknown): TemplateButton[] {
     }
     out.push(btn);
   }
+  if (!hasGroupedTemplateButtons(out)) return bad("Keep quick replies together, before or after the other buttons.");
   return out;
 }
 
@@ -172,11 +173,11 @@ export function validateCarousel(raw: unknown): CarouselCard[] {
     if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl && !/^https?:\/\/\S+$/.test(headerMediaUrl)) {
       return bad(`Carousel card ${i + 1} media must be a valid http(s) URL.`);
     }
-    const out: CarouselCard = {
-      headerType,
-      bodyText,
-      buttons: validateTemplateButtons(card?.buttons),
-    };
+    const buttons = validateTemplateButtons(card?.buttons);
+    if (buttons.length > WA_TEMPLATE_BUTTON_LIMITS.carouselCard) {
+      return bad(`Carousel card ${i + 1} can have at most ${WA_TEMPLATE_BUTTON_LIMITS.carouselCard} buttons.`);
+    }
+    const out: CarouselCard = { headerType, bodyText, buttons };
     if (headerType !== "NONE" && headerType !== "TEXT" && headerMediaUrl) out.headerMediaUrl = headerMediaUrl;
     const cardSamples = Array.isArray(card?.samples)
       ? (card.samples as unknown[]).map((value) => String(value).trim())

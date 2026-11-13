@@ -355,6 +355,8 @@ router.post(
       if (template.status !== TemplateStatus.DRAFT || template.metaTemplateId) {
         throw new ApiError(ErrorCodes.CONFLICT, 409, "Only a local draft can be submitted. Create a new draft for a rejected Meta template.");
       }
+      validateTemplateButtons(template.buttons);
+      validateCarousel(template.carousel);
       const samples = template.samples as { body?: unknown; header?: unknown } | null;
       const bodyVariables = variableNumbers(template.bodyText);
       if (!isAuthenticationTemplate(template.category, template.templateType) && bodyVariables.some((_, index) => {

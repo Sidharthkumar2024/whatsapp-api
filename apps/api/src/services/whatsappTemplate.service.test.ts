@@ -65,6 +65,18 @@ describe("validateTemplateButtons", () => {
     ).toThrow(/1 phone/i);
   });
 
+  it("keeps quick replies contiguous and supports two distinct website buttons", () => {
+    const first = { type: "QUICK_REPLY", text: "Ask about delivery" };
+    const second = { type: "QUICK_REPLY", text: "Talk to support" };
+    const site = { type: "URL", text: "View products", url: "https://example.com/products" };
+    const help = { type: "URL", text: "Get help", url: "https://example.com/help" };
+    expect(validateTemplateButtons([first, second, site, help])).toEqual([first, second, site, help]);
+    expect(validateTemplateButtons([site, help, first, second])).toEqual([site, help, first, second]);
+    expect(() => validateTemplateButtons([first, site, second])).toThrow(/keep quick replies together/i);
+    expect(() => validateTemplateButtons([site, first, help])).toThrow(/keep quick replies together/i);
+    expect(() => validateTemplateButtons([site, help, { ...site, text: "Another site" }])).toThrow(/2 URL buttons/i);
+  });
+
   it("accepts the marketing sub-type buttons (catalog / order details) as text-only", () => {
     const out = validateTemplateButtons([
       { type: "CATALOG", text: "View catalog" },
@@ -146,6 +158,13 @@ describe("validateCarousel", () => {
     expect(out[0].samples).toEqual(["Asha"]);
     expect(out[1].samples).toEqual(["", "Order #42"]);
     expect(out[2].samples).toBeUndefined();
+  });
+
+  it("rejects more than two buttons on an individual carousel card", () => {
+    expect(() => validateCarousel([{
+      bodyText: "A card",
+      buttons: ["Yes", "No", "Maybe"].map((text) => ({ type: "QUICK_REPLY", text })),
+    }])).toThrow(/card 1.*at most 2 buttons/i);
   });
 
   it("rejects > 10 cards, empty body, over-long body and bad media URL", () => {

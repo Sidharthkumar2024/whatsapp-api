@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { ArrowRight, ChevronDown } from "lucide-react";
 import { api } from "../lib/api";
+import { INBOX_ACTION_BUTTON } from "../lib/inboxStyles";
 import { platformAppHref } from "../lib/platformOrigins";
 
 interface CustomerActivity {
@@ -19,8 +21,9 @@ function ActivitySection({ title, href, items }: { title: string; href: string; 
     <section className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-semibold">{title}</h3>
-        <a href={platformAppHref(href)} className="text-[#056852] underline underline-offset-2 dark:text-[#7fe0b6]">
+        <a href={platformAppHref(href)} className={INBOX_ACTION_BUTTON}>
           All {title.toLowerCase()}
+          <ArrowRight aria-hidden="true" className="size-3.5" />
         </a>
       </div>
       {items.length ? <ul className="space-y-1.5">{items}</ul> : <p className="text-slate-500 dark:text-slate-300">None for this contact.</p>}
@@ -50,8 +53,11 @@ export function InboxCustomerActivity({ conversationId }: { conversationId: stri
   }, [conversationId, open]);
 
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="border-b border-[#e9edef] p-4 text-xs dark:border-[#2a3942]">
-      <summary className="cursor-pointer font-semibold">Customer activity</summary>
+    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="group border-b border-[#e9edef] p-4 text-xs dark:border-[#2a3942]">
+      <summary className="nx-home-disclosure !min-h-9 justify-between px-2 text-xs">
+        Customer activity
+        <ChevronDown aria-hidden="true" className="nx-home-chevron group-open:rotate-180" />
+      </summary>
       {error ? <p role="alert" className="mt-3 text-red-600 dark:text-red-300">{error}</p> : activity ? (
         <div className="mt-3 space-y-3">
           {activity.orders && <ActivitySection title="Orders" href="/commerce/orders" items={activity.orders.map((order) => (

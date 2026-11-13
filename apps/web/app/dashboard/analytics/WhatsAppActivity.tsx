@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
 import { useHomeNumbers } from "../../../src/components/HomeNumberHealth";
+import { MessageTrendChart } from "../../../src/components/MessageTrendChart";
 
 type Metrics = { sent: number; delivered: number; read: number; failed: number; received: number };
 type Activity = {
@@ -16,14 +17,13 @@ type Activity = {
 
 const DAY_MS = 86_400_000;
 const SERIES = [
-  { key: "sent", label: "Sent", color: "bg-[#159669]" },
-  { key: "delivered", label: "Delivered", color: "bg-[#5147c3]" },
-  { key: "read", label: "Read", color: "bg-[#2885b5]" },
-  { key: "failed", label: "Failed", color: "bg-[#db635e]" },
+  { key: "sent", label: "Sent" },
+  { key: "delivered", label: "Delivered" },
+  { key: "read", label: "Read" },
+  { key: "failed", label: "Failed" },
 ] as const;
 const columns = [...SERIES, { key: "received", label: "Received" }] as const;
 const numberFormat = new Intl.NumberFormat("en-IN");
-const shortDay = new Intl.DateTimeFormat("en-IN", { month: "short", day: "numeric", timeZone: "UTC" });
 
 function rangeFor(days: number) {
   const now = Date.now();
@@ -121,7 +121,6 @@ export function WhatsAppActivity({ tenantId, canSelectNumber }: { tenantId: stri
 }
 
 function ActivityResults({ data, view, onViewChange }: { data: Activity; view: "chart" | "table"; onViewChange: (view: "chart" | "table") => void }) {
-  const [activeDay, setActiveDay] = useState<string | null>(null);
   const { totals, conversations, days } = data;
   const reply = conversations.medianFirstHumanReplySeconds ?? null;
   const values = [
@@ -135,8 +134,6 @@ function ActivityResults({ data, view, onViewChange }: { data: Activity; view: "
       ? `${numberFormat.format(conversations.firstHumanReplySamples)} conversations measured`
       : "New conversations with a recorded Inbox reply"],
   ];
-  const max = Math.max(0, ...days.flatMap((day) => SERIES.map(({ key }) => day[key])));
-  const inspected = days.find(({ day }) => day === activeDay);
   return (
     <>
       <dl className="grid auto-rows-fr grid-cols-2 gap-3 xl:grid-cols-4">
@@ -160,21 +157,7 @@ function ActivityResults({ data, view, onViewChange }: { data: Activity; view: "
               <th scope="row" className="py-2 font-medium">{day.day}</th>{columns.map(({ key }) => <td key={key}>{numberFormat.format(day[key])}</td>)}
             </tr>)}</tbody>
           </table>
-        </div> : max > 0 ? <>
-          <div role="status" className="mt-3 flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[var(--nx-border)] px-3 py-2 text-xs text-[var(--nx-muted)]">
-            {inspected && <span className="font-semibold text-[var(--nx-text)]">{inspected.day}</span>}
-            {SERIES.map(({ key, label, color }) => <span key={key} className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className={`size-2 rounded-full ${color}`} />{label}
-              {inspected && <strong className="tabular-nums text-[var(--nx-text)]">{numberFormat.format(inspected[key])}</strong>}
-            </span>)}
-          </div>
-          <div aria-hidden="true" className="mt-4 flex h-36 items-stretch gap-px border-b border-[var(--nx-border)] sm:gap-1" onPointerLeave={() => setActiveDay(null)}>
-            {days.map((day) => <div key={day.day} className="flex min-w-0 flex-1 items-end gap-px rounded-t hover:bg-[var(--nx-surface-raised)]" onPointerEnter={() => setActiveDay(day.day)} onPointerDown={() => setActiveDay(day.day)}>
-              {SERIES.map(({ key, color }) => <span key={key} className={`min-w-0 flex-1 rounded-t-sm ${color}`} style={{ height: `${100 * day[key] / max}%` }} />)}
-            </div>)}
-          </div>
-          <p className="mt-2 flex justify-between text-xs text-[var(--nx-muted)]"><span>{shortDay.format(new Date(days[0].day))}</span><span>{shortDay.format(new Date(days[days.length - 1].day))}</span></p>
-        </> : <p className="py-10 text-center text-sm text-[var(--nx-muted)]">No outgoing message activity during these dates.</p>}
+        </div> : <MessageTrendChart days={days} />}
       </section>
     </>
   );
