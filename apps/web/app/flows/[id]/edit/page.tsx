@@ -249,7 +249,7 @@ export default function FlowEditPage() {
     <DashboardShell user={user} signOut={signOut}>
       <header className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5">
         <div className="flex min-w-0 items-center gap-3">
-          <Link href="/flows" aria-label="Back to flows" className="nx-workspace-button w-8 px-0">
+          <Link href="/chatbot" aria-label="Back to Automation" className="nx-workspace-button w-8 px-0">
             <ArrowLeft aria-hidden="true" className="h-4 w-4" />
           </Link>
           <div className="min-w-0">

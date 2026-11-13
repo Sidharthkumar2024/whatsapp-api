@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Search } from "lucide-react";
-import { STARTER_INDUSTRIES, STARTER_LANGUAGES, TEMPLATE_STARTERS } from "./templateStarters";
+import { STARTER_INDUSTRIES, STARTER_LANGUAGES, TEMPLATE_STARTERS, type TemplateStarter } from "./templateStarters";
 import { TemplatePhoneFrame } from "./TemplatePhoneFrame";
+import { TemplateCategoryBadge } from "./TemplateCategoryBadge";
+import { api } from "../../src/lib/api";
 
 export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTemplate: boolean; onBack: () => void }) {
   const [search, setSearch] = useState("");
@@ -13,12 +15,36 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
   const [industry, setIndustry] = useState("");
   const [format, setFormat] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [publishedStarters, setPublishedStarters] = useState<TemplateStarter[]>([]);
+  const [catalogError, setCatalogError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const catalog = [...TEMPLATE_STARTERS, ...publishedStarters];
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let currentRequest = 0;
+    const load = () => {
+      const request = ++currentRequest;
+      void api.get<TemplateStarter[]>("/api/v1/templates/starters", { signal: controller.signal }).then((entries) => {
+        if (!controller.signal.aborted && request === currentRequest) {
+          setPublishedStarters(entries);
+          setCatalogError(false);
+        }
+      }).catch(() => {
+        if (!controller.signal.aborted && request === currentRequest) setCatalogError(true);
+      });
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => { controller.abort(); window.removeEventListener("focus", load); };
+  }, [refresh]);
+
   const query = search.trim().toLowerCase();
-  const results = TEMPLATE_STARTERS.filter((starter) =>
+  const results = catalog.filter((starter) =>
     (!category || starter.category === category) &&
     (!language || starter.language === language) &&
     (!industry || starter.industry === industry) &&
-    (!format || (starter.quickReplies?.length ? "replies" : "text") === format) &&
+    (!format || (starter.category === "AUTHENTICATION" ? "otp" : starter.quickReplies?.length ? "replies" : "text") === format) &&
     (!query || [
       starter.title,
       starter.name.replaceAll("_", " "),
@@ -38,7 +64,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
         </button>
         <div>
           <h1 id="template-starter-heading" className="text-2xl font-bold tracking-tight text-[#0f1f1a]">Template library</h1>
-          <p className="mt-1 text-sm text-[var(--nx-muted)]">{TEMPLATE_STARTERS.length} editable starters. Preview a sample and customize your draft before submitting it to Meta.</p>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">{catalog.length} editable starters. Preview a sample and customize your draft before submitting it to Meta.</p>
         </div>
       </header>
       <div className="nx-surface mt-5 space-y-3 p-3 sm:p-4">
@@ -59,6 +85,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
             <option value="">All categories</option>
             <option value="UTILITY">Utility</option>
             <option value="MARKETING">Marketing</option>
+            <option value="AUTHENTICATION">Authentication</option>
           </select>
         </label>
         <label className="min-w-0">
@@ -68,6 +95,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
             <option value="">Any format</option>
             <option value="text">Text only</option>
             <option value="replies">With reply buttons</option>
+            <option value="otp">One-time passcode</option>
           </select>
         </label>
         <label className="min-w-0">
@@ -80,6 +108,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
         </label>
         </div>
       </div>
+      {catalogError && <div className="mt-3 flex items-center gap-2 text-xs text-slate-600"><span role="status">Published starters could not be refreshed.</span> <button type="button" onClick={() => setRefresh((value) => value + 1)} className="nx-workspace-button">Retry</button></div>}
       <p role="status" className="mt-3 text-xs text-slate-600">
         {results.length ? `${results.length} ${results.length === 1 ? "starter" : "starters"}` : "No starters match your filters."}
       </p>
@@ -95,7 +124,8 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
                   className="h-full w-full rounded-[14px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-start hover:border-[var(--nx-border-strong)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]"
                 >
                   <span className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[var(--nx-muted)]">
-                    {[STARTER_INDUSTRIES[starter.industry], starter.category === "UTILITY" ? "Utility" : "Marketing", STARTER_LANGUAGES[starter.language], starter.quickReplies?.length ? "Reply buttons" : "Text"].map((badge) => (
+                    <TemplateCategoryBadge category={starter.category} />
+                    {[STARTER_INDUSTRIES[starter.industry], STARTER_LANGUAGES[starter.language], starter.category === "AUTHENTICATION" ? "OTP" : starter.quickReplies?.length ? "Reply buttons" : "Text"].map((badge) => (
                       <span key={badge} className="rounded-full bg-[#edf1ef] px-2 py-0.5">{badge}</span>
                     ))}
                   </span>
@@ -118,6 +148,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
                 {selected.quickReplies?.map((reply) => (
                   <span key={reply} className="mt-1.5 block rounded-lg bg-white p-2 text-center text-xs font-semibold text-emerald-700">{reply}</span>
                 ))}
+                {selected.authentication && <span className="mt-1.5 block rounded-lg bg-white p-2 text-center text-xs font-semibold text-emerald-700">{selected.authentication.buttonText ?? "Copy code"}</span>}
               </TemplatePhoneFrame>
             </div>
             {canUseTemplate && <Link href={`/templates/create?starter=${encodeURIComponent(selected.id)}`}

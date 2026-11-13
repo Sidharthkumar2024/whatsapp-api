@@ -46,6 +46,7 @@ interface FlowNode {
 interface FlowDefinition {
   nodes: FlowNode[];
   edges?: unknown[];
+  starterTrigger?: unknown;
 }
 
 /**

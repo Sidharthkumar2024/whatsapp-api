@@ -1,14 +1,21 @@
+import { industryTemplateStarters } from "./industryTemplateStarters";
+
 export interface TemplateStarter {
   id: string;
   title: string;
   name: string;
-  category: "MARKETING" | "UTILITY";
+  category: "MARKETING" | "UTILITY" | "AUTHENTICATION";
   language: "en_US" | "hi" | "gu";
   industry: keyof typeof STARTER_INDUSTRIES;
   body: string;
   samples: Record<string, string>;
   footer?: string;
   quickReplies?: readonly string[];
+  authentication?: {
+    addSecurityRecommendation?: boolean;
+    codeExpirationMinutes?: number;
+    buttonText?: string;
+  };
 }
 
 export const STARTER_INDUSTRIES = {
@@ -508,6 +515,7 @@ export const TEMPLATE_STARTERS: readonly TemplateStarter[] = [
     samples: { 1: "ઇમરાન", 2: "SV-519" },
     quickReplies: ["મદદ જોઈએ"],
   },
+  ...industryTemplateStarters,
 ];
 
 export const STARTER_LANGUAGES: Record<TemplateStarter["language"], string> = {

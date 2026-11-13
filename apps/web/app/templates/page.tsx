@@ -15,6 +15,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { TemplateStarterLibrary } from "./TemplateStarterLibrary";
+import { TemplateCategoryBadge } from "./TemplateCategoryBadge";
 
 type TemplateStatus =
   | "DRAFT"
@@ -39,10 +40,17 @@ interface Template {
   approvalReason: string | null;
   variants: string[];
   aiScoreApprovalChance: number | null;
-  messageCount: number;
-  successRate: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+interface TemplatePerformance {
+  templateId: string;
+  attempts: number;
+  sent: number;
+  delivered: number;
+  read: number;
+  failed: number;
 }
 
 interface AiVariant {
@@ -118,6 +126,7 @@ export default function TemplatesPage() {
   });
 
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [performance, setPerformance] = useState<{ tenantId: string; userId: string; rows: Map<string, TemplatePerformance> } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState(emptyDraft());
   const [statusFilter, setStatusFilter] =
@@ -154,6 +163,8 @@ export default function TemplatesPage() {
   const canManageTemplates = user !== null && RolePermissions[user.role].includes(Permissions.TEMPLATE_SUBMIT);
   const userId = user?.id;
   const tenantId = user?.tenantId ?? null;
+  const performanceRows = performance?.tenantId === tenantId && performance.userId === userId ? performance.rows : null;
+  const selectedPerformance = selected ? performanceRows?.get(selected.id) : undefined;
   const canGenerateWithAi = canManageTemplates && generationAccess !== null && generationAccess.userId === userId && generationAccess.tenantId === tenantId;
   const canEditDraft = canManageTemplates && selected?.status === "DRAFT" && !selected.metaTemplateId && (selected.templateType ?? "CUSTOM") === "CUSTOM";
   const hasUnsavedText = selected !== null && (
@@ -216,6 +227,17 @@ export default function TemplatesPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
+
+  useEffect(() => {
+    if (!userId || !tenantId) return;
+    const controller = new AbortController();
+    void api.get<TemplatePerformance[]>("/api/v1/templates/performance", { cache: "no-store", signal: controller.signal })
+      .then((rows) => {
+        if (!controller.signal.aborted) setPerformance({ tenantId, userId, rows: new Map(rows.map((row) => [row.templateId, row])) });
+      })
+      .catch(() => { if (!controller.signal.aborted) setPerformance(null); });
+    return () => controller.abort();
+  }, [tenantId, userId]);
 
   useEffect(() => {
     if (!canManageTemplates || !userId || !tenantId) return;
@@ -570,7 +592,7 @@ export default function TemplatesPage() {
                     <StatusPill status={t.status} />
                   </div>
                   <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                    <span>{t.category}</span>
+                    <TemplateCategoryBadge category={t.category} />
                     <span>·</span>
                     <span>{t.language}</span>
                     {t.aiScoreApprovalChance !== null && (
@@ -580,6 +602,9 @@ export default function TemplatesPage() {
                       </>
                     )}
                   </div>
+                  {performanceRows && <span className="text-xs tabular-nums text-[var(--nx-muted)]">
+                    {(performanceRows.get(t.id)?.sent ?? 0).toLocaleString()} sent
+                  </span>}
                 </button>
               </li>
             ))}
@@ -776,15 +801,22 @@ export default function TemplatesPage() {
                     </div>
                   )}
                 </div>
-                <div className="text-right text-[10px]">
-                  <div>Sent: {selected.messageCount.toLocaleString()}</div>
-                  {selected.successRate !== null && (
-                    <div>
-                      Success: {(selected.successRate * 100).toFixed(1)}%
-                    </div>
-                  )}
-                </div>
               </div>
+              {performanceRows && <section aria-label="Recorded template sends" className="mt-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-[var(--nx-text)]">
+                <h2 className="text-xs font-semibold">Recorded template sends</h2>
+                <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {([
+                    ["Attempts", selectedPerformance?.attempts],
+                    ["Sent", selectedPerformance?.sent],
+                    ["Delivered", selectedPerformance?.delivered],
+                    ["Read", selectedPerformance?.read],
+                    ["Failed", selectedPerformance?.failed],
+                  ] as const).map(([label, value]) => <div key={label}>
+                    <dt className="text-[var(--nx-muted)]">{label}</dt>
+                    <dd className="mt-1 text-base font-semibold tabular-nums">{(value ?? 0).toLocaleString()}</dd>
+                  </div>)}
+                </dl>
+              </section>}
               {canManageTemplates && <div className="mt-3 flex flex-wrap gap-2">
                 {selected.status === "DRAFT" && !selected.metaTemplateId && (
                   <button

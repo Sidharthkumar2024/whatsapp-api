@@ -63,6 +63,10 @@ async function mockMarketing(page: Page, baseURL: string, {
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     const failure = (message: string) => route.fulfill({ status: 503, headers, json: { success: false, error: { code: "SERVICE_UNAVAILABLE", message } } });
     switch (url.pathname) {
+      case "/api/v1/templates/starters":
+        return success([]);
+      case "/api/v1/templates/performance":
+        return success([{ templateId: savedTemplate.id, attempts: 12, sent: 11, delivered: 10, read: 7, failed: 1 }]);
       case "/api/v1/auth/me":
         return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role } });
       case "/api/v1/campaigns/capabilities":
@@ -274,11 +278,20 @@ test("template AI is available when the account capability is enabled", async ({
   expect(mutations).toContainEqual(expect.objectContaining({ path: "/api/v1/templates/ai/generate", method: "POST" }));
 });
 
+test("saved templates show recorded usage and delivery totals", async ({ page, baseURL }) => {
+  await mockMarketing(page, baseURL!);
+  await page.goto("/templates");
+  await expect(page.getByRole("button", { name: /service_feedback/ })).toContainText("11 sent");
+  const performance = page.getByRole("region", { name: "Recorded template sends" });
+  await expect(performance.locator("dl")).toHaveText(/Attempts12Sent11Delivered10Read7Failed1/);
+});
+
 test("template library combines industry and format filters before opening a draft", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
   await page.goto("/templates");
   await page.getByRole("button", { name: "Library", exact: true }).click();
   const library = page.getByRole("region", { name: "Template library" });
+  await expect(library.getByText(/^182 editable starters/)).toBeVisible();
   const industries = library.getByRole("group", { name: "Industry" });
   await expect(industries.getByRole("button", { name: "All templates" })).toHaveAttribute("aria-pressed", "true");
   await expect(industries.getByRole("button", { name: "E-commerce" })).toBeVisible();

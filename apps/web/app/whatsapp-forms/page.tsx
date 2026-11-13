@@ -156,6 +156,8 @@ export default function WhatsAppFormsPage() {
   const [forms, setForms] = useState<Form[]>([]);
   const [editing, setEditing] = useState<Form | null>(null);
   const [showStarters, setShowStarters] = useState(false);
+  const [starterQuery, setStarterQuery] = useState("");
+  const matchingStarters = FORM_STARTERS.filter((starter) => `${starter.label} ${starter.summary}`.toLowerCase().includes(starterQuery.trim().toLowerCase()));
   // Import from WhatsApp (ADR-076): flows in the connected account.
   const [metaFlows, setMetaFlows] = useState<{ configured: boolean; flows: Array<{ id: string; name: string; status: string }> } | null>(null);
   const [showImport, setShowImport] = useState(false);
@@ -497,7 +499,7 @@ export default function WhatsAppFormsPage() {
               type="button"
               aria-expanded={showStarters}
               aria-controls="whatsapp-form-starters"
-              onClick={() => { setShowStarters(!showStarters); setShowImport(false); }}
+              onClick={() => { setShowStarters(!showStarters); setStarterQuery(""); setShowImport(false); }}
               disabled={busy}
               className={`${formAction} nx-workspace-button-primary`}
             >
@@ -559,11 +561,14 @@ export default function WhatsAppFormsPage() {
               className={`mb-4 p-3.5 ${formSurface}`}
             >
               <h2 id="whatsapp-form-starters-title" className="font-semibold text-[var(--nx-text)]">
-                Start a new draft
+                Form template library
               </h2>
               <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose a blank form or start with editable questions.</p>
+              <input type="search" aria-label="Search form templates" placeholder="Search form templates" value={starterQuery}
+                onChange={(event) => setStarterQuery(event.target.value)} className="nx-workspace-field mt-3 min-h-10 w-full sm:max-w-xs" />
+              {matchingStarters.length === 0 && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">No form templates match your search.</p>}
               <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                {FORM_STARTERS.map((starter) => (
+                {matchingStarters.map((starter) => (
                   <li key={starter.label}>
                     <button
                       type="button"

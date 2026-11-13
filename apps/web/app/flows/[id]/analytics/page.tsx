@@ -208,8 +208,8 @@ export default function FlowAnalyticsPage() {
   return (
     <DashboardShell user={user} signOut={signOut}>
       <header className="mb-6">
-        <Link href="/flows" className="text-xs text-slate-500 hover:underline">
-          ← Flows
+        <Link href="/chatbot" className="text-xs text-slate-500 hover:underline">
+          ← Automation
         </Link>
         <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">
           Analytics{data ? `: ${data.flow.name}` : ""}

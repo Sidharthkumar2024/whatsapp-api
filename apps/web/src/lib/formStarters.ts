@@ -188,4 +188,42 @@ export const FORM_STARTERS: FormStarter[] = [
       { type: "MULTIPLE_CHOICE", label: "How urgent is it?", required: true, options: ["Urgent", "Soon", "Whenever you can"] },
     ],
   },
+  {
+    label: "Shopify order enquiry",
+    summary: "Collect the order number and question before the store team replies.",
+    name: "Shopify order enquiry",
+    description: "Share the order number from your confirmation so we can look it up.",
+    questions: [
+      { type: "SHORT_ANSWER", label: "Order number", required: true },
+      { type: "EMAIL", label: "Email used for the order", required: false },
+      { type: "DROPDOWN", label: "What do you need help with?", required: true, options: ["Tracking", "Delivery address", "Missing item", "Something else"] },
+      { type: "PARAGRAPH", label: "Any extra details?", required: false },
+    ],
+  },
+  {
+    label: "Return or exchange",
+    summary: "Capture order references and item details for review.",
+    name: "Return or exchange request",
+    description: "Send your request to the store team for review.",
+    screens: [
+      { id: "ORDER_DETAILS", title: "Order details", questions: [
+        { type: "SHORT_ANSWER", label: "Order number", required: true },
+        { type: "SHORT_ANSWER", label: "Item to return or exchange", required: true },
+      ] },
+      { id: "RETURN_REQUEST", title: "Your request", buttonLabel: "Send request", questions: [
+        { type: "MULTIPLE_CHOICE", label: "What would you prefer?", required: true, options: ["Return", "Exchange"] },
+        { type: "PARAGRAPH", label: "Reason for the request", required: true },
+      ] },
+    ],
+  },
+  {
+    label: "Product availability",
+    summary: "Collect the product and variant a shopper is looking for.",
+    name: "Product availability enquiry",
+    questions: [
+      { type: "SHORT_ANSWER", label: "Product name", required: true },
+      { type: "SHORT_ANSWER", label: "Size, colour or variant", required: false },
+      { type: "NUMBER", label: "Quantity needed", required: false },
+    ],
+  },
 ];

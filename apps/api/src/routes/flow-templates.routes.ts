@@ -58,8 +58,7 @@ router.get("/:slug", async (req: RequestWithAuth, res: Response, next: NextFunct
   }
 });
 
-const installSchema = z.object({
-  name: z.string().min(1).max(120).optional(),
+const starterTriggerSchema = z.object({
   trigger: z
     .enum([
       "keyword",
@@ -68,17 +67,30 @@ const installSchema = z.object({
       "lead_created",
       "tag_added",
       "appointment_booked",
+      "first_message",
+      "shopify_order_paid",
+      "shopify_order_fulfilled",
     ])
     .optional(),
   triggerKeywords: z.array(z.string().min(1).max(40)).max(20).optional(),
 });
+const installSchema = starterTriggerSchema.extend({ name: z.string().min(1).max(120).optional() });
+
+function resolveStarterTrigger(definition: { starterTrigger?: unknown }, input: z.infer<typeof installSchema>) {
+  const defaults = starterTriggerSchema.parse(definition.starterTrigger ?? {});
+  const trigger = input.trigger ?? defaults.trigger ?? "manual";
+  return {
+    trigger,
+    triggerKeywords: input.triggerKeywords ?? (trigger === defaults.trigger ? defaults.triggerKeywords ?? [] : []),
+  };
+}
 
 function validateInstalledDefinition(def: {
   nodes: Array<{ id: string; type: string; next?: string; branches?: Record<string, string> }>;
 }): void {
   const ids = new Set(def.nodes.map((n) => n.id));
   for (const node of def.nodes) {
-    if (!nodeRegistry[node.type]) {
+    if (!Object.prototype.hasOwnProperty.call(nodeRegistry, node.type)) {
       throw new ApiError(
         ErrorCodes.BAD_REQUEST,
         400,
@@ -87,6 +99,9 @@ function validateInstalledDefinition(def: {
     }
     if (node.next && !ids.has(node.next)) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Broken link from node "${node.id}".`);
+    }
+    if (Object.values(node.branches ?? {}).some((target) => !ids.has(target))) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Broken branch from node "${node.id}".`);
     }
   }
 }
@@ -108,6 +123,7 @@ router.post(
       const definition = JSON.parse(tpl.definition) as {
         nodes: Array<{ id: string; type: string; next?: string; branches?: Record<string, string> }>;
         edges?: unknown[];
+        starterTrigger?: unknown;
       };
       validateInstalledDefinition(definition);
 
@@ -116,11 +132,11 @@ router.post(
           tenantId: req.tenantId!,
           name: body.name ?? tpl.name,
           description: tpl.description,
-          trigger: body.trigger ?? "manual",
-          triggerKeywords: body.triggerKeywords ?? [],
+          ...resolveStarterTrigger(definition, body),
           nodes: JSON.stringify(definition.nodes),
           edges: definition.edges ? JSON.stringify(definition.edges) : null,
           isActive: false,
+          isPublished: false,
         },
       });
 
@@ -179,13 +195,13 @@ router.post(
           tenantId: req.tenantId!,
           name: body.name ?? templateName,
           description: templateDescription,
-          trigger: body.trigger ?? "manual",
-          triggerKeywords: body.triggerKeywords ?? [],
+          ...resolveStarterTrigger(result.definition, body),
           nodes: JSON.stringify(result.definition.nodes),
           edges: result.definition.edges
             ? JSON.stringify(result.definition.edges)
             : null,
           isActive: false,
+          isPublished: false,
         },
       });
 

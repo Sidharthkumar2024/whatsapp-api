@@ -77,7 +77,6 @@ export default function ChatbotPage() {
   const canManageForms = user?.role === "BUSINESS_ADMIN" && canManageRules;
   const canManageKnowledge = can(Permissions.KNOWLEDGE_BASE_MANAGE) && features?.knowledgeBase !== false && products?.knowledge_base !== false;
   const tools = [
-    { href: "/flows", label: "Flow Builder", icon: GitBranch, visible: canUseVisualBuilder },
     { href: "/auto-reminders", label: "Auto reminders", icon: BellRing, visible: canUseReminders },
     { href: "/settings/auto-replies", label: "Welcome & away", icon: MessageCircle, visible: canUseReminders },
     { href: "/whatsapp-forms", label: "WhatsApp Flows", icon: ClipboardList, visible: canManageForms },
@@ -242,7 +241,7 @@ export default function ChatbotPage() {
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Automation</h1>
-          <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Manage WhatsApp keyword replies and open multi-step chatbots in the Flow Builder.</p>
+          <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Manage WhatsApp keyword replies, multi-step chatbots, and Inbox rules.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canManageRules && <Link href="/settings/automation?new=1" className={action}><SlidersHorizontal aria-hidden="true" size={16} /> New rule</Link>}

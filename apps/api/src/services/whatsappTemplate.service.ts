@@ -346,6 +346,22 @@ function toMetaButton(b: TemplateButton): Record<string, unknown> {
   }
 }
 
+export function isAuthenticationTemplate(category: string, templateType?: string | null): boolean {
+  return ["AUTHENTICATION", "OTP"].includes(category.trim().toUpperCase()) || templateType === "OTP";
+}
+
+function authenticationOptions(samples: unknown, bodyText: string, footerText?: string | null) {
+  const stored = (samples as { authentication?: { addSecurityRecommendation?: unknown; codeExpirationMinutes?: unknown } } | null)?.authentication;
+  const legacyMinutes = footerText?.match(/^(?:This code expires in|यह कोड|આ કોડ)\s+(\d+)\s+(?:minutes?\.|मिनट में समाप्त होगा।|મિનિટમાં સમાપ્ત થશે\.)$/i);
+  const minutes = stored ? stored.codeExpirationMinutes : legacyMinutes ? Number(legacyMinutes[1]) : undefined;
+  return {
+    addSecurityRecommendation: typeof stored?.addSecurityRecommendation === "boolean"
+      ? stored.addSecurityRecommendation
+      : /For your security, do not share this code\.|अपनी सुरक्षा के लिए यह कोड किसी के साथ साझा न करें।|તમારી સુરક્ષા માટે આ કોડ કોઈની સાથે શેર કરશો નહીં\./i.test(bodyText),
+    codeExpirationMinutes: typeof minutes === "number" && Number.isInteger(minutes) && minutes >= 1 && minutes <= 90 ? minutes : undefined,
+  };
+}
+
 export function buildMetaTemplatePayload(t: {
   name: string;
   language: string;
@@ -362,6 +378,16 @@ export function buildMetaTemplatePayload(t: {
   offer?: unknown;
 }): MetaTemplatePayload {
   const components: Array<Record<string, unknown>> = [];
+  if (isAuthenticationTemplate(t.category, t.templateType)) {
+    const options = authenticationOptions(t.samples, t.bodyText, t.footerText);
+    const otpButton = Array.isArray(t.buttons) ? (t.buttons as TemplateButton[]).find((button) => button.type === "OTP") : undefined;
+    components.push({ type: "BODY", add_security_recommendation: options.addSecurityRecommendation });
+    if (options.codeExpirationMinutes !== undefined) {
+      components.push({ type: "FOOTER", code_expiration_minutes: options.codeExpirationMinutes });
+    }
+    components.push({ type: "BUTTONS", buttons: [toMetaButton(otpButton ?? { type: "OTP", text: "Copy code" })] });
+    return { name: t.name, language: t.language, category: "AUTHENTICATION", components };
+  }
 
   // Example values Meta requires for any template that uses variables.
   const samples = (t.samples ?? {}) as { body?: unknown; header?: unknown };

@@ -7,6 +7,7 @@ const operatorLinks = {
     "/platform-monitor", "/provider-routes", "/platform-operations", "/audit-logs",
     "/platform-staff", "/platform-support", "/domains", "/secret-vault",
     "/storage-config", "/google-login-config", "/smtp-config",
+    "/template-starters",
   ]),
   FINANCE: new Set([
     "/dashboard", "/partner-overview", "/billing", "/wallets", "/rates",

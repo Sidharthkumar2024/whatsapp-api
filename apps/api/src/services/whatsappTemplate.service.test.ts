@@ -296,6 +296,40 @@ describe("buildMetaTemplatePayload", () => {
     expect(header).toMatchObject({ type: "HEADER", format: "IMAGE", example: { header_handle: ["https://x.com/a.jpg"] } });
   });
 
+  it("uses native OTP components with the draft's security and expiration settings", () => {
+    const payload = buildMetaTemplatePayload({
+      name: "account_verification",
+      language: "hi",
+      category: "AUTHENTICATION",
+      templateType: "OTP",
+      bodyText: "आपका सत्यापन कोड {{1}} है।",
+      footerText: "यह कोड 5 मिनट में समाप्त होगा।",
+      samples: { body: ["123456"], authentication: { addSecurityRecommendation: true, codeExpirationMinutes: 5 } },
+      buttons: [{ type: "OTP", text: "कोड कॉपी करें", otpType: "COPY_CODE" }],
+    });
+    expect(payload.components).toEqual([
+      { type: "BODY", add_security_recommendation: true },
+      { type: "FOOTER", code_expiration_minutes: 5 },
+      { type: "BUTTONS", buttons: [{ type: "OTP", otp_type: "COPY_CODE", text: "कोड कॉपी करें" }] },
+    ]);
+  });
+
+  it("uses legacy auth text to preserve security and expiry when no options were stored", () => {
+    const draft = {
+      name: "old_otp", language: "en_US", category: "AUTHENTICATION", templateType: "CUSTOM",
+      bodyText: "{{1}} is your verification code. For your security, do not share this code.",
+      footerText: "This code expires in 12 minutes.",
+    };
+    expect(buildMetaTemplatePayload(draft).components).toEqual([
+      { type: "BODY", add_security_recommendation: true },
+      { type: "FOOTER", code_expiration_minutes: 12 },
+      { type: "BUTTONS", buttons: [{ type: "OTP", otp_type: "COPY_CODE", text: "Copy code" }] },
+    ]);
+    expect(buildMetaTemplatePayload({
+      ...draft, samples: { authentication: { addSecurityRecommendation: false } },
+    }).components.map(({ type }) => type)).toEqual(["BODY", "BUTTONS"]);
+  });
+
   it("emits Meta example fields from samples when the body/header use variables", () => {
     const payload = buildMetaTemplatePayload({
       name: "promo",

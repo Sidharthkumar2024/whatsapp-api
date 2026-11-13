@@ -847,3 +847,31 @@ test("click-to-add connects the next step and a save keeps newer edits dirty", a
   await expect(save).toBeDisabled();
   expect(saves[2].nodes.find((node) => node.id === "start")?.next).toBeUndefined();
 });
+
+test("inserts a step into a connection and disconnects it without removing either node", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  const palette = page.getByRole("complementary", { name: "Bot actions" });
+  await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Add next step" }).click();
+  await palette.getByRole("button", { name: "Send WhatsApp message", exact: true }).click();
+  const insert = canvas.getByRole("button", { name: "Insert step between Start and Send WhatsApp message" });
+  await insert.click();
+  await canvas.getByRole("button", { name: "Cancel inserting a step between Start and Send WhatsApp message" }).click();
+  await insert.click();
+  await palette.getByRole("button", { name: "Send image", exact: true }).click();
+  await expect(canvas.locator(".react-flow__edge")).toHaveCount(2);
+  const save = canvas.getByRole("button", { name: "Save draft" });
+  await save.click();
+  await expect(save).toBeDisabled();
+  const image = saves[0].nodes.find((node) => node.type === "IMAGE")!;
+  expect(saves[0].nodes.find((node) => node.id === "start")?.next).toBe(image.id);
+  expect(image.next).toBe(saves[0].nodes.find((node) => node.config.text === "Hello!")?.id);
+  await canvas.getByRole("button", { name: "Disconnect Start and Send image" }).click();
+  await expect(canvas.locator(".react-flow__edge")).toHaveCount(1);
+  await expect(canvas.getByTestId(`rf__node-${image.id}`)).toBeVisible();
+  await save.click();
+  await expect(save).toBeDisabled();
+  expect(saves[1].nodes.find((node) => node.id === "start")?.next).toBeUndefined();
+});

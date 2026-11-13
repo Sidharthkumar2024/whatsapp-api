@@ -16,10 +16,14 @@ import {
   applyNodeChanges,
   applyEdgeChanges,
   addEdge,
+  BaseEdge,
+  EdgeLabelRenderer,
+  getBezierPath,
   type Node as RFNode,
   type Edge as RFEdge,
   type NodeChange,
   type EdgeChange,
+  type EdgeProps,
   type Connection,
   type NodeTypes,
   type ReactFlowInstance,
@@ -88,6 +92,15 @@ interface NodeTypeMeta {
 
 const PALETTE_GROUP_ORDER = ["Messages", "Logic", "Data", "Team", "Sales", "AI", "Commerce", "Other"];
 const GROUP_ICONS = { Messages: MessageSquare, Logic: GitBranch, Data: Braces, Team: Users, Sales: ShoppingBag, AI: Sparkles, Commerce: ShoppingBag };
+const GROUP_TONES: Record<string, string> = {
+  Messages: "bg-blue-50 text-blue-700",
+  Logic: "bg-violet-50 text-violet-800 dark:text-violet-200",
+  Data: "bg-slate-100 text-slate-700",
+  Team: "bg-emerald-50 text-emerald-800",
+  Sales: "bg-amber-50 text-amber-800",
+  AI: "bg-indigo-50 text-indigo-700",
+  Commerce: "bg-rose-50 text-rose-700 dark:text-rose-300",
+};
 const ACTION_ICONS: Record<string, typeof Workflow> = {
   START: Play, END: Square, MESSAGE: MessageSquare, IMAGE: ImageIcon, VIDEO: Video, AUDIO: Mic,
   DOCUMENT: FileText, LOCATION: MapPin, BUTTONS: ListChecks, LIST: List, SEND_FORM: FileText, DELAY: Clock3,
@@ -279,7 +292,7 @@ function NexaNodeCard({
 }: {
   id: string;
   data: {
-    label: string; action: string; type: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[];
+    label: string; action: string; type: string; category?: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[];
     stats?: { reached: number; stopped: number };
     addOutputs?: ConnectedOutput[];
     activeOutput?: ConnectedOutput;
@@ -303,7 +316,7 @@ function NexaNodeCard({
         data.beginConnectedAdd?.(id, output, event.currentTarget);
       }}
       onKeyDown={(event) => event.stopPropagation()}
-    ><Plus aria-hidden="true" className="size-4" /></button>;
+    >{data.activeOutput === output ? <X aria-hidden="true" className="size-4" /> : <Plus aria-hidden="true" className="size-4" />}</button>;
   }
 
   return (
@@ -320,7 +333,7 @@ function NexaNodeCard({
       />
       <div className="flex items-center gap-2 px-2.5 pt-2.5">
           <span
-            className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"
+            className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${GROUP_TONES[data.category ?? ""] ?? "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"}`}
           >
             <Icon aria-hidden="true" className="h-3.5 w-3.5" />
           </span>
@@ -368,6 +381,32 @@ function NexaNodeCard({
 }
 
 const nodeTypes: NodeTypes = { nexa: NexaNodeCard };
+
+type EditableFlowEdge = RFEdge<{
+  description: string;
+  inserting: boolean;
+  insert: (button: HTMLButtonElement) => void;
+  disconnect: () => void;
+}>;
+
+function FlowConnection({ id, markerEnd, style, label, data, ...position }: EdgeProps<EditableFlowEdge>) {
+  const [path, x, y] = getBezierPath(position);
+  const buttonClass = "grid size-7 place-items-center rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-sm hover:bg-[var(--nx-control-selected)]";
+  return <>
+    <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />
+    {data && <EdgeLabelRenderer>
+      <div className="nodrag nopan pointer-events-auto absolute z-[1001] flex items-center gap-1" style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
+        {label && <span className="rounded bg-[var(--nx-surface)] px-1 text-[10px] text-[var(--nx-muted)]">{label}</span>}
+        <button type="button" className={buttonClass} aria-label={`${data.inserting ? "Cancel inserting a step between" : "Insert step between"} ${data.description}`} onClick={(event) => { event.stopPropagation(); data.insert(event.currentTarget); }}>
+          {data.inserting ? <X size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+        </button>
+        <button type="button" className={buttonClass} aria-label={`Disconnect ${data.description}`} onClick={(event) => { event.stopPropagation(); data.disconnect(); }}><X size={14} aria-hidden="true" /></button>
+      </div>
+    </EdgeLabelRenderer>}
+  </>;
+}
+
+const edgeTypes = { editable: FlowConnection };
 
 // ---------------------------------------------------------------------------
 // Conversion helpers between NexaNode/Edge and React Flow shapes
@@ -609,6 +648,7 @@ export function FlowEditor({
 }: FlowEditorProps) {
   const { dark } = usePortalAppearance();
   const actionLabels = useMemo(() => new Map(availableNodeTypes.map(({ type, label }) => [type, label])), [availableNodeTypes]);
+  const actionCategories = useMemo(() => new Map(availableNodeTypes.map(({ type, category }) => [type, category])), [availableNodeTypes]);
   const [nexaNodes, setNexaNodes] = useState<NexaNode[]>(initialNodes);
   const [rfNodes, setRfNodes] = useState<RFNode[]>(() => initialNodes.map((node, index) => makeCanvasNode(
     node, actionLabels.get(node.type) ?? node.type, getNodePosition(node, { x: 80 + (index % 4) * 240, y: 80 + Math.floor(index / 4) * 160 }),
@@ -620,7 +660,7 @@ export function FlowEditor({
   const [showTrigger, setShowTrigger] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [stepQuery, setStepQuery] = useState("");
-  const [connectedAdd, setConnectedAdd] = useState<{ id: string; output: string | null } | null>(null);
+  const [connectedAdd, setConnectedAdd] = useState<{ id: string; output: string | null; edgeId?: string } | null>(null);
   const addingAfterId = connectedAdd?.id ?? null;
   const addingAfterOutput = connectedAdd?.output ?? null;
   const [configDraft, setConfigDraft] = useState("{}");
@@ -670,12 +710,16 @@ export function FlowEditor({
   const selectedNextId = selectedNode ? rfEdges.find((edge) => edge.source === selectedNode.id)?.target ?? "" : "";
   const query = paletteQuery.trim().toLowerCase();
   const visibleNodeTypes = availableNodeTypes.filter((node) => (node.type !== "START" || (!startNode && !connectedAdd)) && `${node.label} ${node.type}`.toLowerCase().includes(query));
-  const beginConnectedAdd = useCallback((nodeId: string, output: ConnectedOutput = null, button?: HTMLButtonElement) => {
+  const beginConnectedAdd = useCallback((nodeId: string, output: ConnectedOutput = null, button?: HTMLButtonElement, edgeId?: string) => {
     connectedAddButtonRef.current = button ?? null;
     setPaletteQuery("");
-    setConnectedAdd({ id: nodeId, output });
-    paletteSearchRef.current?.focus();
-  }, []);
+    if (connectedAdd?.id === nodeId && connectedAdd.output === output && connectedAdd.edgeId === edgeId) {
+      setConnectedAdd(null);
+    } else {
+      setConnectedAdd({ id: nodeId, output, edgeId });
+      paletteSearchRef.current?.focus();
+    }
+  }, [connectedAdd]);
   const canvasNodes = useMemo(() => {
     const byId = new Map(nexaNodes.map((node) => [node.id, node]));
     const usedOutputs = new Map<string, Set<ConnectedOutput>>();
@@ -695,6 +739,7 @@ export function FlowEditor({
         ...canvasNode,
         data: {
           ...canvasNode.data,
+          category: actionCategories.get(node.type),
           ...(node.id === startNode?.id && triggerSummary ? { subtitle: triggerSummary } : {}),
           addOutputs: outputs.filter((output) => !usedOutputs.get(node.id)?.has(output)),
           activeOutput: connectedAdd?.id === node.id ? connectedAdd.output : undefined,
@@ -702,7 +747,7 @@ export function FlowEditor({
         },
       };
     });
-  }, [beginConnectedAdd, connectedAdd, nexaNodes, rfEdges, rfNodes, startNode?.id, triggerSummary]);
+  }, [actionCategories, beginConnectedAdd, connectedAdd, nexaNodes, rfEdges, rfNodes, startNode?.id, triggerSummary]);
   const matchingSteps = useMemo(() => {
     const search = stepQuery.trim().toLowerCase();
     return nexaNodes.map((node) => ({
@@ -923,6 +968,20 @@ export function FlowEditor({
     if (changes.some((change) => change.type === "remove")) markDirty();
   }, [markDirty]);
 
+  const canvasEdges = useMemo(() => {
+    const nodeNames = new Map(rfNodes.map((node) => [node.id, String(node.data.action ?? node.id)]));
+    return rfEdges.map((edge): EditableFlowEdge => ({ ...edge, type: "editable", data: {
+      description: `${nodeNames.get(edge.source) ?? edge.source} and ${nodeNames.get(edge.target) ?? edge.target}`,
+      inserting: connectedAdd?.edgeId === edge.id,
+      insert: (button) => beginConnectedAdd(edge.source, edge.sourceHandle ?? null, button, edge.id),
+      disconnect: () => {
+        if (connectedAdd?.edgeId === edge.id) setConnectedAdd(null);
+        onEdgesChange([{ id: edge.id, type: "remove" }]);
+        canvasRef.current?.focus();
+      },
+    } }));
+  }, [beginConnectedAdd, connectedAdd?.edgeId, onEdgesChange, rfEdges, rfNodes]);
+
   const isValidConnection = useCallback((connection: Connection | RFEdge) => {
     const source = nexaNodes.find((node) => node.id === connection.source);
     if (!source || connection.source === connection.target) return false;
@@ -1023,7 +1082,9 @@ export function FlowEditor({
           : {});
       const source = nexaNodes.find((node) => node.id === addingAfterId);
       const allowsConnection = source && (addingAfterOutput ? branchOutputs(source)?.some(({ key }) => key === addingAfterOutput) : canSetNext(source));
-      const attachAfter = source && allowsConnection && !rfEdges.some((edge) => edge.source === source.id && (edge.sourceHandle ?? null) === addingAfterOutput)
+      const originalEdge = rfEdges.find((edge) => edge.source === source?.id && (edge.sourceHandle ?? null) === addingAfterOutput);
+      const inserting = originalEdge && originalEdge.id === connectedAdd?.edgeId ? originalEdge : undefined;
+      const attachAfter = source && allowsConnection && (!originalEdge || inserting) && (!connectedAdd?.edgeId || inserting)
         ? rfNodes.find((node) => node.id === source.id)
         : undefined;
       if (addingAfterId && !attachAfter) {
@@ -1046,13 +1107,23 @@ export function FlowEditor({
         config: { ...defaultConfig, ...(FALLBACK_MESSAGE_TYPES.has(type) ? stopOutsideWindow : {}), _editor: { position } },
         isEntry: type === "START" && !nexaNodes.some((n) => n.isEntry || n.type === "START"),
       };
+      if (inserting && !canSetNext(newNode)) {
+        setSaveError("Choose a step with a next connection to insert between these steps.");
+        return;
+      }
+      setSaveError(null);
       setNexaNodes((p) => [...p, newNode]);
       setRfNodes((p) => [
         ...p.map((node) => node.selected ? { ...node, selected: false } : node),
         makeCanvasNode(newNode, actionLabels.get(type) ?? type, position, true),
       ]);
       if (attachAfter) {
-        setRfEdges((edges) => connectNext(edges, attachAfter.id, newId, addingAfterOutput));
+        setRfEdges((edges) => {
+          const next = connectNext(edges, attachAfter.id, newId, addingAfterOutput).map((edge) =>
+            inserting && edge.source === attachAfter.id && edge.target === newId ? { ...edge, label: inserting.label } : edge,
+          );
+          return inserting ? connectNext(next, newId, inserting.target) : next;
+        });
       }
       setConnectedAdd(null);
       setSelectedId(newId);
@@ -1065,7 +1136,7 @@ export function FlowEditor({
         );
       }
     },
-    [actionLabels, addingAfterId, addingAfterOutput, availableNodeTypes, markDirty, nexaNodes, rfEdges, rfInstance, rfNodes, startNode],
+    [actionLabels, addingAfterId, addingAfterOutput, availableNodeTypes, connectedAdd?.edgeId, markDirty, nexaNodes, rfEdges, rfInstance, rfNodes, startNode],
   );
 
   const onNodeClick = useCallback((_: unknown, node: RFNode) => {
@@ -1378,7 +1449,9 @@ export function FlowEditor({
           <Save aria-hidden="true" className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
         </button>
         {publishAction?.(dirty || saving, getDefinition)}
-        {(dirty || triggerDirty) && <span role="status" className="rounded-md bg-amber-100 px-2 py-1 text-xs text-amber-800">Unsaved changes</span>}
+        <span role="status" className={`rounded-full px-2.5 py-1 text-xs font-medium ${dirty || triggerDirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
+          {dirty || triggerDirty ? "Unsaved changes" : "Draft up to date"}
+        </span>
         {saveError && <span role="alert" className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">{saveError}</span>}
       </div>
       <div className="grid min-w-0 gap-2 xl:h-[max(37rem,calc(100dvh-220px))] xl:grid-cols-[14rem_minmax(0,1fr)_18rem]">
@@ -1419,7 +1492,7 @@ export function FlowEditor({
                     }}
                     onClick={() => addNodeOfType(nt.type)}
                     className="flex w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1.5 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
-                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><Icon aria-hidden="true" className="h-4 w-4" /></span>
+                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${GROUP_TONES[group] ?? GROUP_TONES.Data}`}><Icon aria-hidden="true" className="h-4 w-4" /></span>
                     <span className="min-w-0">
                       <span className="block text-xs font-semibold">{nt.label}</span>
                       {ACTION_DESCRIPTIONS[nt.type] && <span className="block text-[11px] leading-tight text-[var(--nx-muted)]">{ACTION_DESCRIPTIONS[nt.type]}</span>}
@@ -1455,7 +1528,7 @@ export function FlowEditor({
       >
         <ReactFlow
           nodes={canvasNodes}
-          edges={rfEdges}
+          edges={canvasEdges}
           colorMode={dark ? "dark" : "light"}
           style={flowSurfaceStyle}
           defaultMarkerColor="var(--nx-subtle)"
@@ -1468,6 +1541,7 @@ export function FlowEditor({
           onInit={setRfInstance}
           deleteKeyCode={null}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           fitView
         >
           <Background gap={18} size={1.25} />
@@ -1642,7 +1716,7 @@ export function FlowEditor({
       </div>
 
       {/* Right config panel */}
-      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
         {triggerSettings && triggerOpen && <div className="mb-3 space-y-3 border-b border-[var(--nx-border)] pb-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[var(--nx-text)]">Trigger settings</h2>
@@ -1660,10 +1734,12 @@ export function FlowEditor({
         </div>}
         {selectedNode ? (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] pb-3">
+            <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3">
               <div className="min-w-0 flex-1">
                 <h2 className="text-xs font-medium text-[var(--nx-muted)]">Step settings</h2>
-                <p className="mt-1 break-words text-sm font-semibold text-[var(--nx-text)]">{actionLabels.get(selectedNode.type) ?? selectedNode.type}</p>
+                <p className="mt-1 flex flex-wrap items-center gap-2 break-words text-sm font-semibold text-[var(--nx-text)]">{actionLabels.get(selectedNode.type) ?? selectedNode.type}
+                  {actionCategories.get(selectedNode.type) && <span className={`rounded-full px-2 py-0.5 text-[10px] ${GROUP_TONES[actionCategories.get(selectedNode.type) ?? ""] ?? GROUP_TONES.Data}`}>{actionCategories.get(selectedNode.type)}</span>}
+                </p>
                 {selectedNode.id === startNode?.id && triggerSummary && <p className="text-xs text-[var(--nx-muted)]">{triggerSummary}</p>}
               </div>
               <div className="flex gap-1">

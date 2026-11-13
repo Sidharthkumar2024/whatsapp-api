@@ -106,7 +106,7 @@ export function platformCapabilityForRequest(
   }
   if (
     /\/api\/v1\/tenants(\/|$)/.test(path) ||
-    /\/admin\/(products|managed-services|credit-rules|languages|cms|ai-prompts|ai-template-categories)(\/|$)/.test(
+    /\/admin\/(products|managed-services|credit-rules|languages|cms|ai-prompts|ai-template-categories|template-starters)(\/|$)/.test(
       path,
     )
   ) {

@@ -15,6 +15,7 @@ import {
   saveObjectStorageConfig,
 } from "../services/objectStorageConfig.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
+import { getChatMediaProvider, saveChatMediaProvider } from "../services/chatMediaStorage.service";
 
 const router = Router();
 router.use(requireAuth, requireRole(UserRole.SUPER_ADMIN));
@@ -56,6 +57,34 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
         bucketSet: Boolean(config.bucket),
       },
       ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: config });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/chat-media", async (_req: RequestWithAuth, res, next) => {
+  try {
+    res.json({ success: true, data: await getChatMediaProvider() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const chatMediaSchema = z.object({
+  provider: z.enum(["LOCAL", "S3", "R2", "CLOUDINARY"]),
+  cloudName: z.string().trim().max(100).optional(),
+  cloudinaryApiKey: z.string().trim().max(200).optional(),
+  cloudinaryApiSecret: z.string().trim().max(500).optional(),
+}).strict();
+
+router.put("/chat-media", async (req: RequestWithAuth, res, next) => {
+  try {
+    const config = await saveChatMediaProvider(chatMediaSchema.parse(req.body), req.userId!);
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "ObjectStorageConfig", resourceId: "chat-upload-provider",
+      newValues: { provider: config.provider, hasCloudinarySecret: config.hasCloudinarySecret }, ...extractRequestMeta(req),
     });
     res.json({ success: true, data: config });
   } catch (err) {

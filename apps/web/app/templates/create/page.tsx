@@ -21,7 +21,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, GalleryHorizontal, KeyRound,
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
-import { TEMPLATE_STARTERS } from "../templateStarters";
+import { TEMPLATE_STARTERS, type TemplateStarter } from "../templateStarters";
 import { TemplatePhoneFrame } from "../TemplatePhoneFrame";
 
 type Category = "MARKETING" | "UTILITY" | "AUTHENTICATION";
@@ -130,6 +130,12 @@ const VARIABLE_SUGGESTIONS = [
 ] as const;
 type VariableSuggestion = (typeof VARIABLE_SUGGESTIONS)[number];
 
+const OTP_COPY = {
+  en: { body: "{{1}} is your verification code.", security: "For your security, do not share this code.", expiry: (minutes: number) => `This code expires in ${minutes} minutes.` },
+  hi: { body: "आपका सत्यापन कोड {{1}} है।", security: "अपनी सुरक्षा के लिए यह कोड किसी के साथ साझा न करें।", expiry: (minutes: number) => `यह कोड ${minutes} मिनट में समाप्त होगा।` },
+  gu: { body: "તમારો ચકાસણી કોડ {{1}} છે.", security: "તમારી સુરક્ષા માટે આ કોડ કોઈની સાથે શેર કરશો નહીં.", expiry: (minutes: number) => `આ કોડ ${minutes} મિનિટમાં સમાપ્ત થશે.` },
+};
+
 function presetBody(category: Category, type: TemplateType): string {
   if (category === "AUTHENTICATION" || type === "OTP") {
     return "{{1}} is your verification code. For your security, do not share this code.";
@@ -215,6 +221,8 @@ export default function CreateTemplatePage() {
   const [addSecurity, setAddSecurity] = useState(true);
   const [addExpiry, setAddExpiry] = useState(false);
   const [expiryMinutes, setExpiryMinutes] = useState(5);
+  const [starterLoading, setStarterLoading] = useState(false);
+  const [starterError, setStarterError] = useState<string | null>(null);
 
   // Per-type Step-2 layout: Catalogue and Order Details replace the header +
   // free-form buttons with a system-driven button; Carousel swaps the whole
@@ -227,9 +235,9 @@ export default function CreateTemplatePage() {
   const isStandard = !isCatalogue && !isOrderDetails && !isCarousel && !isAuth;
 
   // Authentication body/footer are composed from the fixed OTP format.
-  const AUTH_BASE = "{{1}} is your verification code.";
-  const authBody = addSecurity ? `${AUTH_BASE} For your security, do not share this code.` : AUTH_BASE;
-  const authFooter = addExpiry ? `This code expires in ${expiryMinutes} minutes.` : "";
+  const otpCopy = language === "hi" || language === "gu" ? OTP_COPY[language] : OTP_COPY.en;
+  const authBody = addSecurity ? `${otpCopy.body} ${otpCopy.security}` : otpCopy.body;
+  const authFooter = addExpiry ? otpCopy.expiry(expiryMinutes) : "";
 
   // Limited-time offer (ADR-075): a short offer line and an optional countdown.
   const [offerText, setOfferText] = useState("Ends soon!");
@@ -246,20 +254,46 @@ export default function CreateTemplatePage() {
 
   useEffect(() => {
     const starterId = new URLSearchParams(window.location.search).get("starter");
-    const starter = TEMPLATE_STARTERS.find(({ id }) => id === starterId);
-    if (!starter) return;
-    setCategory(starter.category);
-    setTemplateType("CUSTOM");
-    setName(starter.name);
-    setLanguage(starter.language);
-    setBodyText(starter.body);
-    setFooterText(starter.footer ?? "");
-    setSamples({ ...starter.samples });
-    const replies = starter.quickReplies ?? [];
-    setButtons(replies.map((text, index) => ({ id: index + 1, type: "QUICK_REPLY", text })));
-    nextBtnId.current = replies.length + 1;
-    setStep(2);
-  }, []);
+    if (!starterId || !user) return;
+    const controller = new AbortController();
+    const applyStarter = (starter: TemplateStarter) => {
+      setCategory(starter.category);
+      setTemplateType(starter.category === "AUTHENTICATION" ? "OTP" : "CUSTOM");
+      setName(starter.name);
+      setLanguage(starter.language);
+      setBodyText(starter.body);
+      setFooterText(starter.footer ?? "");
+      setSamples({ ...starter.samples });
+      if (starter.category === "AUTHENTICATION") {
+        const authentication = starter.authentication;
+        setOtpButtonText(authentication?.buttonText ?? "Copy code");
+        setAddSecurity(authentication?.addSecurityRecommendation ?? true);
+        setAddExpiry(authentication?.codeExpirationMinutes !== undefined);
+        setExpiryMinutes(authentication?.codeExpirationMinutes ?? 5);
+      }
+      const replies = starter.quickReplies ?? [];
+      setButtons(replies.map((text, index) => ({ id: index + 1, type: "QUICK_REPLY", text })));
+      nextBtnId.current = replies.length + 1;
+      setStep(2);
+    };
+    const builtIn = TEMPLATE_STARTERS.find(({ id }) => id === starterId);
+    if (builtIn) {
+      applyStarter(builtIn);
+      return;
+    }
+    setStarterLoading(true);
+    void api.get<TemplateStarter[]>("/api/v1/templates/starters", { signal: controller.signal }).then((entries) => {
+      if (controller.signal.aborted) return;
+      const starter = entries.find(({ id }) => id === starterId);
+      if (starter) applyStarter(starter);
+      else setStarterError("This starter is no longer available.");
+    }).catch(() => {
+      if (!controller.signal.aborted) setStarterError("Unable to load this starter.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setStarterLoading(false);
+    });
+    return () => controller.abort();
+  }, [user]);
 
   const types = TEMPLATE_TYPES[category];
 
@@ -507,8 +541,9 @@ export default function CreateTemplatePage() {
     const bodySamples = isAuth ? [] : bodyVariables.map((n) => samples[n]?.trim() ?? "");
     const savedHeaderSample = headerVariable ? headerSample.trim() : "";
     const bodyHasSample = bodySamples.some(Boolean);
-    const samplesPayload =
-      bodyHasSample || savedHeaderSample
+    const samplesPayload = isAuth
+      ? { authentication: { addSecurityRecommendation: addSecurity, ...(addExpiry && { codeExpirationMinutes: expiryMinutes }) } }
+      : bodyHasSample || savedHeaderSample
         ? {
             ...(bodyHasSample ? { body: bodySamples } : {}),
             ...(savedHeaderSample ? { header: savedHeaderSample } : {}),
@@ -553,6 +588,9 @@ export default function CreateTemplatePage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
+      {starterLoading && <p role="status" className="mb-4 text-sm text-slate-600">Loading template starter…</p>}
+      {starterError && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{starterError} <Link className="underline" href="/templates?view=library">Open the library</Link></p>}
+      <div inert={starterLoading}>
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <nav aria-label="Template navigation" className="mb-2 text-xs">
@@ -1252,7 +1290,7 @@ export default function CreateTemplatePage() {
               headerText={headerVariable && headerSample.trim()
                 ? headerText.replace(/\{\{\s*\d+\s*\}\}/g, () => headerSample.trim())
                 : headerText}
-              bodyHtml={isAuth ? renderWhatsApp(authBody, {}) : renderWhatsApp(bodyText, samples)}
+              bodyHtml={isAuth ? renderWhatsApp(authBody, { "1": samples["1"] ?? "482716" }) : renderWhatsApp(bodyText, samples)}
               footerText={isAuth ? authFooter : isCarousel || isOffer ? "" : footerText}
               buttons={isCarousel ? [] : previewButtons}
               cards={isCarousel ? cards : undefined}
@@ -1260,6 +1298,7 @@ export default function CreateTemplatePage() {
           </aside>
         </div>
       )}
+      </div>
     </DashboardShell>
   );
 }

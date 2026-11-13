@@ -26,8 +26,8 @@ import {
   extForContentType,
   extFromName,
   readMedia,
-  storeMedia,
 } from "../lib/mediaStorage";
+import { storeChatUpload } from "../services/chatMediaStorage.service";
 
 const router = Router();
 
@@ -60,7 +60,7 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
     if (violations.length > 0) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, violations.join(" "));
     }
-    const stored = await storeMedia({ tenantId: req.tenantId!, ext: extForContentType(mimeType, fileName), buffer });
+    const stored = await storeChatUpload({ tenantId: req.tenantId!, ext: extForContentType(mimeType, fileName), buffer, mimeType });
     if (req.path === "/flow-upload") {
       await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "FlowMedia", resourceId: stored.id, newValues: { kind, sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
     }

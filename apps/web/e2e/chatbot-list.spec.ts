@@ -31,7 +31,7 @@ test("Chatbots opens authorized tools and filters, edits and activates saved bot
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/chatbot", { waitUntil: "domcontentloaded" });
   const tools = page.getByRole("navigation", { name: "Related automation tools" });
-  await expect(tools.getByRole("link", { name: "Flow Builder" })).toHaveAttribute("href", "/flows");
+  await expect(tools.getByRole("link", { name: "Flow Builder" })).toHaveCount(0);
   await expect(tools.getByRole("link", { name: "Auto reminders" })).toHaveAttribute("href", "/auto-reminders");
   await expect(tools.getByRole("link", { name: "WhatsApp Flows" })).toHaveAttribute("href", "/whatsapp-forms");
   await expect(tools.getByRole("link", { name: "Inbox rules" })).toHaveAttribute("href", "/settings/automation");

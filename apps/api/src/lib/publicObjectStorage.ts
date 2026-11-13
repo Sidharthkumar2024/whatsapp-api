@@ -106,20 +106,20 @@ export function publicObjectUrl(config: PublicObjectStorageConfig, key: string):
   return `${config.publicBaseUrl}/${encodedKey}`;
 }
 
-let cachedClient: { fingerprint: string; client: S3Client } | null = null;
+let cachedClient: { fingerprint: string; secretAccessKey?: string; client: S3Client } | null = null;
 
 function storageClient(config: PublicObjectStorageConfig): S3Client {
   const fingerprint = JSON.stringify({
     region: config.region,
     endpoint: config.endpoint ?? null,
     forcePathStyle: config.forcePathStyle,
-    // Bind the client to the access key so rotating creds rebuilds it. The
-    // secret is never placed in the fingerprint.
     accessKeyId: config.credentials?.accessKeyId ?? null,
   });
-  if (!cachedClient || cachedClient.fingerprint !== fingerprint) {
+  const secretAccessKey = config.credentials?.secretAccessKey;
+  if (!cachedClient || cachedClient.fingerprint !== fingerprint || cachedClient.secretAccessKey !== secretAccessKey) {
     cachedClient = {
       fingerprint,
+      secretAccessKey,
       client: new S3Client({
         region: config.region,
         ...(config.endpoint ? { endpoint: config.endpoint } : {}),

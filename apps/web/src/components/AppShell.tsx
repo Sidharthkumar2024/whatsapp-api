@@ -203,6 +203,8 @@ const SUPER_ADMIN_NAV_GROUPS = [
     label: "Business setup",
     items: [
       { href: "/platform-settings", label: "WhatsApp setup" },
+      { href: "/template-starters", label: "Template library" },
+      { href: "/storage-config", label: "Media storage" },
       { href: "/billing", label: "Plans & billing" },
     ],
   },
@@ -408,21 +410,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
     items: [
       {
         href: "/chatbot",
-        label: "Chatbot",
+        label: "Automation",
         icon: Bot,
         roles: BUSINESS_ROLES,
         feature: "flows",
         product: "chatbot_builder",
         activeRoutes: ["/chatbot", "/flows"],
-      },
-      {
-        href: "/flows",
-        label: "Flow Builder",
-        icon: GitBranch,
-        roles: ["BUSINESS_ADMIN"],
-        feature: "flows",
-        product: "chatbot_builder",
-        activeRoutes: ["/flows"],
       },
       {
         href: "/dashboard/workflow-builder",
@@ -860,6 +853,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/ai-template-categories",
         label: "AI Categories",
         icon: ClipboardList,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/template-starters",
+        label: "Template library",
+        icon: FileText,
         roles: ["SUPER_ADMIN"],
       },
       {

@@ -1,13 +1,13 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { prisma, type Prisma } from "@nexaflow/db";
-import { ApiError, ErrorCodes, Permissions, TemplateStatus } from "@nexaflow/shared";
+import { prisma, Prisma } from "@nexaflow/db";
+import { ApiError, ErrorCodes, MessageDirection, MessageStatus, Permissions, TemplateStatus, UserRole } from "@nexaflow/shared";
 import {
   requireAuth,
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requirePermission, requireRole } from "../middleware/rbac";
 import {
   generateWhatsAppTemplate,
   predictTemplateApproval,
@@ -20,6 +20,7 @@ import {
   validateTemplateButtons,
   validateCarousel,
   assertTemplateContentPolicy,
+  isAuthenticationTemplate,
   buildMetaTemplatePayload,
   mapMetaTemplateStatus,
   variableNumbers,
@@ -30,6 +31,8 @@ import { LTO_LIMITS, LTO_TYPE, validateOfferTemplate } from "../services/limited
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { getTenantFeatures } from "../services/features.service";
+import { listTemplateStarters } from "../services/templateStarter.service";
+import { isChatRestricted } from "../services/conversationAccess";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -52,7 +55,14 @@ const createSchema = z.object({
   buttons: z.array(z.record(z.unknown())).max(10).optional(),
   carousel: z.array(z.record(z.unknown())).max(10).optional(),
   samples: z
-    .object({ body: z.array(z.string()).max(20).optional(), header: z.string().max(200).optional() })
+    .object({
+      body: z.array(z.string()).max(20).optional(),
+      header: z.string().max(200).optional(),
+      authentication: z.object({
+        addSecurityRecommendation: z.boolean(),
+        codeExpirationMinutes: z.number().int().min(1).max(90).optional(),
+      }).strict().optional(),
+    })
     .optional(),
 });
 
@@ -66,6 +76,77 @@ const writableDraft = {
   metaTemplateId: null,
   ...noPendingSubmission,
 };
+
+async function createLanguageDraft(data: Prisma.WhatsAppTemplateUncheckedCreateInput) {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const dup = await tx.whatsAppTemplate.findFirst({
+        where: { tenantId: data.tenantId, name: data.name, language: data.language }, select: { id: true },
+      });
+      if (dup) throw new ApiError(ErrorCodes.CONFLICT, 409, "This template already exists in that language.");
+      return tx.whatsAppTemplate.create({ data });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "Templates changed concurrently. Reload and try again.");
+    }
+    throw error;
+  }
+}
+
+router.get("/starters", requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD), async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: await listTemplateStarters(true) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get(
+  "/performance",
+  requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD),
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      if (isChatRestricted(req.userRole, req.customRole)) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Workspace-wide template performance requires access to all conversations.");
+      }
+      const tenantId = req.tenantId!;
+      // Some automated sends attach to a conversation on another receiving
+      // number. Aggregate the workspace's recorded links, never infer a
+      // template from a message's text or a conversation's number.
+      const groups = await prisma.message.groupBy({
+        by: ["templateId", "status"],
+        where: {
+          direction: MessageDirection.OUTBOUND,
+          conversation: { tenantId },
+          template: { tenantId },
+          status: { in: [MessageStatus.SENT, MessageStatus.DELIVERED, MessageStatus.READ, MessageStatus.FAILED] },
+        },
+        _count: { _all: true },
+      });
+      const byTemplate = new Map<string, {
+        templateId: string; attempts: number; sent: number; delivered: number; read: number; failed: number;
+      }>();
+      for (const { templateId, status, _count } of groups) {
+        if (!templateId) continue;
+        const totals = byTemplate.get(templateId) ?? { templateId, attempts: 0, sent: 0, delivered: 0, read: 0, failed: 0 };
+        totals.attempts += _count._all;
+        if (status === MessageStatus.FAILED) {
+          totals.failed += _count._all;
+        } else {
+          totals.sent += _count._all;
+          if (status === MessageStatus.DELIVERED || status === MessageStatus.READ) totals.delivered += _count._all;
+          if (status === MessageStatus.READ) totals.read += _count._all;
+        }
+        byTemplate.set(templateId, totals);
+      }
+      res.set("Cache-Control", "private, no-store").json({ success: true, data: [...byTemplate.values()] });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
@@ -89,47 +170,44 @@ router.post(
       // variable rules, etc.) so we reject locally what Meta would reject.
       const headerType = normalizeHeaderType(body.headerType ?? (body.headerText ? "TEXT" : "NONE"));
       assertTemplateContentPolicy({ ...body, headerType });
-      const dup = await prisma.whatsAppTemplate.findFirst({
-        where: { tenantId: req.tenantId, name: body.name },
-      });
-      if (dup) {
-        throw new ApiError(
-          ErrorCodes.CONFLICT,
-          409,
-          "Template with this name already exists.",
-        );
-      }
       const buttons = validateTemplateButtons(body.buttons);
-      const templateType = normalizeTemplateType(body.templateType);
+      const category = CATEGORY_ALIASES[body.category] ?? body.category;
+      const authentication = isAuthenticationTemplate(category, body.templateType);
+      if (body.samples?.authentication && category !== "AUTHENTICATION") {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "OTP settings require an Authentication template.");
+      }
+      if (body.templateType === "OTP" && category !== "AUTHENTICATION") {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "OTP templates require the Authentication category.");
+      }
+      const templateType = authentication ? "OTP" : normalizeTemplateType(body.templateType);
       const carousel = validateCarousel(body.carousel);
       // catalogFormat only meaningful for Catalogue templates.
       const catalogFormat = templateType === "CATALOGUE" ? normalizeCatalogFormat(body.catalogFormat) : null;
       const offer = templateType === LTO_TYPE
-        ? validateOfferTemplate({ category: CATEGORY_ALIASES[body.category] ?? body.category, headerType, bodyText: body.bodyText, footerText: body.footerText, buttons, offer: body.offer })
+        ? validateOfferTemplate({ category, headerType, bodyText: body.bodyText, footerText: body.footerText, buttons, offer: body.offer })
         : null;
-      const template = await prisma.whatsAppTemplate.create({
-        data: {
-          tenantId: req.tenantId!,
-          name: body.name,
-          category: CATEGORY_ALIASES[body.category] ?? body.category,
-          templateType,
-          catalogFormat,
-          language: body.language,
-          headerType,
-          headerText: headerType === "TEXT" ? body.headerText : null,
-          headerMediaUrl: headerType !== "NONE" && headerType !== "TEXT" ? body.headerMediaUrl ?? null : null,
-          bodyText: body.bodyText,
-          footerText: body.footerText,
-          buttons: buttons.length ? (buttons as unknown as object) : undefined,
-          carousel: carousel.length ? (carousel as unknown as object) : undefined,
-          offer: offer ? (offer as unknown as object) : undefined,
-          samples: body.samples && (body.samples.body?.length || body.samples.header)
-            ? (body.samples as unknown as object)
-            : undefined,
-          status: TemplateStatus.DRAFT,
-          variants: [],
-        },
+      const template = await createLanguageDraft({
+        tenantId: req.tenantId!,
+        name: body.name,
+        category,
+        templateType,
+        catalogFormat,
+        language: body.language,
+        headerType,
+        headerText: headerType === "TEXT" ? body.headerText : null,
+        headerMediaUrl: headerType !== "NONE" && headerType !== "TEXT" ? body.headerMediaUrl ?? null : null,
+        bodyText: body.bodyText,
+        footerText: body.footerText,
+        buttons: buttons.length ? (buttons as unknown as object) : undefined,
+        carousel: carousel.length ? (carousel as unknown as object) : undefined,
+        offer: offer ? (offer as unknown as object) : undefined,
+        samples: body.samples && (body.samples.body?.length || body.samples.header || body.samples.authentication)
+          ? (body.samples as unknown as object)
+          : undefined,
+        status: TemplateStatus.DRAFT,
+        variants: [],
       });
+      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "WhatsAppTemplate", resourceId: template.id, ...extractRequestMeta(req) });
       res.status(201).json({ success: true, data: template });
     } catch (err) {
       next(err);
@@ -158,33 +236,29 @@ router.post(
       const source = await prisma.whatsAppTemplate.findFirst({ where: { id: req.params.id, tenantId: req.tenantId } });
       if (!source) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
       if (source.language === body.language) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Pick a different language.");
-      const dup = await prisma.whatsAppTemplate.findFirst({ where: { tenantId: req.tenantId, name: source.name, language: body.language }, select: { id: true } });
-      if (dup) throw new ApiError(ErrorCodes.CONFLICT, 409, "This template already exists in that language.");
       const headerText = source.headerType === "TEXT" ? body.headerText ?? source.headerText : source.headerText;
       const bodyText = body.bodyText ?? source.bodyText;
       const footerText = source.templateType === LTO_TYPE ? null : body.footerText ?? source.footerText;
       if (source.templateType === LTO_TYPE && bodyText.length > LTO_LIMITS.body) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `The offer message must be ${LTO_LIMITS.body} characters or fewer.`);
       assertTemplateContentPolicy({ headerType: normalizeHeaderType(source.headerType ?? "NONE"), headerText, bodyText, footerText });
-      const template = await prisma.whatsAppTemplate.create({
-        data: {
-          tenantId: req.tenantId!,
-          name: source.name,
-          category: source.category,
-          templateType: source.templateType,
-          catalogFormat: source.catalogFormat,
-          language: body.language,
-          headerType: source.headerType,
-          headerText,
-          headerMediaUrl: source.headerMediaUrl,
-          bodyText,
-          footerText,
-          buttons: source.buttons ?? undefined,
-          carousel: source.carousel ?? undefined,
-          offer: source.offer ?? undefined,
-          samples: source.samples ?? undefined,
-          status: TemplateStatus.DRAFT,
-          variants: [],
-        },
+      const template = await createLanguageDraft({
+        tenantId: req.tenantId!,
+        name: source.name,
+        category: source.category,
+        templateType: source.templateType,
+        catalogFormat: source.catalogFormat,
+        language: body.language,
+        headerType: source.headerType,
+        headerText,
+        headerMediaUrl: source.headerMediaUrl,
+        bodyText,
+        footerText,
+        buttons: source.buttons ?? undefined,
+        carousel: source.carousel ?? undefined,
+        offer: source.offer ?? undefined,
+        samples: source.samples ?? undefined,
+        status: TemplateStatus.DRAFT,
+        variants: [],
       });
       await logAudit({
         tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "WhatsAppTemplate", resourceId: template.id,
@@ -203,14 +277,28 @@ router.patch("/:id", requirePermission(Permissions.TEMPLATE_SUBMIT), async (req:
     const where = { id: req.params.id, tenantId: req.tenantId! };
     const current = await prisma.whatsAppTemplate.findFirst({ where });
     if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Template not found.");
+    const authentication = isAuthenticationTemplate(current.category, current.templateType);
+    if (body.samples?.authentication && !authentication) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "OTP settings require an Authentication template.");
+    }
     assertTemplateContentPolicy({ ...current, ...body });
     if (current.templateType === LTO_TYPE) {
       if ((body.bodyText ?? current.bodyText).length > LTO_LIMITS.body) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `The offer message must be ${LTO_LIMITS.body} characters or fewer.`);
       if (body.footerText?.trim()) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Limited-time offers can't have a footer.");
     }
+    const existingSamples = current.samples && typeof current.samples === "object" && !Array.isArray(current.samples)
+      ? current.samples : {};
+    const samples = authentication
+      ? { ...existingSamples, ...body.samples }
+      : body.samples ?? {};
     const saved = await prisma.whatsAppTemplate.updateMany({
       where: { ...where, ...writableDraft, updatedAt: current.updatedAt },
-      data: { bodyText: body.bodyText, footerText: body.footerText || null, samples: body.samples ?? {}, approvalReason: null },
+      data: {
+        bodyText: body.bodyText,
+        footerText: authentication && body.footerText === undefined ? current.footerText : body.footerText || null,
+        samples,
+        approvalReason: null,
+      },
     });
     if (saved.count !== 1) throw new ApiError(ErrorCodes.CONFLICT, 409, "Only a local draft can be edited. Refresh to check its latest status.");
     await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WhatsAppTemplate", resourceId: current.id, ...extractRequestMeta(req) });
@@ -268,7 +356,7 @@ router.post(
       }
       const samples = template.samples as { body?: unknown; header?: unknown } | null;
       const bodyVariables = variableNumbers(template.bodyText);
-      if (template.templateType !== "OTP" && bodyVariables.some((_, index) => {
+      if (!isAuthenticationTemplate(template.category, template.templateType) && bodyVariables.some((_, index) => {
         const example: unknown = Array.isArray(samples?.body) ? samples.body[index] : undefined;
         return typeof example !== "string" || !example.trim();
       })) {

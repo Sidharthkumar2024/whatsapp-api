@@ -80,6 +80,18 @@ async function mockForms(page: Page, baseURL: string, published = false) {
   return state;
 }
 
+test("searches form templates and creates an editable Shopify draft", async ({ page, baseURL }) => {
+  const state = await mockForms(page, baseURL!);
+  await page.getByRole("button", { name: "New form" }).click();
+  const library = page.getByRole("region", { name: "Form template library" });
+  await library.getByRole("searchbox").fill("Shopify");
+  await expect(library.getByRole("button", { name: /blank form/i })).toHaveCount(0);
+  await library.getByRole("button", { name: /Shopify order enquiry/i }).click();
+  await expect(page.getByRole("button", { name: "Save draft" })).toBeEnabled();
+  expect(state.form).toMatchObject({ name: "Shopify order enquiry", status: "DRAFT", metaFlowId: null });
+  expect(state.form.questions).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Order number", required: true })]));
+});
+
 test("maps a form answer to a compatible contact field, persists the selection and can remove it", async ({ page, baseURL }) => {
   if (!baseURL) throw new Error("The forms test requires a base URL.");
   const state = await mockForms(page, baseURL);

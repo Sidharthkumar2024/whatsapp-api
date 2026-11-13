@@ -1017,7 +1017,7 @@ function BulkImportDrawer({
                   type="file"
                   accept=".csv,text/csv"
                   onChange={onFile}
-                  className="mt-1 block w-full text-xs"
+                  className="mt-2 block w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-2 text-xs text-[var(--nx-text)] file:me-3 file:min-h-9 file:cursor-pointer file:rounded-lg file:border file:border-[var(--nx-border)] file:bg-[var(--nx-surface)] file:px-3 file:text-xs file:font-semibold file:text-[var(--nx-text)] hover:file:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]"
                 />
               </label>
             </div>
@@ -1034,11 +1034,11 @@ function BulkImportDrawer({
                 className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 font-mono text-xs focus:border-emerald-500 focus:outline-none"
               />
             </label>
-            <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+            <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--nx-border)] pt-3">
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                className={controlClass}
               >
                 Cancel
               </button>
@@ -1046,7 +1046,7 @@ function BulkImportDrawer({
                 type="button"
                 onClick={goToMap}
                 disabled={!csvText.trim()}
-                className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                className={primaryControlClass}
               >
                 Next: map columns →
               </button>
@@ -1116,18 +1116,18 @@ function BulkImportDrawer({
                 Showing first 3 data rows for preview (out of {hasHeader ? rawRows.length - 1 : rawRows.length} total)
               </div>
             </div>
-            <div className="flex justify-between gap-2 border-t border-slate-200 pt-3">
+            <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--nx-border)] pt-3">
               <button
                 type="button"
                 onClick={() => setStep("paste")}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                className={controlClass}
               >
                 ← Back
               </button>
               <button
                 type="button"
                 onClick={goToPreview}
-                className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
+                className={primaryControlClass}
               >
                 Next: validate → preview
               </button>
@@ -1216,11 +1216,11 @@ function BulkImportDrawer({
                       These people agreed to get WhatsApp messages from us. Messaging people without consent can get the number blocked by Meta.
                     </label>
                   </fieldset>
-                  <div className="flex justify-between gap-2 border-t border-slate-200 pt-3">
+                  <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--nx-border)] pt-3">
                     <button
                       type="button"
                       onClick={() => setStep("map")}
-                      className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                      className={controlClass}
                     >
                       ← Back
                     </button>
@@ -1228,7 +1228,7 @@ function BulkImportDrawer({
                       type="button"
                       onClick={() => void commit()}
                       disabled={busy || ok.length === 0 || !importConsent || !importOptInDate}
-                      className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                      className={primaryControlClass}
                     >
                       {busy ? "Importing…" : `Import ${ok.length} contacts`}
                     </button>
