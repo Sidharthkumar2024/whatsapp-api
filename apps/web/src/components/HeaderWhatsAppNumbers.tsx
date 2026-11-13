@@ -2,32 +2,37 @@
 
 import * as Popover from "@radix-ui/react-popover";
 import type { AuthUserPublic } from "@nexaflow/shared";
-import { Check, Plus, Smartphone } from "lucide-react";
+import { Check, ChevronDown, Plus, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { platformAppHref } from "../lib/platformOrigins";
 import type { InboxNumberOption } from "./WhatsAppInbox";
+import { QUALITY } from "./numbers/labels";
+
+type HeaderNumber = InboxNumberOption & { qualityRating?: string | null };
 
 type NumberList =
   | { status: "loading" | "error" }
-  | { status: "ready"; numbers: InboxNumberOption[] };
+  | { status: "ready"; numbers: HeaderNumber[] };
 
-const itemClass = "flex min-h-9 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 dark:text-slate-200 dark:hover:bg-slate-800";
+const itemClass = "nx-popover-item flex min-h-9 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-emerald-50 dark:text-slate-200 dark:hover:bg-slate-800";
 
-function WhatsAppNumberMenu({ className, onHome }: { className?: string; onHome: boolean }) {
+type Destination = "/dashboard" | "/dashboard/analytics" | "/inbox";
+
+function WhatsAppNumberMenu({ className, destination }: { className?: string; destination: Destination }) {
   const [open, setOpen] = useState(false);
   const [selectedNumber, setSelectedNumber] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [list, setList] = useState<NumberList>({ status: "loading" });
   const [capacity, setCapacity] = useState<{ used: number; limit: number | null } | null>(null);
   const allNumbersLink = useRef<HTMLAnchorElement>(null);
-  const destination = onHome ? "/dashboard" : "/inbox";
+  const onOverview = destination !== "/inbox";
 
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    void api.get<InboxNumberOption[]>("/api/v1/whatsapp/numbers", { signal: controller.signal })
+    void api.get<HeaderNumber[]>("/api/v1/whatsapp/numbers", { signal: controller.signal })
       .then((numbers) => {
         if (!controller.signal.aborted) setList({ status: "ready", numbers });
       })
@@ -46,7 +51,7 @@ function WhatsAppNumberMenu({ className, onHome }: { className?: string; onHome:
     if (nextOpen) {
       const { pathname, search } = window.location;
       const onInbox = pathname === "/inbox" || pathname === "/dashboard/inbox";
-      setSelectedNumber(onHome || onInbox ? (new URLSearchParams(search).get("number") || "") : null);
+      setSelectedNumber(onOverview || onInbox ? (new URLSearchParams(search).get("number") || "") : null);
       setList({ status: "loading" });
       setCapacity(null);
     }
@@ -55,15 +60,19 @@ function WhatsAppNumberMenu({ className, onHome }: { className?: string; onHome:
 
   return (
     <Popover.Root open={open} onOpenChange={changeOpen}>
-      <Popover.Trigger type="button" className={className} aria-label="WhatsApp numbers" title="WhatsApp numbers">
+      <Popover.Trigger type="button" className={`${className ?? ""}${onOverview ? " xl:w-auto xl:gap-1.5 xl:px-2.5" : ""}`} aria-label="WhatsApp numbers" title="WhatsApp numbers">
         <Smartphone aria-hidden="true" className="h-4 w-4" />
+        {onOverview && <>
+          <span className="hidden text-xs font-medium xl:inline">Numbers</span>
+          <ChevronDown aria-hidden="true" strokeWidth={2.25} className={`hidden size-4 shrink-0 transition-transform motion-reduce:transition-none xl:inline${open ? " rotate-180" : ""}`} />
+        </>}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content data-portal-appearance-overlay align="end" sideOffset={8} collisionPadding={12} aria-label="WhatsApp numbers"
           className="z-50 w-72 max-w-[calc(100vw_-_1.5rem)] rounded-xl border border-[#dce6e1] bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
           <div className="px-2.5 pb-2 pt-1">
             <p className="text-sm font-semibold text-slate-900 dark:text-white">WhatsApp numbers</p>
-            <p className="text-xs text-slate-600 dark:text-slate-400">{onHome ? "Choose which number to show on Home." : "Choose which chats to open in Inbox."}</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400">{onOverview ? "Choose which number to show on this page." : "Choose which chats to open in Inbox."}</p>
           </div>
           <Popover.Close asChild>
             <Link ref={allNumbersLink} href={platformAppHref(destination)} aria-current={selectedNumber === "" ? "page" : undefined} className={itemClass}>
@@ -89,6 +98,7 @@ function WhatsAppNumberMenu({ className, onHome }: { className?: string; onHome:
                   const name = [number.label, number.displayPhoneNumber].filter(Boolean).join(" · ");
                   const selected = selectedNumber === number.id;
                   const disabled = number.status === "DISABLED";
+                  const quality = number.qualityRating ? QUALITY[number.qualityRating] : undefined;
                   return (
                     <li key={number.id}>
                       <Popover.Close asChild>
@@ -101,6 +111,7 @@ function WhatsAppNumberMenu({ className, onHome }: { className?: string; onHome:
                                 {disabled ? "Disabled" : "Active"}
                               </span>{number.isPrimary && " · Primary"}
                             </span>
+                            {!disabled && quality && <span className={`mt-0.5 inline-block rounded-full px-1.5 text-xs font-medium ${quality.tone}`}>{quality.label}</span>}
                           </span>
                           {selected && <Check aria-hidden="true" className="h-4 w-4 shrink-0" />}
                         </Link>
@@ -132,11 +143,11 @@ function WhatsAppNumberMenu({ className, onHome }: { className?: string; onHome:
   );
 }
 
-export function HeaderWhatsAppNumbers({ user, className, onHome = false }: {
+export function HeaderWhatsAppNumbers({ user, className, destination = "/inbox" }: {
   user: Pick<AuthUserPublic, "id" | "role" | "tenantId">;
   className?: string;
-  onHome?: boolean;
+  destination?: Destination;
 }) {
   if (user.role !== "BUSINESS_ADMIN" || !user.tenantId) return null;
-  return <WhatsAppNumberMenu key={`${user.tenantId}:${user.id}`} className={className} onHome={onHome} />;
+  return <WhatsAppNumberMenu key={`${user.tenantId}:${user.id}`} className={className} destination={destination} />;
 }

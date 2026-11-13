@@ -15,6 +15,7 @@ export const MAX_FOREVER_RUN_NUMBER = 100_000;
 
 const recurrenceConfig = z.object({
   frequency: z.enum(["DAILY", "WEEKLY", "MONTHLY", "YEARLY"]),
+  interval: z.number().int().min(1).max(12).optional().transform((value) => value === 1 ? undefined : value),
   /** Number of runs; ignored (and optional) when `forever` is set. */
   totalRuns: z.number().int().min(2).max(MAX_RECURRING_RUNS).optional(),
   timeZone: z.string().trim().min(1).max(80).regex(/^[A-Za-z][A-Za-z0-9+_.\/-]*$/),
@@ -85,7 +86,7 @@ export function exposeCampaignRecurrences<T extends { runEvery: string | null }>
   });
 }
 
-export function recurringCampaignDates(first: Date, config: RecurrenceConfig, upTo?: number): Date[] {
+export function recurringCampaignDates(first: Date, config: RecurrenceConfig, upTo?: number, startAt = 0): Date[] {
   let formatter: Intl.DateTimeFormat;
   try {
     formatter = new Intl.DateTimeFormat("en-GB", {
@@ -109,10 +110,11 @@ export function recurringCampaignDates(first: Date, config: RecurrenceConfig, up
   // Wall-clock time of run n. Months and years keep the day of the month,
   // clamped to shorter months (31 Jan → 28/29 Feb → 31 Mar).
   const wallTarget = (index: number) => {
+    const steps = index * (config.interval ?? 1);
     if (config.frequency === "DAILY" || config.frequency === "WEEKLY") {
-      return firstWallTime + (config.frequency === "DAILY" ? DAY_MS : 7 * DAY_MS) * index;
+      return firstWallTime + (config.frequency === "DAILY" ? DAY_MS : 7 * DAY_MS) * steps;
     }
-    const months = config.frequency === "MONTHLY" ? index : 12 * index;
+    const months = config.frequency === "MONTHLY" ? steps : 12 * steps;
     const y = base.getUTCFullYear();
     const m = base.getUTCMonth() + months;
     const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
@@ -123,18 +125,29 @@ export function recurringCampaignDates(first: Date, config: RecurrenceConfig, up
   // A forever series is created one run at a time; `upTo` asks for the
   // first n dates of it.
   const count = upTo ?? (config.forever ? 1 : config.totalRuns ?? 0);
-  const runs = Array.from({ length: count }, (_, index) => index)
-    .filter((index) => index === 0 || untilWall === null || wallTarget(index) <= untilWall);
+  const runs = Array.from({ length: Math.max(0, count - startAt) }, (_, index) => startAt + index)
+    .filter((index) => {
+      if (index === 0) return true;
+      const target = wallTarget(index);
+      if (!Number.isFinite(target) || target >= Date.UTC(10000, 0, 1)) {
+        if (config.forever) return false;
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The repeat schedule exceeds the supported date range.");
+      }
+      return untilWall === null || target <= untilWall;
+    });
   return runs.map((index) => {
     if (index === 0) return first;
     const target = wallTarget(index);
     // Offsets on both sides of a DST transition let us distinguish a missing
     // time from a repeated time. Choose the earlier instant for repeats.
     const probes = [target - DAY_MS, target, target + DAY_MS];
-    const candidates = probes
-      .map((probe) => target - (wallTime(probe) - probe))
-      .filter((candidate) => wallTime(candidate) === target);
+    const possible = probes.map((probe) => target - (wallTime(probe) - probe));
+    const candidates = possible.filter((candidate) => wallTime(candidate) === target);
     if (!candidates.length) {
+      // Shift an ongoing series through the spring gap for this occurrence
+      // only. Subsequent runs still use the original local clock time.
+      const shifted = config.forever ? possible.filter((candidate) => wallTime(candidate) > target) : [];
+      if (shifted.length) return new Date(Math.min(...shifted));
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A recurring send falls in a skipped local time. Choose a different first send time.");
     }
     return new Date(Math.min(...candidates));
@@ -148,8 +161,8 @@ function occurrenceId(seriesId: string, index: number): string {
 /** Pure: when run `runNumber + 1` of a forever series is due, or null if `until` has passed. */
 export function nextForeverRunDate(recurrence: CampaignRecurrence): Date | null {
   if (!recurrence.forever || !recurrence.firstAt || recurrence.runNumber >= MAX_FOREVER_RUN_NUMBER) return null;
-  const dates = recurringCampaignDates(new Date(recurrence.firstAt), recurrence, recurrence.runNumber + 1);
-  return dates.length > recurrence.runNumber ? dates[recurrence.runNumber] : null;
+  const [next] = recurringCampaignDates(new Date(recurrence.firstAt), recurrence, recurrence.runNumber + 1, recurrence.runNumber);
+  return next ?? null;
 }
 
 /**

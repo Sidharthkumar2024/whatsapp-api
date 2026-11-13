@@ -17,13 +17,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowLeft, Check, ChevronDown, MessageSquare, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, GalleryHorizontal, KeyRound, LayoutTemplate, MessageSquare, Plus, Receipt, ShoppingBag, Timer, Trash2, Workflow } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { TEMPLATE_STARTERS } from "../templateStarters";
 
 type Category = "MARKETING" | "UTILITY" | "AUTHENTICATION";
+type TemplateType = "CUSTOM" | "CATALOGUE" | "FLOWS" | "ORDER_DETAILS" | "CAROUSEL" | "LIMITED_TIME_OFFER" | "OTP";
 type HeaderType = "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
 type ButtonType =
   | "QUICK_REPLY"
@@ -68,33 +69,27 @@ function buttonToPayload(b: DraftButton): Record<string, unknown> {
   return base;
 }
 
-// Template types per category. Only the wired ones are selectable; the rest
-// mirror Meta's composer for visual parity but are flagged "Soon" because the
-// backend models the standard component shape (header/body/footer/buttons),
-// not the bespoke Catalogue/Carousel/Flow structures yet.
-const TEMPLATE_TYPES: Record<
-  Category,
-  Array<{ id: string; label: string; desc: string; enabled: boolean }>
-> = {
-  MARKETING: [
-    { id: "CUSTOM", label: "Custom", desc: "Promotions, offers and announcements with optional media and buttons.", enabled: true },
-    { id: "CATALOGUE", label: "Catalogue", desc: "Showcase products from your catalogue.", enabled: true },
-    { id: "FLOWS", label: "Flows", desc: "Collect responses with an interactive flow.", enabled: true },
-    { id: "ORDER_DETAILS", label: "Order Details", desc: "Send an itemised order with payment.", enabled: true },
-    { id: "CAROUSEL", label: "Carousel", desc: "Up to 10 swipeable cards.", enabled: true },
-    { id: "LIMITED_TIME_OFFER", label: "Limited-time offer", desc: "An offer with a countdown and a coupon code to copy.", enabled: true },
-  ],
-  UTILITY: [
-    { id: "CUSTOM", label: "Custom", desc: "Order updates, alerts and account notifications.", enabled: true },
-    { id: "CATALOGUE", label: "Catalogue", desc: "Showcase products from your catalogue.", enabled: true },
-    { id: "FLOWS", label: "Flows", desc: "Collect responses with an interactive flow.", enabled: true },
-    { id: "ORDER_DETAILS", label: "Order Details", desc: "Send an itemised order with payment.", enabled: true },
-    { id: "CAROUSEL", label: "Carousel", desc: "Up to 10 swipeable cards.", enabled: true },
-  ],
-  AUTHENTICATION: [
-    { id: "OTP", label: "One-time passcode", desc: "Deliver a verification code with a copy-code button.", enabled: true },
-  ],
+const CATEGORIES = {
+  MARKETING: { label: "Marketing", description: "Promotions, offers, and announcements." },
+  UTILITY: { label: "Utility", description: "Order updates, alerts, and account notifications." },
+  AUTHENTICATION: { label: "Authentication", description: "One-time passcodes for account verification." },
+} satisfies Record<Category, { label: string; description: string }>;
+
+const TEMPLATE_TYPES: Record<Category, readonly TemplateType[]> = {
+  MARKETING: ["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL", "LIMITED_TIME_OFFER"],
+  UTILITY: ["CUSTOM", "CATALOGUE", "FLOWS", "ORDER_DETAILS", "CAROUSEL"],
+  AUTHENTICATION: ["OTP"],
 };
+
+const FORMATS = {
+  CUSTOM: { label: "Default", description: "A flexible message with optional media and action buttons.", icon: MessageSquare, goodFor: "Personalised offers, reminders, and notifications", customize: "Header, body, footer, and buttons" },
+  CATALOGUE: { label: "Catalogue", description: "Let customers browse your catalogue or a selection of products.", icon: ShoppingBag, goodFor: "Helping customers discover products", customize: "Full catalogue or multi-product layout, body, and footer" },
+  FLOWS: { label: "Flows", description: "Open a WhatsApp Flow from the message.", icon: Workflow, goodFor: "Feedback, registrations, and bookings", customize: "Message components and the linked WhatsApp Flow" },
+  ORDER_DETAILS: { label: "Order Details", description: "Send an itemised order with a review and payment button.", icon: Receipt, goodFor: "Sharing an order with a customer", customize: "Body, footer, and the review button label" },
+  CAROUSEL: { label: "Carousel", description: "Share a message with up to 10 swipeable cards.", icon: GalleryHorizontal, goodFor: "Showing several products or offers", customize: "Message body, card media, card text, and card buttons" },
+  LIMITED_TIME_OFFER: { label: "Limited-time offer", description: "Highlight an offer and give customers a code to copy.", icon: Timer, goodFor: "Time-sensitive promotions", customize: "Offer line, optional countdown, and action buttons" },
+  OTP: { label: "One-time passcode", description: "Send a verification code in a fixed message format.", icon: KeyRound, goodFor: "Account sign-in and verification", customize: "Delivery method, security notice, and expiry" },
+} satisfies Record<TemplateType, { label: string; description: string; icon: typeof MessageSquare; goodFor: string; customize: string }>;
 
 const LANGUAGES = [
   { code: "en_US", label: "English (US)" },
@@ -128,10 +123,27 @@ const BUTTON_MENU: Array<{ type: ButtonType; label: string; icon: string; defaul
   { type: "FLOW", label: "Complete flow", icon: "➡️", defaultText: "Get started" },
 ];
 
-function presetBody(category: Category, type: string): string {
+const VARIABLE_SUGGESTIONS = [
+  { label: "First name", sample: "Asha" },
+  { label: "Last name", sample: "Sharma" },
+] as const;
+type VariableSuggestion = (typeof VARIABLE_SUGGESTIONS)[number];
+
+function presetBody(category: Category, type: TemplateType): string {
   if (category === "AUTHENTICATION" || type === "OTP") {
     return "{{1}} is your verification code. For your security, do not share this code.";
   }
+  if (type === "CATALOGUE") return category === "UTILITY"
+    ? "Hi {{1}}, here is the catalogue you requested. Tap below to browse the products."
+    : "Hi {{1}}, our latest collection is here. Browse the catalogue to see what’s new.";
+  if (type === "FLOWS") return category === "UTILITY"
+    ? "Hi {{1}}, please tap below to complete your appointment details."
+    : "Hi {{1}}, interested in our new collection? Tell us what you’d like to see.";
+  if (type === "ORDER_DETAILS") return "Hi {{1}}, your order #{{2}} is ready for review. Tap below to see the details.";
+  if (type === "CAROUSEL") return category === "UTILITY"
+    ? "Hi {{1}}, swipe through the options you requested."
+    : "Hi {{1}}, swipe to explore a few favourites from our new collection.";
+  if (type === "LIMITED_TIME_OFFER") return "Hi {{1}}, take 10% off your next order with code SAVE10.";
   if (category === "UTILITY") {
     return "Hi {{1}}, your order #{{2}} has been confirmed and will be delivered by {{3}}.";
   }
@@ -173,20 +185,22 @@ export default function CreateTemplatePage() {
   });
   const router = useRouter();
 
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<0 | 1 | 2>(0);
   const [category, setCategory] = useState<Category>("MARKETING");
-  const [templateType, setTemplateType] = useState<string>("CUSTOM");
+  const [templateType, setTemplateType] = useState<TemplateType>("CUSTOM");
 
   const [name, setName] = useState("");
   const [language, setLanguage] = useState("en_US");
   const [headerType, setHeaderType] = useState<HeaderType>("NONE");
   const [headerText, setHeaderText] = useState("");
   const [headerSample, setHeaderSample] = useState("");
+  const [headerSampleLabel, setHeaderSampleLabel] = useState<string>();
   const [headerMediaUrl, setHeaderMediaUrl] = useState("");
-  const [bodyText, setBodyText] = useState(presetBody("MARKETING", "CUSTOM"));
+  const [bodyText, setBodyText] = useState("");
   const [footerText, setFooterText] = useState("");
   const [buttons, setButtons] = useState<DraftButton[]>([]);
   const [samples, setSamples] = useState<Record<string, string>>({});
+  const [sampleLabels, setSampleLabels] = useState<Record<string, string>>({});
   const [catalogFormat, setCatalogFormat] = useState<"CATALOG_MESSAGE" | "MPM">("CATALOG_MESSAGE");
   const [orderButtonText, setOrderButtonText] = useState("Review and Pay");
   const [cards, setCards] = useState<CarouselCardDraft[]>([
@@ -225,6 +239,7 @@ export default function CreateTemplatePage() {
   const [err, setErr] = useState<string | null>(null);
 
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const headerRef = useRef<HTMLInputElement | null>(null);
   const cardBodyRef = useRef<HTMLTextAreaElement | null>(null);
   const nextBtnId = useRef(1);
 
@@ -249,20 +264,9 @@ export default function CreateTemplatePage() {
 
   function pickCategory(next: Category) {
     setCategory(next);
-    const firstEnabled = TEMPLATE_TYPES[next].find((t) => t.enabled);
-    const nextType = firstEnabled?.id ?? "CUSTOM";
+    const nextType = TEMPLATE_TYPES[next][0];
     setTemplateType(nextType);
-    // Only reseed the body if the operator hasn't diverged from a preset yet.
-    setBodyText((cur) => (isPreset(cur) ? presetBody(next, nextType) : cur));
     if (next === "AUTHENTICATION") setHeaderType("NONE");
-  }
-
-  function isPreset(text: string): boolean {
-    return (
-      text === presetBody("MARKETING", "CUSTOM") ||
-      text === presetBody("UTILITY", "CUSTOM") ||
-      text === presetBody("AUTHENTICATION", "OTP")
-    );
   }
 
   // --- Body formatting helpers (wrap selection, or append marker pair) ------
@@ -287,11 +291,42 @@ export default function CreateTemplatePage() {
     });
   }
 
-  function addVariable() {
-    setBodyText((body) => {
-      const numbers = placeholders(body);
-      const next = numbers.length ? Number(numbers[numbers.length - 1]) + 1 : 1;
-      return `${body}{{${next}}}`;
+  function addVariable(suggestion?: VariableSuggestion) {
+    const numbers = placeholders(bodyText);
+    const next = Number(numbers.at(-1) ?? 0) + 1;
+    const variable = `{{${next}}}`;
+    if (!suggestion) {
+      if (bodyText.length + variable.length <= 1024) setBodyText(`${bodyText}${variable}`);
+      return;
+    }
+
+    const field = bodyRef.current;
+    const start = field?.selectionStart ?? bodyText.length;
+    const end = field?.selectionEnd ?? start;
+    const body = `${bodyText.slice(0, start)}${variable}${bodyText.slice(end)}`;
+    if (body.length > 1024) return;
+    setBodyText(body);
+    setSamples((current) => ({ ...current, [next]: suggestion.sample }));
+    setSampleLabels((current) => ({ ...current, [next]: suggestion.label }));
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(start + variable.length, start + variable.length);
+    });
+  }
+
+  function addHeaderVariable(suggestion?: VariableSuggestion) {
+    if (placeholders(headerText).length) return;
+    const field = headerRef.current;
+    const start = field?.selectionStart ?? headerText.length;
+    const end = field?.selectionEnd ?? start;
+    const header = `${headerText.slice(0, start)}{{1}}${headerText.slice(end)}`;
+    if (header.length > 60) return;
+    setHeaderText(header);
+    setHeaderSample(suggestion?.sample ?? "");
+    setHeaderSampleLabel(suggestion?.label);
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(start + 5, start + 5);
     });
   }
 
@@ -528,7 +563,7 @@ export default function CreateTemplatePage() {
           <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Create Template</h1>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">Build a WhatsApp message and preview it before saving a draft.</p>
         </div>
-        <StepBadge step={step} />
+        {step !== 0 && <StepBadge step={step} />}
       </header>
 
       {err && (
@@ -537,7 +572,9 @@ export default function CreateTemplatePage() {
         </div>
       )}
 
-      {step === 1 ? (
+      {step === 0 ? (
+        <CreateTemplateEntry onScratch={() => setStep(1)} />
+      ) : step === 1 ? (
         <Step1
           category={category}
           templateType={templateType}
@@ -545,7 +582,6 @@ export default function CreateTemplatePage() {
           onCategory={pickCategory}
           onType={setTemplateType}
           onContinue={() => {
-            setBodyText((cur) => (isPreset(cur) ? presetBody(category, templateType) : cur));
             // Flows lead with a "Complete flow" button; seed one if empty.
             if (templateType === "FLOWS" && buttons.length === 0) {
               setButtons([{ id: nextBtnId.current++, type: "FLOW", text: "View flow" }]);
@@ -563,8 +599,7 @@ export default function CreateTemplatePage() {
             }
             setStep(2);
           }}
-          onCancel={() => router.push("/templates")}
-          previewBody={presetBody(category, templateType)}
+          onBack={() => setStep(0)}
         />
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.6fr)]">
@@ -572,7 +607,7 @@ export default function CreateTemplatePage() {
           <section aria-label="Message editor" className="nx-surface min-w-0 space-y-5 p-4 sm:p-6">
             <div className="border-b border-[var(--nx-border)] pb-4">
               <h2 className="text-base font-semibold text-[var(--nx-text)]">Message details</h2>
-              <p className="mt-1 text-xs text-[var(--nx-muted)]">{category === "AUTHENTICATION" ? "Authentication" : category === "UTILITY" ? "Utility" : "Marketing"} · {types.find((type) => type.id === templateType)?.label}</p>
+              <p className="mt-1 text-xs text-[var(--nx-muted)]">{CATEGORIES[category].label} · {FORMATS[templateType].label}</p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-xs font-medium text-slate-700">
@@ -658,14 +693,18 @@ export default function CreateTemplatePage() {
                   ))}
                 </select>
                 {headerType === "TEXT" && (
-                  <input
-                    aria-label="Header text"
-                    maxLength={60}
-                    value={headerText}
-                    onChange={(e) => setHeaderText(e.target.value)}
-                    placeholder="Big news from {{1}}"
-                    className="nx-workspace-field min-h-10 w-full"
-                  />
+                  <div className="flex min-w-0 flex-wrap gap-2">
+                    <input
+                      ref={headerRef}
+                      aria-label="Header text"
+                      maxLength={60}
+                      value={headerText}
+                      onChange={(e) => setHeaderText(e.target.value)}
+                      placeholder="Big news from {{1}}"
+                      className="nx-workspace-field min-h-10 min-w-0 flex-1 basis-40"
+                    />
+                    <VariableMenu label="Add header variable" onAdd={addHeaderVariable} disabled={Boolean(headerVariable) || headerText.length > 55} includeCustom />
+                  </div>
                 )}
                 {headerType !== "NONE" && headerType !== "TEXT" && (
                   <input
@@ -685,18 +724,19 @@ export default function CreateTemplatePage() {
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700">Body</span>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   <FmtBtn label="B" title="Bold" onClick={() => wrapSelection("*")} bold />
                   <FmtBtn label="I" title="Italic" onClick={() => wrapSelection("_")} italic />
                   <FmtBtn label="S" title="Strikethrough" onClick={() => wrapSelection("~")} strike />
                   <FmtBtn label="</>" title="Monospace" onClick={() => wrapSelection("```")} mono />
                   <button
                     type="button"
-                    onClick={addVariable}
+                    onClick={() => addVariable()}
                     className="nx-workspace-button min-h-8 text-xs"
                   >
                     + Add Variable
                   </button>
+                  <VariableMenu label="Body variable suggestions" onAdd={addVariable} disabled={bodyText.length > 1018} iconOnly />
                 </div>
               </div>
               <textarea
@@ -704,6 +744,7 @@ export default function CreateTemplatePage() {
                 ref={bodyRef}
                 rows={6}
                 maxLength={1024}
+                placeholder="Write your message…"
                 value={bodyText}
                 onChange={(e) => setBodyText(e.target.value)}
                 className="nx-workspace-field mt-1.5 w-full py-2.5"
@@ -1079,23 +1120,23 @@ export default function CreateTemplatePage() {
               ) : (
                 <ul className="mt-2 space-y-2">
                   {buttons.map((b) => (
-                    <li key={b.id} className="rounded border border-slate-200 bg-white p-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                          {BUTTON_MENU.find((m) => m.type === b.type)?.icon}{" "}
-                          {b.type.replace("_", " ")}
+                    <li key={b.id} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--nx-text)]">
+                          {BUTTON_MENU.find((m) => m.type === b.type)?.label ?? b.type.replaceAll("_", " ")}
                         </span>
                         <button
                           type="button"
                           onClick={() => removeButton(b.id)}
-                          className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                          title="Remove"
+                          className="grid size-9 shrink-0 place-items-center rounded-lg text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-red-600"
+                          aria-label={`Remove ${b.text || "button"}`}
                         >
-                          ✕
+                          <Trash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
-                      <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
                         <input
+                          aria-label="Button label"
                           maxLength={25}
                           value={b.text}
                           onChange={(e) => updateButton(b.id, { text: e.target.value })}
@@ -1104,6 +1145,7 @@ export default function CreateTemplatePage() {
                         />
                         {b.type === "URL" && (
                           <input
+                            aria-label="Website URL"
                             value={b.url ?? ""}
                             onChange={(e) => updateButton(b.id, { url: e.target.value })}
                             placeholder="https://example.com"
@@ -1112,6 +1154,7 @@ export default function CreateTemplatePage() {
                         )}
                         {b.type === "PHONE_NUMBER" && (
                           <input
+                            aria-label="Phone number"
                             value={b.phoneNumber ?? ""}
                             onChange={(e) => updateButton(b.id, { phoneNumber: e.target.value })}
                             placeholder="+919812345678"
@@ -1120,6 +1163,7 @@ export default function CreateTemplatePage() {
                         )}
                         {b.type === "COPY_CODE" && (
                           <input
+                            aria-label="Offer code"
                             maxLength={15}
                             value={b.offerCode ?? ""}
                             onChange={(e) => updateButton(b.id, { offerCode: e.target.value })}
@@ -1129,6 +1173,7 @@ export default function CreateTemplatePage() {
                         )}
                         {b.type === "FLOW" && (
                           <input
+                            aria-label="WhatsApp Flow ID"
                             value={b.flowId ?? ""}
                             onChange={(e) => updateButton(b.id, { flowId: e.target.value })}
                             placeholder="Flow ID (optional)"
@@ -1145,32 +1190,34 @@ export default function CreateTemplatePage() {
 
             {/* Sample values for placeholders → drives the preview */}
             {!isAuth && (headerVariable || bodyVariables.length > 0) && (
-              <div className="rounded-md border border-slate-100 bg-slate-50/60 p-3">
+              <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
                 <span className="text-xs font-semibold text-slate-700">Sample values</span>
                 <p className="text-[10px] text-slate-400">
                   Saved as review examples. Enter the actual message values when creating a broadcast.
                 </p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   {headerVariable && (
-                    <label className="flex items-center gap-2 text-[11px] text-slate-600">
-                      <span className="font-mono">{`Header {{${headerVariable}}}`}</span>
+                    <label className="grid min-w-0 gap-1.5 text-xs text-[var(--nx-muted)]">
+                      <span>{headerSampleLabel && `${headerSampleLabel} · `}<span className="font-mono">{`Header {{${headerVariable}}}`}</span></span>
                       <input
+                        aria-label={`Header {{${headerVariable}}}`}
                         value={headerSample}
                         onChange={(e) => setHeaderSample(e.target.value)}
                         maxLength={200}
                         placeholder="sample"
-                        className="nx-workspace-field flex-1"
+                        className="nx-workspace-field min-h-10 w-full"
                       />
                     </label>
                   )}
                   {bodyVariables.map((n) => (
-                    <label key={n} className="flex items-center gap-2 text-[11px] text-slate-600">
-                      <span className="font-mono">{`Body {{${n}}}`}</span>
+                    <label key={n} className="grid min-w-0 gap-1.5 text-xs text-[var(--nx-muted)]">
+                      <span>{sampleLabels[n] && `${sampleLabels[n]} · `}<span className="font-mono">{`Body {{${n}}}`}</span></span>
                       <input
+                        aria-label={`Body {{${n}}}`}
                         value={samples[n] ?? ""}
                         onChange={(e) => setSamples((s) => ({ ...s, [n]: e.target.value }))}
                         placeholder="sample"
-                        className="nx-workspace-field flex-1"
+                        className="nx-workspace-field min-h-10 w-full"
                       />
                     </label>
                   ))}
@@ -1216,9 +1263,45 @@ export default function CreateTemplatePage() {
   );
 }
 
-// ===========================================================================
-// Step 1 — category + type selection with a preview.
-// ===========================================================================
+function CreateTemplateEntry({ onScratch }: { onScratch: () => void }) {
+  return (
+    <section aria-label="Template starting options" className="grid max-w-4xl gap-4 sm:grid-cols-2">
+      <div className="nx-surface flex min-w-0 flex-col items-start p-5 sm:p-6">
+        <span className="grid size-11 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
+          <LayoutTemplate size={21} aria-hidden="true" />
+        </span>
+        <h2 className="mt-4 text-base font-semibold text-[var(--nx-text)]">Use a starter template</h2>
+        <p className="mb-5 mt-1 text-sm leading-6 text-[var(--nx-muted)]">Find a ready-to-edit message by industry, category, or language.</p>
+        <Link href="/templates?view=library" className="nx-workspace-button nx-workspace-button-primary mt-auto min-h-10 px-4">
+          Explore templates <ArrowRight size={15} aria-hidden="true" />
+        </Link>
+      </div>
+      <div className="nx-surface flex min-w-0 flex-col items-start p-5 sm:p-6">
+        <span className="grid size-11 place-items-center rounded-xl bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]">
+          <Plus size={21} aria-hidden="true" />
+        </span>
+        <h2 className="mt-4 text-base font-semibold text-[var(--nx-text)]">Create a custom template</h2>
+        <p className="mb-5 mt-1 text-sm leading-6 text-[var(--nx-muted)]">Choose a category and message format, then write your own content.</p>
+        <button type="button" onClick={onScratch} className="nx-workspace-button mt-auto min-h-10 px-4">
+          Start from scratch <ArrowRight size={15} aria-hidden="true" />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const SETUP_PREVIEWS: Partial<Record<TemplateType, DraftButton[]>> = {
+  CATALOGUE: [{ id: 1, type: "CATALOG", text: "View catalog" }],
+  FLOWS: [{ id: 1, type: "FLOW", text: "View flow" }],
+  ORDER_DETAILS: [{ id: 1, type: "ORDER_DETAILS", text: "Review and Pay" }],
+  LIMITED_TIME_OFFER: [{ id: 1, type: "COPY_CODE", text: "Copy code" }, { id: 2, type: "URL", text: "Shop now" }],
+  OTP: [{ id: 1, type: "OTP", text: "Copy code" }],
+};
+const SETUP_CAROUSEL: CarouselCardDraft[] = [
+  { id: 1, headerType: "IMAGE", headerMediaUrl: "", bodyText: "Featured collection", buttons: [], samples: {} },
+  { id: 2, headerType: "IMAGE", headerMediaUrl: "", bodyText: "New arrivals", buttons: [], samples: {} },
+];
+
 function Step1({
   category,
   templateType,
@@ -1226,111 +1309,90 @@ function Step1({
   onCategory,
   onType,
   onContinue,
-  onCancel,
-  previewBody,
+  onBack,
 }: {
   category: Category;
-  templateType: string;
-  types: Array<{ id: string; label: string; desc: string; enabled: boolean }>;
-  onCategory: (c: Category) => void;
-  onType: (t: string) => void;
+  templateType: TemplateType;
+  types: readonly TemplateType[];
+  onCategory: (category: Category) => void;
+  onType: (type: TemplateType) => void;
   onContinue: () => void;
-  onCancel: () => void;
-  previewBody: string;
+  onBack: () => void;
 }) {
-  const cats: Array<{ id: Category; label: string; desc: string }> = [
-    { id: "MARKETING", label: "Marketing", desc: "Promotions, offers, product announcements." },
-    { id: "UTILITY", label: "Utility", desc: "Order updates, alerts, account notifications." },
-    { id: "AUTHENTICATION", label: "Authentication", desc: "One-time passcodes and verification." },
-  ];
+  const format = FORMATS[templateType];
+  const samples: Record<string, string> = templateType === "OTP" ? { "1": "528416" } : {
+    "1": "Asha", "2": category === "UTILITY" || templateType === "ORDER_DETAILS" ? "1048" : "SAVE20", "3": "Friday",
+  };
+
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.6fr)]">
+    <div className="grid max-w-6xl items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(260px,0.72fr)] lg:gap-5">
       <section aria-label="Template type" className="nx-surface min-w-0 p-4 sm:p-6">
-        <h2 className="text-sm font-semibold text-slate-800">Category</h2>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          {cats.map((c) => (
+        <h2 id="template-category" className="text-sm font-semibold text-[var(--nx-text)]">Category</h2>
+        <div role="group" aria-labelledby="template-category" className="mt-3 flex flex-wrap gap-2">
+          {(Object.keys(CATEGORIES) as Category[]).map((id) => (
             <button
-              key={c.id}
+              key={id}
               type="button"
-              aria-pressed={category === c.id}
-              onClick={() => onCategory(c.id)}
-              className={`rounded-lg border p-3 text-left transition ${
-                category === c.id
-                  ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500"
-                  : "border-slate-200 hover:border-slate-300"
-              }`}
+              aria-pressed={category === id}
+              onClick={() => onCategory(id)}
+              className="min-h-10 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-1.5 text-sm font-semibold text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
             >
-              <div className="text-sm font-semibold text-slate-800">{c.label}</div>
-              <div className="mt-0.5 text-[11px] text-slate-500">{c.desc}</div>
+              {CATEGORIES[id].label}
             </button>
           ))}
         </div>
+        <p className="mt-2 text-sm leading-5 text-[var(--nx-muted)]">{CATEGORIES[category].description}</p>
 
-        <h2 className="mt-5 text-sm font-semibold text-slate-800">Template type</h2>
-        <div className="mt-2 space-y-2">
-          {types.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              disabled={!t.enabled}
-              aria-pressed={templateType === t.id}
-              onClick={() => t.enabled && onType(t.id)}
-              className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left transition ${
-                templateType === t.id
-                  ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500"
-                  : t.enabled
-                    ? "border-slate-200 hover:border-slate-300"
-                    : "cursor-not-allowed border-slate-100 bg-slate-50 opacity-60"
-              }`}
-            >
-              <span
-                className={`mt-0.5 grid h-4 w-4 place-items-center rounded-full border ${
-                  templateType === t.id ? "border-emerald-600" : "border-slate-300"
-                }`}
+        <h2 id="template-format" className="mt-6 text-sm font-semibold text-[var(--nx-text)]">Template type</h2>
+        <div role="group" aria-labelledby="template-format" className="mt-3 space-y-2">
+          {types.map((id) => {
+            const { label, description, icon: Icon } = FORMATS[id];
+            const selected = id === templateType;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={selected}
+                aria-label={label}
+                aria-describedby={`template-format-${id}`}
+                onClick={() => onType(id)}
+                className="flex w-full items-center gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-start transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]"
               >
-                {templateType === t.id && <span className="h-2 w-2 rounded-full bg-emerald-600" />}
-              </span>
-              <span className="flex-1">
-                <span className="flex items-center gap-2 text-sm font-medium text-slate-800">
-                  {t.label}
-                  {!t.enabled && (
-                    <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-500">
-                      Soon
-                    </span>
-                  )}
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]">
+                  <Icon size={17} aria-hidden="true" />
                 </span>
-                <span className="mt-0.5 block text-[11px] text-slate-500">{t.desc}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-4">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="nx-workspace-button min-h-10 px-4"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onContinue}
-            className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
-          >
-            Continue
-          </button>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-[var(--nx-text)]">{label}</span>
+                  <span id={`template-format-${id}`} className="mt-0.5 block text-xs leading-5 text-[var(--nx-muted)]">{description}</span>
+                </span>
+                <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full border ${selected ? "border-[var(--ag-green-strong)] text-[var(--ag-green-strong)]" : "border-[var(--nx-border-strong)]"}`}>
+                  {selected && <Check size={13} />}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
-      <aside className="min-w-0 xl:sticky xl:top-20">
+      <aside aria-label="Selected format preview" className="min-w-0 lg:sticky lg:top-20">
         <PhonePreview
           headerType="NONE"
           headerText=""
-          bodyHtml={renderWhatsApp(previewBody, {})}
+          bodyHtml={renderWhatsApp(presetBody(category, templateType), samples)}
           footerText=""
-          buttons={[]}
+          buttons={SETUP_PREVIEWS[templateType] ?? []}
+          cards={templateType === "CAROUSEL" ? SETUP_CAROUSEL : undefined}
+          previewTitle={`${format.label} preview`}
+          format={format}
         />
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" onClick={onBack} className="nx-workspace-button min-h-10 px-4">
+            <ArrowLeft size={15} aria-hidden="true" /> Back
+          </button>
+          <button type="button" onClick={onContinue} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
+            Continue <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        </div>
       </aside>
     </div>
   );
@@ -1339,6 +1401,32 @@ function Step1({
 // ===========================================================================
 // Shared pieces
 // ===========================================================================
+function VariableMenu({ label, onAdd, disabled, includeCustom, iconOnly }: {
+  label: string;
+  onAdd: (suggestion?: VariableSuggestion) => void;
+  disabled: boolean;
+  includeCustom?: boolean;
+  iconOnly?: boolean;
+}) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger aria-label={label} title={iconOnly ? label : undefined} disabled={disabled} className="nx-workspace-button nx-workspace-select min-h-9 text-xs">
+        {!iconOnly && label} <ChevronDown size={14} aria-hidden="true" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content data-portal-appearance-overlay align="end" sideOffset={5} className="z-50 min-w-40 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 shadow-lg">
+          {VARIABLE_SUGGESTIONS.map((suggestion) => (
+            <DropdownMenu.Item key={suggestion.label} onSelect={() => onAdd(suggestion)} className="nx-popover-item flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-[var(--nx-text)] outline-none data-[highlighted]:bg-[var(--nx-control-selected)]">
+              {suggestion.label}<span className="text-xs text-[var(--nx-muted)]">{suggestion.sample}</span>
+            </DropdownMenu.Item>
+          ))}
+          {includeCustom && <DropdownMenu.Item onSelect={() => onAdd()} className="nx-popover-item cursor-pointer rounded-lg px-3 py-2 text-sm text-[var(--nx-text)] outline-none data-[highlighted]:bg-[var(--nx-control-selected)]">Custom variable</DropdownMenu.Item>}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 function StepBadge({ step }: { step: 1 | 2 }) {
   return (
     <ol aria-label="Template creation steps" className="flex items-center gap-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 text-xs">
@@ -1429,6 +1517,8 @@ function PhonePreview({
   footerText,
   buttons,
   cards,
+  previewTitle = "Live preview",
+  format,
 }: {
   headerType: HeaderType;
   headerText: string;
@@ -1436,6 +1526,8 @@ function PhonePreview({
   footerText: string;
   buttons: DraftButton[];
   cards?: CarouselCardDraft[];
+  previewTitle?: string;
+  format?: { goodFor: string; customize: string };
 }) {
   const mediaLabel: Record<string, string> = {
     IMAGE: "🖼️  Image",
@@ -1449,11 +1541,11 @@ function PhonePreview({
           <MessageSquare size={17} aria-hidden="true" />
         </span>
         <div>
-          <h2 className="text-sm font-semibold text-[var(--nx-text)]">Live preview</h2>
+          <h2 className="text-sm font-semibold text-[var(--nx-text)]">{previewTitle}</h2>
           <p className="mt-0.5 text-xs text-[var(--nx-muted)]">Sample message</p>
         </div>
       </div>
-      <div className="mx-auto max-w-sm rounded-2xl bg-[#e5ddd5] p-4 dark:bg-[#242e2b]">
+      <div className="mx-auto max-w-sm rounded-2xl bg-[#e9eee7] p-3 [[data-portal-appearance=dark]_&]:bg-[#14221c] sm:p-4">
         <div className="rounded-lg rounded-tl-none bg-white p-2.5 shadow-sm">
           {headerType === "TEXT" && headerText.trim() && (
             <div className="mb-1 text-sm font-semibold text-slate-900">{headerText}</div>
@@ -1470,14 +1562,14 @@ function PhonePreview({
           {footerText.trim() && (
             <div className="mt-1 text-[11px] text-slate-400">{footerText}</div>
           )}
-          <div className="mt-1 text-right text-[9px] text-slate-400">12:30 PM</div>
+          <div className="mt-1 text-right text-[10px] text-slate-500">12:30 PM</div>
         </div>
         {buttons.length > 0 && (
           <div className="mt-1.5 space-y-1">
             {buttons.map((b) => (
               <div
                 key={b.id}
-                className="rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-[#1f8aff] shadow-sm"
+                className="rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-blue-700 shadow-sm"
               >
                 {b.type === "URL" && "🔗 "}
                 {b.type === "PHONE_NUMBER" && "📞 "}
@@ -1509,7 +1601,7 @@ function PhonePreview({
                 {c.buttons.length > 0 && (
                   <div className="mt-1 space-y-0.5">
                     {c.buttons.map((b) => (
-                      <div key={b.id} className="rounded bg-slate-50 py-1 text-center text-[10px] font-medium text-[#1f8aff]">
+                      <div key={b.id} className="rounded bg-slate-50 py-1 text-center text-[10px] font-medium text-blue-700">
                         {b.type === "URL" && "🔗 "}
                         {b.type === "PHONE_NUMBER" && "📞 "}
                         {b.text || "Button"}
@@ -1522,6 +1614,12 @@ function PhonePreview({
           </div>
         )}
       </div>
+      {format && (
+        <dl className="mt-4 space-y-3 border-t border-[var(--nx-border)] pt-4 text-xs leading-5">
+          <div><dt className="font-semibold text-[var(--nx-text)]">Good for</dt><dd className="text-[var(--nx-muted)]">{format.goodFor}</dd></div>
+          <div><dt className="font-semibold text-[var(--nx-text)]">Customisable</dt><dd className="text-[var(--nx-muted)]">{format.customize}</dd></div>
+        </dl>
+      )}
     </section>
   );
 }

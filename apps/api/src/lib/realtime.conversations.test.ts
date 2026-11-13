@@ -27,7 +27,7 @@ vi.mock("../services/auth.service", () => ({
   authService: { verifyAccessToken: mocks.verifyAccessToken },
 }));
 vi.mock("../services/platformSession.service", () => ({ isPlatformSessionActive: mocks.sessionActive }));
-vi.mock("../services/conversationAccess", () => ({ conversationViewerIds: mocks.viewers }));
+vi.mock("../services/conversationAccess", () => ({ conversationViewers: mocks.viewers }));
 
 afterEach(async () => {
   await closeRealtime();
@@ -38,7 +38,7 @@ it("targets only authorized tenant-qualified user rooms and does not allow arbit
   mocks.verifyAccessToken.mockReturnValue({ userId: "agent-a", tenantId: "old-tenant" });
   mocks.to.mockReturnValue({ emit: mocks.emit });
   mocks.authContext.mockResolvedValue({ userStatus: "ACTIVE", tenantId: "tenant-a" });
-  mocks.viewers.mockResolvedValue(["team-lead", "agent-a"]);
+  mocks.viewers.mockResolvedValue([{ id: "team-lead", maskPhone: false }, { id: "agent-a", maskPhone: false }]);
   await attachRealtime({} as HttpServer);
 
   const socket = { handshake: { auth: { token: "test-token" } }, join: vi.fn(), on: vi.fn() };
@@ -62,6 +62,21 @@ it("targets only authorized tenant-qualified user rooms and does not allow arbit
   emitToConversation("tenant-b", "conversation-1", "message:received", payload);
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(mocks.to).toHaveBeenCalledOnce();
+});
+
+it("masks phone fields before delivering to a restricted room", async () => {
+  const ownerEmit = vi.fn();
+  const agentEmit = vi.fn();
+  mocks.to.mockReturnValueOnce({ emit: ownerEmit }).mockReturnValueOnce({ emit: agentEmit });
+  mocks.viewers.mockResolvedValue([{ id: "owner", maskPhone: false }, { id: "agent", maskPhone: true }]);
+  await attachRealtime({} as HttpServer);
+
+  const payload = { contact: { phoneNumber: "+91 5555551212" }, content: "Test message" };
+  emitToConversation("tenant-a", "conversation-1", "message:received", payload);
+  await vi.waitFor(() => expect(agentEmit).toHaveBeenCalledOnce());
+  expect(mocks.to.mock.calls).toEqual([[["tenant:tenant-a:user:owner"]], [["tenant:tenant-a:user:agent"]]]);
+  expect(ownerEmit).toHaveBeenCalledWith("message:received", payload);
+  expect(agentEmit).toHaveBeenCalledWith("message:received", { contact: { phoneNumber: "+•• ••••••1212" }, content: "Test message" });
 });
 
 it("does not join tenant data rooms if the browser session is revoked during connection", async () => {

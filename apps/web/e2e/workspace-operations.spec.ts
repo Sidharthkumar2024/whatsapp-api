@@ -104,6 +104,7 @@ test("Shopify setup shows supported order triggers and opens a credential-free O
 test("Quick replies insert variables at the caret and save the unexpanded text", async ({ page, baseURL }) => {
   const writes: unknown[] = [];
   await workspaceFixture(page, baseURL, "TEAM_LEAD", (request, { pathname }, reply) => {
+    if (pathname === "/api/v1/canned-replies/number-options") return reply({ numbers: [], canUseAll: true });
     if (pathname !== "/api/v1/canned-replies") return;
     if (request.method() === "POST") {
       const draft = request.postDataJSON();
@@ -113,12 +114,15 @@ test("Quick replies insert variables at the caret and save the unexpanded text",
     return reply([]);
   });
   await page.goto("/canned-replies");
-  await page.getByRole("button", { name: "+ New reply", exact: true }).click();
-  await page.getByLabel("Shortcut", { exact: true }).fill("/personal");
-  await page.getByLabel("Title", { exact: true }).fill("Personal greeting");
+  await page.getByRole("button", { name: "New quick reply", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New quick reply" });
+  await expect(dialog.getByLabel("Shortcut", { exact: true })).toBeFocused();
+  await dialog.getByLabel("Shortcut", { exact: true }).fill("/personal");
+  await dialog.getByLabel("Name", { exact: true }).fill("Personal greeting");
   const first = page.getByRole("textbox", { name: "Message 1", exact: true });
   await first.fill("Hi there, this is {{agent_name}}.");
   await first.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(3, 8));
+  await dialog.getByRole("button", { name: "Insert variable", exact: true }).click();
   await page.getByRole("button", { name: "Insert {{first_name}} in message 1", exact: true }).click();
   await expect(first).toBeFocused();
   await expect(first).toHaveValue("Hi {{first_name}}, this is {{agent_name}}.");
@@ -126,14 +130,14 @@ test("Quick replies insert variables at the caret and save the unexpanded text",
 
   await page.getByRole("button", { name: "Add message", exact: true }).click();
   await page.getByRole("textbox", { name: "Message 2", exact: true }).fill("{{name}} at {{phone}}: {{custom}}.");
-  const preview = page.getByRole("region", { name: "Sample preview" });
-  await expect(preview).toContainText("Hi Asha, this is Ravi.");
-  await expect(preview).toContainText("Asha Sharma at +12025550101: {{custom}}.");
+  const preview = page.getByRole("region", { name: "WhatsApp preview" });
+  await expect(preview).toContainText("Hi Asha, this is Priya.");
+  await expect(preview).toContainText("Asha Rao at +91 98100 00000: {{custom}}.");
   expect(writes).toEqual([]);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => writes).toEqual([{
-    shortcut: "/personal", title: "Personal greeting", body: "Hi {{first_name}}, this is {{agent_name}}.",
-    additionalMessages: ["{{name}} at {{phone}}: {{custom}}."],
+    shortcut: "/personal", title: "Personal greeting", mode: "EDIT", wabaNumberIds: [],
+    steps: [{ type: "text", text: "Hi {{first_name}}, this is {{agent_name}}." }, { type: "text", text: "{{name}} at {{phone}}: {{custom}}." }],
   }]);
 });
 
@@ -154,11 +158,12 @@ test("Quick replies search, order and edit preserve the separate create draft", 
     }));
   });
   await workspaceFixture(page, baseURL, "TEAM_LEAD", (request, { pathname }, reply) => {
+    if (pathname === `${path}/number-options`) return reply({ numbers: [], canUseAll: true });
     if (pathname === path && request.method() === "GET") return reply(replies);
     if (pathname === path && request.method() === "POST") {
       const draft = request.postDataJSON();
       creates.push(draft);
-      const created = { id: "reply-new", ...draft };
+      const created = { id: "reply-new", ...draft, body: draft.steps[0].text, additionalMessages: draft.steps.slice(1).map((step: { text: string }) => step.text) };
       replies = [...replies, created];
       return reply(created, 201);
     }
@@ -166,7 +171,7 @@ test("Quick replies search, order and edit preserve the separate create draft", 
       const edit = request.postDataJSON();
       edits.push(edit);
       if (edits.length === 1) return reply("That shortcut is already in use.", 409);
-      const updated = { id: "reply-hours", ...edit };
+      const updated = { id: "reply-hours", ...edit, body: edit.steps[0].text, additionalMessages: edit.steps.slice(1).map((step: { text: string }) => step.text) };
       replies = [updated, replies[1]];
       return reply(updated);
     }
@@ -176,9 +181,9 @@ test("Quick replies search, order and edit preserve the separate create draft", 
   await page.getByRole("link", { name: "Quick replies", exact: true }).click();
   await expect(page).toHaveURL(/\/canned-replies$/);
   await expect(page.getByRole("heading", { name: "Quick replies", exact: true })).toBeVisible();
-  const hours = page.getByRole("row").filter({ hasText: "Opening hours" });
-  const shipping = page.getByRole("row").filter({ hasText: "Delivery estimate" });
-  const search = page.getByRole("searchbox", { name: "Search replies" });
+  const hours = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: /^Edit \/(?:hours|opening-hours)$/ }) });
+  const shipping = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Edit /ship", exact: true }) });
+  const search = page.getByRole("searchbox", { name: "Search quick replies" });
   await expect(hours).toBeVisible();
   await expect(shipping).toBeVisible();
   for (const value of ["OPENING", "/hours", "Saturday"]) {
@@ -195,10 +200,10 @@ test("Quick replies search, order and edit preserve the separate create draft", 
   await expect(search).toBeFocused();
   await expect(shipping).toBeVisible();
 
-  const newReply = page.getByRole("button", { name: "+ New reply", exact: true });
+  const newReply = page.getByRole("button", { name: "New quick reply", exact: true });
   const editReply = page.getByRole("button", { name: "Edit /hours", exact: true });
   const shortcut = page.getByLabel("Shortcut", { exact: true });
-  const title = page.getByLabel("Title", { exact: true });
+  const title = page.getByLabel("Name", { exact: true });
   const message = (number: number) => page.getByRole("textbox", { name: `Message ${number}`, exact: true });
   const body = message(1);
   const addMessage = page.getByRole("button", { name: "Add message", exact: true });
@@ -207,7 +212,7 @@ test("Quick replies search, order and edit preserve the separate create draft", 
     page.getByRole("button", { name: `Move message ${number} ${direction}`, exact: true });
   const save = page.getByRole("button", { name: "Save", exact: true });
   await newReply.click();
-  await expect(shortcut).toHaveValue("/legacy-draft");
+  await expect(shortcut).toHaveValue("legacy-draft");
   await expect(body).toHaveValue("Restore this older saved body.");
   await expect(message(2)).toHaveCount(0);
   await shortcut.fill("/draft");
@@ -216,11 +221,13 @@ test("Quick replies search, order and edit preserve the separate create draft", 
   await addMessage.click();
   await expect(message(2)).toBeFocused();
   await message(2).fill("Retain the follow-up too.");
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(newReply).toBeFocused();
 
   await editReply.click();
   await expect(shortcut).toBeFocused();
-  await expect(shortcut).toHaveValue("/hours");
+  await expect(shortcut).toHaveValue("hours");
   await expect(title).toHaveValue("Opening hours");
   await expect(body).toHaveValue("Open Monday through Saturday.");
   await expect(message(2)).toHaveCount(0);
@@ -262,15 +269,15 @@ test("Quick replies search, order and edit preserve the separate create draft", 
   await expect(body).toHaveValue("Call us for holiday hours.");
   await save.click();
   await expect(page.getByRole("alert").filter({ hasText: "That shortcut is already in use." })).toBeVisible();
-  await expect(shortcut).toHaveValue("/opening-hours");
+  await expect(shortcut).toHaveValue("opening-hours");
   await expect(body).toHaveValue("Call us for holiday hours.");
   await expect(message(2)).toHaveValue("Open Monday through Friday.");
   await save.click();
   await expect(hours.getByRole("listitem")).toHaveText(["Call us for holiday hours.", "Open Monday through Friday."]);
-  await expect(page.getByRole("heading", { name: "Edit reply", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Edit quick reply", exact: true })).toHaveCount(0);
   expect(edits).toEqual(Array.from({ length: 2 }, () => ({
-    shortcut: "/opening-hours", title: "Opening hours", body: "Call us for holiday hours.",
-    additionalMessages: ["Open Monday through Friday."],
+    shortcut: "/opening-hours", title: "Opening hours", mode: "EDIT", wabaNumberIds: [],
+    steps: [{ type: "text", text: "Call us for holiday hours." }, { type: "text", text: "Open Monday through Friday." }],
   })));
 
   await page.reload();
@@ -285,24 +292,75 @@ test("Quick replies search, order and edit preserve the separate create draft", 
   await expect(hours.getByRole("listitem")).toHaveCount(0);
   await expect(hours.getByText("Open Monday through Friday.")).toBeVisible();
   expect(edits[2]).toEqual({
-    shortcut: "/opening-hours", title: "Opening hours", body: "Open Monday through Friday.", additionalMessages: [],
+    shortcut: "/opening-hours", title: "Opening hours", mode: "EDIT", wabaNumberIds: [], steps: [{ type: "text", text: "Open Monday through Friday." }],
   });
 
   await newReply.click();
-  await expect(shortcut).toHaveValue("/draft");
+  await expect(shortcut).toHaveValue("draft");
   await expect(title).toHaveValue("Create draft");
   await expect(body).toHaveValue("Retain this create draft.");
   await expect(message(2)).toHaveValue("Retain the follow-up too.");
   await save.click();
-  await expect(page.getByRole("row").filter({ hasText: "Create draft" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit /draft", exact: true })).toBeVisible();
   expect(creates).toEqual([{
-    shortcut: "/draft", title: "Create draft", body: "Retain this create draft.", additionalMessages: ["Retain the follow-up too."],
+    shortcut: "/draft", title: "Create draft", mode: "EDIT", wabaNumberIds: [],
+    steps: [{ type: "text", text: "Retain this create draft." }, { type: "text", text: "Retain the follow-up too." }],
   }]);
   await newReply.click();
-  await expect(shortcut).toHaveValue("/");
+  await expect(shortcut).toHaveValue("");
   await expect(title).toHaveValue("");
   await expect(body).toHaveValue("");
   await expect(message(2)).toHaveCount(0);
+});
+
+test("Quick replies keep scoped numbers and the location request usable in a mobile dark dialog", async ({ page, baseURL }) => {
+  const writes: unknown[] = [];
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await workspaceFixture(page, baseURL, "TEAM_LEAD", (request, { pathname }, reply) => {
+    if (pathname === "/api/v1/canned-replies/number-options") {
+      return reply({ numbers: [{ id: "support", label: "Support", displayPhoneNumber: "+15551234567" }], canUseAll: false });
+    }
+    if (pathname !== "/api/v1/canned-replies") return;
+    if (request.method() === "POST") {
+      writes.push(request.postDataJSON());
+      return reply({ id: "location-request" }, 201);
+    }
+    return reply([]);
+  });
+
+  await page.goto("/canned-replies");
+  const opener = page.getByRole("button", { name: "New quick reply" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "New quick reply" });
+  await expect(dialog).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  const bounds = await dialog.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(760);
+  await expect(dialog.getByRole("radio", { name: "All numbers" })).toBeDisabled();
+  await expect(dialog.getByRole("radio", { name: "Choose numbers" })).toBeChecked();
+  await expect(dialog.getByText("Choose numbers", { exact: true })).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await dialog.getByLabel("Shortcut", { exact: true }).fill("location");
+  await dialog.getByLabel("Name", { exact: true }).fill("Get customer location");
+  await dialog.getByRole("combobox", { name: "Message 1 format" }).selectOption({ label: "Ask for location" });
+  await dialog.getByRole("textbox", { name: "Message 1", exact: true }).fill("Share your location ");
+  await dialog.getByRole("button", { name: "Insert emoji" }).click();
+  await dialog.getByRole("button", { name: "Insert 📍 in message 1" }).click();
+  await expect(dialog.getByRole("region", { name: "WhatsApp preview" })).toContainText("Share your location 📍");
+  await expect(dialog.getByRole("region", { name: "WhatsApp preview" })).toContainText("Send location");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Choose at least one WhatsApp number.");
+  expect(writes).toEqual([]);
+  await dialog.getByRole("checkbox", { name: /Support/ }).check();
+  await dialog.getByRole("radio", { name: "Send as is" }).check();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(writes).toEqual([{
+    shortcut: "/location", title: "Get customer location", mode: "SEND", wabaNumberIds: ["support"],
+    steps: [{ type: "location_request", text: "Share your location 📍" }],
+  }]);
 });
 
 test("Platform Support keeps drafts and late responses with the selected ticket", async ({ page, baseURL }) => {
@@ -503,13 +561,14 @@ test("Contacts filters, asks for explicit opt-in confirmation, and downloads CSV
   let optedOut = true;
   await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, { pathname, searchParams }, reply) => {
     if (pathname === "/api/v1/contacts") {
-      const current = { ...contact, optedOut };
+      const current = { ...contact, optedOut, optedOutAt: optedOut ? timestamp : null,
+        optInSource: optedOut ? null : "manual", optedInAt: optedOut ? null : timestamp };
       return reply(searchParams.get("source") === "MANUAL" ? [current] : [current, imported]);
     }
     if (pathname === `/api/v1/contacts/${contact.id}/opt-in` && request.method() === "POST") {
       requests.push({ path: pathname, body: request.postDataJSON() });
       optedOut = false;
-      return reply({ ...contact, optedOut });
+      return reply({ changed: true });
     }
   });
   const csv = 'name,phone\n"Asha, Fixture",+12025550101\n';
@@ -529,7 +588,7 @@ test("Contacts filters, asks for explicit opt-in confirmation, and downloads CSV
   expect(requests).toEqual([]);
   page.once("dialog", (dialog) => dialog.accept());
   await row.getByRole("button", { name: "Re-opt-in" }).click();
-  await expect(row.getByText("Subscribed", { exact: true })).toBeVisible();
+  await expect(row.getByText("Added by hand", { exact: true })).toBeVisible();
   expect(requests).toEqual([{ path: `/api/v1/contacts/${contact.id}/opt-in`, body: { consentConfirmed: true, expectedOptedOutAt: timestamp } }]);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export CSV" }).click();
@@ -691,8 +750,10 @@ test("Team Lead sees Reports and Team while owner-only Webhooks, Commerce and Su
   await page.goto("/reports/overview");
   const nav = page.getByRole("navigation", { name: "Portal navigation" });
   await expect(nav.getByRole("button", { name: "Account", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Reports", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Analytics & Reports", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Team", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Product marketplace", exact: true })).toHaveAttribute("href", "/dashboard/products");
+  await expect(nav.getByRole("link", { name: "Billing", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Webhooks", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Commerce", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Support", exact: true })).toHaveCount(0);
@@ -783,9 +844,10 @@ test("Orders looks up the contact, submits minor-unit prices, and updates status
   await page.getByRole("button", { name: "Create order" }).click();
   const row = page.getByRole("row").filter({ hasText: "24.90 INR" });
   await expect(row).toBeVisible();
+  await page.getByRole("checkbox", { name: "Message the customer on WhatsApp when I change a status" }).uncheck();
   const status = row.getByRole("combobox");
   await status.selectOption("CONFIRMED");
   await expect(status).toHaveValue("CONFIRMED");
   expect(searches).toContain("Asha");
-  expect(mutations).toEqual([{ contactId: contact.id, note: "Fixture note", items: [{ title: "Fixture voucher", unitPrice: 1245, quantity: 2 }] }, { status: "CONFIRMED" }]);
+  expect(mutations).toEqual([{ contactId: contact.id, note: "Fixture note", items: [{ title: "Fixture voucher", unitPrice: 1245, quantity: 2 }] }, { status: "CONFIRMED", notifyCustomer: false }]);
 });

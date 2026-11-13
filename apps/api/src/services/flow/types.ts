@@ -51,12 +51,16 @@ export interface NodeRunResult {
   waitUntil?: Date;
   /** Pause until the contact replies in the same conversation. */
   waitForReply?: boolean;
+  /** Conversation in which a contact-triggered reply prompt was sent. */
+  replyConversationId?: string;
   /** Status override (e.g. to mark a run COMPLETED early). */
   status?: "COMPLETED" | "FAILED" | "ABORTED";
   /** Complete this run, then hand off to another flow (LINK_BOT node). */
   linkToFlowId?: string;
   /** Free-form metadata for the trail. */
   trail?: Record<string, unknown>;
+  /** Send receipt for direct template callers. The flow engine does not store it in the trail. */
+  sentTemplate?: { providerMessageId: string; senderPhoneNumberId: string };
 }
 
 export interface NodeHandler {

@@ -29,23 +29,30 @@ const mocks = vi.hoisted(() => {
   return {
     runs,
     flows,
+    findFlows: vi.fn(),
     requestFlowUrl: vi.fn(),
     inbound: vi.fn(),
     eligible: vi.fn(),
     scheduledChat: vi.fn(),
+    findActiveThread: vi.fn(),
+    updateThread: vi.fn(),
+    createThread: vi.fn(),
     pausedChat: vi.fn(),
     sendText: vi.fn(),
+    sendMedia: vi.fn(),
     sendTemplate: vi.fn(),
     sendButtons: vi.fn(),
     findNumber: vi.fn(),
     logMessage: vi.fn(),
     getContact: vi.fn(),
     getTenant: vi.fn(),
+    prepareTemplate: vi.fn(),
     canSend: vi.fn(),
   };
 });
 
-vi.mock("@nexaflow/db", () => ({
+vi.mock("@nexaflow/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@nexaflow/db")>()),
   prisma: {
     flowRun: {
       findUnique: vi.fn(({ where }: { where: { id: string } }) =>
@@ -95,19 +102,26 @@ vi.mock("@nexaflow/db", () => ({
       findFirst: vi.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(mocks.flows.get(where.id) ?? null),
       ),
-      findMany: vi.fn(() => Promise.resolve([])),
+      findMany: mocks.findFlows,
     },
     contact: {
       findFirst: mocks.eligible,
       findUnique: mocks.getContact,
       update: vi.fn(),
     },
-    tenant: { findUnique: mocks.getTenant },
+    tenant: { findUnique: mocks.getTenant, findFirst: mocks.getTenant },
     message: { findFirst: mocks.inbound, create: mocks.logMessage },
     conversation: { update: vi.fn(), findFirst: (args: { where: { chatbotPaused?: boolean } }) => (
       args.where.chatbotPaused ? mocks.pausedChat(args) : mocks.scheduledChat(args)
     ) },
     wabaNumber: { findFirst: mocks.findNumber },
+    $transaction: (work: (tx: unknown) => unknown) => work({
+      tenant: { findUnique: mocks.getTenant },
+      contact: { findFirst: mocks.eligible },
+      wabaNumber: { findFirst: mocks.findNumber },
+      conversation: { findFirst: mocks.findActiveThread, update: mocks.updateThread, create: mocks.createThread },
+      message: { create: mocks.logMessage },
+    }),
     $queryRaw: vi.fn(() => Promise.resolve([1])),
   },
 }));
@@ -130,7 +144,7 @@ vi.mock("../../lib/queue", () => ({
 vi.mock("../whatsapp.service", () => ({
   sendWhatsAppText: mocks.sendText,
   sendWhatsAppTemplate: mocks.sendTemplate,
-  sendWhatsAppMedia: vi.fn(),
+  sendWhatsAppMedia: mocks.sendMedia,
   sendWhatsAppButtons: mocks.sendButtons,
   sendWhatsAppList: vi.fn(),
   sendWhatsAppCtaUrl: vi.fn(),
@@ -138,6 +152,7 @@ vi.mock("../whatsapp.service", () => ({
   sendWhatsAppOrderDetails: vi.fn(),
 }));
 vi.mock("../webhook.service", () => ({ emitWebhookEvent: vi.fn() }));
+vi.mock("../conversationTemplate.service", () => ({ prepareApprovedTextTemplate: mocks.prepareTemplate }));
 vi.mock("../sendThrottle.service", () => ({
   canSendNow: mocks.canSend,
   recordSend: vi.fn(),
@@ -194,18 +209,24 @@ function seedRun(
 beforeEach(() => {
   mocks.runs.clear();
   mocks.flows.clear();
+  mocks.findFlows.mockReset().mockResolvedValue([]);
   mocks.requestFlowUrl.mockReset();
   mocks.inbound.mockReset().mockResolvedValue(null);
   mocks.eligible.mockReset().mockResolvedValue({ id: "contact-1" });
   mocks.scheduledChat.mockReset().mockResolvedValue({ contactId: "contact-1" });
+  mocks.findActiveThread.mockReset().mockResolvedValue(null);
+  mocks.updateThread.mockReset();
+  mocks.createThread.mockReset();
   mocks.pausedChat.mockReset().mockResolvedValue(null);
   mocks.findNumber.mockReset().mockResolvedValue(null);
   mocks.sendText.mockReset().mockResolvedValue("wamid.text");
+  mocks.sendMedia.mockReset().mockResolvedValue("wamid.media");
   mocks.sendTemplate.mockReset().mockResolvedValue("wamid.template");
   mocks.sendButtons.mockReset().mockResolvedValue("wamid.mock");
   mocks.logMessage.mockReset().mockResolvedValue({ id: "outbound-message" });
   mocks.getContact.mockReset().mockResolvedValue(null);
   mocks.getTenant.mockReset().mockResolvedValue(null);
+  mocks.prepareTemplate.mockReset();
   mocks.canSend.mockReset().mockResolvedValue({ ok: true });
 });
 
@@ -230,6 +251,32 @@ describe("simulateFlow", () => {
     expect(simulateFlow(flow, { triggerText: "no" }).status).toBe("COMPLETED");
     expect(mocks.requestFlowUrl).not.toHaveBeenCalled();
     expect(mocks.runs.size).toBe(0);
+  });
+});
+
+describe("condition groups in published flows", () => {
+  const groups = { mode: "all", groups: [{ mode: "all", rules: [{ field: "contactTag", operator: "equals", value: "partner" }] }] };
+
+  it("continues to the next matching keyword flow if its scoped contact fails the filter", async () => {
+    const { findFlowForInbound } = await import("./engine");
+    mocks.eligible.mockResolvedValue({ name: "Asha", phoneNumber: "+919000000000", tags: ["customer"] });
+    mocks.findFlows.mockResolvedValue([
+      { id: "partner", triggerKeywords: ["catalogue"], nodes: JSON.stringify([{ type: "START", config: { triggerOptions: { keywordMatch: "exact", conditions: groups } } }]) },
+      { id: "customer", triggerKeywords: ["catalogue"], nodes: JSON.stringify([{ type: "START", config: { triggerOptions: { keywordMatch: "exact" } } }]) },
+    ]);
+    expect(await findFlowForInbound("t1", "Catalogue", "contact-1")).toBe("customer");
+    expect(mocks.eligible).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "contact-1", tenantId: "t1" } }));
+  });
+
+  it.each([["partner", "yes"], ["customer", "no"]])("routes %s to the %s branch at runtime", async (tag, branch) => {
+    mocks.eligible.mockResolvedValue({ name: "Asha", phoneNumber: "+919000000000", tags: [tag] });
+    const id = seedFlow([
+      { id: "decision", type: "CONDITION", config: { conditions: groups }, branches: { yes: "yes", no: "no" } },
+      { id: "yes", type: "END" }, { id: "no", type: "END" },
+    ]);
+    const run = seedRun(id, { contactId: "contact-1" });
+    await executeFlowRun(run.id);
+    expect(JSON.parse(run.trail).map((item: { nodeId: string }) => item.nodeId)).toEqual(["decision", branch]);
   });
 });
 
@@ -489,12 +536,63 @@ describe("executeFlowRun — reply button sends", () => {
     expect(mocks.logMessage).not.toHaveBeenCalled();
   });
 
+  it("sends and waits in the original secondary-number conversation", async () => {
+    mocks.scheduledChat.mockResolvedValue({ wabaNumberId: "secondary" });
+    mocks.findNumber.mockResolvedValue({ phoneNumberId: "secondary-phone", accessToken: "secondary-token", status: "ACTIVE" });
+    const run = start(true);
+    await executeFlowRun(run.id);
+    expect(mocks.sendButtons).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "secondary-phone", accessToken: "secondary-token" }));
+    expect(mocks.logMessage).toHaveBeenCalledWith({ data: expect.objectContaining({ conversationId: "conversation-1" }) });
+    expect(run).toMatchObject({ status: "WAITING", conversationId: "conversation-1", currentNodeId: "prompt" });
+  });
+
+  it("does not fall back to the primary when the secondary number is disabled", async () => {
+    mocks.scheduledChat.mockResolvedValue({ wabaNumberId: "secondary" });
+    mocks.findNumber.mockResolvedValue({ phoneNumberId: "secondary-phone", accessToken: "secondary-token", status: "DISABLED" });
+    const run = start(true);
+    await executeFlowRun(run.id);
+    expect(run.status).toBe("COMPLETED");
+    expect(mocks.sendButtons).not.toHaveBeenCalled();
+    expect(JSON.parse(run.trail).at(-1).result).toEqual({ skipped: "WhatsApp number unavailable" });
+  });
+
   it("keeps legacy provider button IDs and the immediate next step", async () => {
     const run = start(false);
     await executeFlowRun(run.id);
     expect(run.status).toBe("COMPLETED");
     expect(mocks.sendButtons).toHaveBeenCalledWith(expect.objectContaining({ buttons }));
     expect(JSON.parse(run.trail).at(-1).nodeId).toBe("end");
+  });
+});
+
+describe("contact-only reply prompts", () => {
+  it.each([
+    { scenario: "prefers the primary chat when a legacy chat also exists", mirrored: true, primaryThread: true, expected: "primary-thread" },
+    { scenario: "keeps the unbound chat when the primary has no mirror", mirrored: false, primaryThread: false, expected: "legacy-thread" },
+  ])("$scenario", async ({ mirrored, primaryThread, expected }) => {
+    const scope = { tenantId: "t1", contactId: "contact-1", channel: "WHATSAPP", isActive: true };
+    const threads = [
+      { ...scope, id: "secondary-thread", wabaNumberId: "secondary-number" },
+      { ...scope, id: "legacy-thread", wabaNumberId: null },
+      ...(primaryThread ? [{ ...scope, id: "primary-thread", wabaNumberId: "primary-number" }] : []),
+    ];
+    mocks.getContact.mockResolvedValue({ id: "contact-1", phoneNumber: "+911234567890", optedOut: false });
+    mocks.getTenant.mockResolvedValue({ wabaPhoneNumber: "primary-phone", wabaAccessToken: "fixture-token" });
+    mocks.canSend.mockResolvedValue({ allowed: true });
+    mocks.findNumber.mockResolvedValue(mirrored ? { id: "primary-number" } : null);
+    mocks.findActiveThread.mockImplementation(async ({ where }) => threads.find((thread) =>
+      Object.entries(where).every(([key, value]) => thread[key as keyof typeof thread] === value),
+    ) ?? null);
+    mocks.updateThread.mockImplementation(async ({ where }) => ({ id: where.id }));
+    mocks.logMessage.mockImplementationOnce(async ({ data }) => ({ id: "outbound-message", conversationId: data.conversationId }));
+    mocks.sendText.mockResolvedValue("wamid.prompt");
+    const flow = seedFlow([{ id: "prompt", type: "ASK_QUESTION", config: { question: "How can we help?", saveAs: "answer" } }]);
+    const run = seedRun(flow, { conversationId: null, contactId: "contact-1" });
+    await executeFlowRun(run.id);
+    expect(mocks.findActiveThread).toHaveBeenCalledTimes(1);
+    expect(mocks.createThread).not.toHaveBeenCalled();
+    expect(mocks.logMessage).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ conversationId: expected }) }));
+    expect(run).toMatchObject({ status: "WAITING", conversationId: expected, currentNodeId: "prompt" });
   });
 });
 
@@ -508,12 +606,12 @@ describe("executeFlowRun — conversation sender scope", () => {
   });
 
   it("sends text from the bound number and records the message in that conversation", async () => {
-    const flowId = seedFlow([{ id: "reply", type: "MESSAGE", config: { text: "Reply" } }]);
+    const flowId = seedFlow([{ id: "reply", type: "MESSAGE", config: { text: "Reply", previewUrl: true } }]);
     const run = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1" });
 
     await executeFlowRun(run.id);
 
-    expect(mocks.sendText).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "secondary-phone", accessToken: "secondary-token" }));
+    expect(mocks.sendText).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "secondary-phone", accessToken: "secondary-token", previewUrl: true }));
     expect(mocks.logMessage).toHaveBeenCalledWith({ data: expect.objectContaining({ conversationId: "conversation-1", metaMessageId: "wamid.text" }) });
     expect(JSON.parse(run.trail).at(-1).result).toMatchObject({ sent: true });
   });
@@ -540,6 +638,48 @@ describe("executeFlowRun — conversation sender scope", () => {
 
     expect(mocks.sendTemplate).not.toHaveBeenCalled();
     expect(JSON.parse(run.trail).at(-1).result).toEqual({ skipped: "This step requires the primary WhatsApp number" });
+  });
+
+  it("stops an expired text step and does not run the next node", async () => {
+    mocks.scheduledChat.mockResolvedValue({ lastInboundAt: new Date(Date.now() - 25 * 3_600_000) });
+    const flowId = seedFlow([
+      { id: "reply", type: "MESSAGE", config: { text: "Reply" }, next: "end" },
+      { id: "end", type: "END" },
+    ]);
+    const run = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1" });
+    await executeFlowRun(run.id);
+    expect(mocks.sendText).not.toHaveBeenCalled();
+    expect(mocks.sendTemplate).not.toHaveBeenCalled();
+    expect(JSON.parse(run.trail)).toEqual([expect.objectContaining({ nodeId: "reply", result: { skipped: "WhatsApp reply window closed" } })]);
+  });
+
+  it("sends images on the selected number only during an open window when Stop is selected", async () => {
+    const chat = { wabaNumberId: "secondary", wabaNumber: { tenantId: "t1", phoneNumberId: "secondary-phone", status: "ACTIVE" } };
+    mocks.scheduledChat.mockResolvedValue(chat);
+    const flowId = seedFlow([{ id: "image", type: "IMAGE", config: { mediaUrl: "https://example.com/photo.png", caption: "Your photo", fallbackTemplateId: null } }]);
+    const first = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1" });
+    await executeFlowRun(first.id);
+    expect(mocks.sendMedia).not.toHaveBeenCalled();
+    mocks.scheduledChat.mockResolvedValue({ ...chat, lastInboundAt: new Date() });
+    const second = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1" });
+    await executeFlowRun(second.id);
+    expect(mocks.sendMedia).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "secondary-phone", mediaType: "image", caption: "Your photo" }));
+  });
+
+  it("verifies the primary WABA and sends the scoped fallback without a platform template fee", async () => {
+    const verify = vi.fn().mockResolvedValue(undefined);
+    mocks.getContact.mockResolvedValue({ id: "contact-1", phoneNumber: "+911234567890", optedOut: false, optedInAt: new Date() });
+    mocks.scheduledChat.mockResolvedValue({ lastInboundAt: new Date(Date.now() - 25 * 3_600_000) });
+    mocks.getTenant.mockResolvedValue({ wabaId: "waba-1", wabaPhoneNumber: "primary-phone", wabaAccessToken: "primary-token", metaBusinessId: "meta-direct:v1:123" });
+    mocks.prepareTemplate.mockResolvedValue({ template: { name: "follow_up", language: "en_US" }, content: "Hi Asha", bodyParams: ["Asha"], verify });
+    const flowId = seedFlow([{ id: "reply", type: "MESSAGE", config: { text: "Reply", fallbackTemplateId: "template-1", fallbackBodyParams: ["{{name}}"] } }]);
+    const run = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1", context: JSON.stringify({ name: "Asha" }) });
+    await executeFlowRun(run.id);
+    expect(mocks.prepareTemplate).toHaveBeenCalledWith({ tenantId: "t1", templateId: "template-1", bodyParams: ["Asha"] });
+    expect(verify).toHaveBeenCalledWith("waba-1", "primary-token");
+    expect(mocks.sendTemplate).toHaveBeenCalledWith({ tenantId: "t1", phoneNumberId: "primary-phone", accessToken: "primary-token", to: "911234567890", metaBillingDirect: true, templateName: "follow_up", languageCode: "en_US", bodyParams: ["Asha"] });
+    expect(mocks.sendText).not.toHaveBeenCalled();
+    expect(mocks.logMessage).toHaveBeenCalledWith({ data: expect.objectContaining({ templateId: "template-1", content: "Hi Asha" }) });
   });
 });
 

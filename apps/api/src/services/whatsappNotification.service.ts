@@ -16,7 +16,8 @@ import {
 import { getPlatformWhatsAppNotificationConfig, getWebUrl } from "./platformSettings.service";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { sendWhatsAppTemplate } from "./whatsapp.service";
-import { conversationViewerIds } from "./conversationAccess";
+import { conversationViewers } from "./conversationAccess";
+import { maskPhoneLabel } from "../middleware/privacy";
 
 type EventKey = keyof Awaited<ReturnType<typeof getPlatformWhatsAppNotificationConfig>>["templateIds"];
 
@@ -244,10 +245,11 @@ export async function notifyTenantInboundReply(input: {
   contactName: string;
   content: string;
 }) {
-  const userIds = await conversationViewerIds(input.tenantId, input.conversationId);
-  if (userIds.length === 0) return;
+  const viewers = await conversationViewers(input.tenantId, input.conversationId);
+  if (viewers.length === 0) return;
+  const maskedUserIds = new Set(viewers.filter((viewer) => viewer.maskPhone).map(({ id }) => id));
   const preferences = await prisma.whatsAppNotificationPreference.findMany({
-    where: { tenantId: input.tenantId, userId: { in: userIds }, inboundReplies: true },
+    where: { tenantId: input.tenantId, userId: { in: viewers.map(({ id }) => id) }, inboundReplies: true },
     include: { user: { select: { id: true, name: true, status: true } } },
   });
   const webUrl = await getWebUrl();
@@ -259,7 +261,7 @@ export async function notifyTenantInboundReply(input: {
         tenantId: input.tenantId,
         eventType: "INBOUND_REPLY",
         referenceId: input.messageId,
-        params: [row.user.name, input.contactName, truncate(input.content, 240), `${webUrl}/inbox`],
+        params: [row.user.name, maskedUserIds.has(row.user.id) ? maskPhoneLabel(input.contactName) : input.contactName, truncate(input.content, 240), `${webUrl}/inbox`],
       })),
   );
 }

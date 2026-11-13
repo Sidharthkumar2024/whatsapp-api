@@ -72,6 +72,8 @@ const FLOW_TRIGGERS = [
   { value: "payment_confirmed", label: "Razorpay payment confirmed" },
   { value: "shopify_order_created", label: "Shopify order created" },
   { value: "shopify_order_paid", label: "Shopify order paid" },
+  { value: "shopify_order_fulfilled", label: "Shopify order fulfilled" },
+  { value: "shopify_payment_failed", label: "Shopify payment failed" },
   { value: "woo_order_created", label: "WooCommerce new order" },
   { value: "woo_order_completed", label: "WooCommerce order completed" },
   { value: "incoming_webhook", label: "Incoming webhook" },

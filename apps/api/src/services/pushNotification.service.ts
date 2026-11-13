@@ -4,7 +4,8 @@ import { prisma, DevicePlatform, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { z } from "zod";
 import { splitOriginsEnabled } from "../lib/webOrigins";
-import { conversationViewerIds } from "./conversationAccess";
+import { conversationViewers } from "./conversationAccess";
+import { maskPhoneLabel } from "../middleware/privacy";
 import { isPlatformSessionActive } from "./platformSession.service";
 
 // ----------------------------------------------------------------------------
@@ -250,6 +251,7 @@ async function fanout(
   tokens: DeviceToken[],
   payload: PushPayload,
   includeBrowser = false,
+  maskedUserIds?: Set<string>,
 ): Promise<SendResult> {
   const eligible = tokens.filter(({ platform }) => platform !== DevicePlatform.WEB || (includeBrowser && getWebPushConfig().enabled));
   if (!eligible.length) return { delivered: 0, failed: 0, prunedTokens: 0 };
@@ -268,7 +270,8 @@ async function fanout(
       : requireBrowserSession)) continue;
     accessToken ??= await getAccessToken();
     if (!accessToken) break;
-    const result = await sendOne(accessToken, sa.project_id, t.fcmToken, payload, web)
+    const preview = !web && maskedUserIds?.has(t.userId) ? { ...payload, title: maskPhoneLabel(payload.title) } : payload;
+    const result = await sendOne(accessToken, sa.project_id, t.fcmToken, preview, web)
       .catch(() => "error" as const);
     if (result === "sent") delivered += 1;
     else if (result === "invalid-token") invalidDevices.push(t);
@@ -316,13 +319,14 @@ export async function sendToConversationViewers(
   conversationId: string,
   payload: PushPayload,
 ): Promise<SendResult> {
-  const userIds = await conversationViewerIds(tenantId, conversationId);
-  if (userIds.length === 0) return { delivered: 0, failed: 0, prunedTokens: 0 };
+  const viewers = await conversationViewers(tenantId, conversationId);
+  if (viewers.length === 0) return { delivered: 0, failed: 0, prunedTokens: 0 };
   const devices = await prisma.userDevice.findMany({
-    where: { tenantId, userId: { in: userIds } },
+    where: { tenantId, userId: { in: viewers.map(({ id }) => id) } },
     select: deviceTokenSelect,
   });
-  return fanout(devices, payload, payload.data?.type === "message");
+  const maskedUserIds = new Set(viewers.filter(({ maskPhone }) => maskPhone).map(({ id }) => id));
+  return fanout(devices, payload, payload.data?.type === "message", maskedUserIds);
 }
 
 // ----------------------------------------------------------------------------

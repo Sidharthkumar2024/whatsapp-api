@@ -16,7 +16,11 @@ vi.mock("@nexaflow/db", async (original) => ({
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (req: Request, _res: Response, next: NextFunction) => {
-    Object.assign(req, { userId: "user-a", tenantId: "tenant-a", userRole: req.get("X-Test-Role") ?? "BUSINESS_ADMIN" });
+    const roleScope = req.get("X-Test-Scope");
+    Object.assign(req, {
+      userId: "user-a", tenantId: "tenant-a", userRole: req.get("X-Test-Role") ?? "BUSINESS_ADMIN",
+      customRole: roleScope ? { permissions: roleScope === "denied" ? [] : ["conversation:read"], chatScope: "assigned", numberIds: ["support"], allowExport: false } : null,
+    });
     next();
   },
 }));
@@ -46,9 +50,12 @@ beforeEach(() => {
   vi.resetAllMocks();
   fixture.features.mockResolvedValue({ campaigns: true });
   fixture.findCampaigns.mockResolvedValue([sampleCampaign]);
-  fixture.queryRaw.mockImplementation(async (parts: TemplateStringsArray) => parts.join("").includes('FROM "Message"')
-    ? [{ day: new Date().toISOString().slice(0, 10), sent: 9n, delivered: 7n, read: 3n, received: 6n }]
-    : [{ open: 4n, unassigned: 3n, started: 8n, closed: 2n, medianFirstResponseSeconds: 11.5 }]);
+  fixture.queryRaw.mockImplementation(async (parts: TemplateStringsArray) => {
+    const query = parts.join("");
+    if (query.includes("medianFirstHumanReplySeconds")) return [{ medianFirstHumanReplySeconds: 32.5, firstHumanReplySamples: 2n }];
+    if (query.includes('FROM "Message"')) return [{ day: new Date().toISOString().slice(0, 10), sent: 9n, delivered: 7n, read: 3n, received: 6n, failed: 2n }];
+    return [{ open: 4n, unassigned: 3n, started: 8n, closed: 2n, medianFirstResponseSeconds: 11.5, firstResponseSamples: 4n }];
+  });
 });
 
 const getHome = (query = "", role = "BUSINESS_ADMIN") => fetch(url + query, { headers: { "X-Test-Role": role } });
@@ -66,7 +73,7 @@ describe("Home WhatsApp analytics", () => {
       scope: { numberId: "primary", label: "Sales", phone: "+12025550101" },
       period: { timeZone: "UTC" },
       totals: { sent: 9, delivered: 7, read: 3, received: 6 },
-      conversations: { open: 4, unassigned: 3, started: 8, closed: 2, medianFirstResponseSeconds: 11.5 },
+      conversations: { open: 4, unassigned: 3, started: 8, closed: 2, medianFirstResponseSeconds: 11.5, firstResponseSamples: 4, medianFirstHumanReplySeconds: 32.5, firstHumanReplySamples: 2 },
       recentCampaigns: [sampleCampaign],
     });
     expect(fixture.findNumber).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "primary", tenantId: "tenant-a" } }));
@@ -98,6 +105,35 @@ describe("Home WhatsApp analytics", () => {
     expect(fixture.findCampaigns).not.toHaveBeenCalled();
     expect(fixture.findNumber).not.toHaveBeenCalled();
     expect(fixture.features).toHaveBeenCalledWith("tenant-a", "user-a");
-    expect(fixture.queryRaw.mock.calls[0].some((arg) => arg?.sql?.includes('m."campaignId" IS NOT NULL'))).toBe(true);
+    expect(fixture.queryRaw.mock.calls[0].some((arg) => arg?.sql?.includes('m."campaignId" IS NULL'))).toBe(true);
+  });
+
+  it("does not widen a custom Team Lead's chat assignment and number scope", async () => {
+    const headers = { "X-Test-Role": "TEAM_LEAD", "X-Test-Scope": "denied" };
+    expect((await fetch(url, { headers })).status).toBe(403);
+    expect(fixture.queryRaw).not.toHaveBeenCalled();
+    const response = await fetch(url, { headers: { ...headers, "X-Test-Scope": "assigned" } });
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.recentCampaigns).toBeNull();
+    expect(fixture.queryRaw.mock.calls.every((call) => call.some((arg) =>
+      arg?.sql?.includes('c."agentId" = ?') && arg?.sql?.includes('c."wabaNumberId" IN (?)') &&
+      arg.values.includes("user-a") && arg.values.includes("support"),
+    ))).toBe(true);
+  });
+
+  it("exports the same inclusive days and totals and applies the export restriction", async () => {
+    const activity = url.replace(/\/home$/, "/activity");
+    const today = new Date().toISOString().slice(0, 10);
+    const filters = `?from=${today}&to=${today}`;
+    const report = await fetch(activity + filters);
+    expect(report.status).toBe(200);
+    expect((await report.json()).data).toMatchObject({ days: [{ day: today, failed: 2 }], totals: { sent: 9, failed: 2 }, recentCampaigns: null });
+    expect(fixture.findCampaigns).not.toHaveBeenCalled();
+    const csv = await fetch(`${activity}.csv${filters}`);
+    expect(csv.status).toBe(200);
+    expect(await csv.text()).toContain(`${today},9,7,3,2,6`);
+    expect((await fetch(`${activity}.csv${filters}`, { headers: { "X-Test-Role": "TEAM_LEAD", "X-Test-Scope": "assigned" } })).status).toBe(403);
+    expect((await fetch(`${activity}?from=2000-01-01&to=${today}`)).status).toBe(400);
+    expect((await fetch(`${activity}?from=2026-02-30&to=${today}`)).status).toBe(400);
   });
 });

@@ -64,6 +64,12 @@ export function contentTypeForExt(ext: string): string {
   return CONTENT_TYPES[ext.toLowerCase()] ?? "application/octet-stream";
 }
 
+export function extForContentType(mimeType: string, fileName: string): string {
+  const supplied = extFromName(fileName);
+  if (CONTENT_TYPES[supplied] === mimeType) return supplied;
+  return Object.keys(CONTENT_TYPES).find((ext) => CONTENT_TYPES[ext] === mimeType) ?? "bin";
+}
+
 export interface StoredMedia {
   id: string;
   fileName: string;

@@ -11,6 +11,7 @@ import type { Dict } from "./translate";
 
 const en: Dict = {
   "common.searchPlaceholder": "Search contacts, campaigns...",
+  "common.searchPages": "Search pages and tools",
   "common.signOut": "Sign out",
   "common.language": "Language",
   "auth.login.title": "Log in",
@@ -57,6 +58,10 @@ const en: Dict = {
   "auth.verify.continueLogin": "Continue to login",
   "auth.verify.backToSignup": "Back to signup",
   "dashboard.welcome": "Welcome back, {name}",
+  "dashboard.goodMorning": "Good morning, {name}",
+  "dashboard.goodAfternoon": "Good afternoon, {name}",
+  "dashboard.goodEvening": "Good evening, {name}",
+  "dashboard.goodNight": "Good night, {name}",
   "dashboard.subtitleSuperAdmin": "Platform health across all tenants.",
   "dashboard.subtitleBusiness": "Today's snapshot of your campaigns and conversations.",
   "dashboard.planSelected": "{plan} plan selected",
@@ -386,6 +391,7 @@ const en: Dict = {
 
 const hi: Dict = {
   "common.searchPlaceholder": "संपर्क, अभियान खोजें...",
+  "common.searchPages": "पेज और टूल खोजें",
   "common.signOut": "साइन आउट",
   "common.language": "भाषा",
   "auth.login.title": "लॉग इन करें",
@@ -432,6 +438,10 @@ const hi: Dict = {
   "auth.verify.continueLogin": "लॉग इन पर जारी रखें",
   "auth.verify.backToSignup": "साइन अप पर वापस जाएं",
   "dashboard.welcome": "वापसी पर स्वागत है, {name}",
+  "dashboard.goodMorning": "सुप्रभात, {name}",
+  "dashboard.goodAfternoon": "नमस्कार, {name}",
+  "dashboard.goodEvening": "शुभ संध्या, {name}",
+  "dashboard.goodNight": "शुभ रात्रि, {name}",
   "dashboard.subtitleSuperAdmin": "सभी ग्राहकों में प्लेटफ़ॉर्म स्वास्थ्य।",
   "dashboard.subtitleBusiness": "आपके अभियानों और बातचीत का आज का स्नैपशॉट।",
   "dashboard.continueSetup": "सेटअप जारी रखें →",

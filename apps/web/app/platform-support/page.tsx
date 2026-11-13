@@ -10,6 +10,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { showPlatformLink } from "../../src/lib/platformNavigation";
+import { useSupportThread } from "../dashboard/support/useSupportThread";
 
 const supportTools = [
   { href: "/number-migrations", label: "Number migrations" },
@@ -351,30 +352,12 @@ function TicketConversation({
   revision: number;
   onUpdated: () => void;
 }) {
-  const path = `/api/v1/admin/support-tickets/${ticketId}`;
-  const [detail, setDetail] = useState<TicketDetail | null>(null);
-  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const path = `/api/v1/admin/support-tickets/${encodeURIComponent(ticketId)}`;
+  const { detail, loadError, stream, rememberScroll } = useSupportThread<TicketDetail>(path, revision, "Failed to load ticket.");
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [internal, setInternal] = useState(false);
   const [saving, setSaving] = useState<"reply" | "ticket" | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void api.get<TicketDetail>(path, { signal: controller.signal }).then((data) => {
-      if (controller.signal.aborted) return;
-      setDetail(data);
-      setLoadErr(null);
-    }).catch((e) => {
-      if (controller.signal.aborted) return;
-      setLoadErr(
-        e instanceof ApiClientError
-          ? `Failed to load ticket: ${e.message}`
-          : "Failed to load ticket.",
-      );
-    });
-    return () => controller.abort();
-  }, [path, revision]);
 
   async function handleSendReply(e: React.FormEvent) {
     e.preventDefault();
@@ -418,12 +401,12 @@ function TicketConversation({
   if (!detail) {
     return (
       <div className="p-10 text-center text-sm text-slate-500">
-        {loadErr ?? "Loading ticket…"}
+        {loadError ?? "Loading ticket…"}
       </div>
     );
   }
 
-  const detailErr = actionErr ?? loadErr;
+  const detailErr = actionErr ?? loadError;
   const sending = saving === "reply";
   return (
     <div className="flex h-full flex-col">
@@ -436,9 +419,11 @@ function TicketConversation({
             <p className="mt-0.5 text-xs text-slate-500">
               {detail.tenant.name} · Opened {formatDateTime(detail.createdAt)}
             </p>
+            {detail.status !== "CLOSED" && <p className="mt-1 text-xs text-slate-500">Replies update automatically while this conversation is open.</p>}
           </div>
           <div className="flex flex-wrap gap-1">
             <select
+              aria-label="Ticket status"
               value={detail.status}
               disabled={saving !== null}
               onChange={(e) =>
@@ -455,6 +440,7 @@ function TicketConversation({
               ))}
             </select>
             <select
+              aria-label="Ticket priority"
               value={detail.priority}
               disabled={saving !== null}
               onChange={(e) =>
@@ -478,7 +464,7 @@ function TicketConversation({
         </div>
       )}
 
-      <div className="max-h-[28rem] flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      <div ref={stream} onScroll={rememberScroll} role="log" aria-label="Ticket conversation" className="max-h-[28rem] flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {detail.messages.map((m) => {
           const isSupport = m.senderType === "PARTNER";
           const isSystem = m.senderType === "SYSTEM";
@@ -525,6 +511,7 @@ function TicketConversation({
         className="border-t border-slate-200 px-4 py-3"
       >
         <textarea
+          aria-label={internal ? "Internal note" : "Reply to customer"}
           rows={3}
           value={reply}
           disabled={sending}

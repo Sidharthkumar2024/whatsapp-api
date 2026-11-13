@@ -8,6 +8,7 @@ import { api, ApiClientError } from "../../../src/lib/api";
 import { CUSTOMER_ADD_ON_REQUEST_PARAM, CUSTOMER_ADD_ONS_ENDPOINT, type CustomerAddOn } from "../../../src/lib/customerAddOns";
 import { isWorkspaceNumberId, numberHealthReportParam } from "../../../src/lib/whatsappNumberSupport";
 import { SupportGuides } from "./SupportGuides";
+import { useSupportThread } from "./useSupportThread";
 
 // Support workspace — a business raises help requests to its partner / the
 // platform and follows the thread here. Backed by /api/v1/support-tickets
@@ -78,11 +79,12 @@ export default function SupportPage() {
   const [listLoading, setListLoading] = useState(true);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<TicketDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailRevision, setDetailRevision] = useState(0);
   const [composing, setComposing] = useState(false);
   const detailRequest = useRef(0);
   const subjectInput = useRef<HTMLInputElement | null>(null);
+  const path = user && selectedId ? `/api/v1/support-tickets/${encodeURIComponent(selectedId)}` : null;
+  const { detail, loadError, stream, rememberScroll } = useSupportThread<TicketDetail>(path, detailRevision, "Unable to open ticket.");
 
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
@@ -168,32 +170,24 @@ export default function SupportPage() {
     if (composing) subjectInput.current?.focus();
   }, [composing]);
 
-  async function openTicket(id: string) {
-    const request = ++detailRequest.current;
+  function openTicket(id: string) {
+    ++detailRequest.current;
     setComposing(false);
     setSelectedId(id);
-    setDetail(null);
-    setDetailLoading(true);
+    if (selectedId !== id) setReply("");
     setErr(null);
-    try {
-      const ticket = await api.get<TicketDetail>(`/api/v1/support-tickets/${id}`);
-      if (request === detailRequest.current) setDetail(ticket);
-    } catch (e) {
-      if (request === detailRequest.current) setErr(e instanceof ApiClientError ? e.message : "Unable to open ticket.");
-    } finally {
-      if (request === detailRequest.current) setDetailLoading(false);
-    }
+    setDetailRevision((value) => value + 1);
   }
 
   async function sendReply(e: FormEvent) {
     e.preventDefault();
-    if (!selectedId || !reply.trim()) return;
+    if (!path || sending || !reply.trim()) return;
     setSending(true);
     setErr(null);
     try {
-      await api.post(`/api/v1/support-tickets/${selectedId}/replies`, { content: reply.trim() });
+      await api.post(`${path}/replies`, { content: reply.trim() });
       setReply("");
-      await openTicket(selectedId);
+      setDetailRevision((value) => value + 1);
       void loadTickets();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to send reply.");
@@ -217,7 +211,7 @@ export default function SupportPage() {
       setFirstMessage("");
       setPriority("MEDIUM");
       await loadTickets();
-      await openTicket(t.id);
+      openTicket(t.id);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to create ticket.");
     } finally {
@@ -230,8 +224,6 @@ export default function SupportPage() {
     ++detailRequest.current;
     setComposing(true);
     setSelectedId(null);
-    setDetail(null);
-    setDetailLoading(false);
     setErr(null);
     if (draftSubject) setSubject((current) => current.trim() ? current : draftSubject);
     if (question) setFirstMessage((current) => current.trim() ? current : question);
@@ -252,7 +244,7 @@ export default function SupportPage() {
           <h1 className="text-2xl font-semibold text-slate-950">Support</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
             {businessSupport
-              ? "Find answers in the product guides or send a ticket to your support team."
+              ? "Find answers with Ask Nexa Flow, or message your support team and follow its replies here."
               : "Raise a help request and follow the conversation with your provider."}
           </p>
         </div>
@@ -291,7 +283,9 @@ export default function SupportPage() {
                 <li key={t.id}>
                   <button
                     onClick={() => openTicket(t.id)}
-                    className={`w-full px-4 py-3 text-left hover:bg-slate-50 ${selectedId === t.id ? "bg-slate-50" : ""}`}
+                    disabled={contactDisabled}
+                    aria-current={selectedId === t.id ? "true" : undefined}
+                    className={`w-full px-4 py-3 text-left hover:bg-slate-50 disabled:opacity-60 ${selectedId === t.id ? "bg-slate-50" : ""}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-medium text-slate-800">{t.subject}</span>
@@ -315,7 +309,10 @@ export default function SupportPage() {
 
         {/* Detail / compose */}
         <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
-          {err && <div role="alert" className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
+          {(err || loadError) && <div role="alert" className="m-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <span>{err || loadError}</span>
+            {loadError && <button type="button" onClick={() => setDetailRevision((value) => value + 1)} className="font-semibold underline">Retry conversation</button>}
+          </div>}
 
           {composing ? (
             <form onSubmit={createTicket} className="p-5">
@@ -376,8 +373,8 @@ export default function SupportPage() {
               <LifeBuoy className="h-9 w-9 text-slate-300" />
               <p className="mt-3 text-sm text-slate-500">Select a ticket to read the conversation, or open a new one.</p>
             </div>
-          ) : detailLoading || !detail ? (
-            <div className="px-5 py-10 text-sm text-slate-400">Loading conversation…</div>
+          ) : !detail ? (
+            !loadError && <div className="px-5 py-10 text-sm text-slate-400">Loading conversation…</div>
           ) : (
             <div className="flex h-full flex-col">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
@@ -386,13 +383,14 @@ export default function SupportPage() {
                   <p className="mt-1 text-xs text-slate-400">
                     Opened {when(detail.createdAt)} · <span className={`font-medium ${PRIORITY_STYLE[detail.priority]}`}>{detail.priority.toLowerCase()} priority</span>
                   </p>
+                  {detail.status !== "CLOSED" && <p className="mt-1 text-xs text-[var(--nx-muted)]">Replies appear automatically while this conversation is open.</p>}
                 </div>
                 <span className={`flex-none rounded-full border px-2.5 py-1 text-[11px] font-medium ${STATUS_STYLE[detail.status]}`}>
                   {STATUS_LABEL[detail.status]}
                 </span>
               </div>
 
-              <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5" style={{ maxHeight: "50vh" }}>
+              <div ref={stream} onScroll={rememberScroll} role="log" aria-label="Support conversation" className="max-h-[50vh] flex-1 space-y-4 overflow-y-auto px-5 py-5">
                 {detail.messages.map((m) => {
                   const mine = m.senderType === "CUSTOMER";
                   const who = m.senderType === "CUSTOMER" ? "You" : m.senderType === "SYSTEM" ? "System" : "Support";
@@ -414,7 +412,9 @@ export default function SupportPage() {
               ) : (
                 <form onSubmit={sendReply} className="flex items-end gap-2 border-t border-slate-100 px-5 py-4">
                   <textarea
+                    aria-label="Write a reply"
                     value={reply}
+                    disabled={sending}
                     onChange={(e) => setReply(e.target.value)}
                     rows={2}
                     maxLength={5000}

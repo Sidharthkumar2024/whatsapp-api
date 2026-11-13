@@ -40,9 +40,11 @@ export function outgoingTargets(node: ToolNode, edges: ToolEdge[]): string[] {
   if (node.type === "GO_TO_STEP" && typeof node.config.targetNodeId === "string" && node.config.targetNodeId) {
     targets.push(node.config.targetNodeId);
   }
-  if (node.type === "CONDITION" && Array.isArray(node.config.rules)) {
-    for (const rule of node.config.rules as Array<{ goto?: unknown }>) if (typeof rule?.goto === "string") targets.push(rule.goto);
-    if (typeof node.config.default === "string") targets.push(node.config.default);
+  if (node.type === "CONDITION" && !node.config.conditions) {
+    if (Array.isArray(node.config.rules)) {
+      for (const rule of node.config.rules as Array<{ goto?: unknown }>) if (typeof rule?.goto === "string" && rule.goto) targets.push(rule.goto);
+    }
+    if (typeof node.config.default === "string" && node.config.default) targets.push(node.config.default);
   }
   return [...new Set(targets)];
 }
@@ -91,11 +93,25 @@ export interface FlowProblem {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const conditionVariablePath = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*){0,7}$/;
 
 /** Required settings per step type. Returns a message when something is missing. */
 function missingConfig(node: ToolNode): string | null {
   const c = node.config ?? {};
   switch (node.type) {
+    case "CONDITION": {
+      const groups = (c.conditions as { groups?: unknown[] } | undefined)?.groups;
+      if (!c.conditions) return null;
+      const complete = Array.isArray(groups) && groups.every((group) => {
+        const rules = (group as { rules?: unknown[] } | null)?.rules;
+        return Array.isArray(rules) && rules.length > 0 && rules.every((rule) => {
+          const fields = rule as { field?: unknown; operator?: unknown; path?: unknown; value?: unknown } | null;
+          if (fields?.field === "answer" && (typeof fields.path !== "string" || fields.path.length > 100 || !conditionVariablePath.test(fields.path))) return false;
+          return fields?.operator === "exists" || Boolean(str(fields?.value));
+        });
+      });
+      return complete ? null : "Complete each condition rule or remove its group.";
+    }
     case "MESSAGE":
       return str(c.text) ? null : "Message text is empty.";
     case "SEND_TEMPLATE":
@@ -105,10 +121,10 @@ function missingConfig(node: ToolNode): string | null {
     case "DOCUMENT":
     case "AUDIO":
     case "STICKER":
-      return str(c.mediaUrl) ? null : "Add the file's public URL.";
+      return str(c.mediaUrl) ? null : "Add a file or a public media URL.";
     case "LOCATION":
-      return Number.isFinite(Number(c.latitude)) && Number.isFinite(Number(c.longitude)) && c.latitude !== "" && c.longitude !== ""
-        ? null : "Add a latitude and longitude.";
+      return validCoordinate(c.latitude, 90) && validCoordinate(c.longitude, 180)
+        ? null : "Enter a valid latitude and longitude.";
     case "CONTACT_CARD":
       return Array.isArray(c.contacts) && (c.contacts as Array<Record<string, unknown>>).some((x) => str(x?.name) && str(x?.phone))
         ? null : "Add at least one contact with a name and phone.";
@@ -147,8 +163,14 @@ function missingConfig(node: ToolNode): string | null {
   }
 }
 
+function validCoordinate(value: unknown, maximum: number) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return false;
+  return Number.isFinite(Number(value)) && Math.abs(Number(value)) <= maximum;
+}
+
 /** Named outputs a branching step should have connected. */
 function expectedOutputs(node: ToolNode): string[] {
+  if (node.type === "CONDITION" && node.config.conditions) return ["yes", "no"];
   if (node.type === "BOOK_APPOINTMENT") return ["booked", "no_time"];
   if (node.type === "BUSINESS_HOURS_CHECK") return ["open", "closed"];
   if (node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION") return ["answered"];

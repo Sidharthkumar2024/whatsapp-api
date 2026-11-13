@@ -4,10 +4,10 @@
 // (ADR-074), and a status pipeline that can message the customer on each change.
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { CommerceTabs } from "../CommerceTabs";
 
 interface Order {
   id: string;
@@ -62,11 +62,11 @@ const NOT_SENT: Record<string, string> = {
   send_failed: "sending failed",
 };
 const STATUS_STYLES: Record<string, string> = {
-  PLACED: "bg-slate-100 text-slate-600",
+  PLACED: "bg-blue-50 text-blue-700",
   CONFIRMED: "bg-indigo-50 text-indigo-700",
   PAID: "bg-emerald-50 text-emerald-700",
   PACKED: "bg-amber-50 text-amber-800",
-  SHIPPED: "bg-blue-50 text-blue-700",
+  SHIPPED: "bg-violet-50 text-violet-700 dark:text-violet-300",
   DELIVERED: "bg-emerald-50 text-emerald-700",
   CANCELLED: "bg-red-50 text-red-700",
 };
@@ -215,12 +215,7 @@ export default function OrdersPage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-4 flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-950">Orders</h1>
-          <p className="text-sm text-slate-500">
-            <Link href="/commerce" className="text-emerald-700 underline">
-              ← Back to catalog
-            </Link>
-          </p>
+          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Orders</h1>
         </div>
         {!creating && (
           <button
@@ -231,6 +226,8 @@ export default function OrdersPage() {
           </button>
         )}
       </header>
+
+      <CommerceTabs current="orders" />
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
@@ -351,13 +348,14 @@ export default function OrdersPage() {
       )}
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" className="flex flex-wrap gap-1.5">
+        <div role="group" aria-label="Filter orders by status" className="flex flex-wrap gap-1.5">
           {["ALL", ...STATUSES].map((s) => {
             const count = s === "ALL" ? orders.length : orders.filter((o) => o.status === s).length;
             return (
-              <button key={s} role="tab" type="button" aria-selected={filter === s} onClick={() => setFilter(s)}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${filter === s ? "bg-slate-900 text-white" : "border border-slate-300 text-slate-700"}`}>
-                {s === "ALL" ? "All" : STATUS_LABEL[s]} {count}
+              <button key={s} type="button" aria-pressed={filter === s} onClick={() => setFilter(s)}
+                className="nx-workspace-button min-h-9 gap-2 rounded-xl px-2.5 text-xs">
+                {s === "ALL" ? "All" : STATUS_LABEL[s]}
+                <span className={`rounded-full px-1.5 py-0.5 font-semibold tabular-nums ${STATUS_STYLES[s] ?? "bg-slate-100 text-slate-700"}`}>{count}</span>
               </button>
             );
           })}
@@ -395,6 +393,7 @@ export default function OrdersPage() {
                 </td>
                 <td className="px-4 py-2">
                   <select
+                    aria-label={`Status for order ${ref(o.id)}`}
                     value={o.status}
                     onChange={(e) => setStatus(o.id, e.target.value)}
                     className={`rounded-full px-2 py-0.5 text-xs font-medium ${

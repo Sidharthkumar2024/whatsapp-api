@@ -1,7 +1,7 @@
 "use client";
 
 import * as Popover from "@radix-ui/react-popover";
-import { HelpCircle, X } from "lucide-react";
+import { ArrowRight, BookOpen, HelpCircle, X } from "lucide-react";
 import Link from "next/link";
 import { platformAppHref } from "../lib/platformOrigins";
 import { HEADER_ICON_ACTION } from "./HeaderAccountActions";
@@ -20,8 +20,10 @@ const topics = [
 
 export function HeaderPageHelp({ pathname, canOpenSupport }: { pathname: string; canOpenSupport: boolean }) {
   const topic = topics.find(({ paths }) => paths.some((path) => pathname === path || pathname.startsWith(`${path}/`))) ?? {
-    title: "Find a page",
-    text: "Use Search pages in the header or open the navigation menu to find tools available to your role.",
+    title: pathname === "/dashboard" ? "Home" : "Find a page",
+    text: pathname === "/dashboard"
+      ? "Review activity and recent campaigns. Account owners can select a number, check its Meta health, and open that number’s Inbox."
+      : "Use Search pages in the header or open the navigation menu to find tools available to your role.",
   };
 
   return (
@@ -40,6 +42,12 @@ export function HeaderPageHelp({ pathname, canOpenSupport }: { pathname: string;
             </Popover.Close>
           </div>
           <p className="text-sm leading-5 text-slate-700">{topic.text}</p>
+          <Popover.Close asChild>
+            <Link href={platformAppHref("/learn/search")} className="nx-workspace-button mt-3 min-h-10 w-full justify-between">
+              <span className="inline-flex items-center gap-2"><BookOpen aria-hidden="true" className="size-4" /> Open Learn Hub</span>
+              <ArrowRight aria-hidden="true" className="size-4" />
+            </Link>
+          </Popover.Close>
           {canOpenSupport && (
             <Popover.Close asChild>
               <Link href={platformAppHref("/dashboard/support#support-guides-heading")} className="mt-3 inline-block text-sm font-semibold text-[#076248] underline underline-offset-2">

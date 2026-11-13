@@ -52,4 +52,9 @@ describe("previewText", () => {
   it("passes plain text through", () => {
     expect(previewText({ content: "hello there", mediaType: null })).toBe("hello there");
   });
+
+  it("shows a readable notice for provider placeholders on inbound messages", () => {
+    expect(previewText({ content: "[unsupported]", direction: "INBOUND" })).toBe("Message unavailable");
+    expect(previewText({ content: "[unknown]", direction: "OUTBOUND" })).toBe("[unknown]");
+  });
 });

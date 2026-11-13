@@ -1,5 +1,73 @@
 import { expect, test } from "@playwright/test";
 
+test("WhatsApp analytics keeps dates when switching numbers and exports the visible daily table", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  const requests: string[] = [];
+  const exported: string[] = [];
+  const numbers = [{ id: "support", label: "Support line", status: "ACTIVE", displayPhoneNumber: "+12025550101" }];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("nx_access", "analytics-owner-fixture"));
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" };
+    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    switch (url.pathname) {
+      case "/api/v1/auth/me": return success({ user: { id: "owner", tenantId: "workspace", role: "BUSINESS_ADMIN", name: "Owner", email: "owner@example.test" } });
+      case "/api/v1/analytics/summary": return success({ scope: "tenant", totals: { contacts: 1 } });
+      case "/api/v1/analytics/report-schedule": return success(null);
+      case "/api/v1/whatsapp/numbers": return success(numbers);
+      case "/api/v1/analytics/activity": {
+        requests.push(url.search);
+        const totals = { sent: url.searchParams.has("wabaNumberId") ? 8 : 9, delivered: 7, read: 5, failed: 1, received: 3 };
+        return success({ days: [{ day: url.searchParams.get("to"), ...totals }], totals, conversations: { started: 2, open: 1, unassigned: 0, closed: 0, medianFirstResponseSeconds: 10, firstResponseSamples: 2, medianFirstHumanReplySeconds: null, firstHumanReplySamples: 0 } });
+      }
+      case "/api/v1/analytics/activity.csv":
+        exported.push(url.search);
+        return route.fulfill({ headers, contentType: "text/csv", body: `Date (UTC),Sent,Delivered,Read,Failed,Received\n${url.searchParams.get("to")},8,7,5,1,3` });
+      default: return route.fulfill({ headers, status: 404, json: { success: false } });
+    }
+  });
+
+  await page.goto("/dashboard/analytics");
+  const activity = page.getByRole("region", { name: "WhatsApp activity", exact: true });
+  const reportSections = page.getByRole("navigation", { name: "Report sections" });
+  await expect(reportSections.getByRole("link", { name: "Analytics", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(reportSections.getByRole("link", { name: "Agents", exact: true })).toHaveAttribute("href", "/reports/agents");
+  await expect(activity.getByRole("link", { name: "Click-to-WhatsApp ads" })).toHaveAttribute("href", "/meta-ads#click-to-whatsapp-attribution");
+  await activity.getByRole("button", { name: "7 days", exact: true }).click();
+  const from = await activity.getByLabel("From").inputValue();
+  const to = await activity.getByLabel("To").inputValue();
+  expect(Date.parse(to) - Date.parse(from)).toBe(6 * 86_400_000);
+  await page.getByRole("button", { name: "WhatsApp numbers", exact: true }).click();
+  await page.getByRole("dialog", { name: "WhatsApp numbers" }).getByRole("link", { name: /Support line/ }).click();
+  await expect(page).toHaveURL(/\/dashboard\/analytics\?number=support$/);
+  await expect(activity.getByLabel("From")).toHaveValue(from);
+  await expect(activity.getByText("New conversations with a recorded Inbox reply")).toBeVisible();
+  const chart = activity.getByRole("region", { name: "Messages over time" });
+  await chart.locator("[aria-hidden='true'].h-36 > div").first().hover();
+  await expect(chart.getByRole("status")).toContainText("Failed1");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const controls = [
+    activity.getByRole("button", { name: "7 days", exact: true }),
+    activity.getByLabel("From"),
+    activity.getByLabel("To"),
+    activity.getByRole("button", { name: "Export activity CSV" }),
+  ];
+  const boxes = await Promise.all(controls.map((control) => control.boundingBox()));
+  expect(boxes.map((box) => [box?.y, box?.height])).toEqual(Array(controls.length).fill([boxes[0]?.y, 40]));
+  await activity.getByRole("button", { name: "Table", exact: true }).click();
+  const table = activity.getByRole("table", { name: "Daily WhatsApp activity" });
+  await expect(table.getByRole("cell", { name: "8", exact: true })).toBeVisible();
+  const pending = page.waitForEvent("download");
+  await activity.getByRole("button", { name: "Export activity CSV" }).click();
+  expect((await pending).suggestedFilename()).toBe(`whatsapp-activity-${from}-to-${to}.csv`);
+  expect(exported).toEqual([requests.at(-1)]);
+  await activity.getByLabel("From").fill("2000-01-01");
+  await expect(activity.getByRole("button", { name: "Export activity CSV" })).toBeDisabled();
+});
+
 test("Analytics keeps the saved report schedule safe when the first load fails", async ({ page, baseURL }) => {
   let scheduleReads = 0;
   const scheduleWrites: unknown[] = [];

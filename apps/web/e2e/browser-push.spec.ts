@@ -12,6 +12,8 @@ async function pushFixture(page: Page, baseURL: string | undefined, configured =
   const origin = new URL(baseURL).origin;
   let registered = false;
   let revokeFails = false;
+  let unread = 0;
+  let configEnabled = configured;
   const registrationRequests: unknown[] = [];
   const statusRequests: unknown[] = [];
   const revocations: unknown[] = [];
@@ -50,8 +52,12 @@ async function pushFixture(page: Page, baseURL: string | undefined, configured =
         return ok({ items: [], unreadCount: 0, pagination: { page: 1, limit: 20, total: 0, totalPages: 0 } });
       case "/api/v1/notifications/unread-count":
         return ok({ count: 0 });
+      case "/api/v1/conversations":
+        return ok([]);
+      case "/api/v1/conversations/counts":
+        return ok({ mine: 0, unassigned: unread, all: unread, assigned: 0, unread });
       case "/api/v1/devices/web-push/config":
-        return ok(configured ? deviceConfig : { enabled: false });
+        return ok(configEnabled ? deviceConfig : { enabled: false });
       case "/api/v1/devices/web-push/status":
         statusRequests.push(request.postDataJSON());
         return ok({ registered });
@@ -70,7 +76,12 @@ async function pushFixture(page: Page, baseURL: string | undefined, configured =
     }
     return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture" } } });
   });
-  return { registrationRequests, statusRequests, revocations, cleanupRequests, failRevoke: (value: boolean) => { revokeFails = value; } };
+  return {
+    registrationRequests, statusRequests, revocations, cleanupRequests,
+    failRevoke: (value: boolean) => { revokeFails = value; },
+    setUnread: (value: number) => { unread = value; },
+    setConfigEnabled: (value: boolean) => { configEnabled = value; },
+  };
 }
 
 function browserSettings(page: Page) {
@@ -79,12 +90,80 @@ function browserSettings(page: Page) {
 
 test("missing Firebase configuration leaves browser notification permission untouched", async ({ page, baseURL }) => {
   await pushFixture(page, baseURL, false);
+  await page.addInitScript(() => Object.defineProperty(Notification, "permission", { get: () => "default" }));
   await page.goto("/notifications");
   const settings = browserSettings(page);
   await expect(settings.getByRole("status")).toHaveText("Browser notifications aren’t available on this site yet.");
   await expect(settings.getByRole("button", { name: "Turn on browser notifications" })).toHaveCount(0);
   expect(await page.evaluate(() => Notification.permission)).toBe("default");
   expect(await page.evaluate(() => navigator.serviceWorker.getRegistration("/nexa-browser-push/").then(Boolean))).toBe(false);
+});
+
+test("Inbox opens desktop notification controls without a permission prompt", async ({ page, baseURL }) => {
+  const fixture = await pushFixture(page, baseURL, false);
+  fixture.setUnread(2);
+  await page.addInitScript(() => {
+    let permission: NotificationPermission = "default";
+    const notices: { title: string; body?: string }[] = [];
+    const control = { hidden: true, prompts: 0, notices };
+    Object.defineProperty(window, "inboxAlertFixture", { value: control });
+    Object.defineProperty(document, "visibilityState", { get: () => control.hidden ? "hidden" : "visible" });
+    class FixtureNotification {
+      static get permission() { return permission; }
+      static async requestPermission() {
+        control.prompts += 1;
+        permission = "granted";
+        return permission;
+      }
+      constructor(title: string, options?: NotificationOptions) {
+        notices.push({ title, body: options?.body });
+      }
+      close() {}
+    }
+    Object.defineProperty(window, "Notification", { value: FixtureNotification });
+  });
+  await page.goto("/inbox");
+  const readControl = () => page.evaluate(() => (window as typeof window & {
+    inboxAlertFixture: { hidden: boolean; prompts: number; notices: { title: string; body: string }[] };
+  }).inboxAlertFixture);
+  const foreground = () => page.evaluate(() => {
+    (window as typeof window & { inboxAlertFixture: { hidden: boolean } }).inboxAlertFixture.hidden = false;
+  });
+  const toggle = page.getByRole("button", { name: "Desktop notifications", exact: true });
+  await expect(browserSettings(page)).toHaveCount(0);
+  await toggle.click();
+  await expect(browserSettings(page).getByRole("status")).toHaveText("Keep Inbox open in a background tab to receive desktop alerts.");
+  expect(await page.evaluate(() => Notification.permission)).toBe("default");
+  expect((await readControl()).prompts).toBe(0);
+  await browserSettings(page).getByRole("button", { name: "Enable desktop notifications" }).click();
+  await expect(browserSettings(page).getByRole("status")).toHaveText("Desktop alerts are on while Inbox is open in a background tab.");
+  expect((await readControl()).prompts).toBe(1);
+  expect((await readControl()).notices).toEqual([]);
+  await toggle.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(browserSettings(page)).toHaveCount(0);
+  const refresh = page.getByRole("button", { name: "Refresh chats", exact: true });
+  const unread = page.getByRole("button", { name: "Unread", exact: true });
+  await expect(unread).toHaveAccessibleDescription("2 unread WhatsApp chats across statuses");
+  fixture.setUnread(3);
+  await refresh.click();
+  await expect.poll(async () => (await readControl()).notices).toEqual([
+    { title: "Nexa Flow", body: "You have a new unread WhatsApp chat." },
+  ]);
+  fixture.setConfigEnabled(true);
+  fixture.setUnread(4);
+  const readConfig = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/devices/web-push/config");
+  await refresh.click();
+  await readConfig;
+  await expect(unread).toHaveAccessibleDescription("4 unread WhatsApp chats across statuses");
+  expect((await readControl()).notices).toHaveLength(1);
+  await foreground();
+  fixture.setConfigEnabled(false);
+  fixture.setUnread(5);
+  await refresh.click();
+  await expect(unread).toHaveAccessibleDescription("5 unread WhatsApp chats across statuses");
+  expect((await readControl()).notices).toHaveLength(1);
+  expect(fixture.registrationRequests).toEqual([]);
 });
 
 test("the permission request happens only after opt-in and denial never registers a device", async ({ page, baseURL }) => {
@@ -119,19 +198,23 @@ test("opt-in, reload, revoke retry and sign-out reflect this browser’s device"
   });
   await cdp.send("ServiceWorker.enable");
   await page.addInitScript(() => {
+    Object.defineProperty(Notification, "permission", { get: () => "granted" });
     const subscriptionKey = "fixture-push-subscription";
-    const subscription = {
+    const subscription: PushSubscription = {
       endpoint: "https://fcm.googleapis.com/fcm/send/browser-fixture",
+      expirationTime: null,
+      options: { applicationServerKey: null, userVisibleOnly: true },
       getKey: () => new Uint8Array([11, 12, 13, 14]).buffer,
       unsubscribe: async () => {
         sessionStorage.removeItem(subscriptionKey);
         return true;
       },
+      toJSON() { return { endpoint: this.endpoint, expirationTime: this.expirationTime }; },
     };
-    PushManager.prototype.getSubscription = async () => sessionStorage.getItem(subscriptionKey) ? subscription as PushSubscription : null;
+    PushManager.prototype.getSubscription = async () => sessionStorage.getItem(subscriptionKey) ? subscription : null;
     PushManager.prototype.subscribe = async () => {
       sessionStorage.setItem(subscriptionKey, "active");
-      return subscription as PushSubscription;
+      return subscription;
     };
   });
 
@@ -141,16 +224,22 @@ test("opt-in, reload, revoke retry and sign-out reflect this browser’s device"
   await expect(settings.getByRole("status")).toHaveText("On in this browser for your account.", { timeout: 15_000 });
   expect(fixture.registrationRequests).toEqual([{ fcmToken: registrationToken, platform: "WEB" }]);
   await expect.poll(() => registrationId).toBeTruthy();
-  await cdp.send("ServiceWorker.deliverPushMessage", {
-    origin,
-    registrationId: registrationId!,
-    data: JSON.stringify({ data: { kind: "nexaflow-browser-notification", body: "Private fixture value" } }),
-  });
+  await expect.poll(() => page.evaluate(async () => {
+    const worker = await navigator.serviceWorker.getRegistration("/nexa-browser-push/");
+    return worker?.active?.state;
+  })).toBe("activated");
   const notices = () => page.evaluate(async () => {
     const worker = await navigator.serviceWorker.getRegistration("/nexa-browser-push/");
     return (await worker?.getNotifications() ?? []).map(({ title, body }) => ({ title, body }));
   });
-  await expect.poll(notices).toEqual([{ title: "New WhatsApp message", body: "Open your Inbox to view it." }]);
+  await expect(async () => {
+    await cdp.send("ServiceWorker.deliverPushMessage", {
+      origin,
+      registrationId: registrationId!,
+      data: JSON.stringify({ data: { kind: "nexaflow-browser-notification", body: "Private fixture value" } }),
+    });
+    await expect.poll(notices, { timeout: 1_000 }).toEqual([{ title: "New WhatsApp message", body: "Open your Inbox to view it." }]);
+  }).toPass({ timeout: 8_000 });
   await page.reload();
   await expect(settings.getByRole("status")).toHaveText("On in this browser for your account.");
   expect(fixture.statusRequests).toEqual(expect.arrayContaining([{ fcmToken: registrationToken }]));

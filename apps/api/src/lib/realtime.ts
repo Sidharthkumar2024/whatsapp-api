@@ -3,7 +3,8 @@ import { Server as SocketIOServer, type Socket } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 import { createClient } from "redis";
 import { authService } from "../services/auth.service";
-import { conversationViewerIds } from "../services/conversationAccess";
+import { conversationViewers } from "../services/conversationAccess";
+import { maskPhonesDeep } from "../middleware/privacy";
 import { getAuthContext } from "./redis";
 import { getAllowedWebOrigins } from "./webOrigins";
 import { isPlatformSessionActive } from "../services/platformSession.service";
@@ -186,10 +187,16 @@ export function emitToConversation(
 ): void {
   const server = io;
   if (!server) return;
-  void conversationViewerIds(tenantId, conversationId)
-    .then((userIds) => {
-      if (userIds.length === 0 || io !== server) return;
-      server.to(userIds.map((userId) => tenantUserRoom(tenantId, userId))).emit(event, payload);
+  void conversationViewers(tenantId, conversationId)
+    .then((viewers) => {
+      if (viewers.length === 0 || io !== server) return;
+      const unmaskedRooms: string[] = [];
+      const maskedRooms: string[] = [];
+      for (const { id, maskPhone } of viewers) {
+        (maskPhone ? maskedRooms : unmaskedRooms).push(tenantUserRoom(tenantId, id));
+      }
+      if (unmaskedRooms.length) server.to(unmaskedRooms).emit(event, payload);
+      if (maskedRooms.length) server.to(maskedRooms).emit(event, maskPhonesDeep(payload));
     })
     .catch((error) => console.warn("[realtime] conversation audience lookup failed", error));
 }

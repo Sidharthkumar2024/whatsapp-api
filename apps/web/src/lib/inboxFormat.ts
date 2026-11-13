@@ -31,12 +31,19 @@ export function resolveSendKind(
 // Chat-list preview: show a media label like WhatsApp ("📷 Photo") instead of
 // an empty/placeholder body when the last message is a media attachment, and
 // collapse a location message to its label line (not the raw maps URL).
-export function previewText(m: { content: string; mediaType?: string | null }): string {
+export function inboxMessageText(message: { content: string; direction?: string }): string {
+  if (message.direction === "INBOUND" && /^\[(?:unsupported|unknown)\]$/i.test(message.content.trim())) {
+    return "Message unavailable";
+  }
+  return message.content;
+}
+
+export function previewText(m: { content: string; mediaType?: string | null; direction?: string }): string {
   const cap = m.content?.trim();
   if (m.mediaType === "image") return cap ? `📷 ${cap}` : "📷 Photo";
   if (m.mediaType === "video") return cap ? `🎥 ${cap}` : "🎥 Video";
   if (m.mediaType === "audio") return cap ? `🎤 ${cap}` : "🎤 Voice message";
   if (m.mediaType === "document") return cap ? `📄 ${cap}` : "📄 Document";
   if (cap?.startsWith("📍")) return cap.split("\n")[0];
-  return m.content;
+  return inboxMessageText(m);
 }

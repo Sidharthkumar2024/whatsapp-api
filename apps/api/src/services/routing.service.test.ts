@@ -46,4 +46,12 @@ describe("pickNextAgent", () => {
       "routing:{tenant_1}:team:team_1:cursor",
     );
   });
+
+  it("forwards the inbound number and advances only that number's round-robin cursor", async () => {
+    mocks.candidates.mockResolvedValue([{ id: "number-agent" }]);
+    mocks.incr.mockResolvedValue(1);
+    await expect(pickNextAgent("tenant_1", { inbox: { numberId: "number_2" } })).resolves.toBe("number-agent");
+    expect(mocks.candidates).toHaveBeenCalledWith("tenant_1", undefined, { numberId: "number_2" });
+    expect(mocks.incr).toHaveBeenCalledWith("routing:{tenant_1}:tenant:inbox:number_2:cursor");
+  });
 });

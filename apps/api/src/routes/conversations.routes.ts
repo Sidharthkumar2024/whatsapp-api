@@ -75,6 +75,37 @@ router.param("id", async (req: RequestWithAuth, _res, next, conversationId) => {
 });
 
 const inboxNumberId = z.string().trim().min(1).max(40);
+const THREAD_PAGE_SIZE = 200;
+const messageOrder: Prisma.MessageOrderByWithRelationInput[] = [{ createdAt: "desc" }, { id: "desc" }];
+const messageReply = { replyTo: { select: { id: true, content: true, direction: true, mediaType: true } } };
+const messageCursor = z.object({
+  createdAt: z.string().datetime(),
+  id: z.string().min(1).max(64),
+});
+
+function messagePage<T extends { id: string; createdAt: Date }>(rows: T[], size: number) {
+  const messages = rows.slice(0, size).reverse();
+  const first = messages[0];
+  return {
+    messages,
+    olderMessagesCursor: rows.length > size && first
+      ? Buffer.from(JSON.stringify({ id: first.id, createdAt: first.createdAt })).toString("base64url")
+      : null,
+  };
+}
+
+function readMessageCursor(value: unknown) {
+  const encoded = z.string().min(1).max(256).regex(/^[A-Za-z0-9_-]+$/).safeParse(value);
+  if (encoded.success) {
+    try {
+      return messageCursor.parse(JSON.parse(Buffer.from(encoded.data, "base64url").toString("utf8")));
+    } catch {
+      // Match the same client error for every invalid cursor.
+    }
+  }
+  throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid message history cursor.");
+}
+
 const listSchema = z.object({
   // page is retained for backwards compatibility; cursor takes precedence.
   page: z.coerce.number().int().min(1).default(1),
@@ -87,6 +118,7 @@ const listSchema = z.object({
   isActive: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   // Open = active and not pending; Pending = waiting on the customer; Done = closed.
   status: z.enum(["open", "pending", "done"]).optional(),
+  unreadOnly: z.literal("true").optional(),
   label: z.string().trim().min(1).max(40).optional(),
   slaBreached: z.coerce.boolean().optional(),
   // Multi-number inbox (T-035): filter threads by the WABA number they
@@ -260,6 +292,7 @@ router.get(
       if (q.status === "open") { where.isActive = true; where.pendingSince = null; }
       if (q.status === "pending") { where.isActive = true; where.pendingSince = { not: null }; }
       if (q.status === "done") where.isActive = false;
+      if (q.unreadOnly) where.messages = { some: { direction: "INBOUND", readAt: null } };
       if (q.label) where.labels = { has: q.label };
       if (q.channel) where.channel = q.channel;
       if (q.slaBreached === true) where.slaBreachedAt = { not: null };
@@ -387,6 +420,34 @@ router.get(
   requirePermission(Permissions.CONVERSATION_READ),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      if (req.query.inbox === "1") {
+        const query = listSchema.pick({ wabaNumberId: true }).safeParse(req.query);
+        if (!query.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid WhatsApp number.");
+        const { wabaNumberId } = query.data;
+        const tenantId = req.tenantId!;
+        const numberScope = wabaNumberId ? await inboxNumberScope(tenantId, wabaNumberId, true) : null;
+        const where: Prisma.ConversationWhereInput = {
+          tenantId,
+          channel: "WHATSAPP",
+          ...numberScope?.where,
+          AND: [
+            { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },
+            onlyHiddenCampaignMessages,
+            ...conversationScopeConditions(req.userRole, req.userId, req.customRole),
+            ...(numberScope?.fallback ? [numberScope.fallback] : []),
+          ],
+        };
+        const [assigned, unassigned, mine, unread] = await Promise.all([
+          prisma.conversation.count({ where: { ...where, agentId: { not: null } } }),
+          prisma.conversation.count({ where: { ...where, agentId: null } }),
+          prisma.conversation.count({ where: { ...where, agentId: req.userId! } }),
+          prisma.conversation.count({ where: { ...where, messages: { some: { direction: "INBOUND", readAt: null } } } }),
+        ]);
+        res.set("Cache-Control", "private, no-store").json({
+          success: true, data: { mine, assigned, unassigned, all: assigned + unassigned, unread },
+        });
+        return;
+      }
       // Counts use the same access rules as the list (ADR-087).
       const scope = conversationAssignmentScope(req.userRole, req.userId, req.customRole);
       const base: Prisma.ConversationWhereInput = { tenantId: req.tenantId, ...onlyHiddenCampaignMessages, ...scope };
@@ -420,18 +481,9 @@ router.get(
           agent: { select: { id: true, name: true } },
           messages: {
             where: { hiddenInInbox: false },
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 200,
-            include: {
-              replyTo: {
-                select: {
-                  id: true,
-                  content: true,
-                  direction: true,
-                  mediaType: true,
-                },
-              },
-            },
+            orderBy: messageOrder,
+            take: THREAD_PAGE_SIZE + 1,
+            include: messageReply,
           },
         },
       });
@@ -439,9 +491,40 @@ router.get(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
       // Display the newest window in chronological order for existing clients.
-      res.json({ success: true, data: { ...convo, messages: convo.messages.reverse() } });
+      res.json({ success: true, data: { ...convo, ...messagePage(convo.messages, THREAD_PAGE_SIZE) } });
     } catch (err) {
       next(err);
+    }
+  },
+);
+
+router.get(
+  "/:id/messages",
+  requirePermission(Permissions.CONVERSATION_READ),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const cursor = readMessageCursor(req.query.before);
+      const createdAt = new Date(cursor.createdAt);
+      const size = 50;
+      const convo = await prisma.conversation.findFirst({
+        where: {
+          id: req.params.id,
+          tenantId: req.tenantId,
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
+        },
+        select: {
+          messages: {
+            where: { hiddenInInbox: false, OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: cursor.id } }] },
+            orderBy: messageOrder,
+            take: size + 1,
+            include: messageReply,
+          },
+        },
+      });
+      if (!convo) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+      res.json({ success: true, data: messagePage(convo.messages, size) });
+    } catch (error) {
+      next(error);
     }
   },
 );
@@ -655,6 +738,7 @@ router.post(
         body,
         replyToMessageId,
         actorUserId: req.userId,
+        isHumanInboxReply: true,
         reason: `Conversation reply ${req.params.id}`,
       });
       await prisma.conversation.update({
@@ -732,6 +816,7 @@ router.post(
         formId,
         conversationId: req.params.id,
         actorUserId: req.userId,
+        isHumanInboxReply: true,
         reason: `Conversation form send ${req.params.id}`,
       });
 
@@ -1001,6 +1086,7 @@ router.post(
             mediaType: body.mediaType,
             replyToMessageId: body.replyToMessageId,
             actorUserId: req.userId,
+            isHumanInboxReply: true,
             reason: "Inbox reply",
             // Preserve the existing inbox reply compliance behavior.
             enforceComplianceCheck: false,
@@ -1100,6 +1186,7 @@ router.post(
         name: body.name,
         address: body.address,
         actorUserId: req.userId,
+        isHumanInboxReply: true,
       });
       const now = new Date();
       const updated = await prisma.conversation.update({

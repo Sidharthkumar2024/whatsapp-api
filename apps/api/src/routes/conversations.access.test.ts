@@ -2,7 +2,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import type { Server } from "node:http";
 import { ApiError, UserRole } from "@nexaflow/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { conversationViewerIds } from "../services/conversationAccess";
+import { conversationViewers } from "../services/conversationAccess";
 import { logAudit } from "../services/audit.service";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { sendToConversationViewers } from "../services/pushNotification.service";
@@ -166,6 +166,24 @@ describe("number inbox routing", () => {
     expect(mocks.listAgentConversations).not.toHaveBeenCalled();
   });
 
+  it("filters unread conversations before pagination and retains number and Agent restrictions", async () => {
+    mocks.findNumber.mockResolvedValue({ isPrimary: false });
+    const response = await fetch(`${base}?wabaNumberId=secondary&includePrimaryFallback=true&status=open&unreadOnly=true&limit=50`);
+    expect(response.status).toBe(200);
+    expect(mocks.listAgentConversations).toHaveBeenCalledWith(expect.objectContaining({
+      take: 51,
+      where: expect.objectContaining({
+        tenantId: "tenant-a",
+        channel: "WHATSAPP",
+        wabaNumberId: "secondary",
+        isActive: true,
+        pendingSince: null,
+        messages: { some: { direction: "INBOUND", readAt: null } },
+        AND: expect.arrayContaining([{ agentId: "agent-a" }]),
+      }),
+    }));
+  });
+
   it("preserves the existing exact filter without the inbox fallback option", async () => {
     const response = await fetch(`${base}?wabaNumberId=primary`);
     expect(response.status).toBe(200);
@@ -176,7 +194,57 @@ describe("number inbox routing", () => {
   });
 });
 
+describe("older conversation messages", () => {
+  it("preserves the access scope and orders messages with the same timestamp without skipping or leaking rows", async () => {
+    const createdAt = new Date("2026-11-13T06:30:00.000Z");
+    const rows = Array.from({ length: 201 }, (_, index) => ({ id: `msg-${String(201 - index).padStart(3, "0")}`, createdAt }));
+    mocks.findConversation.mockResolvedValueOnce({ id: "owned" }).mockResolvedValueOnce({ id: "owned", messages: rows });
+    const detail = await (await fetch(`${base}/owned`)).json();
+    expect(detail.data.messages).toHaveLength(200);
+    expect(detail.data.messages[0].id).toBe("msg-002");
+
+    mocks.findConversation.mockResolvedValueOnce({ id: "owned" }).mockResolvedValueOnce({ messages: rows.slice(-1) });
+    const older = await fetch(`${base}/owned/messages?before=${detail.data.olderMessagesCursor}`);
+    expect(older.status).toBe(200);
+    expect(await older.json()).toMatchObject({ data: { messages: [{ id: "msg-001" }], olderMessagesCursor: null } });
+    expect(mocks.findConversation).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "owned", tenantId: "tenant-a", agentId: "agent-a" }),
+      select: { messages: expect.objectContaining({
+        where: { hiddenInInbox: false, OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: "msg-002" } }] },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 51,
+      }) },
+    }));
+    expect((await fetch(`${base}/other-agent/messages?before=${detail.data.olderMessagesCursor}`)).status).toBe(404);
+    expect((await fetch(`${base}/other-tenant/messages?before=${detail.data.olderMessagesCursor}`)).status).toBe(404);
+    expect((await fetch(`${base}/owned/messages?before=invalid`)).status).toBe(400);
+  });
+});
+
 describe("inbox assignment and status filters", () => {
+  it("scopes Inbox badge totals to the tenant, current number and assigned chats", async () => {
+    mocks.findNumber.mockResolvedValue({ isPrimary: true });
+    mocks.countConversations.mockResolvedValueOnce(959).mockResolvedValueOnce(0).mockResolvedValueOnce(959).mockResolvedValueOnce(14);
+    const response = await fetch(`${base}/counts?inbox=1&wabaNumberId=primary`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: { mine: 959, assigned: 959, unassigned: 0, all: 959, unread: 14 } });
+    for (const [query] of mocks.countConversations.mock.calls) {
+      expect(query.where).toMatchObject({
+        tenantId: "tenant-a",
+        channel: "WHATSAPP",
+        AND: expect.arrayContaining([
+          { agentId: "agent-a" },
+          { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: expect.any(Date) } }] },
+          { OR: [{ wabaNumberId: "primary" }, { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: "primary", isPrimary: true } } } }] },
+        ]),
+      });
+    }
+    expect((await fetch(`${base}/counts?inbox=1&wabaNumberId=`)).status).toBe(400);
+    mocks.findNumber.mockResolvedValue(null);
+    expect((await fetch(`${base}/counts?inbox=1&wabaNumberId=foreign`)).status).toBe(404);
+    expect(mocks.countConversations).toHaveBeenCalledTimes(4);
+  });
+
   it.each([UserRole.BUSINESS_ADMIN, UserRole.AGENT])("counts unread WhatsApp chats in the %s scope", async (role) => {
     mocks.countConversations.mockResolvedValueOnce(3);
     const response = await fetch(`${base}/unread-count`, { headers: { "x-test-role": role } });
@@ -416,7 +484,7 @@ describe("app-local conversation read state", () => {
     expect(mocks.findConversation).toHaveBeenLastCalledWith(expect.objectContaining({
       where: { id: "owned", tenantId: "tenant-a", agentId: "agent-a" },
       include: expect.objectContaining({ messages: expect.objectContaining({
-        take: 200, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 201, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       }) }),
     }));
   });
@@ -508,7 +576,7 @@ describe("app-local conversation read state", () => {
 describe("conversation notifications", () => {
   it("selects active supervisors and the assigned agent within the tenant", async () => {
     mocks.findUsers.mockResolvedValue([{ id: "lead" }, { id: "agent-a" }]);
-    expect(await conversationViewerIds("tenant-a", "owned")).toEqual(["lead", "agent-a"]);
+    expect(await conversationViewers("tenant-a", "owned")).toEqual([{ id: "lead", maskPhone: false }, { id: "agent-a", maskPhone: false }]);
     expect(mocks.findUsers).toHaveBeenCalledWith({
       where: {
         tenantId: "tenant-a",
@@ -518,8 +586,19 @@ describe("conversation notifications", () => {
           { id: "agent-a", role: UserRole.AGENT },
         ],
       },
-      select: { id: true, role: true, assignedTeamId: true, customRole: { select: { tenantId: true, chatScope: true, numberIds: true } } },
+      select: { id: true, role: true, assignedTeamId: true, customRole: { select: { tenantId: true, permissions: true, chatScope: true, numberIds: true, maskPhone: true } } },
     });
+  });
+
+  it("excludes roles without chat read permission and records phone masking for permitted members", async () => {
+    const customRole = { tenantId: "tenant-a", permissions: ["conversation:read"], chatScope: "all", numberIds: [], maskPhone: true };
+    mocks.findUsers.mockResolvedValue([
+      { id: "no-read", role: UserRole.TEAM_LEAD, customRole: { ...customRole, permissions: [] } },
+      { id: "other-tenant", role: UserRole.TEAM_LEAD, customRole: { ...customRole, tenantId: "tenant-b" } },
+      { id: "lead", role: UserRole.TEAM_LEAD, customRole },
+      { id: "owner", role: UserRole.BUSINESS_ADMIN, customRole: null },
+    ]);
+    expect(await conversationViewers("tenant-a", "owned")).toEqual([{ id: "lead", maskPhone: true }, { id: "owner", maskPhone: false }]);
   });
 
   it("uses only supervisor devices for unassigned threads and rejects foreign conversation IDs", async () => {

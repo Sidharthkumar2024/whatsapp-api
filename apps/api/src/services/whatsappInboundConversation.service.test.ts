@@ -114,6 +114,33 @@ describe("inbound WhatsApp thread matching", () => {
     });
     expect(mocks.find.mock.calls.every(([query]) => query.where.wabaNumberId === secondary.wabaNumberId)).toBe(true);
     expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.routeAgent).toHaveBeenCalledWith(secondary.tenantId, { inbox: { numberId: secondary.wabaNumberId } });
+  });
+
+  it("uses the current primary number when a legacy inbound event has no saved number id", async () => {
+    mocks.number.mockResolvedValue({ id: primary.wabaNumberId });
+    const result = await findOrCreateInboundWhatsAppConversation({ ...primary, wabaNumberId: null });
+    expect(mocks.number).toHaveBeenCalledWith({
+      where: { tenantId: primary.tenantId, phoneNumberId: primary.phoneNumberId, isPrimary: true },
+      select: { id: true },
+    });
+    expect(mocks.routeAgent).toHaveBeenCalledWith(primary.tenantId, { inbox: { numberId: primary.wabaNumberId } });
+    expect(result?.conversation).toMatchObject({ wabaNumberId: null, agentId: "new-agent" });
+  });
+
+  it("keeps an unassigned chat available to supervisors when no agent can read its number", async () => {
+    mocks.routeAgent.mockResolvedValue(null);
+    const result = await findOrCreateInboundWhatsAppConversation(secondary);
+    expect(result?.conversation.agentId).toBeUndefined();
+    expect(mocks.routeAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks opt-off after selecting a candidate outside the transaction", async () => {
+    mocks.tenant.mockResolvedValueOnce({ wabaPhoneNumber: primary.phoneNumberId, inboxAutoAssign: true })
+      .mockResolvedValueOnce({ wabaPhoneNumber: primary.phoneNumberId, inboxAutoAssign: false });
+    const result = await findOrCreateInboundWhatsAppConversation(secondary);
+    expect(result?.conversation.agentId).toBeUndefined();
+    expect(mocks.routeAgent).toHaveBeenCalledTimes(1);
   });
 
   it("checks the current primary before backfilling an unbound WhatsApp thread", async () => {

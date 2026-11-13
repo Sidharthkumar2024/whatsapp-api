@@ -5,6 +5,7 @@ import { findFlowForInbound, startFlowRun } from "./engine";
 import { maybeRunDefaultAgentReply } from "../aiAgentInbound.service";
 import { getBusinessHours, isWithinBusinessHours } from "../businessHours.service";
 import { isConversationChatbotPaused } from "../chatbotPause.service";
+import { groupedInboundTriggers, loadConditionFields, matchesConditionGroups, storedTriggerOptions } from "./conditionGroups";
 
 /** Matches `ChatbotFlow.trigger` string values. */
 export type FlowTriggerType =
@@ -24,6 +25,8 @@ export type FlowTriggerType =
   | "payment_confirmed"
   | "shopify_order_created"
   | "shopify_order_paid"
+  | "shopify_order_fulfilled"
+  | "shopify_payment_failed"
   | "woo_order_created"
   | "woo_order_completed"
   | "appointment_booked"
@@ -39,6 +42,7 @@ export async function dispatchFlowTriggers(args: {
   contactId?: string | null;
   conversationId?: string | null;
   triggerText?: string;
+  conditionMessage?: string;
   inboundAt?: Date;
   /** For tag_added: the tag that was newly applied. */
   tag?: string;
@@ -59,8 +63,8 @@ export async function dispatchFlowTriggers(args: {
         isActive: true,
         trigger: args.trigger,
       },
-      select: { id: true, triggerKeywords: true },
-      take: MAX_RUNS_PER_EVENT + 1,
+      select: { id: true, triggerKeywords: true, ...(groupedInboundTriggers.has(args.trigger) ? { nodes: true } : {}) },
+      ...(groupedInboundTriggers.has(args.trigger) ? {} : { take: MAX_RUNS_PER_EVENT + 1 }),
     });
 
     const matched =
@@ -79,8 +83,18 @@ export async function dispatchFlowTriggers(args: {
       initialVars = { ...initialVars, businessHoursTimezone: hours.timezone };
     }
 
-    for (const flow of matched) {
+    const candidates = matched.map((flow) => ({
+      ...flow,
+      conditions: "nodes" in flow ? storedTriggerOptions(flow.nodes)?.conditions : undefined,
+    }));
+    const conditions = candidates.flatMap((candidate) => candidate.conditions?.groups.length ? [candidate.conditions] : []);
+    const fields = conditions.length ? await loadConditionFields({
+      tenantId: args.tenantId, contactId: args.contactId, conversationId: args.conversationId,
+      message: args.conditionMessage ?? args.triggerText, at: args.inboundAt, conditions,
+    }) : {};
+    for (const flow of candidates) {
       if (started >= MAX_RUNS_PER_EVENT) break;
+      if (flow.conditions && !matchesConditionGroups(flow.conditions, fields)) continue;
       await startFlowRun({
         tenantId: args.tenantId,
         flowId: flow.id,
@@ -134,6 +148,7 @@ export async function dispatchInboundMessageFlows(args: {
   contactId: string;
   conversationId: string;
   text: string;
+  label?: string;
   adReferral?: { adId: string | null; headline: string | null };
   firstMessage?: boolean;
   inboundAt?: Date;
@@ -142,7 +157,7 @@ export async function dispatchInboundMessageFlows(args: {
     if (await isConversationChatbotPaused(args)) return;
     // Partner-sold BASIC plans have no chatbots, automation or AI replies.
     if (await isPartnerBasicPlanTenant(args.tenantId)) return;
-    const flowId = args.text ? await findFlowForInbound(args.tenantId, args.text) : null;
+    const flowId = args.text ? await findFlowForInbound(args.tenantId, args.text, args.contactId, args.conversationId, args.inboundAt, args.label) : null;
     if (flowId) {
       await startFlowRun({
         tenantId: args.tenantId,
@@ -159,6 +174,8 @@ export async function dispatchInboundMessageFlows(args: {
       contactId: args.contactId,
       conversationId: args.conversationId,
       triggerText: args.text,
+      conditionMessage: args.label,
+      inboundAt: args.inboundAt,
     };
     if (args.text && args.adReferral) {
       const started = await dispatchFlowTriggers({

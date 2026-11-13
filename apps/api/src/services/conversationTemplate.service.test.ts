@@ -100,7 +100,7 @@ describe("Inbox approved templates", () => {
       deliveryFee: { templateId: personalized.id, source: "MANUAL" },
     }));
     expect(mocks.send.mock.calls[0][0]).not.toHaveProperty("buttons");
-    expect(mocks.message).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ templateId: personalized.id, content }) }));
+    expect(mocks.message).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ templateId: personalized.id, content, inboxHumanReply: true }) }));
   });
 
   it.each([

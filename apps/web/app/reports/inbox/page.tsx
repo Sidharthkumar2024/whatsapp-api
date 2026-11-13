@@ -2,7 +2,7 @@
 
 // Reports → Inbox. Conversation volume and responsiveness by inbox and date range.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { ReportsTabs } from "../../../src/components/ReportsTabs";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -20,6 +20,7 @@ interface Row {
 interface Report {
   rows: Row[];
   days: number;
+  hourlyActivity?: { timeZone: string; counts: Array<{ weekday: number; hour: number; received: number }> };
 }
 
 const RANGES = [
@@ -42,8 +43,124 @@ function fmtSeconds(s: number | null): string {
   return rem ? `${m}m ${rem}s` : `${m}m`;
 }
 
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const TRAFFIC_COLORS = [
+  "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]",
+  "bg-emerald-100 text-emerald-950 dark:bg-emerald-400/20 dark:text-emerald-100",
+  "bg-emerald-200 text-emerald-950 dark:bg-emerald-400/40 dark:text-emerald-50",
+  "bg-emerald-700 text-white dark:bg-emerald-400/65 dark:text-emerald-950",
+  "bg-emerald-800 text-white dark:bg-emerald-300 dark:text-emerald-950",
+];
+
+function hourLabel(hour: number) {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+function InboxTraffic({ activity }: { activity: NonNullable<Report["hourlyActivity"]> }) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const cells = useRef<Array<HTMLButtonElement | null>>([]);
+  const counts = new Map(activity.counts.map(({ weekday, hour, received }) => [(weekday - 1) * HOURS.length + hour, received]));
+  const peak = Math.max(0, ...counts.values());
+  const active = hovered ?? selected;
+  const activeCount = active === null ? 0 : counts.get(active) ?? 0;
+
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, row: number, hour: number) {
+    const current = row * HOURS.length + hour;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = current - Number(hour > 0); break;
+      case "ArrowRight": next = current + Number(hour < HOURS.length - 1); break;
+      case "ArrowUp": next = current - (row > 0 ? HOURS.length : 0); break;
+      case "ArrowDown": next = current + (row < WEEKDAYS.length - 1 ? HOURS.length : 0); break;
+      case "Home": next = current - hour; break;
+      case "End": next = current - hour + HOURS.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    setHovered(null);
+    cells.current[next]?.focus();
+  }
+
+  return (
+    <section aria-labelledby="inbox-traffic-heading" className="nx-card mb-4 min-w-0 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="inbox-traffic-heading" className="text-base font-semibold text-[var(--nx-text)]">Hourly inbox traffic</h2>
+          <p className="mt-1 text-xs text-[var(--nx-muted)]">Incoming messages by weekday and hour ({activity.timeZone}).</p>
+        </div>
+        {peak > 0 && (
+          <div aria-hidden="true" className="flex items-center gap-1.5 text-xs text-[var(--nx-muted)]">
+            <span>Fewer</span>
+            {TRAFFIC_COLORS.map((color) => <span key={color} className={`size-3 rounded-sm ${color}`} />)}
+            <span>More</span>
+          </div>
+        )}
+      </div>
+      {peak === 0 ? (
+        <p className="mt-4 rounded-xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 text-sm text-[var(--nx-muted)]">No incoming messages in this date range.</p>
+      ) : (
+        <>
+          <div role="region" aria-label="Hourly traffic details" className="mt-4 flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2 text-sm">
+            {active === null ? (
+              <p className="text-[var(--nx-muted)]">Hover, tap, or use the arrow keys to inspect a cell.</p>
+            ) : (
+              <>
+                <p className="font-medium text-[var(--nx-text)]">{WEEKDAYS[Math.floor(active / HOURS.length)]} · {hourLabel(active % HOURS.length)} {activity.timeZone}</p>
+                <p className="font-semibold text-[var(--ag-green-strong)]">{activeCount.toLocaleString()} {activeCount === 1 ? "message" : "messages"}</p>
+              </>
+            )}
+          </div>
+          <div role="region" aria-label="Hourly traffic grid" className="nx-scroll mt-3 overflow-x-auto rounded-lg">
+            <table className="w-full min-w-[58rem] border-separate border-spacing-1 text-center text-xs tabular-nums">
+              <caption className="sr-only">Incoming messages by weekday and hour ({activity.timeZone})</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="sticky left-0 z-10 bg-[var(--nx-surface)] px-1.5 text-left font-medium text-[var(--nx-muted)]">Day</th>
+                  {HOURS.map((hour) => <th key={hour} scope="col" className="font-medium text-[var(--nx-muted)]">{hourLabel(hour)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {WEEKDAYS.map((day, index) => (
+                  <tr key={day}>
+                    <th scope="row" className="sticky left-0 z-10 bg-[var(--nx-surface)] px-1.5 text-left font-medium text-[var(--nx-text)]">{day.slice(0, 3)}</th>
+                    {HOURS.map((hour) => {
+                      const slot = index * HOURS.length + hour;
+                      const count = counts.get(slot) ?? 0;
+                      const level = Math.ceil((count / peak) * 4);
+                      return (
+                        <td key={hour}>
+                          <button
+                            ref={(element) => { cells.current[slot] = element; }}
+                            type="button"
+                            aria-label={`${day}, ${hourLabel(hour)} ${activity.timeZone}, ${count.toLocaleString()} ${count === 1 ? "message" : "messages"}`}
+                            tabIndex={slot === (selected ?? 0) ? 0 : -1}
+                            onFocus={() => { setHovered(null); setSelected(slot); }}
+                            onClick={() => setSelected(slot)}
+                            onPointerEnter={(event) => { if (event.pointerType !== "touch") setHovered(slot); }}
+                            onPointerLeave={() => setHovered(null)}
+                            onKeyDown={(event) => moveFocus(event, index, hour)}
+                            className={`h-8 min-w-8 w-full scroll-mx-10 rounded-md px-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--ag-green-strong)] ${TRAFFIC_COLORS[level]} ${active === slot ? "ring-2 ring-inset ring-[var(--ag-green-strong)]" : ""}`}
+                          >
+                            {count.toLocaleString()}
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function ReportsInboxPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
+  const { user, features, products, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
   const [days, setDays] = useState(7);
   const [wabaNumberId, setWabaNumberId] = useState("");
   const [numbers, setNumbers] = useState<{ id: string; name: string }[]>([]);
@@ -111,13 +228,13 @@ export default function ReportsInboxPage() {
   }
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-5">
         <p className="text-sm font-semibold text-[#5147c3]">Reports</p>
         <h1 className="nx-display mt-1 text-3xl font-semibold text-slate-950 sm:text-4xl">Inbox activity</h1>
         <p className="mt-2 text-sm text-slate-600">Compare conversation volume, average first response and resolutions by inbox.</p>
       </header>
-      <ReportsTabs />
+      <ReportsTabs showAnalytics={products?.analytics !== false} />
 
       {(err || exportError) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -126,7 +243,7 @@ export default function ReportsInboxPage() {
         </div>
       )}
 
-      <section aria-label="Inbox report filters" className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+      <section aria-label="Inbox report filters" className="nx-card mb-4 flex flex-wrap items-end gap-x-4 gap-y-3 p-4 sm:p-5">
         <fieldset disabled={exporting} className="min-w-0">
           <legend className="mb-1 text-xs font-semibold text-slate-700">Date range</legend>
           <div className="flex flex-wrap gap-1">
@@ -141,9 +258,7 @@ export default function ReportsInboxPage() {
                   setExportError(null);
                   setDays(d);
                 }}
-                className={`min-h-10 rounded-lg border px-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6] disabled:opacity-50 ${
-                  days === d ? "border-[#ccc7f1] bg-[#eeedff] text-[#5147c3]" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                }`}
+                className="nx-workspace-button min-h-10"
               >
                 {label}
               </button>
@@ -161,7 +276,7 @@ export default function ReportsInboxPage() {
               setExportError(null);
               setWabaNumberId(e.target.value);
             }}
-            className="block min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 disabled:opacity-60"
+            className="nx-workspace-field nx-workspace-select block min-h-10 max-w-full disabled:opacity-60"
           >
             <option value="">All inboxes</option>
             {numbers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
@@ -174,6 +289,8 @@ export default function ReportsInboxPage() {
           {scopeName} · Last {days} days. CSV uses these filters.
         </p>
       </section>
+
+      {report?.hourlyActivity && <InboxTraffic activity={report.hourlyActivity} />}
 
       <div aria-busy={!report && !err} className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
         <table className="min-w-full text-sm">

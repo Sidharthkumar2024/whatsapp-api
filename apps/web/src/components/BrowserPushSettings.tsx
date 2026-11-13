@@ -3,6 +3,7 @@
 import { BellRing } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { disableBrowserPush, enableBrowserPush, inspectBrowserPush, type BrowserPushStatus, type BrowserPushUser } from "../lib/browserPush";
+import { canUseInboxDesktopAlerts, inboxDesktopAlertsEnabled, setInboxDesktopAlertsEnabled } from "../hooks/useInboxDesktopAlerts";
 
 const descriptions = {
   unsupported: "Browser notifications aren’t supported here. You can still check your Inbox.",
@@ -16,11 +17,12 @@ const descriptions = {
 
 const buttonClass = "inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg border border-[#dce6e1] bg-white px-3 text-sm font-semibold text-[#076248] hover:bg-[#edf6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b8560] disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-slate-800";
 
-function BrowserPushDevice({ userId, tenantId }: { userId: string; tenantId: string }) {
+function BrowserPushDevice({ userId, tenantId, allowInboxFallback }: { userId: string; tenantId: string; allowInboxFallback: boolean }) {
   const headingId = useId();
   const [status, setStatus] = useState<BrowserPushStatus | null>(null);
   const [working, setWorking] = useState<"enable" | "disable" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [inboxFallbackEnabled, setInboxFallbackEnabled] = useState(false);
   const pending = useRef(false);
   const statusRequest = useRef<AbortController | null>(null);
 
@@ -30,11 +32,14 @@ function BrowserPushDevice({ userId, tenantId }: { userId: string; tenantId: str
     statusRequest.current = controller;
     try {
       const next = await inspectBrowserPush({ id: userId, tenantId }, controller.signal);
-      if (!controller.signal.aborted) setStatus(next);
+      if (!controller.signal.aborted) {
+        setStatus(next);
+        setInboxFallbackEnabled(allowInboxFallback && inboxDesktopAlertsEnabled({ id: userId, tenantId }));
+      }
     } catch {
       if (!controller.signal.aborted) setStatus({ kind: "unavailable", canDisable: false });
     }
-  }, [tenantId, userId]);
+  }, [allowInboxFallback, tenantId, userId]);
 
   useEffect(() => {
     void checkStatus();
@@ -77,6 +82,34 @@ function BrowserPushDevice({ userId, tenantId }: { userId: string; tenantId: str
     void checkStatus();
   }
 
+  const inboxFallbackAvailable = allowInboxFallback && status?.kind === "unconfigured" && !status.canDisable &&
+    canUseInboxDesktopAlerts({ id: userId, tenantId });
+
+  async function changeInboxFallback(enable: boolean) {
+    if (pending.current || (enable && !inboxFallbackAvailable)) return;
+    const user = { id: userId, tenantId };
+    pending.current = true;
+    setWorking(enable ? "enable" : "disable");
+    setError(null);
+    try {
+      if (enable && Notification.permission !== "granted") {
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+          if (permission === "denied") setStatus({ kind: "blocked", canDisable: false });
+          else setError("Allow notifications in the browser prompt to turn on Inbox alerts.");
+          return;
+        }
+      }
+      setInboxDesktopAlertsEnabled(user, enable);
+      setInboxFallbackEnabled(enable);
+    } catch {
+      setError("Couldn’t update Inbox alerts. Try again.");
+    } finally {
+      pending.current = false;
+      setWorking(null);
+    }
+  }
+
   return (
     <section aria-labelledby={headingId} className="mb-5 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
       <div className="flex min-w-0 items-start gap-3">
@@ -84,12 +117,19 @@ function BrowserPushDevice({ userId, tenantId }: { userId: string; tenantId: str
         <div>
           <h2 id={headingId} className="text-sm font-semibold text-slate-950 dark:text-slate-100">Browser notifications</h2>
           <p role="status" className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            {status ? descriptions[status.kind] : "Checking this browser…"}
+            {inboxFallbackAvailable
+              ? inboxFallbackEnabled ? "Desktop alerts are on while Inbox is open in a background tab." : "Keep Inbox open in a background tab to receive desktop alerts."
+              : status ? descriptions[status.kind] : "Checking this browser…"}
           </p>
           {error && <p role="alert" className="mt-1 text-sm text-red-700 dark:text-red-300">{error}</p>}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
+        {(inboxFallbackAvailable || (status?.kind === "blocked" && inboxFallbackEnabled)) && (
+          <button type="button" className={buttonClass} disabled={working !== null} onClick={() => void changeInboxFallback(!inboxFallbackEnabled)}>
+            {inboxFallbackEnabled ? "Turn off Inbox alerts" : "Enable desktop notifications"}
+          </button>
+        )}
         {status?.kind === "off" && (
           <button type="button" className={buttonClass} onClick={() => void change("enable")} disabled={working !== null}>
             {working === "enable" ? "Turning on…" : "Turn on browser notifications"}
@@ -108,7 +148,7 @@ function BrowserPushDevice({ userId, tenantId }: { userId: string; tenantId: str
   );
 }
 
-export function BrowserPushSettings({ user }: { user: BrowserPushUser }) {
+export function BrowserPushSettings({ user, allowInboxFallback = false }: { user: BrowserPushUser; allowInboxFallback?: boolean }) {
   if (!user.tenantId) return null;
-  return <BrowserPushDevice key={`${user.tenantId}:${user.id}`} userId={user.id} tenantId={user.tenantId} />;
+  return <BrowserPushDevice key={`${user.tenantId}:${user.id}`} userId={user.id} tenantId={user.tenantId} allowInboxFallback={allowInboxFallback} />;
 }

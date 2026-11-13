@@ -36,7 +36,7 @@ type AnswerRequest =
   | { question: string; state: "error"; message: string };
 
 const answerFallback = {
-  no_answer: "The product guides do not have enough information to answer this question. Browse the guides or open a support ticket.",
+  no_answer: "I couldn't find an answer in the available guides. You can browse the guides or talk to a person.",
   unavailable: "AI answers are unavailable right now. You can still search the guides or open a support ticket.",
   credits_required: "AI answers are unavailable for this account. You can search the guides or open a support ticket.",
 };
@@ -127,7 +127,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
           <Sparkles aria-hidden="true" className="h-4 w-4" /> {asking ? "Asking AI…" : "Ask AI"}
         </button>
         <p id="support-ai-usage" className="max-w-md text-xs leading-5 text-[#475940]">
-          Your question and product guides go to the AI provider. Requests may use an existing account balance. Leave out passwords, keys, and customer details.
+          AI requests use your question and product guides and may use an existing account balance. Workspace facts such as number limits are checked in Nexa Flow. Leave out passwords, keys, and customer details.
         </p>
       </div>
       {answer?.question === question && <AnswerCard request={answer} />}

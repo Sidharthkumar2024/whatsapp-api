@@ -3,7 +3,9 @@
 // Settings → Automation. When an event fires and all conditions match, run the
 // actions. (Rule evaluation against live events is a later slice.)
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -96,7 +98,7 @@ const EMPTY = {
 };
 
 export default function AutomationPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const { user, access, features, products, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
@@ -106,6 +108,9 @@ export default function AutomationPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const canManageRules = Boolean(user && RolePermissions[user.role].includes(Permissions.TEAM_MANAGE) &&
+    (!access || access.permissions.includes(Permissions.TEAM_MANAGE)));
 
   async function refresh() {
     try {
@@ -117,8 +122,12 @@ export default function AutomationPage() {
   }
 
   useEffect(() => {
-    if (user) void refresh();
-  }, [user]);
+    if (!canManageRules) return;
+    void refresh();
+    if (new URLSearchParams(window.location.search).get("new") === "1") setShowForm(true);
+  }, [canManageRules]);
+
+  useEffect(() => { if (showForm) nameInput.current?.focus(); }, [showForm]);
 
   function reset() {
     setShowForm(false);
@@ -251,21 +260,29 @@ export default function AutomationPage() {
   }
 
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (!canManageRules) return (
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+      <h1 className="text-2xl font-semibold text-slate-950">Inbox rules</h1>
+      <p className="mt-2 text-sm text-slate-600">Your role cannot manage Inbox rules.</p>
+    </DashboardShell>
+  );
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-6 flex items-start justify-between">
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-950">Automation</h1>
+          <h1 className="text-2xl font-semibold text-slate-950">Inbox rules</h1>
           <p className="max-w-2xl text-sm text-slate-500">
             Run actions automatically when an event fires and your conditions match.
           </p>
         </div>
         <button
+          type="button"
           onClick={() => (showForm ? reset() : setShowForm(true))}
-          className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10"
         >
-          {showForm ? "Cancel" : "Add rule"}
+          {!showForm && <Plus aria-hidden="true" size={16} />}
+          {showForm ? "Cancel" : "New rule"}
         </button>
       </header>
 
@@ -279,8 +296,10 @@ export default function AutomationPage() {
         <form onSubmit={submit} className="mb-6 max-w-3xl space-y-4 rounded-lg border border-slate-200 bg-white p-5">
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-slate-700">Name</label>
+              <label htmlFor="inbox-rule-name" className="block text-sm font-medium text-slate-700">Name</label>
               <input
+                id="inbox-rule-name"
+                ref={nameInput}
                 required
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}

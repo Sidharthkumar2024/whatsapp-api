@@ -1,7 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
-async function fixture(page: Page, baseURL: string) {
+async function fixture(page: Page, baseURL: string, account: {
+  role?: "BUSINESS_ADMIN" | "TEAM_LEAD" | "SUPER_ADMIN";
+  platformRole?: "OPERATIONS" | "FINANCE";
+  features?: Record<string, boolean>;
+  products?: Record<string, boolean>;
+  failSummary?: boolean;
+  connected?: boolean;
+  metaBilling?: "action_required" | "available" | "unknown";
+  numberStatus?: "ACTIVE" | "DISABLED";
+} = {}) {
   const origin = new URL(baseURL).origin;
   const reportRequests: string[] = [];
   const homeRequests: string[] = [];
@@ -9,6 +18,7 @@ async function fixture(page: Page, baseURL: string) {
   const exports: string[] = [];
   let failSetup = true;
   let failOverview = true;
+  let failSummary = account.failSummary ?? false;
   let finishPendingReport: (() => void) | undefined;
 
   const support = { wabaNumberId: "support", inboxName: "Support number", conversations: 7, avgFirstResponseSeconds: 75, resolutionCount: 4 };
@@ -28,15 +38,24 @@ async function fixture(page: Page, baseURL: string) {
     const error = (message: string) => route.fulfill({ status: 503, headers, json: { success: false, error: { message } } });
     switch (url.pathname) {
       case "/api/v1/auth/me":
-        return success({ user: { id: "owner", tenantId: "fixture", role: "BUSINESS_ADMIN", name: "Test Owner", email: "owner@example.test" } });
+        return success({ user: { id: "owner", tenantId: "fixture", role: account.role ?? "BUSINESS_ADMIN", platformRole: account.platformRole, name: "Test Owner", email: "owner@example.test" }, features: account.features, products: account.products });
       case "/api/v1/onboarding/status":
         if (failSetup) return error("Setup temporarily unavailable.");
         return success({
           completed: false, completedSteps: 1, totalSteps: 2,
-          steps: [{ key: "connect_whatsapp", title: "Connect WhatsApp Business", done: false, ctaHref: "/whatsapp-settings", ctaLabel: "Connect now" }],
+          steps: [{ key: "connect_whatsapp", title: "Connect WhatsApp Business", done: !!account.connected, ctaHref: "/whatsapp-settings", ctaLabel: "Connect now" }],
         });
       case "/api/v1/analytics/summary":
-        return success({ scope: "tenant", totals: { activeConversations: 23, messagesToday: 82, messagesMonth: 227, contacts: 40 } });
+        if (failSummary) return error("Activity temporarily unavailable.");
+        return success({ scope: account.role === "SUPER_ADMIN" ? "platform" : "tenant", totals: { activeConversations: 23, messagesToday: 82, messagesMonth: 227, contacts: 40 } });
+      case "/api/v1/whatsapp/numbers":
+        return success(account.connected ? [{ id: "support", label: "Support number", displayPhoneNumber: "+12025550101", status: account.numberStatus ?? "ACTIVE", qualityRating: "YELLOW", hasOwnToken: true }] : []);
+      case "/api/v1/whatsapp/config":
+        return success({ metaBillingDirect: !!account.metaBilling });
+      case "/api/v1/whatsapp/config/meta-billing/recheck":
+        return success({ status: account.metaBilling ?? "unknown" });
+      case "/api/v1/whatsapp/numbers/capacity":
+        return success({ used: account.connected && account.numberStatus !== "DISABLED" ? 1 : 0, limit: 3 });
       case "/api/v1/analytics/home": {
         const number = url.searchParams.get("wabaNumberId");
         homeRequests.push(number ?? "");
@@ -50,8 +69,8 @@ async function fixture(page: Page, baseURL: string) {
             ...(index === 13 ? totals : { sent: 0, delivered: 0, read: 0, received: 0 }),
           })),
           totals,
-          conversations: { open: 6, unassigned: 2, started: 7, closed: 3, medianFirstResponseSeconds: 64 },
-          recentCampaigns: [{ id: "campaign-1", name: "Welcome campaign", status: "COMPLETED", createdAt: "2026-11-14T00:00:00.000Z", sentCount: 4, deliveredCount: 3, readCount: 2 }],
+          conversations: { open: 6, unassigned: 2, started: 7, closed: 3, medianFirstResponseSeconds: 12, firstResponseSamples: 6, medianFirstHumanReplySeconds: 64, firstHumanReplySamples: 4 },
+          recentCampaigns: [{ id: "campaign-1", name: "Welcome campaign", status: "COMPLETED", createdAt: "2026-11-14T00:00:00.000Z", totalContacts: 5, sentCount: 4, deliveredCount: 3, readCount: 2 }],
         });
       }
       case "/api/v1/reports/overview":
@@ -61,9 +80,9 @@ async function fixture(page: Page, baseURL: string) {
         reportRequests.push(url.search);
         if (url.searchParams.get("wabaNumberId") === "support") {
           await new Promise<void>((resolve) => { finishPendingReport = resolve; });
-          return success({ days: Number(url.searchParams.get("days")), rows: [support] });
+          return success({ days: Number(url.searchParams.get("days")), rows: [support], hourlyActivity: { timeZone: "UTC", counts: [{ weekday: 1, hour: 9, received: 3 }] } });
         }
-        return success({ days: Number(url.searchParams.get("days")), rows: [primary, support] });
+        return success({ days: Number(url.searchParams.get("days")), rows: [primary, support], hourlyActivity: { timeZone: "UTC", counts: [{ weekday: 1, hour: 9, received: 12 }] } });
       case "/api/v1/reports/inbox/export.csv":
         exports.push(url.search);
         return route.fulfill({ headers, contentType: "text/csv", body: "Inbox,Conversations\nSupport number,7\n" });
@@ -94,6 +113,7 @@ async function fixture(page: Page, baseURL: string) {
     exports,
     restoreSetup: () => { failSetup = false; },
     restoreOverview: () => { failOverview = false; },
+    restoreSummary: () => { failSummary = false; },
     finishReport: () => finishPendingReport?.(),
   };
 }
@@ -104,17 +124,24 @@ test("Home preserves Inbox access while retrying and minimizing setup", async ({
   await page.goto("/dashboard");
   const home = page.getByRole("main");
   await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
+  const connect = home.getByRole("region", { name: "Connect WhatsApp Business" }).getByRole("link", { name: "Connect now" });
+  await expect(connect).toHaveAttribute("href", "/whatsapp-settings");
+  await expect(home.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
   await expect(home.getByText("Setup progress could not be loaded.")).toBeVisible();
   data.restoreSetup();
   await home.getByRole("button", { name: "Retry setup status" }).click();
   const setup = home.getByRole("region", { name: "Getting started" });
-  const action = setup.getByRole("link", { name: "Connect now" });
-  await expect(action).toHaveAttribute("href", "/whatsapp-settings");
-  const toggle = setup.getByText("Getting started", { exact: false });
-  await toggle.click();
+  await expect(setup.getByRole("listitem").first()).toContainText("Connect WhatsApp Business");
+  const action = setup.getByRole("link", { name: "View checklist" });
+  await expect(action).toHaveAttribute("href", "/onboarding");
+  const toggle = setup.locator("summary");
+  await expect(toggle).toHaveCSS("min-height", "44px");
+  await toggle.focus();
+  await toggle.press("Enter");
   await expect(action).toBeHidden();
-  await toggle.click();
+  await toggle.press("Space");
   await expect(action).toBeVisible();
+  await expect(connect).toBeVisible();
 
   const activity = home.getByRole("region", { name: "Workspace activity" });
   await expect(activity.getByText("Messages today")).toBeVisible();
@@ -122,9 +149,16 @@ test("Home preserves Inbox access while retrying and minimizing setup", async ({
   await expect(activity.getByRole("link", { name: "Open reports" })).toHaveAttribute("href", "/reports/overview");
 });
 
+test("Home links to Meta payment when Meta confirms a billing issue", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!, { connected: true, metaBilling: "action_required" });
+  await page.goto("/dashboard");
+  const warning = page.getByRole("region", { name: "Meta payment needs attention" });
+  await expect(warning.getByRole("link", { name: "Review Meta payment" })).toHaveAttribute("href", "/whatsapp-settings#meta-payment");
+});
+
 test("Home renders selected-number rates, accessible 14-day values and workspace campaigns", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const data = await fixture(page, baseURL!);
+  const data = await fixture(page, baseURL!, { connected: true });
   await page.goto("/dashboard?number=support");
   const home = page.getByRole("main");
   const activity = home.getByRole("region", { name: "WhatsApp activity" });
@@ -132,19 +166,123 @@ test("Home renders selected-number rates, accessible 14-day values and workspace
   await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox?number=support");
   await expect(activity.getByText("80.0%", { exact: true })).toBeVisible();
   await expect(activity.getByText("60.0%", { exact: true })).toBeVisible();
+  await expect(activity.getByText("Median first human reply")).toBeVisible();
   await expect(activity.getByText("1m 4s", { exact: true })).toBeVisible();
+  await expect(activity.getByText("4 conversations measured")).toBeVisible();
+  await expect(home.getByRole("region", { name: "Selected number health" }).getByText("Needs attention")).toBeVisible();
+  await expect(home.getByRole("region", { name: "WhatsApp Business connected" })).toContainText("Support number");
+  await expect(home.getByRole("link", { name: "Connect now" })).toHaveCount(0);
   await expect(activity.getByText(/Campaign sends count under All WhatsApp numbers/)).toBeVisible();
-  await activity.getByText("View daily values").click();
-  await expect(activity.getByRole("table", { name: "Daily WhatsApp activity" }).getByRole("row")).toHaveCount(15);
+  const dailyValues = activity.locator("summary").filter({ hasText: "View daily values" });
+  const dailyTable = activity.getByRole("table", { name: "Daily WhatsApp activity" });
+  await expect(dailyValues).toHaveCSS("min-height", "44px");
+  await dailyValues.click();
+  await expect(dailyTable.getByRole("row")).toHaveCount(15);
+  await dailyValues.press("Enter");
+  await expect(dailyTable).toBeHidden();
   const campaigns = activity.getByRole("region", { name: "Recent campaigns" });
   await expect(campaigns.getByRole("link", { name: "Welcome campaign" })).toHaveAttribute("href", "/campaigns/campaign-1/report");
-  await expect(campaigns.getByRole("link", { name: "New campaign" })).toHaveAttribute("href", "/broadcast/create");
+  await expect(home.getByRole("link", { name: "New campaign" })).toHaveAttribute("href", "/broadcast/create");
+  await expect(campaigns.getByRole("table", { name: "Recent campaign progress" }).getByText("4 / 5 sent")).toBeVisible();
   expect(data.homeRequests).toContain("support");
 
   await page.goto("/dashboard");
+  const warning = home.getByRole("region", { name: "Number needs attention" });
+  await expect(warning.getByRole("link", { name: "Review number" })).toHaveAttribute("href", "/dashboard?number=support");
+  const plan = home.getByRole("region", { name: "Plan usage and sending limits" });
+  await expect(plan.getByText("Connected WhatsApp numbers")).toBeVisible();
+  await expect(plan.getByRole("link", { name: "Manage plan" })).toHaveAttribute("href", "/dashboard/billing");
   await expect(activity.getByText("No sending activity in this period.")).toBeVisible();
   await expect(activity.getByText("—", { exact: true })).toHaveCount(2);
   expect(data.homeRequests).toContain("");
+});
+
+test("Home opens Analytics with its selected number and matches its dark palette", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!, { products: { contacts: false }, features: { campaigns: false } });
+  await page.goto("/dashboard?number=support");
+  const home = page.getByRole("main");
+  const tools = home.getByRole("region", { name: "Daily tools" });
+  await expect(tools.getByRole("link", { name: /Contacts|Campaigns/ })).toHaveCount(0);
+  await expect(tools.getByRole("link", { name: /Chatbots/ })).toHaveAttribute("href", "/chatbot");
+  await page.getByRole("button", { name: "Appearance", exact: true }).click();
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await expect(tools.getByRole("link", { name: /Templates/ })).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(home.getByRole("link", { name: "New campaign" })).toHaveCount(0);
+  const analytics = home.getByRole("link", { name: "Open analytics" });
+  await expect(analytics).toHaveAttribute("href", "/dashboard/analytics?number=support");
+  await analytics.hover();
+  await page.mouse.down();
+  try {
+    await expect(analytics).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  } finally {
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  }
+  await home.getByRole("link", { name: "Open analytics" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/analytics\?number=support$/);
+});
+
+test.describe("Home in a local time zone", () => {
+  test.use({ timezoneId: "Asia/Kolkata" });
+
+  test("greets using browser time and offers setup when the only number is disabled", async ({ page, baseURL }) => {
+    await page.clock.setFixedTime(new Date("2026-11-14T13:00:00Z"));
+    await fixture(page, baseURL!, { connected: true, numberStatus: "DISABLED" });
+    await page.goto("/dashboard");
+    const home = page.getByRole("main");
+    await expect(home.getByRole("heading", { name: "Good evening, Test" })).toBeVisible();
+    await expect(home.getByRole("region", { name: "Connect WhatsApp Business" }).getByRole("link", { name: "Connect now" })).toBeVisible();
+    await expect(home.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
+    await expect(home.getByRole("region", { name: "Number needs attention" })).toHaveCount(0);
+  });
+});
+
+test("Super Admin Home can retry its summary and links to the operations and partner screens", async ({ page, baseURL }) => {
+  const data = await fixture(page, baseURL!, { role: "SUPER_ADMIN", platformRole: "OPERATIONS", failSummary: true });
+  await page.goto("/dashboard");
+  const home = page.getByRole("main");
+  await expect(home.getByText("Platform activity could not be loaded.")).toBeVisible();
+  data.restoreSummary();
+  await home.getByRole("button", { name: "Retry platform activity" }).click();
+  await expect(home.getByText("82", { exact: true })).toBeVisible();
+  await expect(home.getByRole("link", { name: /Partner health/ })).toHaveAttribute("href", "/partner-health");
+  await home.getByRole("link", { name: /Backup & releases/ }).click();
+  await expect(page).toHaveURL(/\/platform-operations$/);
+});
+
+test("Dark header popups keep green open and selected states with visible icons", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!);
+  await page.goto("/dashboard");
+  const appearance = page.getByRole("button", { name: "Appearance", exact: true });
+  await appearance.click();
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+
+  for (const control of [
+    page.getByRole("button", { name: "Help for this page", exact: true }),
+    page.getByRole("button", { name: "WhatsApp numbers", exact: true }),
+    appearance,
+    page.getByRole("link", { name: "Ask Nexa Flow", exact: true }),
+  ]) {
+    await control.hover();
+    await expect(control).toHaveCSS("background-color", "rgb(36, 53, 45)");
+    await expect(control.locator("svg").first()).toHaveCSS("color", "rgb(232, 241, 236)");
+  }
+
+  const numbers = page.getByRole("button", { name: "WhatsApp numbers" });
+  await numbers.click();
+  const popup = page.getByRole("dialog", { name: "WhatsApp numbers" });
+  await expect(numbers).toHaveAttribute("aria-expanded", "true");
+  await expect(numbers).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(numbers.locator("svg").first()).toHaveCSS("color", "rgb(141, 217, 183)");
+  await expect(popup).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(popup.getByRole("link", { name: "All numbers" })).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await page.keyboard.press("Escape");
+  await expect(numbers).toBeFocused();
+  await expect(popup).toBeHidden();
+
+  await appearance.click();
+  await expect(appearance).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(page.getByRole("button", { name: "Dark", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("Reports Overview recovers its snapshot and identifies campaign and inbox destinations", async ({ page, baseURL }) => {
@@ -194,16 +332,20 @@ test("Inbox Report applies date and number to both table and actual CSV download
   const main = page.getByRole("main");
   const filters = main.getByRole("region", { name: "Inbox report filters" });
   const table = main.getByRole("table", { name: "Inbox activity by number and channel" });
+  const hourly = main.getByRole("table", { name: "Incoming messages by weekday and hour (UTC)" });
   const exportButton = filters.getByRole("button", { name: "Export CSV" });
   await expect(table.getByText("Primary number")).toBeVisible();
+  await expect(hourly.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Mon" }) }).getByRole("cell").nth(9)).toHaveText("12");
   await filters.getByRole("button", { name: "Last 30 days" }).click();
   await expect(filters.getByRole("button", { name: "Last 30 days" })).toHaveAttribute("aria-pressed", "true");
   await filters.getByRole("combobox", { name: "Report inbox" }).selectOption("support");
   await expect.poll(() => data.reportRequests.at(-1)).toBe("?days=30&wabaNumberId=support");
   await expect(exportButton).toBeDisabled();
+  await expect(hourly).toHaveCount(0);
   data.finishReport();
   await expect(table.getByText("Support number")).toBeVisible();
   await expect(table.getByText("Primary number")).toHaveCount(0);
+  await expect(hourly.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Mon" }) }).getByRole("cell").nth(9)).toHaveText("3");
   await expect(filters.getByRole("status")).toContainText("Support number · Last 30 days");
   const downloading = page.waitForEvent("download");
   await exportButton.click();

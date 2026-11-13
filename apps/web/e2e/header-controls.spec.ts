@@ -141,6 +141,7 @@ test("the owner header opens account shortcuts and page help", async ({ page, ba
   await help.click();
   const helpPanel = page.getByRole("dialog", { name: "Help for this page" });
   await expect(helpPanel.getByRole("heading", { name: "Account settings", exact: true })).toBeVisible();
+  await expect(helpPanel.getByRole("link", { name: "Open Learn Hub" })).toHaveAttribute("href", "/learn/search");
   await expect(helpPanel.getByRole("link", { name: "Support guides and Ask Nexa Flow", exact: true })).toHaveAttribute("href", "/dashboard/support#support-guides-heading");
   await page.keyboard.press("Escape");
   await expect(help).toHaveAttribute("aria-expanded", "false");
@@ -166,17 +167,25 @@ test("the header bell opens the notification feed and reflects a successful read
 });
 
 test("page search finds translated navigation labels using the keyboard shortcut", async ({ page, baseURL }) => {
-  await page.addInitScript(() => localStorage.setItem("nexaflow.locale", "hi"));
+  await page.addInitScript(() => {
+    localStorage.setItem("nexaflow.locale", "hi");
+    localStorage.setItem("nx-theme", "dark");
+  });
   await mockHeader(page, baseURL, "BUSINESS_ADMIN");
   await page.goto("/dashboard/settings");
   await expect(page.locator("html")).toHaveAttribute("lang", "hi");
   await expect(header(page).getByRole("button", { name: "Search pages and tools" })).toBeVisible();
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog", { name: "Search pages and tools" });
-  const search = dialog.getByRole("textbox", { name: "Search pages and tools" });
+  const search = dialog.getByRole("searchbox", { name: "Search pages and tools" });
   await expect(search).toBeFocused();
+  await expect(search).toHaveCSS("outline-style", "none");
+  await expect(search.locator("..")).not.toHaveCSS("box-shadow", "none");
+  await expect(dialog).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
   await search.fill("बिलिंग");
   await expect(dialog.getByRole("link", { name: "बिलिंग", exact: true })).toHaveAttribute("href", "/dashboard/billing");
+  await search.fill("segments");
+  await expect(dialog.getByRole("link", { name: "Segments", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });

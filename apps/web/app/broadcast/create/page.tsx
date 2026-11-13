@@ -3,10 +3,10 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Permissions, RolePermissions } from "@nexaflow/shared";
+import { Permissions, RolePermissions, validateMediaUpload, WA_MEDIA } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { api, ApiClientError, uploadInboxMedia } from "../../../src/lib/api";
 
 interface TemplateButtonLite {
   type: string;
@@ -48,6 +48,59 @@ const MIN_REPEAT_RUNS = 2;
 const MAX_REPEAT_RUNS = 24;
 const REPEAT_FREQUENCIES = { DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly", YEARLY: "Yearly" } as const;
 const MAX_PERSONAL_ROWS = 20_000;
+const HEADER_MEDIA = { IMAGE: "image", VIDEO: "video", DOCUMENT: "document" } as const;
+type HeaderMediaKind = (typeof HEADER_MEDIA)[keyof typeof HEADER_MEDIA];
+const RETRY_HOURS = [0, 4, 6, 12, 24, 48] as const;
+const MAX_HEADER_UPLOAD_BYTES = 20 * 1024 * 1024;
+const COUNTRIES = [
+  { id: "IN", name: "India", code: "91", lengths: [10], trunk: "0" },
+  { id: "US", name: "United States and Canada", code: "1", lengths: [10] },
+  { id: "GB", name: "United Kingdom", code: "44", lengths: [10], trunk: "0" },
+  { id: "AE", name: "United Arab Emirates", code: "971", lengths: [8, 9], trunk: "0" },
+  { id: "AU", name: "Australia", code: "61", lengths: [9], trunk: "0" },
+  { id: "SG", name: "Singapore", code: "65", lengths: [8] },
+  { id: "SA", name: "Saudi Arabia", code: "966", lengths: [9], trunk: "0" },
+  { id: "NP", name: "Nepal", code: "977", lengths: [8, 10], trunk: "0" },
+  { id: "BD", name: "Bangladesh", code: "880", lengths: [9, 10], trunk: "0" },
+  { id: "PK", name: "Pakistan", code: "92", lengths: [10], trunk: "0" },
+] satisfies Array<{ id: string; name: string; code: string; lengths: number[]; trunk?: string }>;
+type DialCountry = (typeof COUNTRIES)[number];
+const PHONE_COLUMN_NAME = /^(?:phone|mobile|whatsapp|contact|tel|number)(?:[\s_-]*(?:no\.?|number|phone|mobile))?$/i;
+
+function normalizeNumber(input: string, country?: DialCountry) {
+  const value = input.trim().replace(/^"|"$/g, "");
+  if (!value || PHONE_COLUMN_NAME.test(value)) return "";
+  if (!/^\+?[\d\s().-]+$/.test(value)) return null;
+
+  let digits = value.replace(/\D/g, "");
+  const hasPlus = value.startsWith("+");
+  if (!hasPlus && digits.startsWith("00")) {
+    digits = digits.slice(2);
+    return /^[1-9]\d{6,14}$/.test(digits) ? `+${digits}` : null;
+  }
+  if (country && !hasPlus) {
+    const national = country.trunk && digits.startsWith(country.trunk) ? digits.slice(country.trunk.length) : digits;
+    if (country.lengths.includes(national.length) && /^[1-9]\d+$/.test(national)) return `+${country.code}${national}`;
+    return null;
+  }
+  return /^\d{7,15}$/.test(digits) && (!hasPlus || !digits.startsWith("0")) ? `${hasPlus ? "+" : ""}${digits}` : null;
+}
+
+function headerMediaKind(headerType?: string | null): HeaderMediaKind | undefined {
+  const type = headerType?.toUpperCase();
+  return type && Object.hasOwn(HEADER_MEDIA, type) ? HEADER_MEDIA[type as keyof typeof HEADER_MEDIA] : undefined;
+}
+
+function publicMediaUrl(value?: string | null) {
+  if (!value || !/^https:\/\/\S+$/i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || !url.hostname.includes(".") || /^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) || url.hostname.replace(/\.$/, "").endsWith(".localhost")) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
 
 // Where a template value comes from. Contact tokens are filled per person by
 // the server; "{{csv:Column}}" is turned into per-number values on submit.
@@ -103,20 +156,22 @@ interface ContactGroup {
   memberCount: number;
 }
 
-function parseNumbers(blob: string) {
+function parseNumbers(values: Iterable<string>, country?: DialCountry) {
   const unique = new Map<string, string>();
   let invalid = 0;
   let duplicates = 0;
-  for (const token of blob.split(/[\r\n,;]+/)) {
-    const value = token.trim().replace(/^"|"$/g, "");
-    if (!value || /^(phone(?: number)?|mobile(?: number)?|whatsapp(?: number)?|number)$/i.test(value)) continue;
-    const digits = value.replace(/\D/g, "");
-    if (!/^\+?[\d\s().-]+$/.test(value) || digits.length < 7 || digits.length > 15) {
+  for (const input of values) {
+    const number = normalizeNumber(input, country);
+    if (number === "") continue;
+    if (number === null) {
       invalid += 1;
-    } else if (unique.has(digits)) {
+      continue;
+    }
+    const digits = number.replace(/^\+/, "");
+    if (unique.has(digits)) {
       duplicates += 1;
     } else {
-      unique.set(digits, value.startsWith("+") ? `+${digits}` : digits);
+      unique.set(digits, number);
     }
   }
   return { numbers: [...unique.values()], invalid, duplicates };
@@ -130,6 +185,10 @@ function parseLocalScheduleTime(value: string): Date | null {
   return wallClock.toISOString().slice(0, 16) === value ? date : null;
 }
 
+function isFutureSchedule(date: Date | null, now = Date.now()): date is Date {
+  return date !== null && date.getTime() > now;
+}
+
 function formatScheduleTime(date: Date) {
   return date.toLocaleString(undefined, {
     month: "short", day: "numeric", year: "numeric",
@@ -137,16 +196,17 @@ function formatScheduleTime(date: Date) {
   });
 }
 
-function repeatDates(firstLocalTime: string, frequency: RepeatFrequency, totalRuns: number, until?: string) {
+function repeatDates(firstLocalTime: string, frequency: RepeatFrequency, interval: number, totalRuns: number, until?: string) {
   const first = new Date(`${firstLocalTime}Z`);
   const out: Array<Date | null> = [];
   for (let i = 0; i < totalRuns; i++) {
     const t = new Date(first);
-    if (frequency === "DAILY") t.setUTCDate(t.getUTCDate() + i);
-    else if (frequency === "WEEKLY") t.setUTCDate(t.getUTCDate() + 7 * i);
+    const steps = i * interval;
+    if (frequency === "DAILY") t.setUTCDate(t.getUTCDate() + steps);
+    else if (frequency === "WEEKLY") t.setUTCDate(t.getUTCDate() + 7 * steps);
     else {
       // Keep the day of the month, clamped to shorter months.
-      const months = frequency === "MONTHLY" ? i : 12 * i;
+      const months = frequency === "MONTHLY" ? steps : 12 * steps;
       const target = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + months, 1, first.getUTCHours(), first.getUTCMinutes()));
       const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
       target.setUTCDate(Math.min(first.getUTCDate(), lastDay));
@@ -225,8 +285,10 @@ export default function CreateBroadcastPage() {
   const router = useRouter();
 
   const [step, setStep] = useState(0);
+  const [clock, setClock] = useState(() => Date.now());
   const [name, setName] = useState("");
   const [rawNumbers, setRawNumbers] = useState("");
+  const [countryId, setCountryId] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [audienceMode, setAudienceMode] = useState<"group" | "filter" | "numbers">("group");
   const [groups, setGroups] = useState<ContactGroup[]>([]);
@@ -236,6 +298,11 @@ export default function CreateBroadcastPage() {
   const [fileLoading, setFileLoading] = useState(false);
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
   const [templateId, setTemplateId] = useState("");
+  const [templateSearch, setTemplateSearch] = useState("");
+  const [headerMediaUrl, setHeaderMediaUrl] = useState("");
+  const [headerMediaError, setHeaderMediaError] = useState<string | null>(null);
+  const [headerMediaUploading, setHeaderMediaUploading] = useState(false);
+  const [headerMediaName, setHeaderMediaName] = useState<string | null>(null);
   const [valuesA, setValuesA] = useState<string[]>([]);
   const [abEnabled, setAbEnabled] = useState(false);
   // Limited-time offer values (ADR-075): when the countdown ends, and the coupon.
@@ -252,16 +319,18 @@ export default function CreateBroadcastPage() {
   const [recurrenceEnabledFor, setRecurrenceEnabledFor] = useState<string | null>(null);
   const [repeat, setRepeat] = useState(false);
   const [frequency, setFrequency] = useState<RepeatFrequency>("WEEKLY");
+  const [repeatInterval, setRepeatInterval] = useState("1");
   const [repeatRuns, setRepeatRuns] = useState("");
   const [repeatEnd, setRepeatEnd] = useState<"runs" | "date" | "forever">("runs");
   const [showInInbox, setShowInInbox] = useState(true);
+  const [retryAfterHours, setRetryAfterHours] = useState<(typeof RETRY_HOURS)[number]>(24);
   const [repeatUntil, setRepeatUntil] = useState("");
   // Filtered audience (re-checked at every send).
   const [filterTags, setFilterTags] = useState("");
   const [filterTagMode, setFilterTagMode] = useState<"any" | "all">("any");
   const [filterActiveDays, setFilterActiveDays] = useState("");
   const [filterQuietDays, setFilterQuietDays] = useState("");
-  const [reach, setReach] = useState<{ count: number; excluded: number } | null>(null);
+  const [audiencePreview, setAudiencePreview] = useState<{ key: string; count: number; excluded: number } | null>(null);
   const [dailyLimit, setDailyLimit] = useState<number | null>(null);
   // Multi-column CSV: header row, the phone column and the rows.
   const [csv, setCsv] = useState<{ headers: string[]; phoneCol: number; rows: string[][] } | null>(null);
@@ -271,6 +340,13 @@ export default function CreateBroadcastPage() {
   const [savedDraft, setSavedDraft] = useState(false);
   const submission = useRef(false);
   const activeHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (sendMode !== "schedule" && !offerEnds) return;
+    setClock(Date.now());
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [sendMode, offerEnds]);
   const userId = user?.id;
   const recurrenceEnabled = recurrenceEnabledFor === userId;
 
@@ -317,10 +393,11 @@ export default function CreateBroadcastPage() {
     return () => controller.abort();
   }, [loadGroups, loadTemplates, userId]);
 
-  const { numbers, invalid, duplicates } = useMemo(
-    () => parseNumbers(csv ? csv.rows.map((r) => r[csv.phoneCol] ?? "").join("\n") : rawNumbers),
-    [rawNumbers, csv],
-  );
+  const country = COUNTRIES.find(({ id }) => id === countryId);
+  const { numbers, invalid, duplicates } = useMemo(() => parseNumbers(
+    csv ? csv.rows.map((row) => row[csv.phoneCol] ?? "") : rawNumbers.split(/[\r\n,;]+/),
+    country,
+  ), [rawNumbers, csv, country]);
   const selectedGroup = groups.find((group) => group.id === groupId);
   const filterSpec = useMemo(() => {
     const tags = filterTags.split(",").map((t) => t.trim()).filter(Boolean);
@@ -330,21 +407,23 @@ export default function CreateBroadcastPage() {
     if (Number(filterQuietDays) > 0) spec.inactiveSinceDays = Math.floor(Number(filterQuietDays));
     return spec;
   }, [filterTags, filterTagMode, filterActiveDays, filterQuietDays]);
+  const reachKey = audienceMode === "group" ? groupId : JSON.stringify(filterSpec);
+  const reach = audiencePreview?.key === reachKey ? audiencePreview : null;
   const audienceSize = audienceMode === "numbers" ? numbers.length
     : audienceMode === "filter" ? (reach?.count ?? 0)
     : (reach?.count ?? selectedGroup?.memberCount ?? 0);
   // Live reach for group and filter audiences (opt-outs already left out).
   useEffect(() => {
-    if (audienceMode === "numbers" || (audienceMode === "group" && !groupId)) { setReach(null); return; }
+    if (audienceMode === "numbers" || (audienceMode === "group" && !groupId) || (audienceMode === "filter" && Object.keys(filterSpec).length === 0)) return;
     const controller = new AbortController();
     const t = setTimeout(() => {
       const audience = audienceMode === "group" ? { groupIds: [groupId] } : { filterSpec };
       api.post<{ count: number; excluded: number }>("/api/v1/campaigns/audience-preview", { audience }, { signal: controller.signal })
-        .then((r) => { if (!controller.signal.aborted) setReach(r); })
-        .catch(() => { if (!controller.signal.aborted) setReach(null); });
+        .then((result) => { if (!controller.signal.aborted) setAudiencePreview({ key: reachKey, ...result }); })
+        .catch(() => { if (!controller.signal.aborted) setAudiencePreview(null); });
     }, 400);
     return () => { clearTimeout(t); controller.abort(); };
-  }, [audienceMode, groupId, filterSpec]);
+  }, [audienceMode, groupId, filterSpec, reachKey]);
   const selectedTemplate = useMemo(
     () => templates.find((t) => t.id === templateId) ?? null,
     [templates, templateId],
@@ -353,26 +432,46 @@ export default function CreateBroadcastPage() {
     () => templates.find((template) => template.id === templateBId) ?? null,
     [templates, templateBId],
   );
+  const templateQuery = templateSearch.trim().toLowerCase();
+  const templateMatches = templates.filter(({ name, category, language, bodyText }) =>
+    `${name} ${category} ${language} ${bodyText}`.toLowerCase().includes(templateQuery),
+  );
+  const visibleTemplates = selectedTemplate && !templateMatches.includes(selectedTemplate)
+    ? [selectedTemplate, ...templateMatches] : templateMatches;
   const previewTemplate =
     previewVariant === "B" && abEnabled ? selectedTemplateB : selectedTemplate;
+  const headerKind = headerMediaKind(selectedTemplate?.headerType);
+  const previewKind = headerMediaKind(previewTemplate?.headerType);
+  const isOffer = selectedTemplate?.templateType === "LIMITED_TIME_OFFER";
+  const mayOverrideHeader = Boolean(headerKind && !isOffer && !abEnabled);
+  const enteredHeaderUrl = headerMediaUrl.trim();
+  const primaryHeaderUrl = publicMediaUrl(mayOverrideHeader && enteredHeaderUrl ? enteredHeaderUrl : selectedTemplate?.headerMediaUrl);
+  const usesSavedHeader = Boolean(primaryHeaderUrl && (!enteredHeaderUrl || !mayOverrideHeader));
+  const variantBHeaderUrl = publicMediaUrl(selectedTemplateB?.headerMediaUrl);
+  const previewHeaderUrl = previewVariant === "B" && abEnabled ? variantBHeaderUrl : primaryHeaderUrl;
+  const csvColumns = csv && audienceMode === "numbers" && !abEnabled ? csv.headers.filter((_, i) => i !== csv.phoneCol) : [];
   const variablesA = templateVariables(selectedTemplate);
   const variablesB = templateVariables(selectedTemplateB);
   const valueReady = (v: string | undefined, allowCsv: boolean) => {
     const t = v?.trim() ?? "";
-    return Boolean(t) && t !== "{{contact.field:}}" && (allowCsv || !t.startsWith("{{csv:"));
+    return Boolean(t) && t !== "{{contact.field:}}" &&
+      (!t.startsWith("{{csv:") || (allowCsv && csvColumns.some((column) => t === `{{csv:${column}}}`)));
   };
   const valuesAComplete = variablesA.every((number, index) => number === index + 1 && valueReady(valuesA[number - 1], !abEnabled));
   const valuesBComplete = variablesB.every((number, index) => number === index + 1 && valueReady(valuesB[number - 1], false));
   const scheduleDate = parseLocalScheduleTime(scheduleAt);
-  const scheduleValid = scheduleDate !== null && scheduleDate.getTime() > Date.now();
+  const scheduleValid = isFutureSchedule(scheduleDate, clock);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const isRecurring = sendMode === "schedule" && repeat;
+  const interval = Number(repeatInterval);
+  const intervalValid = Number.isInteger(interval) && interval >= 1 && interval <= 12;
+  const cadenceUnit = { DAILY: "day", WEEKLY: "week", MONTHLY: "month", YEARLY: "year" }[frequency];
   // "Until I stop it" previews the first 5 runs; the server books one run at a time (ADR-086).
   const runsCap = repeatEnd === "date" ? MAX_REPEAT_RUNS : repeatEnd === "forever" ? 5 : Number(repeatRuns);
   const untilValid = repeatEnd !== "date" || (/^\d{4}-\d{2}-\d{2}$/.test(repeatUntil) && repeatUntil > scheduleAt.slice(0, 10));
   const capValid = Number.isInteger(runsCap) && runsCap >= MIN_REPEAT_RUNS && runsCap <= MAX_REPEAT_RUNS;
-  const scheduledRuns = isRecurring && scheduleValid && capValid && untilValid
-    ? repeatDates(scheduleAt, frequency, runsCap, repeatEnd === "date" ? repeatUntil : undefined) : [];
+  const scheduledRuns = isRecurring && scheduleValid && capValid && untilValid && intervalValid
+    ? repeatDates(scheduleAt, frequency, interval, runsCap, repeatEnd === "date" ? repeatUntil : undefined) : [];
   const totalRuns = scheduledRuns.length;
   const repeatRunsValid = capValid && untilValid && totalRuns >= MIN_REPEAT_RUNS;
   const hasSkippedRunTime = scheduledRuns.includes(null);
@@ -396,7 +495,7 @@ export default function CreateBroadcastPage() {
       if (rows.length && rows.some((r) => r.length > 1)) {
         // Several columns: first row is the header; guess the phone column.
         const headers = rows[0].map((h, i) => h || `Column ${i + 1}`);
-        const guess = headers.findIndex((h) => /phone|mobile|whatsapp|number/i.test(h));
+        const guess = headers.findIndex((header) => PHONE_COLUMN_NAME.test(header));
         setCsv({ headers, phoneCol: guess >= 0 ? guess : 0, rows: rows.slice(1) });
         setRawNumbers("");
       } else {
@@ -411,26 +510,53 @@ export default function CreateBroadcastPage() {
     }
   }
 
+  async function uploadHeader(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !headerKind || !mayOverrideHeader || headerMediaUploading) return;
+    setHeaderMediaError(null);
+    if (file.size > MAX_HEADER_UPLOAD_BYTES) {
+      setHeaderMediaError("Upload a file up to 20 MB or paste a public HTTPS link.");
+      return;
+    }
+    const issues = validateMediaUpload(headerKind, file.type, file.size);
+    if (issues.length > 0) { setHeaderMediaError(issues.join(" ")); return; }
+    setHeaderMediaUploading(true);
+    try {
+      const uploaded = await uploadInboxMedia(file, headerKind);
+      if (!publicMediaUrl(uploaded.url)) {
+        setHeaderMediaError("This upload does not have a public HTTPS URL. Paste a public HTTPS link instead.");
+        return;
+      }
+      setHeaderMediaUrl(uploaded.url);
+      setHeaderMediaName(file.name);
+    } catch (error) {
+      setHeaderMediaError(error instanceof ApiClientError ? error.message : "Could not upload the header file.");
+    } finally {
+      setHeaderMediaUploading(false);
+    }
+  }
 
-  const csvColumns = csv && audienceMode === "numbers" && !abEnabled ? csv.headers.filter((_, i) => i !== csv.phoneCol) : [];
+
   const usesCsvValues = valuesA.some((v) => v?.startsWith("{{csv:"));
   const audienceValid = audienceMode === "numbers"
     ? !fileLoading && numbers.length > 0 && numbers.length <= MAX_RECIPIENTS && (!usesCsvValues || numbers.length <= MAX_PERSONAL_ROWS)
     : audienceMode === "filter" ? Object.keys(filterSpec).length > 0 && (reach?.count ?? 0) > 0
     : groupState === "ready" && audienceSize > 0;
-  const isOffer = selectedTemplate?.templateType === "LIMITED_TIME_OFFER";
   const offerNeedsEnd = isOffer && selectedTemplate?.offer?.hasExpiration !== false;
   const offerHasCoupon = isOffer && (selectedTemplate?.buttons ?? []).some((b) => b.type === "COPY_CODE");
   const offerEndMs = offerEnds ? new Date(offerEnds).getTime() : NaN;
-  const firstSendMs = sendMode === "schedule" && scheduleDate ? scheduleDate.getTime() : Date.now();
+  const firstSendMs = sendMode === "schedule" && scheduleDate ? scheduleDate.getTime() : clock;
   const offerValid = !isOffer || (!abEnabled && !isRecurring &&
     (!offerNeedsEnd || (Number.isFinite(offerEndMs) && offerEndMs > firstSendMs + 60_000)) &&
     (!offerHasCoupon || /^[A-Za-z0-9_-]{1,15}$/.test(offerCoupon.trim())));
   const stepValid = [
     name.trim().length > 0 && (sendMode !== "schedule" || scheduleValid) && (!isRecurring || (recurrenceEnabled && repeatRunsValid && !hasSkippedRunTime)),
     audienceValid,
-    templateState === "ready" && Boolean(selectedTemplate) && valuesAComplete && offerValid &&
-      (!abEnabled || (audienceSize >= 2 && Boolean(selectedTemplateB) && valuesBComplete && templateBId !== templateId)),
+    templateState === "ready" && Boolean(selectedTemplate) && valuesAComplete && offerValid && !headerMediaUploading &&
+      (!headerKind || Boolean(primaryHeaderUrl)) &&
+      (!abEnabled || (audienceSize >= 2 && Boolean(selectedTemplateB) && valuesBComplete && templateBId !== templateId &&
+        (!headerMediaKind(selectedTemplateB?.headerType) || Boolean(variantBHeaderUrl)))),
     sendMode === "draft" || confirmed,
   ];
   const canContinue = stepValid[step];
@@ -446,7 +572,7 @@ export default function CreateBroadcastPage() {
     if (submission.current || savedDraft) return;
     let scheduledFor: string | undefined;
     if (sendMode === "schedule") {
-      if (!scheduleDate || scheduleDate.getTime() <= Date.now()) {
+      if (!isFutureSchedule(scheduleDate)) {
         goToStep(0);
         setErr("Choose a valid date and time in the future.");
         return;
@@ -469,8 +595,8 @@ export default function CreateBroadcastPage() {
         const colIndex = (v: string) => csv.headers.indexOf(v.slice(6, -2));
         const recipientParams: Record<string, string[]> = {};
         for (const row of csv.rows) {
-          const digits = (row[csv.phoneCol] ?? "").replace(/\D/g, "");
-          if (digits.length < 7) continue;
+          const digits = normalizeNumber(row[csv.phoneCol] ?? "", country)?.replace(/^\+/, "");
+          if (!digits || Object.hasOwn(recipientParams, digits)) continue;
           recipientParams[digits] = bodyParamsA.map((v) => (v.startsWith("{{csv:") ? (row[colIndex(v)] ?? "").slice(0, 1024) : ""));
         }
         audience.recipientParams = recipientParams;
@@ -499,8 +625,16 @@ export default function CreateBroadcastPage() {
           templateId,
           audience: { ...audience, bodyParams: bodyParamsA },
           scheduledFor,
+          ...(!isRecurring && retryAfterHours !== 24 ? { retryAfterHours } : {}),
+          ...(mayOverrideHeader && enteredHeaderUrl && primaryHeaderUrl ? { headerMediaUrl: primaryHeaderUrl } : {}),
           ...(isOffer ? { offer: { expiresAt: offerNeedsEnd ? new Date(offerEnds).toISOString() : undefined, couponCode: offerHasCoupon ? offerCoupon.trim() : undefined } } : {}),
-          ...(isRecurring ? { recurrence: repeatEnd === "forever" ? { frequency, timeZone, forever: true } : { frequency, totalRuns: repeatEnd === "date" ? MAX_REPEAT_RUNS : totalRuns, timeZone, ...(repeatEnd === "date" ? { until: repeatUntil } : {}) } } : {}),
+          ...(isRecurring ? { recurrence: {
+            frequency, timeZone, ...(interval > 1 ? { interval } : {}),
+            ...(repeatEnd === "forever" ? { forever: true } : {
+              totalRuns: repeatEnd === "date" ? MAX_REPEAT_RUNS : totalRuns,
+              ...(repeatEnd === "date" ? { until: repeatUntil } : {}),
+            }),
+          } } : {}),
           showInInbox,
         });
         draftCreated = true;
@@ -627,6 +761,10 @@ export default function CreateBroadcastPage() {
                             <select value={frequency} onChange={(event) => setFrequency(event.target.value as RepeatFrequency)} className="nx-input mt-1 min-h-11">
                               {Object.entries(REPEAT_FREQUENCIES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                             </select>
+                          </label>
+                          <label className="block text-sm font-medium text-slate-700">
+                            Repeat every ({cadenceUnit}s)
+                            <input type="number" min={1} max={12} step={1} required value={repeatInterval} aria-invalid={!intervalValid} onChange={(event) => setRepeatInterval(event.target.value)} className="nx-input mt-1 min-h-11" />
                           </label>
                           <label className="block text-sm font-medium text-slate-700">
                             Stop
@@ -760,12 +898,19 @@ export default function CreateBroadcastPage() {
                   </div>
                 ) : (
                   <>
+                    <label className="block text-sm font-semibold text-[var(--nx-text)]">
+                      Country code for local numbers
+                      <select value={countryId} onChange={(event) => setCountryId(event.target.value)} className="nx-input mt-1 min-h-11">
+                        <option value="">Numbers already include a country code</option>
+                        {COUNTRIES.map(({ id, name, code }) => <option key={id} value={id}>{name} (+{code})</option>)}
+                      </select>
+                    </label>
                     <label className="block text-sm font-semibold text-slate-700">
                       Recipient phone numbers
-                      <textarea rows={5} value={rawNumbers} onChange={(event) => { setRawNumbers(event.target.value); setFileName(null); setFileError(null); }}
+                      <textarea rows={5} value={rawNumbers} onChange={(event) => { setRawNumbers(event.target.value); setCsv(null); setFileName(null); setFileError(null); }}
                         aria-describedby="broadcast-numbers-hint" placeholder={"+919812345678\n+15551234567"} className="nx-input mt-1 w-full py-2 font-mono" />
                     </label>
-                    <p id="broadcast-numbers-hint" className="text-xs text-slate-600">Include the country code. Separate numbers with a new line or comma.</p>
+                    <p id="broadcast-numbers-hint" className="text-xs text-slate-600">{country ? `Adds +${country.code} to local numbers you paste or upload. Start an international number with + or 00.` : "Include each country code. Separate pasted numbers with a new line or comma."}</p>
                     <label className="block text-sm font-semibold text-slate-700">
                       Upload CSV (one column of numbers, or columns with a header row)
                       <input type="file" accept=".csv,text/csv,text/plain" onChange={(event) => void onFile(event)} disabled={fileLoading}
@@ -773,7 +918,10 @@ export default function CreateBroadcastPage() {
                     </label>
                     {fileLoading && <p role="status" className="text-sm text-slate-600">Reading file…</p>}
                     {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
-                    {fileName && <p className="text-xs text-slate-600">Loaded {fileName}{csv ? ` · ${csv.rows.length.toLocaleString()} rows, ${csv.headers.length} columns` : ""}</p>}
+                    {fileName && <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                      <p>Loaded {fileName}{csv ? ` · ${csv.rows.length.toLocaleString()} rows, ${csv.headers.length} columns` : ""}</p>
+                      <button type="button" onClick={() => { setCsv(null); setRawNumbers(""); setFileName(null); setFileError(null); }} className="font-semibold text-[var(--ag-green-strong)] underline">Remove file</button>
+                    </div>}
                     {csv && (
                       <div className="rounded-lg border border-slate-200 p-3 text-sm">
                         <label className="block font-medium text-slate-700">Phone number column
@@ -782,7 +930,6 @@ export default function CreateBroadcastPage() {
                           </select>
                         </label>
                         <p className="mt-2 text-xs text-slate-600">Other columns ({csv.headers.filter((_, i) => i !== csv.phoneCol).join(", ") || "none"}) can fill template values on the Message step.</p>
-                        <button type="button" onClick={() => { setCsv(null); setFileName(null); }} className="mt-2 text-xs font-semibold text-slate-700 underline">Remove file</button>
                       </div>
                     )}
                     {usesCsvValues && numbers.length > MAX_PERSONAL_ROWS && <p role="alert" className="text-sm text-red-700">Personal values from a file work for up to {MAX_PERSONAL_ROWS.toLocaleString()} rows.</p>}
@@ -803,17 +950,51 @@ export default function CreateBroadcastPage() {
                   : templateState === "error" ? <p role="alert" className="text-sm text-red-700">Templates could not be loaded. <button type="button" onClick={() => void loadTemplates()} className="underline">Try again</button></p>
                   : templates.length ? (
                     <>
+                      <label className="block text-sm font-semibold text-[var(--nx-text)]">
+                        Search approved templates
+                        <input type="search" value={templateSearch} onChange={(event) => setTemplateSearch(event.target.value)} placeholder="Name, language, category, or message text" className="nx-input mt-1 min-h-11" />
+                      </label>
                       <label className="block text-sm font-semibold text-slate-700">
                         Approved WhatsApp template
                         <select value={templateId} onChange={(event) => {
                           setTemplateId(event.target.value);
                           setValuesA([]);
+                          setHeaderMediaUrl("");
+                          setHeaderMediaError(null);
+                          setHeaderMediaName(null);
                           if (templateBId === event.target.value) { setTemplateBId(""); setValuesB([]); }
-                        }} className="nx-input mt-1 min-h-11">
+                        }} disabled={headerMediaUploading} className="nx-input mt-1 min-h-11">
                           <option value="">Select an approved template</option>
-                          {templates.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.language} · {template.category}</option>)}
+                          {visibleTemplates.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.language} · {template.category}</option>)}
                         </select>
                       </label>
+                      {templateQuery && templateMatches.length === 0 && <p role="status" className="text-sm text-[var(--nx-muted)]">No approved templates match your search.</p>}
+                      {headerKind && (
+                        <div className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+                          <p className="text-sm font-semibold text-[var(--nx-text)]">Template header {headerKind}</p>
+                          {mayOverrideHeader ? (
+                            <>
+                              <label className="block text-sm text-[var(--nx-text)]">
+                                Public HTTPS link
+                                <input type="url" value={headerMediaUrl} maxLength={2000} onChange={(event) => {
+                                  setHeaderMediaUrl(event.target.value);
+                                  setHeaderMediaName(null);
+                                  setHeaderMediaError(null);
+                                }} disabled={headerMediaUploading} placeholder="https://" className="nx-input mt-1 min-h-10" aria-invalid={Boolean(enteredHeaderUrl && !primaryHeaderUrl)} />
+                              </label>
+                              <label className="block text-sm text-[var(--nx-text)]">
+                                Upload header {headerKind}
+                                <input type="file" accept={WA_MEDIA[headerKind].mime.join(",")} onChange={(event) => void uploadHeader(event)} disabled={headerMediaUploading} className="mt-1 block max-w-full text-sm" />
+                              </label>
+                              {headerMediaUploading && <p role="status" className="text-sm text-[var(--nx-muted)]">Uploading header…</p>}
+                              {headerMediaName && <p role="status" className="text-sm text-[var(--nx-text)]">Uploaded {headerMediaName}</p>}
+                              {headerMediaError && <p role="alert" className="text-sm text-red-600">{headerMediaError}</p>}
+                            </>
+                          ) : null}
+                          {usesSavedHeader && <p className="text-xs text-[var(--nx-muted)]">Using the saved template header.</p>}
+                          {!primaryHeaderUrl && <p role="status" className="text-xs text-[var(--nx-muted)]">A public HTTPS header file is required so Meta can fetch it.</p>}
+                        </div>
+                      )}
                       <TemplateVariableFields variables={variablesA} values={valuesA} onChange={setValuesA} csvColumns={csvColumns} />
                       {isOffer && (
                         <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
@@ -935,6 +1116,7 @@ export default function CreateBroadcastPage() {
                   <div><dt className="text-xs font-semibold text-slate-600">Broadcast</dt><dd className="mt-1 break-words text-slate-900">{name.trim()}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-600">Audience</dt><dd className="mt-1 break-words text-slate-900">{audienceMode === "group" ? selectedGroup?.name : audienceMode === "filter" ? `Filtered contacts · ${audienceSize.toLocaleString()} now` : `${audienceSize.toLocaleString()} unique numbers`}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-600">Template{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplate?.name}</dd></div>
+                  {headerKind && <div><dt className="text-xs font-semibold text-slate-600">Header {headerKind}</dt><dd className="mt-1 break-words text-slate-900">{headerMediaName || (mayOverrideHeader && enteredHeaderUrl ? "Public HTTPS link" : "Saved template header")}</dd></div>}
                   <div>
                     <dt className="text-xs font-semibold text-slate-600">{isRecurring ? "First run" : "Timing"}</dt>
                     <dd className="mt-1 text-slate-900">
@@ -942,9 +1124,23 @@ export default function CreateBroadcastPage() {
                       {isRecurring && <span className="block text-xs text-slate-600">{timeZone}</span>}
                     </dd>
                   </div>
-                  {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{REPEAT_FREQUENCIES[frequency]} at the same local time · {repeatEnd === "forever" ? "until you stop it" : `${totalRuns} total runs${repeatEnd === "date" ? ` until ${repeatUntil}` : ""}`}</dd></div>}
+                  {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{interval > 1 ? `Every ${interval} ${cadenceUnit}s` : REPEAT_FREQUENCIES[frequency]} at the same local time · {repeatEnd === "forever" ? "until you stop it" : `${totalRuns} total runs${repeatEnd === "date" ? ` until ${repeatUntil}` : ""}`}</dd></div>}
                   {abEnabled && <div><dt className="text-xs font-semibold text-slate-600">Template B and split</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplateB?.name} · {allocationA}% A / {100 - allocationA}% B</dd></div>}
                 </dl>
+                {!abEnabled && !isRecurring && (
+                  <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+                    <label className="block text-sm font-semibold text-[var(--nx-text)]">
+                      Re-attempt failed messages
+                      <select value={retryAfterHours} onChange={(event) => {
+                        const choice = RETRY_HOURS.find((hours) => String(hours) === event.target.value);
+                        if (choice !== undefined) { setRetryAfterHours(choice); setConfirmed(false); }
+                      }} className="nx-input mt-1 min-h-11" aria-describedby="broadcast-retry-hint">
+                        {RETRY_HOURS.map((hours) => <option key={hours} value={hours}>{hours === 0 ? "Don’t re-attempt" : `After ${hours} hours`}</option>)}
+                      </select>
+                    </label>
+                    <p id="broadcast-retry-hint" className="mt-2 text-xs text-[var(--nx-muted)]">Retries once after the initial send. Meta-accepted messages and recipients who opted out are excluded.</p>
+                  </div>
+                )}
                 {isRecurring && (
                   <>
                     <details className="rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700">
@@ -1017,17 +1213,15 @@ export default function CreateBroadcastPage() {
                           {previewTemplate.headerText}
                         </div>
                       )}
-                    {previewTemplate.headerType &&
-                      previewTemplate.headerType !== "NONE" &&
-                      previewTemplate.headerType !== "TEXT" && (
-                        <div className="mb-1.5 grid h-20 place-items-center rounded-md bg-slate-100 text-[10px] text-slate-400">
-                          {previewTemplate.headerType === "IMAGE"
-                            ? "🖼️  Image"
-                            : previewTemplate.headerType === "VIDEO"
-                              ? "🎬  Video"
-                              : "📄  Document"}
-                        </div>
-                      )}
+                    {previewKind && (
+                      <div className="mb-1.5 overflow-hidden rounded-md bg-slate-100 text-center text-xs text-slate-600">
+                        {previewKind === "image" && previewHeaderUrl ? (
+                          <img src={previewHeaderUrl} alt="Template header preview" loading="lazy" referrerPolicy="no-referrer" className="max-h-36 w-full object-contain" />
+                        ) : previewHeaderUrl ? (
+                          <a href={previewHeaderUrl} target="_blank" rel="noreferrer" className="block p-3 underline">Open header {previewKind}</a>
+                        ) : <span className="block p-3 capitalize">{previewKind} header</span>}
+                      </div>
+                    )}
                     <MessagePreviewBody body={previewTemplate.bodyText} values={previewVariant === "B" && abEnabled ? valuesB : valuesA} />
                     {previewTemplate.footerText && (
                       <div className="mt-1 text-[11px] text-slate-400">

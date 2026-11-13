@@ -2,7 +2,7 @@ import { createECDH, generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  conversationViewerIds: vi.fn(),
+  conversationViewers: vi.fn(),
   findDevices: vi.fn(),
   findDevice: vi.fn(),
   deleteDevices: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock("@nexaflow/db", () => ({
     },
   },
 }));
-vi.mock("./conversationAccess", () => ({ conversationViewerIds: mocks.conversationViewerIds }));
+vi.mock("./conversationAccess", () => ({ conversationViewers: mocks.conversationViewers }));
 vi.mock("./platformSession.service", () => ({ isPlatformSessionActive: mocks.sessionActive }));
 
 const projectId = "nexa-flow-test";
@@ -53,6 +53,19 @@ describe("browser push", () => {
     expect(getWebPushConfig()).toEqual({ enabled: true, firebaseConfig, vapidKey });
   });
 
+  it("masks the native preview's fallback phone title for a restricted viewer", async () => {
+    const { sendToConversationViewers } = await import("./pushNotification.service");
+    mocks.conversationViewers.mockResolvedValue([{ id: "viewer", maskPhone: true }]);
+    mocks.findDevices.mockResolvedValue([{ id: "native-device", fcmToken: "native-token", platform: "ANDROID", userId: "viewer", platformSessionId: null }]);
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ access_token: "test-oauth-token", expires_in: 3600 }))
+      .mockResolvedValueOnce(Response.json({ name: "native-message" }));
+    vi.stubGlobal("fetch", fetcher);
+    const title = "+91 5555551212";
+    await expect(sendToConversationViewers("tenant", "conversation", { title, body: "Preview", data: { type: "message" } })).resolves.toMatchObject({ delivered: 1 });
+    expect(JSON.parse(fetcher.mock.calls[1][1].body).message.notification).toEqual({ title: "+•• ••••••1212", body: "Preview" });
+  });
+
   it("keeps web push off when the browser and sender projects differ", async () => {
     vi.stubEnv("FIREBASE_WEB_CONFIG_JSON", JSON.stringify({ ...firebaseConfig, projectId: "different-project" }));
     const { getWebPushConfig } = await import("./pushNotification.service");
@@ -61,7 +74,7 @@ describe("browser push", () => {
 
   it("delivers a generic browser alert to scoped conversation viewers and keeps the native payload", async () => {
     const { sendToConversationViewers } = await import("./pushNotification.service");
-    mocks.conversationViewerIds.mockResolvedValue(["viewer"]);
+    mocks.conversationViewers.mockResolvedValue([{ id: "viewer", maskPhone: false }]);
     mocks.sessionActive.mockResolvedValue(true);
     mocks.findDevices.mockResolvedValue([
       { id: "web-device", fcmToken: "browser-token", platform: "WEB", userId: "viewer", platformSessionId: "active-session" },
@@ -105,7 +118,7 @@ describe("browser push", () => {
 
   it("suppresses stale split browser bindings and still delivers to non-split browser registrations", async () => {
     const { sendToConversationViewers } = await import("./pushNotification.service");
-    mocks.conversationViewerIds.mockResolvedValue(["viewer"]);
+    mocks.conversationViewers.mockResolvedValue([{ id: "viewer", maskPhone: false }]);
     mocks.sessionActive.mockResolvedValue(false);
     mocks.findDevices.mockResolvedValue([
       { id: "stale-web", fcmToken: "stale-token", platform: "WEB", userId: "viewer", platformSessionId: "ended-session" },
@@ -128,7 +141,7 @@ describe("browser push", () => {
     vi.stubEnv("NEXTEDLY_SPLIT_ORIGINS", "true");
     vi.stubEnv("API_URL", "https://api.nexadly.com");
     const { sendToConversationViewers } = await import("./pushNotification.service");
-    mocks.conversationViewerIds.mockResolvedValue(["viewer"]);
+    mocks.conversationViewers.mockResolvedValue([{ id: "viewer", maskPhone: false }]);
     mocks.findDevices.mockResolvedValue([
       { id: "legacy-web", fcmToken: "legacy-token", platform: "WEB", userId: "viewer", platformSessionId: null },
     ]);

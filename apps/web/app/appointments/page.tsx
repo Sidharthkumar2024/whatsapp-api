@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import {
-  AvailabilityDialog, BlockTimeDialog, NewAppointmentDialog, WeekView, type Availability, type BlockedTime,
+  AppointmentCalendar, appointmentDateAt, AvailabilityDialog, BlockTimeDialog, moveAppointmentDate, NewAppointmentDialog,
+  type Availability, type BlockedTime,
 } from "../../src/components/AppointmentTools";
 
 type Status = "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "NO_SHOW";
@@ -55,10 +56,10 @@ const STATUS_LABELS: Record<Status, string> = {
   NO_SHOW: "No show",
 };
 
-function groupByDate(items: Appointment[]): Array<[string, Appointment[]]> {
+function groupByDate(items: Appointment[], timezone: string): Array<[string, Appointment[]]> {
   const groups = new Map<string, Appointment[]>();
   for (const a of items) {
-    const key = new Date(a.scheduledAt).toDateString();
+    const key = new Date(a.scheduledAt).toLocaleDateString(undefined, { timeZone: timezone, dateStyle: "full" });
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(a);
   }
@@ -73,41 +74,41 @@ export default function AppointmentsPage() {
   const [items, setItems] = useState<Appointment[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [err, setErr] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"upcoming" | "today" | "week" | "all">(
+  const [filter, setFilter] = useState<"upcoming" | "day" | "week" | "all">(
     "upcoming",
   );
   const [dialog, setDialog] = useState<"availability" | "block" | "new" | null>(null);
   const [services, setServices] = useState<Array<{ id: string; name: string; durationMinutes: number; isActive: boolean }>>([]);
   const [availability, setAvailability] = useState<Availability | null>(null);
   const [blocks, setBlocks] = useState<BlockedTime[]>([]);
-  const weekStart = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }, []);
+  const [calendarDate, setCalendarDate] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
-  const grouped = useMemo(() => groupByDate(items), [items]);
+  const timezone = availability?.timezone ?? "UTC";
+  const calendar = filter === "day" || filter === "week";
+  const date = calendarDate || appointmentDateAt(new Date(), timezone);
+  const days = filter === "week" ? 7 : 1;
+  const grouped = useMemo(() => groupByDate(items, timezone), [items, timezone]);
+  const activeRequest = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     try {
       setErr(null);
-      let qs = "?limit=100";
-      const now = new Date();
-      if (filter === "upcoming") {
-        qs += `&from=${now.toISOString()}`;
-      } else if (filter === "week") {
-        const end = new Date(weekStart.getTime() + 7 * 86_400_000);
-        qs += `&from=${weekStart.toISOString()}&to=${end.toISOString()}`;
-        setBlocks(await api.get<BlockedTime[]>(`/api/v1/appointments/blocks?from=${weekStart.toISOString()}&to=${end.toISOString()}`).catch(() => []));
-      } else if (filter === "today") {
-        const start = new Date(now);
-        start.setHours(0, 0, 0, 0);
-        const end = new Date(now);
-        end.setHours(23, 59, 59, 999);
-        qs += `&from=${start.toISOString()}&to=${end.toISOString()}`;
-      }
-      const data = await api.get<Appointment[]>(`/api/v1/appointments${qs}`);
+      const range = calendar ? `calendarStart=${date}&calendarDays=${days}` : "";
+      const query = `limit=${calendar ? 200 : 100}${range ? `&${range}` : filter === "upcoming" ? `&from=${new Date().toISOString()}` : ""}`;
+      const [data, unavailable] = await Promise.all([
+        api.get<Appointment[]>(`/api/v1/appointments?${query}`, { signal: controller.signal }),
+        range ? api.get<BlockedTime[]>(`/api/v1/appointments/blocks?${range}`, { signal: controller.signal }) : [],
+      ]);
+      if (controller.signal.aborted) return;
       setItems(data);
+      setBlocks(unavailable);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Load failed");
+      if (!controller.signal.aborted) setErr(e instanceof ApiClientError ? e.message : "Load failed");
     }
-  }, [filter, weekStart]);
+  }, [calendar, date, days, filter]);
 
   useEffect(() => {
     if (!user) return;
@@ -118,6 +119,11 @@ export default function AppointmentsPage() {
   useEffect(() => {
     if (!user) return;
     void refresh();
+    return () => activeRequest.current?.abort();
+  }, [refresh, user]);
+
+  useEffect(() => {
+    if (!user) return;
     void api
       .get<TeamRoster>("/api/v1/teams/members")
       .then((roster) =>
@@ -136,7 +142,7 @@ export default function AppointmentsPage() {
             : "Unable to load assignees",
         );
       });
-  }, [refresh, user]);
+  }, [user]);
 
   async function setStatus(id: string, status: Status) {
     setBusyId(id);
@@ -197,22 +203,19 @@ export default function AppointmentsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => setDialog("availability")} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Availability</button>
-        <button type="button" onClick={() => setDialog("block")} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Block time</button>
-        <button type="button" onClick={() => setDialog("new")} className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700">New appointment</button>
-        <div className="inline-flex rounded-md border border-slate-200 bg-white text-xs">
-          {(["upcoming", "today", "week", "all"] as const).map((f) => (
+        <button type="button" aria-haspopup="dialog" aria-expanded={dialog === "availability"} onClick={() => setDialog("availability")} className="nx-workspace-button">Availability</button>
+        <button type="button" aria-haspopup="dialog" aria-expanded={dialog === "block"} onClick={() => setDialog("block")} className="nx-workspace-button">Block time</button>
+        <button type="button" aria-haspopup="dialog" aria-expanded={dialog === "new"} onClick={() => setDialog("new")} className="nx-workspace-button nx-workspace-button-primary">New appointment</button>
+        <div role="group" aria-label="Appointment date range" className="nx-workspace-tabs">
+          {(["upcoming", "day", "week", "all"] as const).map((f) => (
             <button
               key={f}
               type="button"
+              aria-pressed={filter === f}
               onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 ${
-                filter === f
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:bg-slate-50"
-              }`}
+              className="nx-workspace-tab"
             >
-              {f === "upcoming" ? "Upcoming" : f === "today" ? "Today" : f === "week" ? "Week" : "All"}
+              {f === "upcoming" ? "Upcoming" : f === "day" ? "Day" : f === "week" ? "Week" : "All"}
             </button>
           ))}
         </div>
@@ -232,7 +235,18 @@ export default function AppointmentsPage() {
       <NewAppointmentDialog open={dialog === "new"} onClose={() => setDialog(null)} services={services}
         defaultServiceId={availability?.defaultServiceId ?? null} onSaved={() => void refresh()} />
 
-      {filter === "week" && <div className="mb-6"><WeekView start={weekStart} appointments={items} blocks={blocks} /></div>}
+      {calendar && <div className="mb-6">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <button type="button" className="nx-workspace-button" onClick={() => setCalendarDate(moveAppointmentDate(date, -days))}>Previous</button>
+          <button type="button" className="nx-workspace-button" onClick={() => setCalendarDate(appointmentDateAt(new Date(), timezone))}>Today</button>
+          <button type="button" className="nx-workspace-button" onClick={() => setCalendarDate(moveAppointmentDate(date, days))}>Next</button>
+          <label className="flex items-center gap-2 text-sm text-[var(--nx-muted)]">Calendar date
+            <input type="date" className="nx-workspace-field" value={date} onChange={(event) => setCalendarDate(event.target.value)} />
+          </label>
+          <span className="text-xs text-[var(--nx-muted)]">{timezone}</span>
+        </div>
+        <AppointmentCalendar start={date} count={days} timezone={timezone} appointments={items} blocks={blocks} />
+      </div>}
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -240,7 +254,7 @@ export default function AppointmentsPage() {
         </div>
       )}
 
-      {filter !== "week" && grouped.length === 0 && !err && (
+      {!calendar && grouped.length === 0 && !err && (
         <div className="rounded-lg border border-dashed border-slate-200 p-10 text-center text-sm text-slate-500">
           No appointments in this view. Share your public booking link from the{" "}
           <a className="text-emerald-700 hover:underline" href="/services">
@@ -251,7 +265,7 @@ export default function AppointmentsPage() {
       )}
 
       <div className="space-y-6">
-        {filter !== "week" && grouped.map(([day, apps]) => (
+        {!calendar && grouped.map(([day, apps]) => (
           <section key={day}>
             <h2 className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">
               {day}
@@ -280,6 +294,7 @@ export default function AppointmentsPage() {
                             {
                               hour: "numeric",
                               minute: "2-digit",
+                              timeZone: timezone,
                             },
                           )}
                         </div>

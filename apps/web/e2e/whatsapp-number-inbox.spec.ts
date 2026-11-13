@@ -31,7 +31,7 @@ type FixtureAssignee = { id: string; name: string };
 const activeAgent = { id: "agent-active", name: "Active agent", status: "ACTIVE" };
 
 function conversation(id: string, name: string, unreadCount?: number, lastInboundAt?: string | null) {
-  return { id, unreadCount, lastInboundAt, contact: { id: `contact-${id}`, name, phoneNumber: "+12025550101" }, messages: [] as FixtureMessage[], agent: null as FixtureAssignee | null, channel: "WHATSAPP" };
+  return { id, unreadCount, lastInboundAt, contact: { id: `contact-${id}`, name, phoneNumber: "+12025550101" }, messages: [] as FixtureMessage[], agent: null as FixtureAssignee | null, channel: "WHATSAPP", chatbotPaused: false, chatbotPausedUntil: null as string | null };
 }
 
 async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT" = "BUSINESS_ADMIN", lastInboundAt?: string | null, realtime = false) {
@@ -44,9 +44,12 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
   const onboardingReads: string[] = [];
   let onboardingComplete = false;
   const sends: unknown[] = [];
+  const quickReplySends: unknown[] = [];
   const templateSends: unknown[] = [];
   const formSends: unknown[] = [];
   const assignments: unknown[] = [];
+  const reactions: unknown[] = [];
+  const chatbotPauses: unknown[] = [];
   let completeTemplateSend: () => void = () => {};
   const templateSend = new Promise<void>((resolve) => { completeTemplateSend = resolve; });
   const numberConvo = conversation("number", "Support line contact", 2, lastInboundAt);
@@ -81,7 +84,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
     const headers = {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Headers": "Authorization, Content-Type",
-      "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
@@ -132,7 +135,7 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         queries.push(query);
         const target = query.get("wabaNumberId");
         if (target && target !== number.id) return missing("WhatsApp number not found.");
-        if (target) return success([numberConvo, resolvedConvo]);
+        if (target) return success(query.get("unreadOnly") === "true" ? [numberConvo, resolvedConvo].filter((chat) => (chat.unreadCount ?? 0) > 0) : [numberConvo, resolvedConvo]);
         if (query.get("assignedToMe") === "true") return success([assignedConvo]);
         return success([conversation("all", "Other line contact")]);
       }
@@ -143,6 +146,16 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
       case `/api/v1/conversations/${openedConvo.id}/notes`:
       case "/api/v1/conversations/resolved/notes":
         return success([]);
+      case `/api/v1/conversations/${openedConvo.id}/react`:
+        reactions.push(request.postDataJSON());
+        return success({});
+      case `/api/v1/conversations/${openedConvo.id}/chatbot-pause`: {
+        const update = request.postDataJSON();
+        chatbotPauses.push(update);
+        openedConvo.chatbotPaused = update.paused;
+        openedConvo.chatbotPausedUntil = update.forMinutes ? new Date(Date.now() + update.forMinutes * 60_000).toISOString() : null;
+        return success({ id: openedConvo.id, chatbotPaused: openedConvo.chatbotPaused, chatbotPausedUntil: openedConvo.chatbotPausedUntil });
+      }
       case "/api/v1/teams/members":
         return success({ members: [activeAgent, { id: "agent-pending", name: "Pending agent", status: "PENDING_EMAIL_VERIFICATION" }] });
       case `/api/v1/conversations/${openedConvo.id}/assign`: {
@@ -172,7 +185,11 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
           { id: "reply-3", shortcut: "/welcome", title: "Welcome sequence", body: "First in saved order.", additionalMessages: ["Third in original order.", "Second in original order."] },
           { id: "reply-personal", shortcut: "/personal", title: "Personal greeting", body: "Hi {{first_name}}. {{name}} at {{phone}}, this is {{agent_name}}. {{custom}}" },
           { id: "reply-personal-sequence", shortcut: "/personal-sequence", title: "Personal sequence", body: "Hi {{name}}.", additionalMessages: ["We will call {{phone}}. — {{agent_name}}"] },
+          { id: "reply-rich", shortcut: "/photo", title: "Menu photo", body: "Menu for {{first_name}}", mode: "EDIT", steps: [{ type: "image", caption: "Menu for {{first_name}}", url: "https://example.test/menu.png" }] },
         ]);
+      case "/api/v1/canned-replies/reply-rich/send":
+        quickReplySends.push(request.postDataJSON());
+        return success({ sent: 1, total: 1, error: null });
       case `/api/v1/conversations/${openedConvo.id}/read`: {
         const count = openedConvo.unreadCount;
         openedConvo.unreadCount = 0;
@@ -193,8 +210,81 @@ async function mockInbox(page: Page, baseURL: string, role: "BUSINESS_ADMIN" | "
         return missing("Outside this fixture.");
     }
   });
-  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, openedConvo, templateSends, formSends, assignments, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
+  return { queries, ticketWrites, markedRead, markedUnread, bulkReads, sends, quickReplySends, openedConvo, templateSends, formSends, assignments, reactions, chatbotPauses, completeTemplateSend, publishStatus: () => emitStatus(), onboardingReads, completeOnboarding: () => { onboardingComplete = true; }, numberDeleteAttempts: () => numberDeleteAttempts };
 }
+
+test("Inbox reaction and timed chatbot pause use the open thread", async ({ page, baseURL }) => {
+  const now = new Date().toISOString();
+  const { openedConvo, reactions, chatbotPauses } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", now);
+  openedConvo.messages.push({ id: "latest-inbound", content: "Please check my order", direction: "INBOUND", createdAt: now });
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await page.getByText("Please check my order", { exact: true }).last().hover();
+  await page.getByRole("button", { name: "React", exact: true }).click();
+  await page.getByRole("button", { name: "👍", exact: true }).click();
+  await expect.poll(() => reactions).toEqual([{ messageId: "latest-inbound", emoji: "👍" }]);
+
+  await page.getByRole("button", { name: "Contact details", exact: true }).click();
+  await page.getByRole("button", { name: "Pause bot 2 h", exact: true }).click();
+  await page.getByRole("button", { name: /Resume chatbot/ }).click();
+  await expect(page.getByRole("button", { name: "Pause bot 2 h", exact: true })).toBeEnabled();
+  expect(chatbotPauses).toEqual([{ paused: true, forMinutes: 120 }, { paused: false }]);
+});
+
+test("Number health refresh skips disabled numbers and the number detail keeps the link scoped", async ({ page, context, baseURL }) => {
+  await mockInbox(page, baseURL!);
+  const origin = new URL(baseURL!).origin;
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  const alternate = { ...number, id: "number-sales", label: "Sales line", phoneNumberId: "21003" };
+  const disabled = { ...number, id: "number-old", label: "Old line", status: "DISABLED" };
+  const checked: string[] = [];
+  let numberLoads = 0;
+  let overviewLoads = 0;
+  await page.route(/\/api\/v1\/whatsapp\/numbers(?:\/[^/?]+\/(?:health|overview|link))?(?:\?.*)?$/, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization" };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const response = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    const unavailable = () => route.fulfill({ status: 503, headers, json: { success: false, error: { message: "Temporarily unavailable." } } });
+    if (url.pathname.endsWith("/numbers")) return ++numberLoads === 1 ? unavailable() : response([number, alternate, disabled]);
+    const [, id, action] = url.pathname.match(/\/numbers\/([^/]+)\/([^/]+)$/) ?? [];
+    const live = { status: "available", qualityRating: "RED", messagingLimit: "TIER_1K", verificationStatus: "VERIFIED", phoneStatus: "CONNECTED", checkedAt: "2026-11-13T09:00:00Z", entities: [{ type: "WABA", messagingStatus: "LIMITED" }] };
+    if (action === "health") {
+      checked.push(id);
+      return response(id === number.id ? live : { status: "unavailable" });
+    }
+    if (action === "overview") return ++overviewLoads === 1 ? unavailable() : response({
+      number: { ...number, createdAt: "2026-11-13T06:00:00Z" }, health: live, events: [],
+      last30Days: { sent: 1, failed: 0, openChats: 1 }, lastIncomingMessageAt: "2026-11-13T08:00:00Z", businessVerification: "PENDING",
+    });
+    const message = url.searchParams.get("message");
+    return response({ url: `https://wa.me/12025550102${message ? `?text=${encodeURIComponent(message)}` : ""}`, svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' });
+  });
+  await page.goto("/whatsapp-numbers");
+  await page.getByRole("button", { name: "Retry loading numbers" }).click();
+  await page.getByRole("button", { name: "Check all numbers" }).click();
+  await expect(page.getByText("Checked 1 of 2 active numbers. Health unavailable for 1.")).toBeVisible();
+  expect(checked.sort()).toEqual([number.id, alternate.id].sort());
+  await expect(page.getByRole("link", { name: /Sales line/ })).toContainText("Live health unavailable");
+  await page.getByRole("link", { name: /Support line/ }).click();
+  await page.getByRole("button", { name: "Retry loading number" }).click();
+  await expect(page.getByText("Verified", { exact: true })).toBeVisible();
+  const accountStatus = page.getByRole("region", { name: "Meta account status" });
+  await expect(accountStatus.getByText("Pending", { exact: true })).toBeVisible();
+  await expect(accountStatus.getByText("Limited", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open this number’s Inbox" })).toHaveAttribute("href", new RegExp(`/inbox\\?number=${number.id}$`));
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await expect(page.getByText("Last incoming message", { exact: true })).toBeVisible();
+  await expect(page.getByText("No incoming message recorded for this number")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Links & QR" }).click();
+  await page.getByPlaceholder("Hi! I'd like to know more").fill("Order help");
+  await expect(page.getByRole("link", { name: "Open link" })).toHaveAttribute("href", "https://wa.me/12025550102?text=Order%20help");
+  await expect(page.getByRole("img", { name: "WhatsApp QR code" })).toBeVisible();
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(page.getByText("Link copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("https://wa.me/12025550102?text=Order%20help");
+});
 
 test("Mark as unread closes the chat and opening it again clears the unread badge", async ({ page, baseURL }) => {
   const { markedRead, markedUnread } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", new Date().toISOString());
@@ -212,6 +302,41 @@ test("Mark as unread closes the chat and opening it again clears the unread badg
   await chat.click();
   await expect(chat).not.toHaveAccessibleName(/unread messages?/);
   expect(markedRead).toEqual(["number", "number"]);
+});
+
+test("Older Inbox messages can be retried and stay in their own conversation", async ({ page, baseURL }) => {
+  const { openedConvo } = await mockInbox(page, baseURL!);
+  const message = (id: string, content: string, createdAt: string) => ({ id, content, direction: "INBOUND", createdAt });
+  let requested = 0;
+  let latest = [message("recent", "Most recent message", "2026-11-13T06:00:00Z")];
+  const origin = new URL(baseURL!).origin;
+  const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" };
+  await page.route(`**/api/v1/conversations/${openedConvo.id}`, (route) => route.fulfill({ headers, json: { success: true, data: {
+    ...openedConvo, messages: latest, olderMessagesCursor: "page-cursor",
+  } } }));
+  await page.route(`**/api/v1/conversations/${openedConvo.id}/messages?before=page-cursor`, (route) => {
+    if (++requested === 1) return route.fulfill({ status: 503, headers, json: { success: false } });
+    return route.fulfill({ headers, json: { success: true, data: {
+      messages: [message("older", "First recorded message", "2026-11-11T06:00:00Z")],
+      olderMessagesCursor: null,
+    } } });
+  });
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await expect(page.getByText("Most recent message", { exact: true })).toBeVisible();
+  const loadOlder = page.getByRole("button", { name: "Load older messages" });
+  await loadOlder.click();
+  await expect(page.getByText("Could not load older messages. Try again.")).toBeVisible();
+  await loadOlder.click();
+  await expect(page.getByText("First recorded message", { exact: true })).toBeVisible();
+  await expect(loadOlder).toHaveCount(0);
+  latest = [message("new", "Another incoming message", "2026-11-13T06:01:00Z")];
+  await page.getByRole("button", { name: /Resolved contact/ }).click();
+  await expect(page.getByText("First recorded message", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await expect(page.getByText("Another incoming message", { exact: true })).toBeVisible();
+  await expect(loadOlder).toBeVisible();
+  expect(requested).toBe(2);
 });
 
 test("Mark all as read confirms and updates only the selected number", async ({ page, baseURL }) => {
@@ -240,7 +365,12 @@ test("Home prioritizes the owner’s setup action, then Inbox after setup", asyn
   await expect(home.getByText("0 of 1 steps complete")).toBeVisible();
   await expect(home.getByRole("region", { name: "Daily tools" }).getByRole("link", { name: /Templates/ })).toHaveAttribute("href", "/templates");
   await expect(home.getByText(/AI credits|Recharge|Wallet/i)).toHaveCount(0);
-  await expect(home.getByRole("link", { name: "Subscription" })).toHaveAttribute("href", "/dashboard/billing");
+  await expect(home.getByRole("navigation", { name: "Account resources" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const navigation = page.getByRole("navigation", { name: "Portal navigation" });
+  await expect(navigation.getByRole("link", { name: "Billing", exact: true })).toHaveAttribute("href", "/dashboard/billing");
+  await expect(navigation.getByRole("link", { name: "Product marketplace", exact: true })).toHaveAttribute("href", "/dashboard/products");
+  await page.getByRole("button", { name: "Close menu", exact: true }).click();
 
   await home.getByText("Plan usage and sending limits").click();
   await expect(home.getByText(/5\s*\/\s*50/)).toBeVisible();
@@ -399,6 +529,7 @@ test("Unread uses the number-scoped list, combines with search and clears after 
   await expect(unread).toHaveAttribute("aria-pressed", "false");
   await unread.press("Space");
   await expect(unread).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => queries.at(-1)?.get("unreadOnly")).toBe("true");
   await expect(readChat).toBeHidden();
 
   const search = page.getByRole("searchbox", { name: "Search chats" });
@@ -412,6 +543,7 @@ test("Unread uses the number-scoped list, combines with search and clears after 
 
   await unread.press("Enter");
   await expect(unread).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => queries.at(-1)?.has("unreadOnly")).toBe(false);
   await expect(page.getByRole("button", { name: /Support line contact/ })).toHaveAttribute("aria-current", "true");
   expect(queries.every((query) => query.get("wabaNumberId") === number.id && query.get("includePrimaryFallback") === "true")).toBe(true);
 });
@@ -467,13 +599,13 @@ test("Inbox keeps the latest server filter when an older request is delayed", as
   let canceledOpen = false;
   page.on("requestfailed", (request) => {
     const url = new URL(request.url());
-    if (url.pathname === "/api/v1/conversations" && url.searchParams.get("isActive") === "true") {
+    if (url.pathname === "/api/v1/conversations" && url.searchParams.get("status") === "open") {
       canceledOpen = true;
     }
   });
-  await page.route((url) => url.pathname === "/api/v1/conversations" && url.searchParams.has("isActive"), async (route) => {
+  await page.route((url) => url.pathname === "/api/v1/conversations" && url.searchParams.has("status"), async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
-    const open = new URL(route.request().url()).searchParams.get("isActive") === "true";
+    const open = new URL(route.request().url()).searchParams.get("status") === "open";
     if (open) await openResponse;
     await route.fulfill({
       headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin },
@@ -488,7 +620,7 @@ test("Inbox keeps the latest server filter when an older request is delayed", as
     await assignments.getByRole("button", { name: "Assigned", exact: true }).click();
     await expect.poll(() => queries.at(-1)?.get("assignment")).toBe("assigned");
     const statuses = page.getByRole("group", { name: "Status filters" });
-    const openRequest = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).searchParams.get("isActive") === "true");
+    const openRequest = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).searchParams.get("status") === "open");
     await statuses.getByRole("button", { name: "Open", exact: true }).click();
     const openQuery = new URL((await openRequest).url()).searchParams;
     expect(openQuery.get("assignment")).toBe("assigned");
@@ -534,6 +666,84 @@ test("Inbox Quick replies support slash selection and search without sending a m
   expect(sends).toEqual([]);
   await composer.press("Enter");
   await expect.poll(() => sends).toEqual([{ body: expected }]);
+});
+
+test("Inbox reviews rich EDIT replies before explicitly sending to the active conversation", async ({ page, baseURL }) => {
+  await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
+  const { quickReplySends } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2026-11-10T11:00:00Z");
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  const composer = page.getByRole("textbox", { name: "Message", exact: true });
+  const pickerRequest = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/canned-replies");
+  await composer.fill("/photo");
+  expect(new URL((await pickerRequest).url()).searchParams.get("conversationId")).toBe("number");
+  await page.getByRole("button", { name: /Menu photo.*\/photo/ }).click();
+
+  const review = page.getByRole("region", { name: "Review quick reply" });
+  await expect(review.getByText("Menu for Support", { exact: true })).toBeVisible();
+  expect(quickReplySends).toEqual([]);
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await expect(review).toHaveCount(0);
+  expect(quickReplySends).toEqual([]);
+
+  await composer.fill("/phot");
+  await page.getByRole("button", { name: /Menu photo.*\/photo/ }).click();
+  await review.getByRole("button", { name: "Send quick reply" }).click();
+  await expect.poll(() => quickReplySends).toEqual([{ conversationId: "number" }]);
+});
+
+test("A saved location request reaches the Inbox review and sends once after confirmation", async ({ page, baseURL }) => {
+  await page.clock.install({ time: new Date("2026-11-10T12:00:00Z") });
+  await mockInbox(page, baseURL!, "BUSINESS_ADMIN", "2026-11-10T11:00:00Z");
+  const sends: unknown[] = [];
+  let saved: Record<string, unknown> | undefined;
+  await page.route(/\/api\/v1\/canned-replies(?:[/?]|$)/, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const headers = {
+      "Access-Control-Allow-Origin": new URL(baseURL!).origin,
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const fulfill = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
+    if (path.endsWith("/number-options")) return fulfill({ numbers: [number], canUseAll: true });
+    if (path.endsWith("/send")) {
+      sends.push(request.postDataJSON());
+      return fulfill({ sent: 1, total: 1, error: null });
+    }
+    if (request.method() === "POST") {
+      const draft = request.postDataJSON();
+      saved = { ...draft, id: "request-location", body: draft.steps[0].text, additionalMessages: [] };
+      return fulfill(saved);
+    }
+    return fulfill(saved ? [saved] : []);
+  });
+
+  await page.goto("/canned-replies");
+  await page.getByRole("button", { name: "New quick reply", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New quick reply" });
+  await dialog.getByLabel("Name", { exact: true }).fill("Request location");
+  await dialog.getByLabel("Shortcut", { exact: true }).fill("request-location");
+  await dialog.getByRole("radio", { name: "Choose numbers" }).check();
+  await dialog.getByRole("checkbox", { name: /Support/ }).check();
+  await dialog.getByRole("combobox", { name: "Message 1 format" }).selectOption("location_request");
+  await dialog.getByRole("textbox", { name: "Message 1", exact: true }).fill("Share your location, {{first_name}}.");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(saved).toMatchObject({ mode: "EDIT", wabaNumberIds: [number.id], steps: [{ type: "location_request", text: "Share your location, {{first_name}}." }] });
+  expect(sends).toEqual([]);
+
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await page.getByRole("textbox", { name: "Message", exact: true }).fill("/request-location");
+  await page.getByRole("button", { name: /Request location.*\/request-location/ }).click();
+  const review = page.getByRole("region", { name: "Review quick reply" });
+  await expect(review.getByText("Ask for location", { exact: true })).toBeVisible();
+  await expect(review.getByText("Share your location, Support.", { exact: true })).toBeVisible();
+  expect(sends).toEqual([]);
+  await review.getByRole("button", { name: "Send quick reply" }).click();
+  await expect.poll(() => sends).toEqual([{ conversationId: "number" }]);
 });
 
 test("Inbox Quick reply variables follow the selected contact and logged-in operator", async ({ page, baseURL }) => {

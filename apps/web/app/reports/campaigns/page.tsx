@@ -36,7 +36,7 @@ const SERIES = [
 ] as const;
 
 export default function CampaignReportsPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
+  const { user, features, products, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
   const [cursors, setCursors] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: CampaignDelivery; error?: string; blocked?: boolean }>();
@@ -79,7 +79,7 @@ export default function CampaignReportsPage() {
   const report = current?.data;
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-[#5147c3]">Reports</p>
@@ -88,7 +88,7 @@ export default function CampaignReportsPage() {
         </div>
         {!current?.blocked && <Link href="/campaigns" className="nx-workspace-button">Manage campaigns</Link>}
       </header>
-      <ReportsTabs />
+      <ReportsTabs showAnalytics={products?.analytics !== false} />
 
       {!current && <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Loading campaign reports…</p>}
       {current?.error && (

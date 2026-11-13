@@ -56,6 +56,7 @@ export function AgentShell({
   features?: Record<string, boolean> | null;
 }) {
   const pathname = usePathname() ?? "/";
+  const inboxLayout = pathname === "/agent/inbox";
   const appearance = usePortalAppearance();
 
   useEffect(() => {
@@ -75,13 +76,13 @@ export function AgentShell({
   }, [user.id]);
 
   return (
-    <div className={`flex min-h-full bg-[#f7f7fa]${appearance.dark ? " dark" : ""}`} data-portal-appearance={appearance.dark ? "dark" : "light"}>
+    <div className={`flex bg-[#f7f7fa] ${inboxLayout ? "h-dvh overflow-hidden" : "min-h-full"}${appearance.dark ? " dark" : ""}`} data-portal-appearance={appearance.dark ? "dark" : "light"}>
       <SignInNotice />
       <aside className="hidden w-64 shrink-0 border-r border-[#e3eaf2] bg-white md:flex md:flex-col">
         <div className="flex h-16 items-center border-b border-[#e3eaf2] px-4">
           <AgentBrand />
         </div>
-        <nav className="flex-1 space-y-0.5 p-3">
+        <nav className={`flex-1 space-y-0.5 p-3${inboxLayout ? " min-h-0 overflow-y-auto" : ""}`}>
           <p className="nx-mono px-3 pb-2 pt-1 text-[8.5px] font-semibold text-[#718096]">
             My work
           </p>
@@ -132,8 +133,8 @@ export function AgentShell({
           </div>
         </div>
       </aside>
-      <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-[#e4e4eb] bg-white/95 px-4 backdrop-blur md:h-16 md:px-6">
+      <div className={`min-w-0 flex-1${inboxLayout ? " flex min-h-0 flex-col" : ""}`}>
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#e4e4eb] bg-white/95 px-4 backdrop-blur md:h-16 md:px-6">
           <div className="min-w-0 md:hidden"><AgentBrand /></div>
           <div className="hidden md:block">
             <p className="nx-mono text-[8.5px] font-semibold text-[#8b8b97]">
@@ -151,32 +152,32 @@ export function AgentShell({
             <UserMenu user={user} signOut={signOut} workspace />
           </div>
         </header>
-        <main className="overflow-auto bg-[#f7f7fa] p-4 pb-24 md:p-6 md:pb-6">
+        <main className={inboxLayout ? "flex min-h-0 flex-1 flex-col" : "overflow-auto bg-[#f7f7fa] p-4 pb-24 md:p-6 md:pb-6"}>
           {children}
         </main>
+        <nav
+          aria-label="Agent navigation"
+          className={`z-30 grid grid-cols-5 border-t border-[#e4e4eb] bg-white px-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 shadow-[0_-8px_24px_rgba(18,18,26,0.06)] md:hidden ${inboxLayout ? "relative shrink-0" : "fixed inset-x-0 bottom-0"}`}
+        >
+          {NAV.map((item) => {
+            const active = pathname.startsWith(item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={platformAppHref(item.href)}
+                aria-current={active ? "page" : undefined}
+                className={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-medium ${
+                  active ? "bg-[#eeedff] text-[#5147c3]" : "text-[#777783]"
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                <span className="truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
       </div>
-      <nav
-        aria-label="Agent navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#e4e4eb] bg-white px-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 shadow-[0_-8px_24px_rgba(18,18,26,0.06)] md:hidden"
-      >
-        {NAV.map((item) => {
-          const active = pathname.startsWith(item.href);
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={platformAppHref(item.href)}
-              aria-current={active ? "page" : undefined}
-              className={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-[10px] font-medium ${
-                active ? "bg-[#eeedff] text-[#5147c3]" : "text-[#777783]"
-              }`}
-            >
-              <Icon className="h-4 w-4" aria-hidden="true" />
-              <span className="truncate">{item.label}</span>
-            </Link>
-          );
-        })}
-      </nav>
     </div>
   );
 }

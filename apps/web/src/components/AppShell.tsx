@@ -112,7 +112,7 @@ interface AppNavSection {
 
 const BUSINESS_ROLES: RoleName[] = ["BUSINESS_ADMIN", "TEAM_LEAD"];
 const INBOX_ROLES: RoleName[] = ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"];
-const WORKSPACE_SIDEBAR_ACTION = "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[#9bb8ac] hover:bg-[#20382e] hover:text-white";
+const WORKSPACE_SIDEBAR_ACTION = "inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-[#2c443a] bg-[#172c24] text-[#b4cfc2] transition-colors hover:bg-[#20382e] hover:text-white active:bg-[#244438] focus-visible:outline-2 focus-visible:outline-[#8dd9b7]";
 const WORKSPACE_TOPBAR_ACTION = HEADER_ICON_ACTION;
 const ALL_DASHBOARD_ROLES: RoleName[] = [
   "SUPER_ADMIN",
@@ -127,7 +127,7 @@ const BUSINESS_NAV_GROUPS = [
     label: "Overview",
     items: [
       { href: "/dashboard", label: "Home" },
-      { href: "/reports/overview", label: "Reports" },
+      { href: "/dashboard/analytics", label: "Analytics & Reports" },
     ],
   },
   {
@@ -143,8 +143,6 @@ const BUSINESS_NAV_GROUPS = [
     label: "Audience",
     items: [
       { href: "/dashboard/contacts", label: "Contacts" },
-      { href: "/contact-groups", label: "Contact groups" },
-      { href: "/segments", label: "Segments" },
       { href: "/pipelines", label: "Sales pipeline" },
       { href: "/appointments", label: "Appointments" },
     ],
@@ -152,8 +150,8 @@ const BUSINESS_NAV_GROUPS = [
   {
     label: "Automation",
     items: [
-      { href: "/chatbot", label: "Chatbot" },
-      { href: "/flows", label: "Flows" },
+      { href: "/chatbot", label: "Automation" },
+      { href: "/settings/automation", label: "Automation rules" },
       { href: "/dashboard/workflow-builder", label: "Drip sequences" },
       { href: "/settings/auto-replies", label: "Welcome & away" },
       { href: "/auto-reminders", label: "Auto reminders" },
@@ -167,8 +165,7 @@ const BUSINESS_NAV_GROUPS = [
     items: [
       { href: "/commerce", label: "Commerce" },
       { href: "/dashboard/integrations", label: "Integrations" },
-      { href: "/chat-widgets", label: "Website widget" },
-      { href: "/qr-codes", label: "QR codes" },
+      { href: "/chat-widgets", label: "Growth tools" },
     ],
   },
   {
@@ -178,8 +175,8 @@ const BUSINESS_NAV_GROUPS = [
       { href: "/whatsapp-settings", label: "WhatsApp setup" },
       { href: "/settings/teams", label: "Team" },
       { href: "/dashboard/billing", label: "Billing" },
+      { href: "/dashboard/products", label: "Product marketplace" },
       { href: "/refer", label: "Refer & earn" },
-      { href: "/dashboard/analytics", label: "Message analytics" },
       { href: "/developer", label: "Developer" },
       { href: "/webhooks", label: "Webhooks" },
       { href: "/dashboard/settings", label: "Settings" },
@@ -213,6 +210,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
     label: "Operations",
     items: [
       { href: "/platform-health", label: "Platform health" },
+      { href: "/platform-operations", label: "Backup & releases" },
       { href: "/platform-support", label: "Customer support" },
       { href: "/audit-logs", label: "Audit logs" },
     ],
@@ -377,7 +375,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         label: "Chat Widget",
         icon: MessageSquare,
         roles: BUSINESS_ROLES,
-        activeRoutes: ["/chat-widgets"],
+        activeRoutes: ["/chat-widgets", "/qr-codes"],
       },
       {
         href: "/social",
@@ -415,7 +413,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: BUSINESS_ROLES,
         feature: "flows",
         product: "chatbot_builder",
-        activeRoutes: ["/chatbot"],
+        activeRoutes: ["/chatbot", "/flows"],
       },
       {
         href: "/flows",
@@ -522,6 +520,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: BarChart3,
         roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
         product: "analytics",
+        activeRoutes: ["/reports"],
       },
       {
         href: "/nps",
@@ -722,6 +721,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/partner-overview",
         label: "Partners",
         icon: Building2,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/partner-health",
+        label: "Partner health",
+        icon: BarChart3,
         roles: ["SUPER_ADMIN"],
       },
       {
@@ -1063,7 +1068,7 @@ function filterSections(
       .map((group) => ({
         label: group.label,
         items: group.items.flatMap(({ href, label }) => {
-          const item = byHref.get(href);
+          const item = byHref.get(href) ?? (href === "/dashboard/analytics" ? byHref.get("/reports/overview") : undefined);
           return item ? [{ ...item, label }] : [];
         }),
       }))
@@ -1203,7 +1208,7 @@ function NavigationGroup({
         className={cn(
           "flex w-full items-center justify-between px-3 text-left",
           workspace
-            ? "min-h-7 rounded-[10px] text-[#8aa69a] transition-colors hover:bg-[#20382e] hover:text-[#c9e2d5]"
+            ? "min-h-8 rounded-[10px] text-[#9bb8ac] transition-colors hover:bg-[#20382e] hover:text-[#d9eee2] active:bg-[#244438] focus-visible:outline-2 focus-visible:outline-[#8dd9b7]"
             : cn("min-h-10 rounded-xl py-2 transition", open ? "text-[#182333]" : "text-[#687789] hover:bg-[#f4f7fb]"),
         )}
       >
@@ -1217,9 +1222,11 @@ function NavigationGroup({
             </span>
           )}
           <ChevronDown
+            aria-hidden="true"
+            strokeWidth={2.25}
             className={cn(
-              "transition-transform duration-200",
-              workspace ? "h-3.5 w-3.5" : "h-4 w-4 text-[#8090a2]",
+              "size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+              !workspace && "text-[#8090a2]",
               open && (workspace ? "rotate-180" : "rotate-180 text-[#1769e0]"),
             )}
           />
@@ -1293,9 +1300,10 @@ export function Sidebar({
             type="button"
             onClick={onToggleCollapsed}
             aria-label="Collapse sidebar"
+            title="Collapse sidebar"
             className={workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft aria-hidden="true" strokeWidth={2.25} className="size-4 rtl:rotate-180" />
           </button>
         )}
       </div>
@@ -1305,9 +1313,10 @@ export function Sidebar({
           type="button"
           onClick={onToggleCollapsed}
           aria-label="Expand sidebar"
+          title="Expand sidebar"
           className={cn("mx-auto mt-3", workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]")}
         >
-          <ChevronRight className="h-4 w-4" />
+          <ChevronRight aria-hidden="true" strokeWidth={2.25} className="size-4 rtl:rotate-180" />
         </button>
       )}
 
@@ -1623,7 +1632,7 @@ export function Topbar({
   };
 
   return (
-    <header className={cn("sticky top-0 z-20 border-b", workspace ? "h-14 border-[#dce6e1] bg-white" : "border-[#e4e4eb] bg-white/88 backdrop-blur-xl")}>
+    <header className={cn("sticky top-0 z-20 shrink-0 border-b", workspace ? "h-14 border-[#dce6e1] bg-white" : "border-[#e4e4eb] bg-white/88 backdrop-blur-xl")}>
       <div className={cn("flex items-center", workspace ? "h-full gap-1 px-3 sm:gap-2 sm:px-5" : "h-16 gap-3 px-4 sm:px-6 lg:px-8")}>
         <button
           type="button"
@@ -1664,7 +1673,7 @@ export function Topbar({
           </kbd>
         </button>
 
-        {workspace && <HeaderWhatsAppNumbers user={user} className={WORKSPACE_TOPBAR_ACTION} onHome={pathname === "/dashboard"} />}
+        {workspace && <HeaderWhatsAppNumbers user={user} className={WORKSPACE_TOPBAR_ACTION} destination={pathname === "/dashboard" || pathname === "/dashboard/analytics" ? pathname : "/inbox"} />}
 
         {workspace && inbox && (
           <HeaderInbox key={`inbox:${user.tenantId}:${user.id}`} user={user} href={inbox} className={cn(WORKSPACE_TOPBAR_ACTION, "max-md:hidden")} />
@@ -1706,7 +1715,7 @@ export function Topbar({
         <LocaleSwitcher
           onLocaleChange={onLocaleChange}
           disabled={languageLocked}
-          className="hidden md:inline-flex"
+          className={workspace ? "nx-workspace-select hidden md:inline-flex" : "hidden md:inline-flex"}
         />
 
         <CurrencySwitcher
@@ -1714,7 +1723,7 @@ export function Topbar({
           currencies={currencySettings?.currencies ?? []}
           onCurrencyChange={onCurrencyChange}
           disabled={currencyLocked}
-          className="hidden w-[5.75rem] md:inline-flex"
+          className={cn("hidden w-[5.75rem] md:inline-flex", workspace && "nx-workspace-select")}
         />
 
         <UserMenu user={user} signOut={signOut} workspace={workspace} allowedAccountLinks={workspace ? navItems.map(({ href }) => href) : undefined} />
@@ -1723,31 +1732,39 @@ export function Topbar({
       <dialog
         ref={searchDialog}
         onClose={resetSearch}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          closeSearch();
+        }}
         onClick={(event) => { if (event.target === event.currentTarget) closeSearch(); }}
         aria-label="Search pages and tools"
-        className={cn("fixed inset-x-0 top-[10dvh] bottom-auto mx-auto w-[calc(100%-2rem)] max-w-xl overflow-hidden border bg-white shadow-2xl backdrop:bg-[#111827]/45 backdrop:backdrop-blur-sm", workspace ? "rounded-[10px] border-[#dce6e1]" : "rounded-2xl border-[#e4e4eb]")}
+        className="fixed inset-x-0 top-[10dvh] bottom-auto mx-auto w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-2xl border border-[var(--nx-border,#e4e4eb)] bg-[var(--nx-surface,#fff)] text-[var(--nx-text,#182333)] shadow-2xl backdrop:bg-[#111827]/45 backdrop:backdrop-blur-sm"
       >
         <div>
-            <div className="flex items-center gap-3 border-b border-[#e8edf3] px-5 py-4">
-              <Search className={cn("h-5 w-5", workspace ? "text-[#0b8560]" : "text-[#5c52d6]")} />
-              <input
-                autoFocus
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder={t("common.searchPlaceholder")}
-                aria-label="Search pages and tools"
-                className="min-w-0 flex-1 bg-transparent text-base text-[#182333] outline-none placeholder:text-[#9aa7b5]"
-              />
+            <div className="flex items-center gap-2 border-b border-[var(--nx-border,#e4e4eb)] p-3">
+              <label className="nx-command-search flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-[var(--nx-border,#e4e4eb)] bg-[var(--nx-surface-raised,#f7f8fa)] px-3">
+                <Search aria-hidden="true" className="size-4 shrink-0 text-[var(--ag-green-strong,#0b8560)]" />
+                <input
+                  autoFocus
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder={t("common.searchPages")}
+                  aria-label="Search pages and tools"
+                  className="min-w-0 flex-1 bg-transparent text-base placeholder:text-[var(--nx-muted,#65756e)]"
+                />
+              </label>
               <button
                 type="button"
                 onClick={closeSearch}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#182333]"
+                className="nx-workspace-button inline-flex size-10 items-center justify-center rounded-xl"
                 aria-label="Close search"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="max-h-[55vh] overflow-y-auto p-2">
+            <div className="max-h-[min(55dvh,27rem)] overflow-y-auto overscroll-contain p-2">
               {searchResults.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -1755,26 +1772,26 @@ export function Topbar({
                     key={item.href}
                     href={platformAppHref(item.href)}
                     onClick={closeSearch}
-                    className={cn("group flex items-center gap-3 px-3", workspace ? "rounded-[10px] py-2 hover:bg-[#edf6f1]" : "rounded-2xl py-3 hover:bg-[#f5f8fc]")}
+                    className="nx-popover-item group flex items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-[var(--nx-control-selected,#edf6f1)] focus-visible:outline-offset-[-2px]"
                   >
-                    <span className={cn("inline-flex items-center justify-center", workspace ? "h-8 w-8 rounded-[10px] bg-[#e9f5ef] text-[#0b8560]" : "h-10 w-10 rounded-xl bg-[#f0efff] text-[#5c52d6] group-hover:bg-[#e4e1ff]")}>
-                      <Icon className="h-4 w-4" />
+                    <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--nx-live-soft,#e9f5ef)] text-[var(--ag-green-strong,#0b8560)]">
+                      <Icon aria-hidden="true" className="size-4" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-[#182333]">
+                      <span className="block text-sm font-semibold">
                         {translatedNavLabel(t, item.label)}
                       </span>
                     </span>
-                    <ChevronRight className="h-4 w-4 text-[#aab4bf] group-hover:text-[#5c52d6]" />
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted,#65756e)]" />
                   </Link>
                 );
               })}
               {searchResults.length === 0 && (
                 <div className="px-4 py-10 text-center">
-                  <p className="text-sm font-semibold text-[#182333]">
+                  <p className="text-sm font-semibold">
                     No matching page
                   </p>
-                  <p className="mt-1 text-xs text-[#8a98a8]">
+                  <p className="mt-1 text-xs text-[var(--nx-muted,#65756e)]">
                     Try a feature name such as Inbox, Team, Billing, or
                     Templates.
                   </p>
@@ -1790,14 +1807,16 @@ export function Topbar({
 export function BottomNav({
   items,
   activeHref,
+  inFlow = false,
 }: {
   items: AppNavItem[];
   activeHref: string | null;
+  inFlow?: boolean;
 }) {
   const { t } = useI18n();
   if (items.length === 0) return null;
   return (
-    <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e4e4eb] bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(18,18,26,0.08)] backdrop-blur md:hidden">
+    <nav aria-label="Quick navigation" className={cn("z-30 border-t border-[#e4e4eb] bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(18,18,26,0.08)] backdrop-blur md:hidden", inFlow ? "relative shrink-0" : "fixed inset-x-0 bottom-0")}>
       <div className="mx-auto grid h-16 max-w-md auto-cols-fr grid-flow-col">
         {items.map((item) => {
           const Icon = item.icon;
@@ -1849,6 +1868,7 @@ export function AppShell({
   const customerAppearance = INBOX_ROLES.includes(user.role);
   const appearance = usePortalAppearance();
   const pathname = usePathname() ?? "/";
+  const inboxLayout = pathname === "/inbox" || pathname === "/dashboard/inbox";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [languageSettings, setLanguageSettings] =
@@ -2009,7 +2029,7 @@ export function AppShell({
 
   return (
     <div
-      className={cn("min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]", customerAppearance && appearance.dark && "dark")}
+      className={cn(inboxLayout ? "flex h-dvh flex-col overflow-hidden" : "min-h-screen", workspace ? "bg-[#f6f8f7]" : "bg-[#f7f7fa]", customerAppearance && appearance.dark && "dark")}
       data-portal-appearance={customerAppearance ? (appearance.dark ? "dark" : "light") : undefined}
       data-active-href={activeHref ?? ""}
     >
@@ -2039,7 +2059,7 @@ export function AppShell({
 
       <div
         className={cn(
-          "min-h-screen",
+          inboxLayout ? "flex min-h-0 flex-1 flex-col" : "min-h-screen",
           workspace ? sidebarCollapsed ? "md:pl-16" : "md:pl-[228px]" : sidebarCollapsed ? "md:pl-20" : "md:pl-72",
         )}
       >
@@ -2058,8 +2078,10 @@ export function AppShell({
         />
         <main
           className={cn(
-            "ag-content mx-auto px-4 pb-28",
-            workspace ? "pt-4 sm:px-5 md:pb-6 lg:px-6" : "max-w-7xl pt-6 sm:px-6 md:pb-10 lg:px-8",
+            "ag-content",
+            inboxLayout
+              ? "flex min-h-0 flex-1 flex-col"
+              : cn("mx-auto px-4 pb-28", workspace ? "pt-4 sm:px-5 md:pb-6 lg:px-6" : "max-w-7xl pt-6 sm:px-6 md:pb-10 lg:px-8"),
           )}
         >
           <ReadOnlyBanner />
@@ -2068,7 +2090,7 @@ export function AppShell({
         </main>
       </div>
 
-      <BottomNav items={bottomItems} activeHref={activeHref} />
+      <BottomNav items={bottomItems} activeHref={activeHref} inFlow={inboxLayout} />
     </div>
   );
 }

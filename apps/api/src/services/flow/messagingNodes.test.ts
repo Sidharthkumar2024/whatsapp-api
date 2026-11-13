@@ -18,6 +18,7 @@ describe("new messaging steps", () => {
     await expect(nodeRegistry.STICKER.run(node("STICKER", {}), ctx)).rejects.toThrow(/mediaUrl/);
     await expect(nodeRegistry.AUDIO.run(node("AUDIO", {}), ctx)).rejects.toThrow(/mediaUrl/);
     await expect(nodeRegistry.LOCATION.run(node("LOCATION", { latitude: 120, longitude: 10 }), ctx)).rejects.toThrow(/latitude/);
+    await expect(nodeRegistry.LOCATION.run(node("LOCATION", { latitude: "", longitude: null }), ctx)).rejects.toThrow(/latitude/);
     await expect(nodeRegistry.CONTACT_CARD.run(node("CONTACT_CARD", { contacts: [{ name: "", phone: "1" }] }), ctx))
       .rejects.toThrow(/at least one contact/);
   });

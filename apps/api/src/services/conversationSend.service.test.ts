@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   sendWhatsAppText: vi.fn(),
   sendWhatsAppMedia: vi.fn(),
   sendWhatsAppLocation: vi.fn(),
+  sendWhatsAppLocationRequest: vi.fn(),
   resolveSendIdentity: vi.fn(),
   publishWebchatMessage: vi.fn(() => Promise.resolve()),
   sendInstagramReply: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("./whatsapp.service", () => ({
   sendWhatsAppText: mocks.sendWhatsAppText,
   sendWhatsAppMedia: mocks.sendWhatsAppMedia,
   sendWhatsAppLocation: mocks.sendWhatsAppLocation,
+  sendWhatsAppLocationRequest: mocks.sendWhatsAppLocationRequest,
 }));
 vi.mock("./wabaNumber.service", () => ({ resolveSendIdentity: mocks.resolveSendIdentity }));
 vi.mock("./webchatStream.service", () => ({
@@ -68,7 +70,7 @@ vi.mock("./compliance.service", () => ({
 }));
 vi.mock("../lib/tokenCrypto", () => ({ decryptTokenIfNeeded: mocks.decryptTokenIfNeeded }));
 
-import { sendConversationLocation, sendConversationReply } from "./conversationSend.service";
+import { sendConversationInteractive, sendConversationLocation, sendConversationReply } from "./conversationSend.service";
 import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 
 function happyPath() {
@@ -111,9 +113,11 @@ describe("sendConversationReply", () => {
     await expect(sendConversationReply({ ...target, body: "hello" })).rejects.toThrow(/window has expired/i);
     await expect(sendConversationReply({ ...target, body: "", mediaUrl: "https://example.test/image.png" })).rejects.toThrow(/window has expired/i);
     await expect(sendConversationLocation({ ...target, latitude: 10, longitude: 20 })).rejects.toThrow(/window has expired/i);
+    await expect(sendConversationInteractive({ ...target, message: { kind: "location_request", body: "Share your location" } })).rejects.toThrow(/window has expired/i);
     expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
     expect(mocks.sendWhatsAppMedia).not.toHaveBeenCalled();
     expect(mocks.sendWhatsAppLocation).not.toHaveBeenCalled();
+    expect(mocks.sendWhatsAppLocationRequest).not.toHaveBeenCalled();
     expect(mocks.assertCanAffordMessage).not.toHaveBeenCalled();
     expect(mocks.debitMessage).not.toHaveBeenCalled();
   });
@@ -126,6 +130,23 @@ describe("sendConversationReply", () => {
     await sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "hello" });
     expect(mocks.resolveSendIdentity).toHaveBeenCalledWith("t1", "second-number");
     expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "SECOND" }));
+  });
+
+  it("requests location on the exact bound number and stores its action in the transcript", async () => {
+    happyPath();
+    const current = await mocks.convFindFirst();
+    mocks.convFindFirst.mockResolvedValue({ ...current, lastInboundAt: new Date(), wabaNumberId: "second-number" });
+    mocks.resolveSendIdentity.mockResolvedValue({ phoneNumberId: "SECOND", accessToken: "second-token" });
+    mocks.sendWhatsAppLocationRequest.mockResolvedValue("wamid.location-request");
+    const request = { tenantId: "t1", conversationId: "c1", message: { kind: "location_request", body: "Share your location" } } as const;
+    await sendConversationInteractive(request);
+    expect(mocks.resolveSendIdentity).toHaveBeenCalledWith("t1", "second-number");
+    expect(mocks.sendWhatsAppLocationRequest).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "SECOND", body: "Share your location", to: "15551234567" }));
+    expect(mocks.msgCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ content: "Share your location\n[Send location]", metaMessageId: "wamid.location-request" }) });
+
+    mocks.resolveSendIdentity.mockResolvedValue(null);
+    await expect(sendConversationInteractive(request)).rejects.toThrow(/reconnect/i);
+    expect(mocks.sendWhatsAppLocationRequest).toHaveBeenCalledTimes(1);
   });
 
   it("does not fall back to the primary sender for an unavailable bound number", async () => {
@@ -174,6 +195,14 @@ describe("sendConversationReply", () => {
     expect(mocks.assertCanAffordMessage).toHaveBeenCalledWith("t1", { metaBillingDirect: true });
     expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(expect.objectContaining({ metaBillingDirect: true }));
     expect(mocks.debitMessage).toHaveBeenCalledWith("t1", "wamid.123", expect.objectContaining({ metaBillingDirect: true }));
+  });
+
+  it("counts an explicit Inbox reply and leaves a send with only a billing actor unclassified", async () => {
+    happyPath();
+    const input = { tenantId: "t1", conversationId: "c1", body: "hello", actorUserId: "u1" };
+    await sendConversationReply({ ...input, isHumanInboxReply: true });
+    await sendConversationReply(input);
+    expect(mocks.msgCreate.mock.calls.map(([{ data }]) => data.inboxHumanReply)).toEqual([true, undefined]);
   });
 
   it("skips compliance when enforceComplianceCheck=false", async () => {

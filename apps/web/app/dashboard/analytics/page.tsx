@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   BarChart3,
@@ -16,7 +16,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
+import { ReportsTabs } from "../../../src/components/ReportsTabs";
 import { API_BASE, api, ApiClientError, getBrowserAccessToken } from "../../../src/lib/api";
+import { WhatsAppActivity } from "./WhatsAppActivity";
 
 interface AnalyticsSummary {
   scope: "platform" | "tenant";
@@ -100,7 +102,7 @@ function formatDateTime(value?: string | null) {
 }
 
 export default function AnalyticsPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const { user, features, products, loading, signOut } = useAuth({
     required: true,
     roles: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD"],
   });
@@ -243,7 +245,7 @@ export default function AnalyticsPage() {
   }
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
@@ -260,7 +262,7 @@ export default function AnalyticsPage() {
           <button
             type="button"
             onClick={() => void loadSummary()}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-3"
           >
             <RefreshCcw className="h-4 w-4" />
             Refresh
@@ -269,7 +271,7 @@ export default function AnalyticsPage() {
             type="button"
             onClick={() => void downloadExport("csv")}
             disabled={Boolean(downloading) || !summary}
-            className="inline-flex items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-3"
           >
             <Download className="h-4 w-4" />
             {downloading === "csv" ? "Exporting..." : "Download CSV"}
@@ -278,13 +280,21 @@ export default function AnalyticsPage() {
             type="button"
             onClick={() => void downloadExport("pdf")}
             disabled={Boolean(downloading) || !summary}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-900 bg-white px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-slate-50 disabled:opacity-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-3"
           >
             <FileText className="h-4 w-4" />
             {downloading === "pdf" ? "Exporting..." : "Download PDF"}
           </button>
         </div>
       </header>
+
+      {(user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD") && <ReportsTabs showAnalytics={products?.analytics !== false} />}
+
+      {user.role !== "SUPER_ADMIN" && (
+        <Suspense fallback={<p role="status" className="p-4 text-sm">Loading WhatsApp activity…</p>}>
+          <WhatsAppActivity tenantId={user.tenantId} canSelectNumber={user.role === "BUSINESS_ADMIN"} />
+        </Suspense>
+      )}
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -413,13 +423,13 @@ export default function AnalyticsPage() {
         {scheduleLoadError && (
           <div className="mt-4 flex items-center gap-3 text-sm text-red-700" role="alert">
             <span>{scheduleLoadError}</span>
-            <button type="button" onClick={() => void loadSchedule()} className="font-semibold underline">Retry loading</button>
+            <button type="button" onClick={() => void loadSchedule()} className="nx-workspace-button min-h-10 rounded-xl px-3">Retry loading</button>
           </div>
         )}
-        <fieldset disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy)} className="mt-5 grid min-w-0 gap-4 lg:grid-cols-[1.5fr_0.8fr_0.8fr_auto]">
-          <label className="block">
+        <fieldset disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy)} className="mt-5 grid min-w-0 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_auto]">
+          <label className="grid min-w-0 gap-1">
             <span className="text-xs font-medium text-slate-600">Recipient email</span>
-            <div className="mt-1 flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2">
+            <div className="nx-workspace-field flex h-10 items-center gap-2 rounded-xl focus-within:border-[var(--ag-green-strong)]">
               <Mail className="h-4 w-4 text-slate-400" />
               <input
                 value={scheduleForm.recipientEmail}
@@ -435,7 +445,7 @@ export default function AnalyticsPage() {
             </div>
           </label>
 
-          <label className="block">
+          <label className="grid min-w-0 gap-1">
             <span className="text-xs font-medium text-slate-600">Frequency</span>
             <select
               value={scheduleForm.frequency}
@@ -445,7 +455,7 @@ export default function AnalyticsPage() {
                   frequency: event.target.value as ReportScheduleForm["frequency"],
                 }))
               }
-              className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400"
+              className="nx-workspace-select nx-workspace-field min-h-10 w-full text-sm"
             >
               <option value="DAILY">Daily</option>
               <option value="WEEKLY">Weekly</option>
@@ -453,7 +463,7 @@ export default function AnalyticsPage() {
             </select>
           </label>
 
-          <label className="block">
+          <label className="grid min-w-0 gap-1">
             <span className="text-xs font-medium text-slate-600">Format</span>
             <select
               value={scheduleForm.format}
@@ -463,14 +473,14 @@ export default function AnalyticsPage() {
                   format: event.target.value as ReportScheduleForm["format"],
                 }))
               }
-              className="mt-1 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400"
+              className="nx-workspace-select nx-workspace-field min-h-10 w-full text-sm"
             >
               <option value="PDF">PDF</option>
               <option value="CSV">CSV</option>
             </select>
           </label>
 
-          <label className="flex items-end gap-2 pb-2 text-sm text-slate-700">
+          <label className="flex min-h-10 items-center gap-2 text-sm text-[var(--nx-text)]">
             <input
               type="checkbox"
               checked={scheduleForm.enabled}
@@ -480,7 +490,7 @@ export default function AnalyticsPage() {
                   enabled: event.target.checked,
                 }))
               }
-              className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+              className="size-4 accent-[#0b8560]"
             />
             Auto-send
           </label>
@@ -502,7 +512,7 @@ export default function AnalyticsPage() {
               type="button"
               onClick={() => void saveSchedule()}
               disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy)}
-              className="inline-flex items-center gap-2 rounded-md bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-3"
             >
               <Save className="h-4 w-4" />
               {scheduleBusy === "save" ? "Saving..." : "Save schedule"}
@@ -511,7 +521,7 @@ export default function AnalyticsPage() {
               type="button"
               onClick={() => void runScheduleNow()}
               disabled={!canEditSchedule || !scheduleLoaded || Boolean(scheduleBusy) || !schedule}
-              className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="nx-workspace-button min-h-10 rounded-xl px-3"
             >
               <PlayCircle className="h-4 w-4" />
               {scheduleBusy === "run" ? "Sending..." : "Send now"}

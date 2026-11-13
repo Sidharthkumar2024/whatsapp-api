@@ -5,9 +5,9 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
-import { requireExportAllowed, requireRole } from "../middleware/rbac";
+import { requireExportAllowed, requirePermission, requireRole } from "../middleware/rbac";
 import { getConversationOverview } from "../services/reportsOverview.service";
 import { getSlaReport } from "../services/reportsSla.service";
 import { getConversationsReport } from "../services/reportsConversations.service";
@@ -118,7 +118,7 @@ router.get("/labels", async (req: RequestWithAuth, res: Response, next: NextFunc
   }
 });
 
-async function loadInboxReport(req: RequestWithAuth) {
+async function loadInboxReport(req: RequestWithAuth, includeActivity: boolean) {
   if (!req.tenantId) {
     throw new ApiError(
       ErrorCodes.MULTI_TENANT_VIOLATION,
@@ -127,21 +127,30 @@ async function loadInboxReport(req: RequestWithAuth) {
     );
   }
   const { days, wabaNumberId } = inboxReportQuery.parse(req.query);
-  const since = new Date(Date.now() - days * 86_400_000);
-  return { rows: await getInboxReport(req.tenantId, since, wabaNumberId), days };
+  const through = new Date();
+  const since = new Date(through.getTime() - days * 86_400_000);
+  const report = await getInboxReport(req.tenantId, since, wabaNumberId, {
+    userId: req.userId,
+    access: req.customRole,
+    through,
+    includeActivity,
+  });
+  return { ...report, days };
 }
 
-router.get("/inbox", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+const requireInboxRead = requirePermission(Permissions.CONVERSATION_READ);
+
+router.get("/inbox", requireInboxRead, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    res.json({ success: true, data: await loadInboxReport(req) });
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: await loadInboxReport(req, true) });
   } catch (err) {
     next(err);
   }
 });
 
-router.get("/inbox/export.csv", requireExportAllowed, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.get("/inbox/export.csv", requireInboxRead, requireExportAllowed, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const { rows, days } = await loadInboxReport(req);
+    const { rows, days } = await loadInboxReport(req, false);
     res.attachment(`inbox-report-${days}-days.csv`)
       .set("Cache-Control", "private, no-store")
       .send(inboxReportToCsv(rows));

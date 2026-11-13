@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { platformAppHref } from "../lib/platformOrigins";
 
-export const HEADER_ICON_ACTION = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#dce6e1] bg-white text-[#456458] transition hover:bg-[#edf6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b8560]";
+export const HEADER_ICON_ACTION = "nx-header-action inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#dce6e1] bg-white text-[#456458] transition-colors hover:bg-[#edf6f1]";
 
 const NOTIFICATIONS_CHANGED = "nexa:notifications-changed";
 const INBOX_CHANGED = "nexa:inbox-changed";
@@ -30,7 +30,7 @@ function useHeaderUnreadCount(user: AuthUserPublic, path: string, changedEvent: 
       const current = ++generation;
       void api.get<{ count: number }>(path)
         .then(({ count }) => {
-          if (current === generation) setUnread(Math.max(0, count));
+          if (current === generation && Number.isFinite(count)) setUnread(Math.max(0, count));
         })
         .catch(() => { /* Navigation stays available when the count cannot load. */ });
     };
@@ -90,7 +90,7 @@ const accountLinks = [
   { href: "/dashboard/support", label: "Contact support", icon: LifeBuoy },
 ] satisfies ReadonlyArray<{ href: string; label: string; icon: LucideIcon }>;
 
-const profileItem = "flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold text-slate-700 outline-none hover:bg-slate-100 focus-visible:bg-slate-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0b8560]";
+const profileItem = "nx-popover-item flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-100";
 
 export function UserMenu({ user, signOut, workspace, allowedAccountLinks = [] }: {
   user: AuthUserPublic;
@@ -106,7 +106,7 @@ export function UserMenu({ user, signOut, workspace, allowedAccountLinks = [] }:
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <button type="button" aria-label="Open profile menu" className={workspace ? HEADER_ICON_ACTION : "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#5c5c68] shadow-sm hover:bg-[#f4f4f8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c52d6]"}>
+        <button type="button" aria-label="Open profile menu" className={workspace ? HEADER_ICON_ACTION : "nx-header-action inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#e4e4eb] bg-white text-[#5c5c68] shadow-sm hover:bg-[#f4f4f8]"}>
           {workspace ? (
             <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded-full bg-[#e3f3eb] text-xs font-bold text-[#126248]">
               {user.name.slice(0, 1).toUpperCase()}

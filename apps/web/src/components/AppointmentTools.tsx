@@ -4,6 +4,7 @@
 // The API enforces every rule; these forms only offer what it will accept.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Clock3, Plus, X } from "lucide-react";
 import { api, ApiClientError } from "../lib/api";
 
 export interface TimeRange { start: string; end: string }
@@ -29,7 +30,7 @@ interface ContactOption { id: string; name: string; phoneNumber: string }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Karachi", "Asia/Dhaka", "Asia/Kathmandu", "Asia/Colombo",
   "Europe/London", "Europe/Berlin", "America/New_York", "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "Africa/Nairobi", "UTC"];
-const field = "mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+const field = "nx-workspace-field mt-1 block w-full";
 const message = (e: unknown, fallback: string) => (e instanceof ApiClientError ? e.message : fallback);
 
 function useDialog(open: boolean) {
@@ -43,14 +44,14 @@ function useDialog(open: boolean) {
   return ref;
 }
 
-function Dialog({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
+function Dialog({ open, title, onClose, children, wide = false }: { open: boolean; title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   const ref = useDialog(open);
   return (
     <dialog ref={ref} onClose={onClose} aria-label={title}
-      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40">
-      <div className="mb-3 flex items-center justify-between gap-3">
+      className={`m-auto max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55 ${wide ? "max-w-3xl p-4 sm:p-5" : "max-w-xl p-5"}`}>
+      <div className="mb-4 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] pb-3">
         <h2 className="text-lg font-semibold">{title}</h2>
-        <button type="button" onClick={onClose} className="rounded-md border border-slate-300 px-2 py-1 text-xs">Close</button>
+        <button type="button" onClick={() => ref.current?.close()} aria-label="Close" className="nx-workspace-button"><X aria-hidden="true" className="h-4 w-4" /></button>
       </div>
       {open && children}
     </dialog>
@@ -63,20 +64,38 @@ export function AvailabilityDialog({ open, onClose, onSaved, services }: {
   const [form, setForm] = useState<Availability | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     if (!open) return;
+    const controller = new AbortController();
     setErr(null);
-    api.get<Availability>("/api/v1/appointments/availability").then(setForm).catch((e) => setErr(message(e, "Unable to load availability.")));
-  }, [open]);
+    setForm(null);
+    void api.get<Availability>("/api/v1/appointments/availability", { signal: controller.signal })
+      .then((settings) => { if (!controller.signal.aborted) setForm(settings); })
+      .catch((error) => { if (!controller.signal.aborted) setErr(message(error, "Unable to load availability.")); });
+    return () => controller.abort();
+  }, [open, loadAttempt]);
 
   const setDay = (i: number, change: Partial<WeeklyDay>) =>
     setForm((f) => f && { ...f, weekly: f.weekly.map((d, idx) => (idx === i ? { ...d, ...change } : d)) });
-  const num = (key: keyof Availability) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const num = (key: "slotMinutes" | "capacity" | "bufferMinutes" | "minNoticeMinutes" | "horizonDays" | "holdMinutes") => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => f && { ...f, [key]: Number(e.target.value) });
 
   async function save() {
-    if (!form) return;
+    if (!form || busy) return;
+    for (const [index, day] of form.weekly.entries()) {
+      if (!day.open) continue;
+      const ranges = [...day.ranges].sort((a, b) => a.start.localeCompare(b.start));
+      if (ranges.some(({ start, end }) => !start || !end || start >= end)) {
+        setErr(`${DAYS[index]} needs an end time after each start time.`);
+        return;
+      }
+      if (ranges.some(({ start }, rangeIndex) => rangeIndex > 0 && start < ranges[rangeIndex - 1].end)) {
+        setErr(`${DAYS[index]} hours overlap. Adjust the times before saving.`);
+        return;
+      }
+    }
     setBusy(true);
     setErr(null);
     try {
@@ -84,7 +103,10 @@ export function AvailabilityDialog({ open, onClose, onSaved, services }: {
       void _configured;
       const saved = await api.put<Availability>("/api/v1/appointments/availability", {
         ...body,
-        weekly: body.weekly.map((d) => ({ open: d.open && d.ranges.length > 0, ranges: d.ranges })),
+        weekly: body.weekly.map((d) => ({
+          open: d.open && d.ranges.length > 0,
+          ranges: d.open ? d.ranges : d.ranges.filter(({ start, end }) => start && end && start < end),
+        })),
       });
       onSaved(saved);
       onClose();
@@ -96,91 +118,107 @@ export function AvailabilityDialog({ open, onClose, onSaved, services }: {
   }
 
   return (
-    <Dialog open={open} title="Availability" onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-600">When customers can book, and how many at a time. The chatbot and booking page only offer what fits.</p>
-      {err && <p role="alert" className="mb-3 rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p>}
-      {!form ? <p className="text-sm text-slate-500">Loading…</p> : (
-        <div className="space-y-4">
+    <Dialog open={open} title="Availability" onClose={onClose} wide>
+      <p className="mb-4 text-sm text-[var(--nx-muted)]">Set weekly hours and booking limits for your booking page and chatbot.</p>
+      {!form ? (
+        err ? <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{err}</p>
+          <button type="button" className="nx-workspace-button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Retry</button>
+        </div> : <p role="status" className="text-sm text-[var(--nx-muted)]">Loading availability…</p>
+      ) : (
+        <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           {!form.configured && (
-            <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-800">Not saved yet: bookings are not limited until you save availability.</p>
+            <p className="rounded-xl bg-[var(--nx-warning-soft)] p-3 text-sm text-[var(--nx-text)]">Save availability to restrict bookings to your schedule.</p>
           )}
-          <div className="divide-y divide-slate-100 rounded-md border border-slate-200">
+          <fieldset className="min-w-0 rounded-xl border border-[var(--nx-border)] px-3 pb-2 sm:px-4">
+            <legend className="px-1 text-sm font-semibold">Weekly hours</legend>
+            <p className="flex items-center gap-1.5 py-2 text-xs text-[var(--nx-muted)]"><Clock3 aria-hidden="true" className="size-4" />{form.timezone}</p>
             {form.weekly.map((day, i) => (
-              <div key={DAYS[i]} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <label className="flex w-28 items-center gap-2 text-sm font-medium text-slate-700">
-                  <input type="checkbox" checked={day.open} onChange={(e) => setDay(i, {
+              <div key={DAYS[i]} className="grid min-w-0 gap-2 border-t border-[var(--nx-border)] py-2.5 sm:grid-cols-[8.75rem_minmax(0,1fr)]">
+                <label className="relative flex min-h-9 w-fit cursor-pointer items-center gap-2 text-sm font-semibold">
+                  <input type="checkbox" role="switch" className="peer sr-only" checked={day.open} onChange={(e) => setDay(i, {
                     open: e.target.checked, ranges: e.target.checked && day.ranges.length === 0 ? [{ start: "10:00", end: "18:00" }] : day.ranges,
                   })} />
+                  <span aria-hidden="true" className="relative h-5 w-9 shrink-0 rounded-full bg-[#6a7b74] transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#197f5d] peer-checked:after:translate-x-4 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ag-green-strong)]" />
                   {DAYS[i]}
                 </label>
-                {!day.open ? <span className="text-xs text-slate-500">Closed</span> : (
-                  <div className="flex flex-1 flex-wrap items-center gap-2">
+                {!day.open ? <span className="self-center text-xs text-[var(--nx-muted)]">Closed</span> : (
+                  <div className="min-w-0 space-y-2">
                     {day.ranges.map((r, ri) => (
-                      <span key={ri} className="flex items-center gap-1">
-                        <input type="time" aria-label={`${DAYS[i]} from`} value={r.start}
-                          onChange={(e) => setDay(i, { ranges: day.ranges.map((x, xi) => (xi === ri ? { ...x, start: e.target.value } : x)) })}
-                          className="rounded-md border border-slate-300 px-1 py-1 text-sm" />
-                        <span className="text-slate-400">–</span>
-                        <input type="time" aria-label={`${DAYS[i]} to`} value={r.end}
-                          onChange={(e) => setDay(i, { ranges: day.ranges.map((x, xi) => (xi === ri ? { ...x, end: e.target.value } : x)) })}
-                          className="rounded-md border border-slate-300 px-1 py-1 text-sm" />
+                      <div key={ri} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-1.5 sm:gap-2">
+                        <label className="min-w-0 text-xs font-medium text-[var(--nx-muted)]">From
+                          <input type="time" required aria-label={`${DAYS[i]} from${ri ? ` ${ri + 1}` : ""}`} value={r.start}
+                            onChange={(e) => setDay(i, { ranges: day.ranges.map((x, xi) => (xi === ri ? { ...x, start: e.target.value } : x)) })}
+                            className="nx-workspace-field mt-1 block w-full px-1.5 sm:px-3" />
+                        </label>
+                        <label className="min-w-0 text-xs font-medium text-[var(--nx-muted)]">To
+                          <input type="time" required aria-label={`${DAYS[i]} to${ri ? ` ${ri + 1}` : ""}`} value={r.end}
+                            onChange={(e) => setDay(i, { ranges: day.ranges.map((x, xi) => (xi === ri ? { ...x, end: e.target.value } : x)) })}
+                            className="nx-workspace-field mt-1 block w-full px-1.5 sm:px-3" />
+                        </label>
                         {day.ranges.length > 1 && (
-                          <button type="button" aria-label={`Remove ${DAYS[i]} hours ${ri + 1}`} className="text-xs text-red-700 underline"
-                            onClick={() => setDay(i, { ranges: day.ranges.filter((_, xi) => xi !== ri) })}>Remove</button>
+                          <button type="button" aria-label={`Remove ${DAYS[i]} hours ${ri + 1}`} className="nx-workspace-button size-9 !px-0"
+                            onClick={() => setDay(i, { ranges: day.ranges.filter((_, xi) => xi !== ri) })}><X aria-hidden="true" className="size-4" /></button>
                         )}
-                      </span>
+                      </div>
                     ))}
                     {day.ranges.length < 4 && (
-                      <button type="button" className="text-xs font-medium text-emerald-700 underline"
-                        onClick={() => setDay(i, { ranges: [...day.ranges, { start: "17:00", end: "20:00" }] })}>Add hours</button>
+                      <button type="button" className="nx-workspace-button text-xs"
+                        onClick={() => setDay(i, { ranges: [...day.ranges, { start: "", end: "" }] })}>
+                        <Plus aria-hidden="true" className="size-4" />Add hours
+                      </button>
                     )}
                   </div>
                 )}
               </div>
             ))}
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <label className="text-xs font-medium text-slate-600">Each appointment (minutes)
+          </fieldset>
+          <fieldset className="grid min-w-0 grid-cols-2 gap-3 rounded-xl border border-[var(--nx-border)] px-3 pb-3 pt-2 sm:grid-cols-3 sm:px-4">
+            <legend className="px-1 text-sm font-semibold">Booking rules</legend>
+            <label className="text-xs font-medium text-[var(--nx-muted)]">Each appointment (minutes)
               <input type="number" min={5} max={480} value={form.slotMinutes} onChange={num("slotMinutes")} className={field} />
             </label>
-            <label className="text-xs font-medium text-slate-600">Customers at the same time
+            <label className="text-xs font-medium text-[var(--nx-muted)]">Customers at the same time
               <input type="number" min={1} max={100} value={form.capacity} onChange={num("capacity")} className={field} />
             </label>
-            <label className="text-xs font-medium text-slate-600">Gap after each (minutes)
+            <label className="text-xs font-medium text-[var(--nx-muted)]">Gap after each (minutes)
               <input type="number" min={0} max={240} value={form.bufferMinutes} onChange={num("bufferMinutes")} className={field} />
             </label>
-            <label className="text-xs font-medium text-slate-600">Earliest booking (minutes from now)
+            <label className="text-xs font-medium text-[var(--nx-muted)]">Earliest booking (minutes from now)
               <input type="number" min={0} max={10080} value={form.minNoticeMinutes} onChange={num("minNoticeMinutes")} className={field} />
             </label>
-            <label className="text-xs font-medium text-slate-600">Book up to (days ahead)
+            <label className="text-xs font-medium text-[var(--nx-muted)]">Book up to (days ahead)
               <input type="number" min={1} max={365} value={form.horizonDays} onChange={num("horizonDays")} className={field} />
             </label>
-            <label className="text-xs font-medium text-slate-600">Hold a chosen time (minutes)
+            <label className="text-xs font-medium text-[var(--nx-muted)]">Hold a chosen time (minutes)
               <input type="number" min={1} max={60} value={form.holdMinutes} onChange={num("holdMinutes")} className={field} />
             </label>
-            <label className="text-xs font-medium text-slate-600">Time zone
+            <label className="col-span-2 text-xs font-medium text-[var(--nx-muted)] sm:col-span-1">Time zone
               <select value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} className={field}>
                 {[...new Set([form.timezone, ...ZONES])].map((z) => <option key={z} value={z}>{z}</option>)}
               </select>
             </label>
-            <label className="col-span-2 text-xs font-medium text-slate-600">Default service (optional)
+            <label className="col-span-2 text-xs font-medium text-[var(--nx-muted)]">Default service (optional)
               <select value={form.defaultServiceId ?? ""} onChange={(e) => setForm({ ...form, defaultServiceId: e.target.value || null })} className={field}>
                 <option value="">None</option>
                 {services.filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.name} · {s.durationMinutes} min</option>)}
               </select>
             </label>
-          </div>
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input type="checkbox" checked={form.selfBookingEnabled} onChange={(e) => setForm({ ...form, selfBookingEnabled: e.target.checked })} />
-            Customers can book themselves (WhatsApp chatbot and booking page)
+          </fieldset>
+          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--nx-border)] px-3 text-sm">
+            <input type="checkbox" className="size-4 shrink-0 accent-emerald-600" checked={form.selfBookingEnabled} onChange={(e) => setForm({ ...form, selfBookingEnabled: e.target.checked })} />
+            Allow customers to book from WhatsApp and the booking page
           </label>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Cancel</button>
-            <button type="button" disabled={busy} onClick={save} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60">
-              {busy ? "Saving…" : "Save"}
-            </button>
+          <div className="sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 sm:-bottom-5 sm:-mx-5 sm:-mb-5 sm:px-5">
+            {err && <p role="alert" className="mb-2 text-sm text-rose-700 dark:text-rose-300">{err}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={onClose} className="nx-workspace-button min-h-10">Cancel</button>
+              <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10">
+                {busy ? "Saving…" : "Save"}
+              </button>
+            </div>
           </div>
-        </div>
+        </form>
       )}
     </Dialog>
   );
@@ -200,12 +238,14 @@ export function BlockTimeDialog({ open, onClose, onSaved, timezone }: { open: bo
     setErr(null);
     if (!from) return setErr("Choose a start date.");
     const end = to || from;
-    // The browser builds the instants; the API stores them as UTC.
-    const startsAt = new Date(`${from}T${wholeDays ? "00:00" : fromTime}:00`);
-    const endsAt = wholeDays ? new Date(new Date(`${end}T00:00:00`).getTime() + 86_400_000) : new Date(`${end}T${toTime}:00`);
+    if (end < from || (!wholeDays && (!fromTime || !toTime || (end === from && toTime <= fromTime)))) {
+      return setErr("Choose an end time after the start.");
+    }
     setBusy(true);
     try {
-      await api.post("/api/v1/appointments/blocks", { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), reason: reason || undefined });
+      await api.post("/api/v1/appointments/blocks", {
+        from, through: end, ...(wholeDays ? {} : { startTime: fromTime, endTime: toTime }), reason: reason || undefined,
+      });
       onSaved();
       onClose();
       setFrom(""); setTo(""); setReason("");
@@ -218,7 +258,7 @@ export function BlockTimeDialog({ open, onClose, onSaved, timezone }: { open: bo
 
   return (
     <Dialog open={open} title="Block time" onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-600">A holiday or a busy hour: nobody can book it. Existing bookings stay, so move or cancel them. Times use this browser&apos;s clock; availability uses {timezone}.</p>
+      <p className="mb-3 text-sm text-slate-600">Block a holiday or a busy hour in {timezone}. Existing bookings stay on the calendar.</p>
       {err && <p role="alert" className="mb-3 rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p>}
       <div className="space-y-3">
         <label className="flex items-center gap-2 text-sm text-slate-700">
@@ -400,27 +440,36 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
 
 export interface WeekAppointment { id: string; scheduledAt: string; durationMinutes: number; status: string; contact: { name: string }; service: { name: string } }
 
-/** Seven columns starting at `start` (local midnight), with bookings and blocked time per day. */
-export function WeekView({ start, appointments, blocks }: { start: Date; appointments: WeekAppointment[]; blocks: BlockedTime[] }) {
-  const days = Array.from({ length: 7 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+export function appointmentDateAt(instant: Date, timeZone: string) {
+  return instant.toLocaleDateString("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+}
+
+export function moveAppointmentDate(date: string, days: number) {
+  const utc = new Date(`${date}T00:00:00Z`);
+  utc.setUTCDate(utc.getUTCDate() + days);
+  return utc.toISOString().slice(0, 10);
+}
+
+export function AppointmentCalendar({ start, count, timezone, appointments, blocks }: { start: string; count: number; timezone: string; appointments: WeekAppointment[]; blocks: BlockedTime[] }) {
+  const days = Array.from({ length: count }, (_, index) => moveAppointmentDate(start, index));
   return (
-    <div className="grid gap-2 sm:grid-cols-7">
+    <div className={count === 7 ? "grid gap-2 sm:grid-cols-7" : "grid gap-2"}>
       {days.map((day) => {
-        const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
         const items = appointments
-          .filter((a) => { const t = new Date(a.scheduledAt); return t >= day && t < next; })
+          .filter((appointment) => appointmentDateAt(new Date(appointment.scheduledAt), timezone) === day)
           .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-        const dayBlocks = blocks.filter((b) => new Date(b.startsAt) < next && new Date(b.endsAt) > day);
+        const dayBlocks = blocks.filter((block) => appointmentDateAt(new Date(block.startsAt), timezone) <= day &&
+          appointmentDateAt(new Date(Date.parse(block.endsAt) - 1), timezone) >= day);
         return (
-          <section key={day.toISOString()} className="min-h-28 rounded-lg border border-slate-200 bg-white p-2">
-            <h3 className="text-xs font-semibold text-slate-700">{day.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</h3>
+          <section key={day} className="min-h-28 rounded-lg border border-slate-200 bg-white p-2">
+            <h3 className="text-xs font-semibold text-slate-700">{new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" })}</h3>
             {dayBlocks.map((b) => (
               <p key={b.id} className="mt-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">Blocked{b.reason ? ` · ${b.reason}` : ""}</p>
             ))}
             {items.length === 0 && dayBlocks.length === 0 && <p className="mt-1 text-[11px] text-slate-400">No bookings</p>}
             {items.map((a) => (
               <p key={a.id} className={`mt-1 rounded px-1.5 py-0.5 text-[11px] ${a.status === "CANCELLED" ? "bg-slate-50 text-slate-400 line-through" : "bg-emerald-50 text-emerald-800"}`}>
-                {new Date(a.scheduledAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })} · {a.contact.name} · {a.service.name}
+                {new Date(a.scheduledAt).toLocaleTimeString(undefined, { timeZone: timezone, hour: "2-digit", minute: "2-digit" })} · {a.contact.name} · {a.service.name}
               </p>
             ))}
           </section>

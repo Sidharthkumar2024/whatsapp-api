@@ -30,8 +30,9 @@ async function mockMarketing(page: Page, baseURL: string, {
   role = "BUSINESS_ADMIN",
   includeRepeatSeries = false,
   recurrenceCapability = true,
+  templateAiCapability = false,
   hasApprovedTemplate = () => true,
-}: { role?: string; includeRepeatSeries?: boolean; recurrenceCapability?: boolean | null; hasApprovedTemplate?: () => boolean } = {}) {
+}: { role?: string; includeRepeatSeries?: boolean; recurrenceCapability?: boolean | null; templateAiCapability?: boolean | null; hasApprovedTemplate?: () => boolean } = {}) {
   const origin = new URL(baseURL).origin;
   let campaignRow: Omit<typeof campaign, "scheduledFor"> & { scheduledFor: string | null } = campaign;
   let repeatRows = includeRepeatSeries ? [
@@ -56,7 +57,9 @@ async function mockMarketing(page: Page, baseURL: string, {
       "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    if (request.method() !== "GET") mutations.push({ path: url.pathname, method: request.method(), body: request.postDataJSON() });
+    if (request.method() !== "GET" && url.pathname !== "/api/v1/campaigns/audience-preview") {
+      mutations.push({ path: url.pathname, method: request.method(), body: request.postDataJSON() });
+    }
     const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
     const failure = (message: string) => route.fulfill({ status: 503, headers, json: { success: false, error: { code: "SERVICE_UNAVAILABLE", message } } });
     switch (url.pathname) {
@@ -64,6 +67,8 @@ async function mockMarketing(page: Page, baseURL: string, {
         return success({ user: { id: "operator", tenantId: "fixture", email: "operator@example.test", name: "Operator", role } });
       case "/api/v1/campaigns/capabilities":
         return recurrenceCapability === null ? failure("Campaign capabilities unavailable.") : success({ recurrenceEnabled: recurrenceCapability });
+      case "/api/v1/campaigns/audience-preview":
+        return success({ count: 12, excluded: 0 });
       case "/api/v1/campaigns":
         return success(request.method() === "POST" ? { id: "new-campaign" } : [
           campaignRow, { ...campaign, id: "review-campaign", name: "Salon review", type: "REVIEW_REQUEST", status: "COMPLETED" },
@@ -78,12 +83,24 @@ async function mockMarketing(page: Page, baseURL: string, {
         const search = url.searchParams.get("search");
         const rows = [{
           id: after ? "attempt-b" : "attempt-a",
+          attempt: after ? 1 : 2,
           status: status ?? "READ",
           createdAt: "2026-11-10T12:00:00Z", deliveredAt: null, readAt: null,
           failureReason: status === "FAILED" ? "Provider rejected the number" : null,
           conversation: { contact: { name: search || (after ? "Second contact" : "First contact"), phoneNumber: "+15550001234" } },
         }];
-        return success({ campaign: campaignRow, rows, next: after || search ? null : "attempt-a" });
+        return success({
+          campaign: {
+            ...campaignRow, processingCount: 2,
+            attemptBreakdown: [
+              { attempt: 1, total: 12, processing: 2, sent: 8, delivered: 7, read: 5, failed: 2 },
+              { attempt: 2, total: 2, processing: 0, sent: 1, delivered: 1, read: 1, failed: 1 },
+            ],
+            failureReasons: [{ reason: "Provider rejected the number", count: 3 }],
+          },
+          rows,
+          next: after || search ? null : "attempt-a",
+        });
       }
       case "/api/v1/campaigns/campaign-a/report.csv":
         return route.fulfill({ headers, contentType: "text/csv", body: `Contact,Status\n${url.searchParams.get("search")},${url.searchParams.get("status")}\n` });
@@ -99,6 +116,7 @@ async function mockMarketing(page: Page, baseURL: string, {
       case "/api/v1/contact-groups":
         return success([{ id: "group-a", name: "VIP clients", memberCount: 12 }]);
       case "/api/v1/templates":
+        if (request.method() === "POST") return success({ id: "new-template" });
         return success([
           savedTemplate,
           ...(hasApprovedTemplate() ? [{ id: "template-a", name: "appointment_offer", bodyText: "Hi {{1}}, an offer for your next appointment.", language: "en_US", category: "MARKETING", status: "APPROVED" }] : []),
@@ -106,6 +124,10 @@ async function mockMarketing(page: Page, baseURL: string, {
         ]);
       case "/api/v1/templates/ai/predict-approval":
         return success({ score: 0.8, verdict: "likely_approve", reasons: ["Clear request"] });
+      case "/api/v1/templates/ai/capabilities":
+        return templateAiCapability === null ? failure("Template AI capability unavailable.") : success({ generationEnabled: templateAiCapability });
+      case "/api/v1/templates/ai/generate":
+        return success({ variants: [{ headerText: null, bodyText: "See what’s new this weekend.", footerText: null, rationale: "A brief announcement." }] });
       case "/api/v1/drip-sequences":
         return success(request.method() === "POST" ? { id: "new-sequence" } : [
           sequence, { ...sequence, id: "sequence-draft", name: "Empty draft", status: "DRAFT", steps: [] },
@@ -125,17 +147,27 @@ async function mockMarketing(page: Page, baseURL: string, {
 
 test("Campaign report opens, paginates, filters and exports without sending messages", async ({ page, baseURL }) => {
   const mutations = await mockMarketing(page, baseURL!);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
   await page.goto("/campaigns");
   const row = page.getByRole("row").filter({ hasText: "Appointment offer" });
-  await row.getByRole("link", { name: "View report" }).click();
+  await row.getByRole("link", { name: "Appointment offer" }).click();
   await expect(page.getByRole("heading", { name: "Appointment offer" })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "First attempt" })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "Second attempt" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Failure reasons" }).getByText("Provider rejected the number")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "View read recipients" }).click();
+  await expect(page.getByLabel("Delivery status")).toHaveValue("READ");
+  await expect(page.getByRole("heading", { name: "Delivery attempts" })).toBeFocused();
   await expect(page.getByText("First contact")).toBeVisible();
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(page.getByText("Second contact")).toBeVisible();
   await page.getByRole("button", { name: "Previous" }).click();
   await expect(page.getByText("First contact")).toBeVisible();
-  await page.getByLabel("Delivery status").selectOption("FAILED");
-  await expect(page.getByText("Provider rejected the number")).toBeVisible();
+  await page.getByRole("button", { name: "View failed attempts" }).click();
+  await expect(page.getByLabel("Delivery status")).toHaveValue("FAILED");
+  await expect(page.getByRole("region", { name: "Delivery attempts" }).getByText("Provider rejected the number")).toBeVisible();
   await page.getByLabel("Contact or phone").fill("Example contact");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("Example contact")).toBeVisible();
@@ -176,7 +208,7 @@ test("Team Lead can read saved templates and starter previews without forbidden 
   await expect(page.getByLabel(/^Body \(required/)).toHaveValue(savedTemplate.bodyText);
   await expect(page.getByLabel(/^Body \(required/)).toHaveAttribute("readonly");
   await expect(page.getByRole("button", { name: "Save draft" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Sync from Meta|Predict approval|Delete template/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Sync with Meta|Predict approval|Delete template|Generate with AI/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "New template", exact: true })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Library", exact: true }).click();
@@ -193,6 +225,52 @@ test("Team Lead can read saved templates and starter previews without forbidden 
   await page.goto("/templates/create");
   await expect(page).toHaveURL(/\/dashboard$/);
   expect(mutations).toEqual([]);
+});
+
+test("template list keeps common actions available while AI access fails closed", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!, { templateAiCapability: null });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
+  const capabilityResponse = page.waitForResponse((response) => response.url().endsWith("/templates/ai/capabilities") && response.request().method() === "GET");
+  await page.goto("/dashboard/templates");
+  expect((await capabilityResponse).status()).toBe(503);
+  const toolbar = page.getByRole("group", { name: "Template actions" });
+  await expect(toolbar.getByRole("button", { name: "Library" })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Sync with Meta" })).toBeEnabled();
+  await expect(toolbar.getByRole("link", { name: "New template" })).toHaveAttribute("href", "/templates/create");
+  await expect(toolbar.getByRole("button", { name: "Generate with AI" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Copy to another language|Create copy/ })).toHaveCount(0);
+  const filters = page.getByRole("group", { name: "Template filters" });
+  await filters.getByRole("combobox", { name: "Status" }).selectOption({ label: "Approved" });
+  const saved = page.getByRole("complementary", { name: "Saved templates" });
+  await expect(saved.getByRole("button", { name: /appointment_offer/ })).toBeVisible();
+  await expect(saved.getByRole("button", { name: /service_feedback/ })).toHaveCount(0);
+  expect(await page.locator("body").evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(mutations).toEqual([]);
+});
+
+test("template AI is available when the account capability is enabled", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!, { templateAiCapability: true });
+  await page.goto("/templates");
+  const trigger = page.getByRole("button", { name: "Generate with AI" });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Generate template variants" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await dialog.getByRole("textbox", { name: "Industry" }).fill("Retail");
+  await dialog.getByRole("textbox", { name: "Goal" }).fill("Announce the weekend arrivals");
+  await dialog.getByRole("combobox", { name: "Category" }).selectOption("UTILITY");
+  await dialog.getByRole("button", { name: "Generate 3 variants" }).click();
+  await expect(dialog.getByText("See what’s new this weekend.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Use this", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel(/^Body \(required/)).toHaveValue("See what’s new this weekend.");
+  await expect(page.getByRole("combobox", { name: "Category", exact: true }).last()).toHaveValue("UTILITY");
+  await expect(page.getByRole("button", { name: /service_feedback/ })).toHaveAttribute("aria-pressed", "false");
+  expect(mutations).toContainEqual(expect.objectContaining({ path: "/api/v1/templates/ai/generate", method: "POST" }));
 });
 
 test("template library combines industry and format filters before opening a draft", async ({ page, baseURL }) => {
@@ -212,6 +290,65 @@ test("template library combines industry and format filters before opening a dra
   await expect(page).toHaveURL(/\/templates\/create\?starter=clinic-visit$/);
   await expect(page.getByText(/your visit is confirmed/i).last()).toBeVisible();
   expect(mutations).toEqual([]);
+});
+
+test("new template offers both starting paths and previews supported formats", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
+  await page.goto("/templates/create");
+  const options = page.getByRole("region", { name: "Template starting options" });
+  await expect(page.locator("[data-portal-appearance]")).toHaveAttribute("data-portal-appearance", "dark");
+  await options.getByRole("link", { name: "Explore templates" }).click();
+  await expect(page.getByRole("link", { name: "Use this template" })).toBeVisible();
+  await page.goBack();
+  await options.getByRole("button", { name: "Start from scratch" }).click();
+  const format = page.getByRole("group", { name: "Template type" });
+  const preview = page.getByRole("region", { name: "Phone preview" });
+  await expect(format.getByRole("button", { name: "Default", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(preview).toContainText("Hi Asha, we're running a special offer");
+  const catalogue = format.getByRole("button", { name: "Catalogue", exact: true });
+  await catalogue.click();
+  await expect(catalogue).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(preview.getByRole("heading", { name: "Catalogue preview" })).toBeVisible();
+  await expect(preview).toContainText("View catalog");
+  await expect(preview).toContainText("Full catalogue or multi-product layout");
+  expect(await page.locator("body").evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Message editor" })).toContainText("Marketing · Catalogue");
+  await expect(page.getByRole("textbox", { name: "Template body" })).toHaveValue("");
+  await expect(preview).toContainText("View catalog");
+  expect(mutations).toEqual([]);
+});
+
+test("template name suggestions insert separate Meta header and body examples", async ({ page, baseURL }) => {
+  const mutations = await mockMarketing(page, baseURL!);
+  await page.goto("/templates/create?starter=clinic-visit");
+  await page.getByLabel("Header type").selectOption("TEXT");
+  const header = page.getByRole("textbox", { name: "Header text" });
+  await header.fill("Hello ");
+  await page.getByRole("button", { name: "Add header variable" }).press("Enter");
+  await page.getByRole("menuitem", { name: /First name/ }).click();
+  await expect(header).toHaveValue("Hello {{1}}");
+  await expect(page.getByLabel("Header {{1}}")).toHaveValue("Asha");
+
+  const body = page.getByRole("textbox", { name: "Template body" });
+  await body.fill("Dear Ms. ");
+  await page.getByRole("button", { name: "Body variable suggestions" }).click();
+  await page.getByRole("menuitem", { name: /Last name/ }).click();
+  await expect(body).toHaveValue("Dear Ms. {{1}}");
+  await expect(page.getByLabel("Body {{1}}")).toHaveValue("Sharma");
+  await page.getByLabel("Body {{1}}").fill("Patel");
+  const preview = page.getByRole("region", { name: "Phone preview" });
+  await expect(preview).toContainText("Hello Asha");
+  await expect(preview).toContainText("Dear Ms. Patel");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page).toHaveURL(/\/templates\?draft=new-template$/);
+  expect(mutations).toContainEqual(expect.objectContaining({
+    path: "/api/v1/templates", method: "POST", body: expect.objectContaining({
+      headerText: "Hello {{1}}", bodyText: "Dear Ms. {{1}}", samples: { body: ["Patel"], header: "Asha" },
+    }),
+  }));
 });
 
 test("the expanded starter library opens a Gujarati draft with samples and reply buttons", async ({ page, baseURL }) => {
@@ -366,7 +503,7 @@ test("broadcast review preserves the saved draft after a failed queue request", 
   const template = page.getByLabel("Approved WhatsApp template");
   await expect(template.getByRole("option", { name: /pending_offer/ })).toHaveCount(0);
   await template.selectOption("template-a");
-  await page.getByLabel("Message value {{1}}").fill("Guest");
+  await page.getByLabel("Text for {{1}}").fill("Guest");
   await expect(page.getByText("Hi Guest, an offer for your next appointment.")).toBeVisible();
   await page.getByRole("button", { name: "Continue to review" }).click();
   const queue = page.getByRole("button", { name: "Queue broadcast" });
@@ -377,7 +514,7 @@ test("broadcast review preserves the saved draft after a failed queue request", 
   await expect(page.getByRole("alert").filter({ hasText: "Queue is temporarily unavailable." })).toContainText("The draft is saved.");
   await expect(queue).toBeDisabled();
   expect(mutations).toEqual([
-    { path: "/api/v1/campaigns", method: "POST", body: { name: "Quarterly offer", type: "BROADCAST", templateId: "template-a", audience: { groupIds: ["group-a"], bodyParams: ["Guest"] } } },
+    { path: "/api/v1/campaigns", method: "POST", body: { name: "Quarterly offer", type: "BROADCAST", templateId: "template-a", audience: { groupIds: ["group-a"], bodyParams: ["Guest"] }, showInInbox: true } },
     { path: "/api/v1/campaigns/new-campaign/send", method: "POST", body: {} },
   ]);
   await expect(page.getByRole("link", { name: "Open campaigns" })).toHaveAttribute("href", "/dashboard/campaigns");
@@ -440,7 +577,7 @@ test.describe("broadcast timing", () => {
     await expect(page.getByText(/1 unique number/)).toContainText("1 duplicate removed");
     await page.getByRole("button", { name: "Continue to message" }).click();
     await page.getByLabel("Approved WhatsApp template").selectOption("template-a");
-    await page.getByLabel("Message value {{1}}").fill("Guest");
+    await page.getByLabel("Text for {{1}}").fill("Guest");
     await page.getByRole("button", { name: "Continue to review" }).click();
     await page.getByRole("checkbox", { name: /I reviewed the audience/ }).check();
     await page.getByRole("button", { name: "Schedule broadcast" }).click();
@@ -448,7 +585,7 @@ test.describe("broadcast timing", () => {
       path: "/api/v1/campaigns", method: "POST", body: {
         name: "Scheduled offer", type: "BROADCAST", templateId: "template-a",
         audience: { numbers: ["+12025550101"], bodyParams: ["Guest"] },
-        scheduledFor: "2099-11-12T04:00:00.000Z",
+        scheduledFor: "2099-11-12T04:00:00.000Z", showInInbox: true,
       },
     }]);
     await expect(page).toHaveURL(/\/dashboard\/campaigns$/, { timeout: 10_000 });
@@ -457,19 +594,23 @@ test.describe("broadcast timing", () => {
   test("a recurring broadcast reviews exact run times, requires a finite count, and schedules without sending now", async ({ page, baseURL }) => {
     const mutations = await mockMarketing(page, baseURL!);
     await page.goto("/broadcast/create");
-    await page.getByLabel("Broadcast name").fill("Three daily offers");
+    await page.getByLabel("Broadcast name").fill("Three offers every two days");
     await page.getByRole("radio", { name: "Schedule", exact: true }).check();
     await page.getByLabel("Date and time").fill("2099-11-12T09:30");
     await page.getByRole("checkbox", { name: "Repeat this broadcast" }).check();
     const next = page.getByRole("button", { name: "Continue to audience" });
     const count = page.getByLabel("Total runs");
     await expect(next).toBeDisabled();
-    for (const invalid of ["1", "13", "2.5"]) {
+    for (const invalid of ["1", "25", "2.5"]) {
       await count.fill(invalid);
       await expect(next).toBeDisabled();
     }
     await count.fill("3");
     await page.getByLabel("Repeat frequency").selectOption("DAILY");
+    const interval = page.getByLabel("Repeat every (days)");
+    await interval.fill("13");
+    await expect(next).toBeDisabled();
+    await interval.fill("2");
     await next.click();
     await expect(page.getByText(/Current group membership and recipient eligibility/)).toBeVisible();
     await page.getByRole("radio", { name: "Paste numbers or upload CSV" }).check();
@@ -479,13 +620,13 @@ test.describe("broadcast timing", () => {
     await page.getByRole("button", { name: "Continue to message" }).click();
     await expect(page.getByRole("checkbox", { name: "A/B experiment" })).toHaveCount(0);
     await page.getByLabel("Approved WhatsApp template").selectOption("template-a");
-    await page.getByLabel("Message value {{1}}").fill("Guest");
+    await page.getByLabel("Text for {{1}}").fill("Guest");
     await page.getByRole("button", { name: "Continue to review" }).click();
-    await expect(page.getByText("Daily at the same local time · 3 total runs")).toBeVisible();
+    await expect(page.getByText("Every 2 days at the same local time · 3 total runs")).toBeVisible();
     const runTimes = page.locator("details").filter({ hasText: /Upcoming runs/ });
     await runTimes.locator("summary").click();
     await expect(runTimes.locator("time")).toHaveCount(3);
-    await expect(runTimes.locator("time").last()).toHaveAttribute("datetime", "2099-11-14T04:00:00.000Z");
+    await expect(runTimes.locator("time").last()).toHaveAttribute("datetime", "2099-11-16T04:00:00.000Z");
     const schedule = page.getByRole("button", { name: "Schedule recurring broadcast" });
     await expect(schedule).toBeDisabled();
     expect(mutations).toEqual([]);
@@ -494,10 +635,10 @@ test.describe("broadcast timing", () => {
     await expect(page).toHaveURL(/\/dashboard\/campaigns$/);
     expect(mutations).toEqual([{
       path: "/api/v1/campaigns", method: "POST", body: {
-        name: "Three daily offers", type: "BROADCAST", templateId: "template-a",
+        name: "Three offers every two days", type: "BROADCAST", templateId: "template-a",
         audience: { groupIds: ["group-a"], bodyParams: ["Guest"] },
-        scheduledFor: "2099-11-12T04:00:00.000Z",
-        recurrence: { frequency: "DAILY", totalRuns: 3, timeZone: expect.stringMatching(/^Asia\/(Kolkata|Calcutta)$/) },
+        scheduledFor: "2099-11-12T04:00:00.000Z", showInInbox: true,
+        recurrence: { frequency: "DAILY", interval: 2, totalRuns: 3, timeZone: expect.stringMatching(/^Asia\/(Kolkata|Calcutta)$/) },
       },
     }]);
   });

@@ -60,6 +60,8 @@ export interface CampaignAudience {
   bodyParams?: string[]; // Meta template body values: fixed text or {{contact.*}} tokens.
   /** Per-recipient values from an uploaded CSV, keyed by phone digits. */
   recipientParams?: Record<string, string[]>;
+  retryAfterHours?: number;
+  headerMediaUrl?: string;
   optedOut?: false;
 }
 
@@ -164,8 +166,21 @@ export async function resolveAudience(
     const chunkSize = 1_000;
     for (let offset = 0; offset < numbers.length; offset += chunkSize) {
       const chunk = numbers.slice(offset, offset + chunkSize);
+      const alternatePhone = (phone: string) => phone.startsWith("+") ? phone.slice(1) : `+${phone}`;
+      const alternatives = await prisma.contact.findMany({
+        where: { tenantId, phoneNumber: { in: chunk.map(alternatePhone) } },
+        select: skipSelect,
+      });
+      const byPhone = new Map(alternatives.map((contact) => [contact.phoneNumber, contact]));
+      const allowed = chunk.filter((phone) => {
+        const alternate = byPhone.get(alternatePhone(phone));
+        if (!alternate || isEligibleRecipient(alternate)) return true;
+        if (skips && skips.length < MAX_SKIPS_RECORDED) skips.push(toSkip(alternate));
+        return false;
+      });
+      if (!allowed.length) continue;
       await prisma.contact.createMany({
-        data: chunk.map((phoneNumber) => ({
+        data: allowed.map((phoneNumber) => ({
           tenantId,
           phoneNumber,
           name: phoneNumber,
@@ -173,7 +188,7 @@ export async function resolveAudience(
         })),
         skipDuplicates: true,
       });
-      const contacts = await pick({ tenantId, phoneNumber: { in: chunk } });
+      const contacts = await pick({ tenantId, phoneNumber: { in: allowed } });
       resolved.push(...contacts);
     }
     if (skips) {
@@ -207,12 +222,50 @@ export async function resolveAudience(
   return pick(where);
 }
 
-// Broadcast auto-retry: failed recipients are re-sent once, RETRY_DELAY_MS
+// Broadcast auto-retry: failed recipients are re-sent once, at the chosen delay
 // after the run. One automatic pass keeps transient failures (a bad number
 // format, a brief provider blip) from silently dropping recipients, without
 // hammering permanently-invalid numbers.
 const MAX_AUTO_RETRIES = 1;
-const RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
+export const CAMPAIGN_RETRY_HOURS: readonly number[] = [0, 4, 6, 12, 24, 48];
+const retryHours = (audience: CampaignAudience) =>
+  audience.retryAfterHours !== undefined && CAMPAIGN_RETRY_HOURS.includes(audience.retryAfterHours) ? audience.retryAfterHours : 24;
+const MEDIA_HEADER_TYPES = ["IMAGE", "VIDEO", "DOCUMENT"];
+
+export function campaignMediaHeader(
+  template: { headerType?: string | null; headerMediaUrl?: string | null },
+  override?: string,
+): Record<string, unknown> | undefined {
+  const type = template.headerType?.toUpperCase() ?? "";
+  if (!MEDIA_HEADER_TYPES.includes(type)) {
+    if (override) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This template does not use a media header.");
+    return undefined;
+  }
+  const link = override ?? template.headerMediaUrl;
+  let url: URL;
+  try {
+    url = new URL(link ?? "");
+  } catch {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Add a public HTTPS link for the template media header.");
+  }
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Add a public HTTPS link for the template media header.");
+  }
+  const mediaType = type.toLowerCase();
+  return { type: "header", parameters: [{ type: mediaType, [mediaType]: { link: url.href } }] };
+}
+
+function broadcastTemplateComponents(
+  template: Parameters<typeof offerSendComponents>[0] & Parameters<typeof campaignMediaHeader>[0],
+  offer: OfferValues | null,
+  headerMediaUrl?: string,
+) {
+  const parts = offer ? offerSendComponents({ ...template, headerMediaUrl: headerMediaUrl ?? template.headerMediaUrl }, offer) : [];
+  if (parts.some((part) => part.type === "header")) return parts;
+  const header = campaignMediaHeader(template, headerMediaUrl);
+  if (header) parts.unshift(header);
+  return parts.length ? parts : undefined;
+}
 const DELIVERY_FEE_CAMPAIGN_TYPES = new Set<CampaignType>([
   CampaignType.BROADCAST,
   CampaignType.SCHEDULED,
@@ -294,7 +347,7 @@ async function recordCampaignMessage(
 // ---------------------------------------------------------------------------
 
 const MAX_SKIPS_RECORDED = 10_000;
-export type SkipReason = "opted_out" | "not_on_whatsapp" | "not_whatsapp_contact" | "duplicate_number" | "opted_out_before_send";
+export type SkipReason = "opted_out" | "not_on_whatsapp" | "not_whatsapp_contact" | "duplicate_number" | "opted_out_before_send" | "personalized_compliance";
 
 /** Pure: why a contact can't receive a campaign. */
 export function skipReason(c: { optedOut: boolean; whatsappReachable: boolean; channel: string }): SkipReason {
@@ -337,6 +390,16 @@ async function recordSkips(campaign: { id: string; tenantId: string }, skips: Au
   } catch (err) {
     console.warn(`[campaign:${campaign.id}] skipped list not recorded`, err instanceof Error ? err.message : err);
   }
+}
+
+async function allowPersonalizedSend(campaign: { id: string; tenantId: string }, contact: { id: string; phoneNumber: string }, body: string, sharedBody: string) {
+  if (body === sharedBody) return true;
+  const result = await runComplianceCheck({
+    tenantId: campaign.tenantId, scope: ComplianceScope.CAMPAIGN, refId: campaign.id, content: body, useAi: false,
+  });
+  if (result.decision.allowed) return true;
+  await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "personalized_compliance" }]);
+  return false;
 }
 
 /** Contacts whose local dispatch failed before Meta accepted the message.
@@ -573,7 +636,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
   }
   let offerParts: Array<Record<string, unknown>> | undefined;
   try {
-    offerParts = offerValues ? offerSendComponents(campaign.template, offerValues) : undefined;
+    offerParts = reviewCampaign ? undefined : broadcastTemplateComponents(campaign.template, offerValues, audience.headerMediaUrl);
   } catch (error) {
     await setPreflightStatus(CampaignStatus.FAILED);
     console.warn(`[campaign:${campaign.id}] offer not sendable: ${error instanceof Error ? error.message : error}`);
@@ -730,6 +793,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
         await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
         continue;
       }
+      if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;
       const metaMessageId = await sendWhatsAppTemplate({
         ...billing,
         tenantId:
@@ -784,9 +848,10 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
 
   // Schedule one automatic retry pass when some sends failed and we haven't
   // already retried. The retry scan re-dispatches only the failed recipients.
-  const shouldRetry = !recurrence && !offerEnded && failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
+  const delayHours = retryHours(audience);
+  const shouldRetry = !paused && !recurrence && !offerEnded && delayHours > 0 && failed > 0 && campaign.retryCount < MAX_AUTO_RETRIES;
   const nextRetryAt = shouldRetry
-    ? new Date(Date.now() + RETRY_DELAY_MS)
+    ? new Date(Date.now() + delayHours * 60 * 60 * 1000)
     : null;
 
   await prisma.campaign.update({
@@ -827,13 +892,14 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     ? { templateId: campaign.template.id, source: "CAMPAIGN" as const }
     : undefined;
   const audience = parseAudience(campaign.targetContacts);
+  if (retryHours(audience) === 0 || campaign.status === CampaignStatus.PAUSED) return void (await clear());
   const offerValues = isOfferTemplate(campaign.template) ? (campaign.templateOffer as OfferValues | null) : null;
   if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams, offerValues)) {
     return void (await clear());
   }
   let offerParts: Array<Record<string, unknown>> | undefined;
   try {
-    offerParts = offerValues ? offerSendComponents(campaign.template, offerValues) : undefined;
+    offerParts = reviewCampaign ? undefined : broadcastTemplateComponents(campaign.template, offerValues, audience.headerMediaUrl);
   } catch {
     return void (await clear());
   }
@@ -917,6 +983,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
         await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
         continue;
       }
+      if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;
       const metaMessageId = await sendWhatsAppTemplate({
         ...billing,
         tenantId:

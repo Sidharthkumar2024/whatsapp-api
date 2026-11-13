@@ -127,6 +127,8 @@ export function removeNodeRoutingReferences<T extends FlowRoutingNode>(
       const config = node.config;
       if (node.type === "WAIT_FOR_REPLY" && config && wasRemoved(config.timeoutNodeId)) {
         nextNode.config = { ...config, timeoutNodeId: "" };
+      } else if (node.type === "GO_TO_STEP" && config && wasRemoved(config.targetNodeId)) {
+        nextNode.config = { ...config, targetNodeId: "" };
       } else if (node.type === "CONDITION" && config) {
         const originalRules: unknown[] = Array.isArray(config.rules) ? config.rules : [];
         const rules = originalRules.filter((rule) =>

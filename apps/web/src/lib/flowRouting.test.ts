@@ -117,11 +117,12 @@ describe("removeNodeRoutingReferences", () => {
     ]);
   });
 
-  it("clears deleted timeout and condition targets while keeping other routes", () => {
+  it("clears deleted timeout, jump, and condition targets while keeping other routes", () => {
     const retainedRule = { path: "triggerText", op: "contains", value: "book", goto: "done" };
     const nodes: TestNode[] = [
       { id: "wait", type: "WAIT_FOR_REPLY", next: "done", config: { timeoutSeconds: 60, timeoutNodeId: "expired" } },
       { id: "check", type: "CONDITION", config: { rules: [{ ...retainedRule, goto: "other" }, retainedRule], default: "expired" } },
+      { id: "jump", type: "GO_TO_STEP", config: { targetNodeId: "other" } },
       { id: "expired", type: "MESSAGE" },
       { id: "other", type: "MESSAGE" },
       { id: "done", type: "END" },
@@ -130,6 +131,7 @@ describe("removeNodeRoutingReferences", () => {
     expect(removeNodeRoutingReferences(nodes, new Set(["expired", "other"]))).toEqual([
       { id: "wait", type: "WAIT_FOR_REPLY", next: "done", config: { timeoutSeconds: 60, timeoutNodeId: "" } },
       { id: "check", type: "CONDITION", config: { rules: [retainedRule], default: "" } },
+      { id: "jump", type: "GO_TO_STEP", config: { targetNodeId: "" } },
       { id: "done", type: "END" },
     ]);
   });

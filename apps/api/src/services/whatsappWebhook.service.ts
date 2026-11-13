@@ -78,6 +78,7 @@ export async function createInboundMessageOnce(input: {
     status: MessageStatus.DELIVERED,
     content: input.content,
     deliveredAt: new Date(),
+    inboxHumanReply: input.whatsappScope ? false : undefined,
     metaMessageId: input.metaMessageId ?? null,
     replyToId: input.replyToId ?? null,
   };

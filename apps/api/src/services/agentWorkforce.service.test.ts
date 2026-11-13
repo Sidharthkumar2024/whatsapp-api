@@ -3,12 +3,14 @@ import { UserRole } from "@nexaflow/shared";
 
 const mocks = vi.hoisted(() => ({
   userFindFirst: vi.fn(),
+  userFindMany: vi.fn(),
+  conversationGroupBy: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
-    user: { findFirst: mocks.userFindFirst },
-    conversation: { groupBy: vi.fn() },
+    user: { findFirst: mocks.userFindFirst, findMany: mocks.userFindMany },
+    conversation: { groupBy: mocks.conversationGroupBy },
   },
 }));
 vi.mock("../lib/redis", () => ({ getRedis: vi.fn() }));
@@ -16,6 +18,7 @@ vi.mock("../lib/redis", () => ({ getRedis: vi.fn() }));
 import {
   assertAssignableWorkforceMember,
   evaluateWorkforceEligibility,
+  getEligibleRoutingCandidates,
   mergeAgentWorkforceConfig,
   normalizeAgentWorkforceConfig,
   toAgentDirectoryMember,
@@ -126,6 +129,29 @@ describe("workforce eligibility", () => {
       "TIME_OFF",
       "AT_CAPACITY",
     ]);
+  });
+});
+
+describe("number-aware Inbox routing", () => {
+  it("only selects workforce members who could read the assigned chat and have capacity", async () => {
+    const role = { tenantId: "tenant-1", permissions: ["conversation:read"], chatScope: "assigned", numberIds: ["primary"] };
+    const members = [
+      { id: "legacy", customRole: null },
+      { id: "primary", customRole: role },
+      { id: "secondary", customRole: { ...role, numberIds: ["secondary"] } },
+      { id: "no-read", customRole: { ...role, permissions: [] } },
+      { id: "foreign-role", customRole: { ...role, tenantId: "other-tenant" } },
+      { id: "full", customRole: role },
+    ].map((member) => ({ ...member, role: UserRole.AGENT, assignedTeamId: null, agentWorkforceConfig: null }));
+    mocks.userFindMany.mockResolvedValue(members);
+    mocks.conversationGroupBy.mockResolvedValue([{ agentId: "full", _count: { _all: 10 } }]);
+    const candidates = await getEligibleRoutingCandidates("tenant-1", undefined, { numberId: "primary" });
+    expect(candidates.map(({ id }) => id)).toEqual(["legacy", "primary"]);
+    expect(mocks.conversationGroupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: "tenant-1", isActive: true, agentId: { in: ["legacy", "primary", "full"] } },
+    }));
+    expect((await getEligibleRoutingCandidates("tenant-1", undefined, { numberId: null })).map(({ id }) => id)).toEqual(["legacy"]);
+    expect((await getEligibleRoutingCandidates("tenant-1")).map(({ id }) => id)).toEqual(["legacy", "primary", "secondary", "no-read", "foreign-role"]);
   });
 });
 

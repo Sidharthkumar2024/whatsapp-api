@@ -4,11 +4,13 @@ import { ApiError, UserRole } from "@nexaflow/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import router from "./flows.routes";
 
-const mocks = vi.hoisted(() => ({ findFlow: vi.fn(), updateFlow: vi.fn() }));
+const mocks = vi.hoisted(() => ({ findFlow: vi.fn(), updateFlow: vi.fn(), findTenant: vi.fn(), findTemplates: vi.fn() }));
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
   prisma: {
     chatbotFlow: { findFirst: mocks.findFlow },
+    tenant: { findUnique: mocks.findTenant },
+    whatsAppTemplate: { findMany: mocks.findTemplates },
     $transaction: async (run: (tx: unknown) => Promise<unknown>) => run({
       chatbotFlow: {
         updateMany: async () => ({ count: 1 }),
@@ -221,5 +223,22 @@ describe("saved chatbot routing", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'Node "wait" config.timeoutNodeId references unknown id "deleted".' });
     expect(mocks.updateFlow).not.toHaveBeenCalled();
+  });
+});
+
+describe("chatbot fallback template picker", () => {
+  it("requires publish permission and only returns the requesting workspace's eligible fields", async () => {
+    mocks.findTenant.mockImplementation(async ({ where: { id } }) => id === "tenant-a"
+      ? { wabaId: "waba-a", wabaPhoneNumber: "phone-a", wabaAccessToken: "fixture", metaBusinessId: "meta-direct:v1:123" }
+      : null);
+    mocks.findTemplates.mockResolvedValue([{ id: "template-a", name: "follow_up", language: "en_US", category: "UTILITY", metaTemplateId: "meta-a", bodyText: "Hi {{1}}", buttons: [] }]);
+    const templates = (tenant: string, role = UserRole.BUSINESS_ADMIN) => fetch(`${url}/fallback-templates`, {
+      headers: { "x-test-tenant": tenant, "x-test-role": role },
+    });
+    expect((await templates("tenant-a", UserRole.AGENT)).status).toBe(403);
+    expect(await (await templates("tenant-b")).json()).toEqual({ success: true, data: [] });
+    expect(await (await templates("tenant-a")).json()).toEqual({ success: true, data: [{ id: "template-a", name: "follow_up", language: "en_US", bodyText: "Hi {{1}}", bodyParamsCount: 1 }] });
+    expect(mocks.findTemplates).toHaveBeenCalledTimes(1);
+    expect(mocks.findTemplates).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tenantId: "tenant-a", status: "APPROVED" }) }));
   });
 });

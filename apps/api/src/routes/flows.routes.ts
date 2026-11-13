@@ -3,6 +3,8 @@ import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma, type ChatbotFlow } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
+import { parseVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
+import { listApprovedTextTemplates } from "../services/conversationTemplate.service";
 import {
   requireAuth,
   requireTenantScope,
@@ -12,12 +14,13 @@ import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { simulateFlow } from "../services/flow/simulator";
 import { buttonBranch, TYPED_REPLY_BRANCH, waitsForButtonReply } from "../services/flow/buttonReply";
-import { listNodeTypes, nodeRegistry } from "../services/flow/nodes";
+import { listNodeTypes, nodeRegistry, readFlowLocation, windowFallbackNodeTypes } from "../services/flow/nodes";
 import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
 import { requireFeature } from "../services/features.service";
 import { summarizeFlowRuns } from "../services/flowAnalytics.service";
 import { incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
 import { validateTimeTrigger } from "../services/flow/flowTimeTriggers.service";
+import { triggerOptionsOf, validateGroupedConditions, validateTriggerOptions } from "../services/flow/conditionGroups";
 import {
   draftContent, flowContent, flowNotFound, publishFlow, recordRuntimeVersion, requireVersion,
   saveFlowDraft, updateFlowDirectly, versionSummaryFields, type FlowContent,
@@ -73,6 +76,8 @@ const createFlowSchema = z.object({
       "payment_confirmed",
       "shopify_order_created",
       "shopify_order_paid",
+      "shopify_order_fulfilled",
+      "shopify_payment_failed",
       "woo_order_created",
       "woo_order_completed",
       "incoming_webhook",
@@ -115,8 +120,9 @@ const scheduleFlowSchema = z.object({
 const listSchedulesSchema = z.object({ cursor: z.string().max(100).optional() });
 const findScheduleConversationsSchema = z.object({ q: z.string().trim().max(80).optional() });
 
-function validateIncomingTrigger(trigger: string, keywords: string[]) {
+function validateIncomingTrigger(trigger: string, keywords: string[], nodes?: z.infer<typeof flowDefinitionSchema>["nodes"]) {
   validateTimeTrigger(trigger, keywords);
+  if (nodes) validateTriggerOptions(triggerOptionsOf(nodes), trigger, keywords);
   if (trigger === "incoming_webhook" &&
       (keywords.length !== 1 || !incomingTriggerNamePattern.test(keywords[0]))) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Use one webhook name with up to 40 letters, numbers, dashes or underscores.");
@@ -160,6 +166,7 @@ function validateConfiguredRoutes(
 }
 
 function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>, readyToRun = false): void {
+  validateTriggerOptions(triggerOptionsOf(def.nodes));
   const ids = new Set(def.nodes.map((n) => n.id));
   if (ids.size !== def.nodes.length) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Node ids must be unique within a flow.");
@@ -187,6 +194,33 @@ function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>, ready
         400,
         `Node "${node.id}" .next references unknown id "${node.next}".`,
       );
+    }
+    if (node.type === "CONDITION" && node.config.conditions !== undefined) {
+      validateGroupedConditions(node.config.conditions, `step "${node.id}"`);
+      if (Object.keys(node.branches ?? {}).some((key) => key !== "yes" && key !== "no")) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Use Yes and No outputs on "${node.id}".`);
+      }
+    }
+    if (windowFallbackNodeTypes.has(node.type)) {
+      const { text, previewUrl, fallbackTemplateId, fallbackBodyParams } = node.config;
+      const invalidText = node.type === "MESSAGE" && (
+        (readyToRun && (typeof text !== "string" || !text.trim())) ||
+        (typeof text === "string" && text.length > 4096) ||
+        (previewUrl !== undefined && typeof previewUrl !== "boolean")
+      );
+      if (invalidText ||
+          (fallbackTemplateId != null && (typeof fallbackTemplateId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(fallbackTemplateId))) ||
+          (fallbackBodyParams !== undefined && (!Array.isArray(fallbackBodyParams) || fallbackBodyParams.length > 20 ||
+            fallbackBodyParams.some((value) => typeof value !== "string" || value.length > 1000)))) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Check the message and template settings on "${node.id}".`);
+      }
+      if (readyToRun && ["IMAGE", "VIDEO", "AUDIO", "DOCUMENT", "STICKER"].includes(node.type) &&
+          (typeof node.config.mediaUrl !== "string" || !node.config.mediaUrl.trim())) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Add a file or media URL to "${node.id}".`);
+      }
+      if (readyToRun && node.type === "LOCATION" && !readFlowLocation(node.config)) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Enter a valid latitude and longitude on "${node.id}".`);
+      }
     }
     if (waitsForButtonReply(node)) {
       const buttons = node.config.buttons;
@@ -242,7 +276,7 @@ function validateReleaseContent(content: FlowContent) {
   const definition = flowDefinitionSchema.safeParse(readDefinition(content));
   if (!definition.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Save a valid chatbot definition before publishing.");
   validateFlowDefinition(definition.data, true);
-  validateIncomingTrigger(content.trigger, content.triggerKeywords);
+  validateIncomingTrigger(content.trigger, content.triggerKeywords, definition.data.nodes);
 }
 
 // GET /flows
@@ -287,6 +321,21 @@ router.get("/node-types", async (_req, res, next) => {
     res.json({ success: true, data: listNodeTypes() });
   } catch (err) {
     next(err);
+  }
+});
+
+router.get("/fallback-templates", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const tenantId = req.tenantId!;
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { metaBusinessId: true, wabaId: true, wabaPhoneNumber: true, wabaAccessToken: true },
+    });
+    const eligible = tenant?.wabaId && tenant.wabaPhoneNumber && tenant.wabaAccessToken && parseVerifiedMetaBusinessId(tenant.metaBusinessId);
+    const templates = eligible ? await listApprovedTextTemplates(tenantId) : [];
+    res.json({ success: true, data: templates.map(({ id, name, language, bodyText, bodyParamsCount }) => ({ id, name, language, bodyText, bodyParamsCount })) });
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -372,7 +421,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createFlowSchema.parse(req.body);
-      validateIncomingTrigger(body.trigger, body.triggerKeywords);
+      validateIncomingTrigger(body.trigger, body.triggerKeywords, body.definition.nodes);
       validateFlowDefinition(body.definition, body.isActive || body.isPublished);
       const created = await prisma.$transaction(async (tx) => {
         const flow = await tx.chatbotFlow.create({ data: {
@@ -434,7 +483,8 @@ router.patch(
               }
             }
           }
-          validateIncomingTrigger(body.trigger ?? flow.trigger, body.triggerKeywords ?? flow.triggerKeywords);
+          const savedDefinition = flowDefinitionSchema.safeParse(readDefinition(flow));
+          validateIncomingTrigger(body.trigger ?? flow.trigger, body.triggerKeywords ?? flow.triggerKeywords, body.definition?.nodes ?? (savedDefinition.success ? savedDefinition.data.nodes : undefined));
           return {
             name: body.name,
             description: body.description,
@@ -484,7 +534,8 @@ router.patch("/:id/draft", requirePermission(Permissions.FLOW_PUBLISH), async (r
         timeoutMinutes: body.timeoutMinutes ?? previous.timeoutMinutes,
         fallbackMessage: body.fallbackMessage === undefined ? previous.fallbackMessage : body.fallbackMessage,
       };
-      validateIncomingTrigger(draft.trigger, draft.triggerKeywords);
+      const definition = flowDefinitionSchema.safeParse(readDefinition(draft));
+      validateIncomingTrigger(draft.trigger, draft.triggerKeywords, definition.success ? definition.data.nodes : undefined);
       return draft;
     });
     await logAudit({

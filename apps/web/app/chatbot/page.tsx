@@ -4,9 +4,11 @@
 // Flow Builder (advanced visual editor at /flows over the same bots) and from
 // WhatsApp Forms (Meta native interactive forms at /whatsapp-forms).
 
-import { useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Bot as BotIcon, Download, Plus, Search, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BellRing, BookOpen, Bot as BotIcon, ClipboardList, Download, GitBranch, LayoutTemplate, MessageCircle, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -27,27 +29,68 @@ interface Bot {
 }
 
 const EMPTY = { name: "", keywords: "", reply: "", fallback: "", aiIntentEnabled: false };
+const FILTERS = [
+  { id: "all", label: "All" }, { id: "published", label: "Published" }, { id: "draft", label: "Drafts" },
+] as const;
+type StatusFilter = (typeof FILTERS)[number]["id"];
+const field = "nx-workspace-field min-h-10 w-full rounded-xl";
+const action = "nx-workspace-button min-h-10 rounded-xl px-3";
+const primary = `${action} nx-workspace-button-primary`;
+
+interface StarterTemplate {
+  slug: string;
+  name: string;
+  industry: string;
+  description: string | null;
+}
+
+const triggerLabels: Record<string, string> = {
+  keyword: "Keyword match", message_received: "New message", ad_referral: "Click-to-WhatsApp ad", first_message: "First message",
+  unmatched_message: "Unmatched message", outside_business_hours: "Outside business hours", manual: "Manual / API",
+};
 
 export default function ChatbotPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const router = useRouter();
+  const { user, access, features, products, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
   const [bots, setBots] = useState<Bot[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [listState, setListState] = useState<"loading" | "loaded" | "error">("loading");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...EMPTY });
   const [busy, setBusy] = useState(false);
+  const [rowAction, setRowAction] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const formName = useRef<HTMLInputElement>(null);
+  const rolePermissions = user ? RolePermissions[user.role] : [];
+  const can = (permission: Permission) => rolePermissions.includes(permission) && (!access || access.permissions.includes(permission));
+  const canManageBots = can(Permissions.FLOW_PUBLISH);
+  const canUseVisualBuilder = canManageBots && features?.flows !== false && products?.chatbot_builder !== false;
+  const canUseReminders = canManageBots && features?.flows !== false;
+  const canManageRules = can(Permissions.TEAM_MANAGE);
+  const canManageForms = user?.role === "BUSINESS_ADMIN" && canManageRules;
+  const canManageKnowledge = can(Permissions.KNOWLEDGE_BASE_MANAGE) && features?.knowledgeBase !== false && products?.knowledge_base !== false;
+  const tools = [
+    { href: "/flows", label: "Flow Builder", icon: GitBranch, visible: canUseVisualBuilder },
+    { href: "/auto-reminders", label: "Auto reminders", icon: BellRing, visible: canUseReminders },
+    { href: "/settings/auto-replies", label: "Welcome & away", icon: MessageCircle, visible: canUseReminders },
+    { href: "/whatsapp-forms", label: "WhatsApp Flows", icon: ClipboardList, visible: canManageForms },
+    { href: "/settings/automation", label: "Inbox rules", icon: SlidersHorizontal, visible: canManageRules },
+    { href: "/knowledge-base", label: "AI & Knowledge", icon: BookOpen, visible: canManageKnowledge },
+  ].filter(({ visible }) => visible);
 
   const visibleBots = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const from = fromDate ? new Date(`${fromDate}T00:00:00`).getTime() : null;
     const to = toDate ? new Date(`${toDate}T23:59:59.999`).getTime() : null;
     return bots.filter((bot) => {
+      if ((statusFilter === "published" && !bot.isPublished) || (statusFilter === "draft" && bot.isPublished)) return false;
       const updated = new Date(bot.updatedAt).getTime();
       if (from !== null && updated < from) return false;
       if (to !== null && updated > to) return false;
@@ -57,27 +100,42 @@ export default function ChatbotPage() {
         .toLowerCase()
         .includes(needle);
     });
-  }, [bots, fromDate, query, toDate]);
+  }, [bots, fromDate, query, statusFilter, toDate]);
 
-  async function refresh() {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
+      setListState("loading");
       setErr(null);
-      setBots(await api.get<Bot[]>("/api/v1/chatbot"));
+      const rows = await api.get<Bot[]>("/api/v1/chatbot", { signal });
+      if (signal?.aborted) return;
+      setBots(rows);
+      setListState("loaded");
     } catch (e) {
+      if (signal?.aborted) return;
       setErr(e instanceof ApiClientError ? e.message : "Unable to load chatbots.");
+      setListState("error");
     }
-  }
+  }, []);
+  const userId = user?.id;
+  const tenantId = user?.tenantId;
   useEffect(() => {
-    if (user) void refresh();
-  }, [user]);
+    if (!userId || !tenantId || !canManageBots) return;
+    const controller = new AbortController();
+    void refresh(controller.signal);
+    return () => controller.abort();
+  }, [userId, tenantId, canManageBots, refresh]);
+
+  useEffect(() => { if (editorOpen) formName.current?.focus(); }, [editorOpen]);
 
   function openCreate() {
+    setErr(null);
     setEditingId(null);
     setForm({ ...EMPTY });
     setEditorOpen(true);
   }
 
   function openEdit(b: Bot) {
+    setErr(null);
     setEditingId(b.id);
     setForm({
       name: b.name,
@@ -95,7 +153,9 @@ export default function ChatbotPage() {
     setForm({ ...EMPTY });
   }
 
-  async function save() {
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canManageBots || busy) return;
     if (!form.name.trim() || !form.reply.trim()) {
       setErr("Give the bot a name and a reply message.");
       return;
@@ -110,7 +170,7 @@ export default function ChatbotPage() {
       aiIntentEnabled: form.aiIntentEnabled,
     };
     try {
-      if (editingId) await api.patch(`/api/v1/chatbot/${editingId}`, payload);
+      if (editingId) await api.patch(`/api/v1/chatbot/${encodeURIComponent(editingId)}`, payload);
       else await api.post("/api/v1/chatbot", payload);
       closeEditor();
       await refresh();
@@ -122,21 +182,30 @@ export default function ChatbotPage() {
   }
 
   async function patchBot(id: string, body: Record<string, unknown>) {
+    if (!canManageBots || rowAction) return;
+    setRowAction(id);
+    setErr(null);
     try {
-      await api.patch(`/api/v1/chatbot/${id}`, body);
+      await api.patch(`/api/v1/chatbot/${encodeURIComponent(id)}`, body);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to update the chatbot.");
+    } finally {
+      setRowAction(null);
     }
   }
 
   async function remove(id: string) {
-    if (!confirm("Delete this chatbot?")) return;
+    if (!canManageBots || rowAction || !confirm("Delete this chatbot?")) return;
+    setRowAction(id);
+    setErr(null);
     try {
-      await api.delete(`/api/v1/chatbot/${id}`);
+      await api.delete(`/api/v1/chatbot/${encodeURIComponent(id)}`);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to delete the chatbot.");
+    } finally {
+      setRowAction(null);
     }
   }
 
@@ -152,7 +221,10 @@ export default function ChatbotPage() {
     ]);
     const csv = [header, ...rows]
       .map((row) =>
-        row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(","),
+        row.map((value) => {
+          const safe = /^\s*[=+\-@]/.test(value) ? `'${value}` : value;
+          return `"${safe.replace(/"/g, '""')}"`;
+        }).join(","),
       )
       .join("\n");
     const href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -166,216 +238,273 @@ export default function ChatbotPage() {
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="nx-mono mb-2 flex items-center gap-2 text-[9px] font-semibold text-[#5c52d6]">
-            <Sparkles className="h-3.5 w-3.5" /> WhatsApp automation
-          </div>
-          <h1 className="nx-display text-3xl text-[#17171f]">Chatbots</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-[#6c6c78]">
-            Simple keyword auto-replies — when an inbound message matches a keyword, the bot replies
-            instantly. Toggle AI intent to also answer free-form questions.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Automation</h1>
+          <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Manage WhatsApp keyword replies and open multi-step chatbots in the Flow Builder.</p>
         </div>
-        {!editorOpen && (
-          <button
-            onClick={openCreate}
-            className="nx-button nx-button-primary shrink-0"
-          >
-            <Plus className="h-4 w-4" /> Create chatbot
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageRules && <Link href="/settings/automation?new=1" className={action}><SlidersHorizontal aria-hidden="true" size={16} /> New rule</Link>}
+          {canManageBots && <NewChatbot canUseVisualBuilder={canUseVisualBuilder} disabled={editorOpen} onKeyword={openCreate}
+            onCreated={(id) => router.push(`/flows/${encodeURIComponent(id)}/edit`)} />}
+        </div>
       </header>
 
-      <div className="mb-5 rounded-xl border border-[#d8d5ff] bg-[#f6f5ff] p-3 text-xs text-[#68657d]">
-        Need a multi-step branching bot? Use the{" "}
-        <Link href="/flows" className="font-medium text-slate-700 underline">
-          Flow Builder
-        </Link>
-        . Need a native in-chat form? Use{" "}
-        <Link href="/whatsapp-forms" className="font-medium text-slate-700 underline">
-          WhatsApp Forms
-        </Link>
-        .
-      </div>
-
-      <div className="mb-4 flex flex-col gap-3 rounded-[16px] border border-[#e4e4eb] bg-white p-3 xl:flex-row xl:items-end xl:justify-between">
-        <div className="grid flex-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_9rem]">
-        <label className="relative block w-full">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9696a3]" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search chatbot, trigger or reply…"
-            className="nx-input h-10 pl-9"
-          />
-        </label>
-          <label className="text-[10px] font-semibold uppercase tracking-wide text-[#777783]">
-            From
-            <input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} className="nx-input mt-1 h-10 text-xs normal-case tracking-normal" />
-          </label>
-          <label className="text-[10px] font-semibold uppercase tracking-wide text-[#777783]">
-            To
-            <input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} className="nx-input mt-1 h-10 text-xs normal-case tracking-normal" />
-          </label>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="mr-auto text-xs font-semibold text-[#777783] sm:mr-2">
-            {visibleBots.length} result{visibleBots.length === 1 ? "" : "s"}
-          </span>
-          <Link href="/settings/custom-attributes" className="nx-button nx-button-secondary">
-            Form fields
-          </Link>
-          <button type="button" onClick={exportBots} className="nx-button nx-button-secondary">
-            <Download className="h-4 w-4" /> Export
-          </button>
-        </div>
-      </div>
-
-      {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+      {tools.length > 0 && (
+        <nav aria-label="Related automation tools" className="nx-surface mb-5 flex flex-wrap items-center gap-2 p-3">
+          {tools.map(({ href, label, icon: Icon }) => (
+            <Link key={href} href={href} className={action}>
+              <Icon aria-hidden="true" size={16} className="text-[var(--ag-green-strong)]" /> {label}
+              <ArrowUpRight aria-hidden="true" size={13} className="text-[var(--nx-muted)]" />
+            </Link>
+          ))}
+        </nav>
       )}
 
-      {editorOpen && (
-        <div className="mb-6 rounded-[18px] border border-[#d8d5ff] bg-white p-5 shadow-[0_14px_42px_rgba(31,29,73,.08)]">
-          <h2 className="mb-3 font-medium text-slate-900">
-            {editingId ? "Edit keyword bot" : "New keyword bot"}
-          </h2>
-          <div className="space-y-3">
-            <input
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Bot name (e.g. Pricing auto-reply)"
-              className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              value={form.keywords}
-              onChange={(e) => setForm({ ...form, keywords: e.target.value })}
-              placeholder="Trigger keywords, comma-separated (blank = any message)"
-              className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-            />
-            <textarea
-              value={form.reply}
-              onChange={(e) => setForm({ ...form, reply: e.target.value })}
-              placeholder="Reply message sent when a keyword matches"
-              rows={3}
-              className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-            />
-            <textarea
-              value={form.fallback}
-              onChange={(e) => setForm({ ...form, fallback: e.target.value })}
-              placeholder="Fallback message when nothing matches (optional)"
-              rows={2}
-              className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-            />
-            <label className="flex items-center gap-2 text-sm text-slate-600">
-              <input
-                type="checkbox"
-                checked={form.aiIntentEnabled}
-                onChange={(e) => setForm({ ...form, aiIntentEnabled: e.target.checked })}
-              />
-              Also answer free-form questions with AI intent
-            </label>
-          </div>
-          <div className="mt-4 flex items-center gap-2">
-            <button
-              onClick={save}
-              disabled={busy}
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-            >
-              {editingId ? "Save changes" : "Create bot"}
-            </button>
-            <button onClick={closeEditor} className="text-sm text-slate-500 hover:underline">
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div className="nx-table-shell overflow-x-auto">
-        <table className="w-full min-w-[860px] text-left text-sm">
-          <thead className="border-b border-[#e8e8ee] bg-[#fbfbfd] text-[10px] font-semibold uppercase tracking-[.08em] text-[#777783]">
-            <tr>
-              <th className="px-5 py-4">Bot name</th>
-              <th className="px-4 py-4">Triggers</th>
-              <th className="px-4 py-4">Nodes</th>
-              <th className="px-4 py-4">State</th>
-              <th className="px-4 py-4">Active</th>
-              <th className="px-5 py-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#eeeef3]">
-            {visibleBots.map((bot) => (
-              <tr key={bot.id} className="hover:bg-[#fbfbfd]">
-                <td className="px-5 py-4">
-                  <div className="flex items-start gap-3">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#eeedff] text-[#5147c3]">
-                      <BotIcon className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <div className="font-bold text-[#17171f]">{bot.name}</div>
-                      <div className="mt-1 max-w-xs truncate text-xs text-[#777783]">
-                        {bot.replyPreview || "No reply preview"}
-                      </div>
-                    </div>
-                  </div>
-                </td>
-                <td className="px-4 py-4">
-                  <div className="flex max-w-[220px] flex-wrap gap-1">
-                    {bot.triggerKeywords.length ? (
-                      bot.triggerKeywords.slice(0, 3).map((keyword) => (
-                        <span key={keyword} className="rounded-md bg-[#f1f1f5] px-2 py-1 text-[11px] font-medium text-[#5f5f6b]">
-                          {keyword}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-xs text-[#9696a3]">Any message</span>
-                    )}
-                    {bot.aiIntentEnabled && (
-                      <span className="rounded-md bg-[#eeedff] px-2 py-1 text-[11px] font-medium text-[#5147c3]">AI intent</span>
-                    )}
-                  </div>
-                </td>
-                <td className="px-4 py-4 font-semibold text-[#555560]">{bot.nodeCount}</td>
-                <td className="px-4 py-4">
-                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${bot.isPublished ? "bg-[#eeedff] text-[#5147c3]" : "bg-[#f1f1f5] text-[#777783]"}`}>
-                    {bot.isPublished ? "Published" : "Draft"}
-                  </span>
-                </td>
-                <td className="px-4 py-4">
-                  <button
-                    type="button"
-                    aria-label={bot.isActive ? `Turn off ${bot.name}` : `Turn on ${bot.name}`}
-                    onClick={() => patchBot(bot.id, { isActive: !bot.isActive })}
-                    className={`relative h-6 w-11 rounded-full transition ${bot.isActive ? "bg-[#159669]" : "bg-[#d8d8e1]"}`}
-                  >
-                    <span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow-sm transition ${bot.isActive ? "left-6" : "left-1"}`} />
-                  </button>
-                </td>
-                <td className="px-5 py-4">
-                  <div className="flex items-center justify-end gap-3 text-xs font-semibold">
-                    <button onClick={() => patchBot(bot.id, { isPublished: !bot.isPublished })} className="text-[#5147c3] hover:underline">
-                      {bot.isPublished ? "Unpublish" : "Publish"}
-                    </button>
-                    {bot.isSimple ? (
-                      <button onClick={() => openEdit(bot)} className="text-[#555560] hover:underline">Edit</button>
-                    ) : (
-                      <Link href={`/flows/${bot.id}/edit`} className="text-[#555560] hover:underline">Builder</Link>
-                    )}
-                    <button onClick={() => remove(bot.id)} className="text-red-600 hover:underline">Delete</button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {visibleBots.length === 0 && !editorOpen && (
-          <div className="border-t border-dashed border-[#e4e4eb] p-10 text-center text-sm text-[#9696a3]">
-            {bots.length === 0 ? "No chatbots yet. Create a keyword auto-reply to get started." : "No chatbot matches this search."}
-          </div>
+      {err && <p role="alert" className="mb-4 rounded-xl border border-[var(--nx-border)] bg-red-50 p-3 text-sm text-red-700">{err}</p>}
+      {canManageBots ? <>
+        {editorOpen && (
+          <section aria-labelledby="keyword-bot-editor" className="nx-surface mb-5 p-4 sm:p-5">
+            <h2 id="keyword-bot-editor" className="text-base font-semibold text-[var(--nx-text)]">{editingId ? "Edit keyword bot" : "New keyword bot"}</h2>
+            <form onSubmit={save} className="mt-4 space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">Bot name
+                  <input ref={formName} required maxLength={120} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Pricing auto-reply" className={field} />
+                </label>
+                <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">Trigger keywords
+                  <input value={form.keywords} onChange={(event) => setForm({ ...form, keywords: event.target.value })} aria-describedby="keyword-bot-keywords" placeholder="price, pricing" className={field} />
+                </label>
+              </div>
+              <p id="keyword-bot-keywords" className="text-xs text-[var(--nx-muted)]">Separate keywords with commas. Leave blank to match any message.</p>
+              <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">Reply message
+                <textarea required maxLength={4096} rows={3} value={form.reply} onChange={(event) => setForm({ ...form, reply: event.target.value })} className={`${field} py-2.5`} />
+              </label>
+              <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">Fallback message (optional)
+                <textarea maxLength={1000} rows={2} value={form.fallback} onChange={(event) => setForm({ ...form, fallback: event.target.value })} className={`${field} py-2.5`} />
+              </label>
+              <label className="flex items-center gap-2 text-sm text-[var(--nx-text)]">
+                <input type="checkbox" checked={form.aiIntentEnabled} onChange={(event) => setForm({ ...form, aiIntentEnabled: event.target.checked })} className="size-4 accent-[#087456]" />
+                Also answer free-form questions with AI intent
+              </label>
+              <div className="flex flex-wrap gap-2 border-t border-[var(--nx-border)] pt-3">
+                <button type="submit" disabled={busy} className={primary}>{editingId ? "Save changes" : "Create bot"}</button>
+                <button type="button" onClick={closeEditor} disabled={busy} className={action}>Cancel</button>
+              </div>
+            </form>
+          </section>
         )}
-      </div>
+
+        <section aria-label="Saved chatbots" aria-busy={listState === "loading"} className="nx-surface min-w-0">
+          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--nx-border)] p-3 sm:p-4">
+            <div role="group" aria-label="Chatbot status" className="nx-workspace-tabs max-w-full">
+              {FILTERS.map(({ id, label }) => <button type="button" key={id} aria-pressed={statusFilter === id} onClick={() => setStatusFilter(id)} className="nx-workspace-tab min-h-8 aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]">{label}</button>)}
+            </div>
+            <label className="relative min-w-36 flex-1">
+              <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3 size-4 text-[var(--nx-muted)]" />
+              <input type="search" aria-label="Search chatbots" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search chatbots" className={`${field} ps-9`} />
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-xs text-[var(--nx-muted)]">From
+                <input type="date" aria-label="Updated from" max={toDate || undefined} value={fromDate} onChange={(event) => setFromDate(event.target.value)} className="nx-workspace-field min-h-10 rounded-xl text-xs" />
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-[var(--nx-muted)]">To
+                <input type="date" aria-label="Updated to" min={fromDate || undefined} value={toDate} onChange={(event) => setToDate(event.target.value)} className="nx-workspace-field min-h-10 rounded-xl text-xs" />
+              </label>
+            </div>
+            <Link href="/settings/custom-attributes" className={action}>Form fields</Link>
+            <button type="button" onClick={exportBots} disabled={!visibleBots.length} className={action}><Download aria-hidden="true" size={16} /> Export</button>
+          </div>
+          {listState === "loading" && !bots.length && <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading chatbots…</p>}
+          {listState === "error" && <div className="p-4"><button type="button" onClick={() => void refresh()} className={action}>Retry loading chatbots</button></div>}
+          {listState === "loaded" && <p role="status" className="px-4 pt-3 text-xs text-[var(--nx-muted)]">{visibleBots.length} {visibleBots.length === 1 ? "chatbot" : "chatbots"}</p>}
+          {listState === "loaded" && !visibleBots.length && <p className="p-6 text-sm text-[var(--nx-muted)]">{bots.length ? "No chatbots match these filters." : "Create a chatbot to set up your first keyword reply."}</p>}
+          {visibleBots.length > 0 && (
+            <ul className="grid gap-3 p-3 sm:grid-cols-2 sm:p-4 2xl:grid-cols-3">
+              {visibleBots.map((bot) => (
+                <li key={bot.id} className="flex min-w-0 flex-col rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3.5">
+                  <div className="flex items-start gap-2.5">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"><BotIcon aria-hidden="true" size={17} /></span>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="break-words text-sm font-semibold text-[var(--nx-text)]">{bot.name}</h2>
+                      <p className="mt-0.5 text-xs text-[var(--nx-muted)]">{triggerLabels[bot.trigger] ?? bot.trigger.replaceAll("_", " ")} · {bot.nodeCount} {bot.nodeCount === 1 ? "step" : "steps"}</p>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${bot.isPublished ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "bg-[var(--nx-surface)] text-[var(--nx-muted)]"}`}>{bot.isPublished ? "Published" : "Draft"}</span>
+                  </div>
+                  {bot.replyPreview && <p className="mt-3 line-clamp-2 break-words text-sm leading-5 text-[var(--nx-muted)]">{bot.replyPreview}</p>}
+                  <div className="mb-3 mt-2 flex flex-wrap gap-1.5 text-xs text-[var(--nx-muted)]">
+                    {bot.triggerKeywords.slice(0, 3).map((keyword) => <span key={keyword} className="max-w-full truncate rounded-md bg-[var(--nx-surface)] px-2 py-1">{keyword}</span>)}
+                    {bot.triggerKeywords.length > 3 && <span className="px-1 py-1">+{bot.triggerKeywords.length - 3} more</span>}
+                    {bot.trigger === "keyword" && !bot.triggerKeywords.length && <span>Any message</span>}
+                    {bot.aiIntentEnabled && <span className="rounded-md bg-[var(--nx-surface)] px-2 py-1">AI intent</span>}
+                  </div>
+                  <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] pt-3">
+                    <button type="button" role="switch" aria-checked={bot.isActive} aria-label={`${bot.name} active`} disabled={rowAction !== null} onClick={() => void patchBot(bot.id, { isActive: !bot.isActive })}
+                      className="inline-flex min-h-10 items-center gap-2 rounded-lg pe-1 text-xs font-medium text-[var(--nx-muted)]">
+                      <span aria-hidden="true" className={`relative h-5 w-9 rounded-full ${bot.isActive ? "bg-[#087456]" : "bg-[#667b71]"}`}><span className={`absolute top-0.5 size-4 rounded-full bg-[#fff] ${bot.isActive ? "end-0.5" : "start-0.5"}`} /></span>
+                      {bot.isActive ? "Active" : "Inactive"}
+                    </button>
+                    {bot.isSimple && <button type="button" onClick={() => openEdit(bot)} disabled={rowAction !== null} className={action}>Edit</button>}
+                    {!bot.isSimple && canUseVisualBuilder && <Link href={`/flows/${encodeURIComponent(bot.id)}/edit`} className={action}>Open builder</Link>}
+                    <button type="button" onClick={() => void patchBot(bot.id, { isPublished: !bot.isPublished })} disabled={rowAction !== null} className={action}>{bot.isPublished ? "Unpublish" : "Publish"}</button>
+                    <button type="button" onClick={() => void remove(bot.id)} disabled={rowAction !== null} aria-label={`Delete ${bot.name}`} className="min-h-10 rounded-lg px-1.5 text-xs font-semibold text-red-700 hover:underline disabled:opacity-50">Delete</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </> : <p className="nx-surface p-4 text-sm text-[var(--nx-muted)]">Chatbot management is unavailable for this account.</p>}
     </DashboardShell>
   );
+}
+
+function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
+  canUseVisualBuilder: boolean;
+  disabled: boolean;
+  onKeyword: () => void;
+  onCreated: (id: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const templateRequest = useRef<AbortController | null>(null);
+  const stepBack = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const templateOption = useRef<HTMLButtonElement>(null);
+  const [view, setView] = useState<"choose" | "templates" | "blank">("choose");
+  const [name, setName] = useState("");
+  const [templates, setTemplates] = useState<StarterTemplate[] | null>(null);
+  const [industry, setIndustry] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+
+  useEffect(() => () => templateRequest.current?.abort(), []);
+  useEffect(() => {
+    if (view === "templates") stepBack.current?.focus();
+    if (view === "blank") nameInput.current?.focus();
+  }, [view]);
+
+  function open() {
+    setView("choose");
+    setError(null);
+    setTemplates(null);
+    setIndustry("");
+    setName("");
+    dialog.current?.showModal();
+  }
+
+  function returnToChoices() {
+    templateRequest.current?.abort();
+    setView("choose");
+    setError(null);
+    window.requestAnimationFrame(() => templateOption.current?.focus());
+  }
+
+  async function loadTemplates() {
+    if (!canUseVisualBuilder) return;
+    templateRequest.current?.abort();
+    const request = new AbortController();
+    templateRequest.current = request;
+    setView("templates");
+    setTemplates(null);
+    setError(null);
+    try {
+      const items = await api.get<StarterTemplate[]>("/api/v1/flow-templates", { signal: request.signal });
+      if (!request.signal.aborted) setTemplates(items);
+    } catch (cause) {
+      if (!request.signal.aborted) setError(cause instanceof ApiClientError ? cause.message : "Unable to load chatbot templates.");
+    }
+  }
+
+  async function createDraft(template?: StarterTemplate) {
+    if (pending || !canUseVisualBuilder) return;
+    setPending(template?.slug ?? "blank");
+    setError(null);
+    try {
+      const id = template
+        ? (await api.post<{ flowId: string }>(`/api/v1/flow-templates/${encodeURIComponent(template.slug)}/install`, {})).flowId
+        : (await api.post<{ id: string }>("/api/v1/flows", {
+            name: name.trim(),
+            trigger: "manual",
+            isActive: false,
+            isPublished: false,
+            definition: { nodes: [{ id: "start", type: "START", isEntry: true, config: {} }], edges: [] },
+          })).id;
+      dialog.current?.close();
+      onCreated(id);
+    } catch (cause) {
+      setError(cause instanceof ApiClientError ? cause.message : "Unable to create chatbot draft.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  const industries = [...new Set(templates?.map((item) => item.industry))].sort();
+  const visibleTemplates = templates?.filter((item) => !industry || item.industry === industry);
+
+  return <>
+    {canUseVisualBuilder && <button type="button" aria-haspopup="dialog" disabled={disabled} className={action} onClick={() => { open(); void loadTemplates(); }}>
+      <LayoutTemplate aria-hidden="true" size={16} /> Templates
+    </button>}
+    <button type="button" aria-haspopup="dialog" onClick={open} disabled={disabled} className={primary}><Plus aria-hidden="true" size={16} /> New chatbot</button>
+    <dialog ref={dialog} aria-labelledby="new-chatbot-title" onClose={() => templateRequest.current?.abort()}
+      onCancel={(event) => { if (pending) event.preventDefault(); }}
+      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55 sm:p-5">
+      <div className="mb-4 flex items-center gap-2 border-b border-[var(--nx-border)] pb-3">
+        {view !== "choose" && <button ref={stepBack} type="button" onClick={returnToChoices} disabled={Boolean(pending)} aria-label="Back to starting options" className="nx-workspace-button size-9 px-0"><ArrowLeft size={16} aria-hidden="true" /></button>}
+        <h2 id="new-chatbot-title" className="mr-auto text-lg font-semibold">{view === "templates" ? "Chatbot templates" : "New chatbot"}</h2>
+        <button type="button" aria-label="Close new chatbot" onClick={() => dialog.current?.close()} disabled={Boolean(pending)} className="nx-workspace-button size-9 px-0"><X size={16} aria-hidden="true" /></button>
+      </div>
+      {error && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {view === "choose" ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {canUseVisualBuilder && <>
+            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+              <GitBranch aria-hidden="true" size={20} className="mb-3 text-[var(--ag-green-strong)]" />
+              <p className="mb-3 text-sm text-[var(--nx-muted)]">Build your own sequence of steps in the visual editor.</p>
+              <button type="button" onClick={() => setView("blank")} className={action}>Start from scratch</button>
+            </div>
+            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+              <LayoutTemplate aria-hidden="true" size={20} className="mb-3 text-[var(--ag-green-strong)]" />
+              <p className="mb-3 text-sm text-[var(--nx-muted)]">Choose a ready-made chatbot and tailor it to your business.</p>
+              <button ref={templateOption} type="button" disabled={Boolean(pending)} onClick={() => void loadTemplates()} className={primary}>Start from template</button>
+            </div>
+          </>}
+          <button type="button" disabled={Boolean(pending)} onClick={() => { dialog.current?.close(); onKeyword(); }} className={`${action} justify-self-start sm:col-span-2`}>
+            <BotIcon aria-hidden="true" size={16} /> Create a keyword reply
+          </button>
+        </div>
+      ) : view === "blank" ? (
+        <form onSubmit={(event) => { event.preventDefault(); if (name.trim()) void createDraft(); }} className="space-y-4">
+          <label className="grid gap-1.5 text-sm font-medium">Chatbot name
+            <input ref={nameInput} required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className={field} placeholder="Booking assistant" />
+          </label>
+          <button type="submit" disabled={Boolean(pending) || !name.trim()} className={primary}>{pending === "blank" ? "Creating…" : "Open builder"}</button>
+        </form>
+      ) : (
+        <div>
+          {!templates && !error && <p role="status" className="text-sm text-[var(--nx-muted)]">Loading chatbot templates…</p>}
+          {!templates && error && <button type="button" onClick={() => void loadTemplates()} className={action}>Retry loading templates</button>}
+          {templates?.length === 0 && <p className="text-sm text-[var(--nx-muted)]">No chatbot templates are available.</p>}
+          {visibleTemplates && visibleTemplates.length > 0 && <>
+            <label className="mb-3 grid max-w-52 gap-1.5 text-xs font-medium text-[var(--nx-muted)]">Industry
+              <select value={industry} disabled={Boolean(pending)} onChange={(event) => setIndustry(event.target.value)} className={field}>
+                <option value="">All industries</option>
+                {industries.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase())}</option>)}
+              </select>
+            </label>
+            <ul className="grid gap-3 sm:grid-cols-2">
+            {visibleTemplates.map((template) => <li key={template.slug} className="flex min-w-0 flex-col rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3.5">
+              <p className="text-xs capitalize text-[var(--nx-muted)]">{template.industry.replaceAll("_", " ")}</p>
+              <h3 className="mt-1 break-words text-sm font-semibold">{template.name}</h3>
+              {template.description && <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">{template.description}</p>}
+              <button type="button" disabled={Boolean(pending)} aria-label={`Use template: ${template.name}`} onClick={() => void createDraft(template)} className={`${action} mt-3 self-start`}>
+                {pending === template.slug ? "Creating…" : "Use template"}
+              </button>
+            </li>)}
+            </ul>
+          </>}
+        </div>
+      )}
+    </dialog>
+  </>;
 }

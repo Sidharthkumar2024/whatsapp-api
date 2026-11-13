@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
-import { contentTypeForExt, extFromName, readMedia, storeMedia } from "./mediaStorage";
+import { contentTypeForExt, extForContentType, extFromName, readMedia, storeMedia } from "./mediaStorage";
 
 const SCRATCH = path.join(os.tmpdir(), `media-test-${process.pid}`);
 process.env.MEDIA_STORAGE_DIR = SCRATCH;
@@ -20,6 +20,11 @@ describe("extFromName", () => {
 });
 
 describe("contentTypeForExt", () => {
+  it("serves uploads with the validated MIME even when the filename is wrong or missing an extension", () => {
+    expect(extForContentType("video/mp4", "clip.jpg")).toBe("mp4");
+    expect(extForContentType("image/jpeg", "photo.jpeg")).toBe("jpeg");
+    expect(extForContentType("audio/mpeg", "recording")).toBe("mp3");
+  });
   it("maps known extensions and falls back to octet-stream", () => {
     expect(contentTypeForExt("png")).toBe("image/png");
     expect(contentTypeForExt("pdf")).toBe("application/pdf");

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   contactCreateMany: vi.fn(),
   contactFindMany: vi.fn(),
   contactFindFirst: vi.fn(),
+  campaignSkipCreateMany: vi.fn(),
   conversationFindFirst: vi.fn(),
   conversationUpdate: vi.fn(),
   groupMemberFindMany: vi.fn(),
@@ -77,6 +78,7 @@ vi.mock("@nexaflow/db", () => ({
       findFirst: mocks.contactFindFirst,
     },
     conversation: { findFirst: mocks.conversationFindFirst, update: mocks.conversationUpdate },
+    campaignSkip: { createMany: mocks.campaignSkipCreateMany },
     contactGroupMember: {
       findMany: mocks.groupMemberFindMany,
     },
@@ -152,6 +154,17 @@ describe("campaign template readiness", () => {
     expect(campaignTemplateIssue(template)).toMatch(/message value/i);
     expect(campaignTemplateIssue(template, ["Customer", " "])).toMatch(/message value/i);
   });
+
+  it("uses the campaign's HTTPS media override and rejects missing media and unexpected overrides", async () => {
+    const { campaignMediaHeader } = await import("./campaign.service");
+    const template = { headerType: "IMAGE", headerMediaUrl: "https://files.example.test/sample.jpg" };
+    expect(campaignMediaHeader(template, "https://files.example.test/campaign.jpg")).toEqual({
+      type: "header", parameters: [{ type: "image", image: { link: "https://files.example.test/campaign.jpg" } }],
+    });
+    expect(() => campaignMediaHeader({ headerType: "IMAGE" })).toThrow(/public HTTPS/);
+    expect(() => campaignMediaHeader(template, "http://files.example.test/image.jpg")).toThrow(/public HTTPS/);
+    expect(() => campaignMediaHeader({ headerType: "NONE" }, template.headerMediaUrl)).toThrow(/does not use/);
+  });
 });
 
 describe("campaign audience resolution", () => {
@@ -222,6 +235,15 @@ describe("campaign audience resolution", () => {
       },
       select: { id: true, phoneNumber: true },
     });
+  });
+
+  it("does not recreate an opted-out contact with the alternate international phone format", async () => {
+    const { resolveAudience } = await import("./campaign.service");
+    mocks.contactFindMany.mockResolvedValueOnce([{ id: "existing", phoneNumber: "919876543210", name: "Existing", optedOut: true, whatsappReachable: true, channel: "WHATSAPP" }]);
+    const skips: Parameters<typeof resolveAudience>[2] = [];
+    expect(await resolveAudience("t1", { numbers: ["+919876543210"] }, skips)).toEqual([]);
+    expect(mocks.contactCreateMany).not.toHaveBeenCalled();
+    expect(skips).toEqual([{ contactId: "existing", phone: "919876543210", name: "Existing", reason: "opted_out" }]);
   });
 });
 
@@ -612,6 +634,27 @@ describe("campaign recipient eligibility at send", () => {
     });
   });
 
+  it("checks the rendered personalized message before sending and on retry", async () => {
+    const { dispatchCampaign, retryCampaign } = await import("./campaign.service");
+    const personal = {
+      ...campaign,
+      template: { ...campaign.template, bodyText: "Hello {{1}}" },
+      targetContacts: JSON.stringify({ contactIds: [changed.id, eligible.id], bodyParams: ["friend"], recipientParams: {
+        [changed.phoneNumber.slice(1)]: ["blocked text"], [eligible.phoneNumber.slice(1)]: ["Asha"],
+      } }),
+    };
+    mocks.campaignFindUnique.mockResolvedValue({ ...personal, nextRetryAt: new Date() });
+    mocks.contactFindFirst.mockImplementation(async ({ where }) => ({ id: where.id }));
+    mocks.campaignComplianceCheck.mockImplementation(async ({ content }) => ({ decision: { allowed: content !== "Hello blocked text" } }));
+    await dispatchCampaign(campaign.id);
+    mocks.messageFindMany.mockResolvedValue([changed, eligible].map(({ id }) => ({ status: "FAILED", metaMessageId: null, conversation: { contactId: id } })));
+    await retryCampaign(campaign.id);
+    expect(mocks.campaignComplianceCheck).toHaveBeenCalledWith(expect.objectContaining({ content: "Hello blocked text", useAi: false }));
+    expect(mocks.campaignSkipCreateMany).toHaveBeenCalledWith(expect.objectContaining({ data: [expect.objectContaining({ contactId: changed.id, reason: "personalized_compliance" })] }));
+    expect(mocks.sendTemplate).toHaveBeenCalledTimes(2);
+    expect(mocks.sendTemplate.mock.calls.every(([send]) => send.to === eligible.phoneNumber.slice(1))).toBe(true);
+  });
+
   it("does the same fresh check for the automatic retry", async () => {
     const { retryCampaign } = await import("./campaign.service");
     mocks.campaignFindUnique.mockResolvedValue({ ...campaign, nextRetryAt: new Date() });
@@ -626,6 +669,25 @@ describe("campaign recipient eligibility at send", () => {
       where: { id: campaign.id },
       data: { sentCount: { increment: 1 }, failedCount: { decrement: 1 } },
     });
+  });
+
+  it.each([0, 4, 6, 12, 24, 48])("persists the retry time using the configured %s hour delay", async (retryAfterHours) => {
+    const { dispatchCampaign } = await import("./campaign.service");
+    mocks.campaignFindUnique.mockResolvedValue({
+      ...campaign,
+      targetContacts: JSON.stringify({ contactIds: [changed.id, eligible.id], retryAfterHours }),
+    });
+    mocks.sendTemplate.mockRejectedValueOnce(new Error("provider fixture failure"));
+    const before = Date.now();
+    await dispatchCampaign(campaign.id);
+    const result = mocks.campaignUpdate.mock.calls.at(-1)?.[0].data;
+    expect(result.failedCount).toBe(1);
+    if (retryAfterHours === 0) {
+      expect(result.nextRetryAt).toBeNull();
+    } else {
+      expect(result.nextRetryAt.getTime() - before).toBeGreaterThanOrEqual(retryAfterHours * 3_600_000);
+      expect(result.nextRetryAt.getTime()).toBeLessThanOrEqual(Date.now() + retryAfterHours * 3_600_000);
+    }
   });
 });
 

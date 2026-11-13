@@ -81,6 +81,83 @@ interface ReportFilters {
   search?: string;
 }
 
+function campaignAttemptScope(tenantId: string, campaignId: string) {
+  return Prisma.sql`
+    FROM "Message" m
+    JOIN "Campaign" campaign ON campaign."id" = m."campaignId" AND campaign."tenantId" = ${tenantId}
+    JOIN "Conversation" c ON c."id" = m."conversationId" AND c."tenantId" = ${tenantId}
+    JOIN "Contact" contact ON contact."id" = c."contactId" AND contact."tenantId" = ${tenantId}
+    WHERE m."campaignId" = ${campaignId} AND m."direction" = 'OUTBOUND'
+  `;
+}
+
+// A retry or resumed run may open a different conversation for the same contact.
+// Ranking is based on all recorded attempts for that recipient, in creation order.
+const attemptOrdinal = Prisma.sql`ROW_NUMBER() OVER (PARTITION BY c."contactId" ORDER BY m."createdAt", m."id")`;
+
+interface AttemptCounts {
+  attempt: bigint;
+  total: bigint;
+  processing: bigint;
+  sent: bigint;
+  delivered: bigint;
+  read: bigint;
+  failed: bigint;
+}
+
+async function summarizeAttempts(tenantId: string, campaignId: string) {
+  const [counts, failures] = await Promise.all([
+    prisma.$queryRaw<AttemptCounts[]>(Prisma.sql`
+      WITH ranked AS (
+        SELECT m."status", ${attemptOrdinal} AS attempt
+        ${campaignAttemptScope(tenantId, campaignId)}
+      )
+      SELECT attempt, COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE "status" = 'PENDING') AS processing,
+        COUNT(*) FILTER (WHERE "status" IN ('SENT', 'DELIVERED', 'READ')) AS sent,
+        COUNT(*) FILTER (WHERE "status" IN ('DELIVERED', 'READ')) AS delivered,
+        COUNT(*) FILTER (WHERE "status" = 'READ') AS read,
+        COUNT(*) FILTER (WHERE "status" = 'FAILED') AS failed
+      FROM ranked
+      GROUP BY attempt
+      ORDER BY attempt
+    `),
+    prisma.message.groupBy({
+      by: ["failureReason"],
+      where: reportWhere(tenantId, campaignId, { status: MessageStatus.FAILED }),
+      _count: { _all: true },
+    }),
+  ]);
+
+  const attemptBreakdown = counts.map((row) => ({
+    attempt: Number(row.attempt),
+    total: Number(row.total),
+    processing: Number(row.processing),
+    sent: Number(row.sent),
+    delivered: Number(row.delivered),
+    read: Number(row.read),
+    failed: Number(row.failed),
+  }));
+  const grouped = new Map<string | null, number>();
+  for (const { failureReason, _count } of failures) {
+    const reason = failureReason?.trim() || null;
+    grouped.set(reason, (grouped.get(reason) ?? 0) + _count._all);
+  }
+  const failureReasons = Array.from(grouped, ([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count || (a.reason ?? "").localeCompare(b.reason ?? ""));
+  return {
+    processingCount: attemptBreakdown.reduce((total, row) => total + row.processing, 0),
+    attemptBreakdown,
+    failureReasons,
+  };
+}
+
+export async function requireCampaignReportId(tenantId: string, campaignId: string) {
+  const campaign = await prisma.campaign.findFirst({ where: { tenantId, id: campaignId }, select: { id: true } });
+  if (!campaign) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
+  return campaign.id;
+}
+
 export async function findCampaignReport(tenantId: string, campaignId: string) {
   const campaign = await prisma.campaign.findFirst({
     where: { tenantId, id: campaignId },
@@ -98,7 +175,8 @@ export async function findCampaignReport(tenantId: string, campaignId: string) {
   });
   if (!campaign) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Campaign not found.");
   // People who wrote back within 3 days of their campaign message.
-  const rows = await Promise.resolve().then(() => prisma.$queryRaw<Array<{ replied: number }>>(Prisma.sql`
+  const [rows, skipped, summary] = await Promise.all([
+    Promise.resolve().then(() => prisma.$queryRaw<Array<{ replied: number }>>(Prisma.sql`
     SELECT COUNT(DISTINCT o."conversationId")::int AS replied
     FROM "Message" o
     JOIN "Conversation" c ON c."id" = o."conversationId"
@@ -107,9 +185,11 @@ export async function findCampaignReport(tenantId: string, campaignId: string) {
         SELECT 1 FROM "Message" i
         WHERE i."conversationId" = o."conversationId" AND i."direction" = 'INBOUND'
           AND i."createdAt" > o."createdAt" AND i."createdAt" <= o."createdAt" + interval '3 days'
-      )`)).catch(() => [{ replied: 0 }]);
-  const skipped = await Promise.resolve().then(() => prisma.campaignSkip.count({ where: { tenantId, campaignId: campaign.id } })).catch(() => 0);
-  return { ...campaign, repliedWithin3Days: rows[0]?.replied ?? 0, skippedCount: skipped };
+      )`)).catch(() => [{ replied: 0 }]),
+    Promise.resolve().then(() => prisma.campaignSkip.count({ where: { tenantId, campaignId: campaign.id } })).catch(() => 0),
+    summarizeAttempts(tenantId, campaign.id),
+  ]);
+  return { ...campaign, repliedWithin3Days: rows[0]?.replied ?? 0, skippedCount: skipped, ...summary };
 }
 
 /** Recipients left out of this run, and why (ADR-086). */
@@ -161,6 +241,25 @@ async function readAttempts(where: Prisma.MessageWhereInput, take: number, after
   });
 }
 
+async function addAttemptOrdinals<T extends { id: string }>(tenantId: string, campaignId: string, rows: T[]) {
+  if (!rows.length) return [];
+  const ranks = await prisma.$queryRaw<Array<{ id: string; attempt: bigint }>>(Prisma.sql`
+    WITH selected AS (
+      SELECT m."id", c."contactId"
+      ${campaignAttemptScope(tenantId, campaignId)}
+        AND m."id" IN (${Prisma.join(rows.map(({ id }) => id))})
+    ), ranked AS (
+      SELECT m."id", ${attemptOrdinal} AS attempt
+      ${campaignAttemptScope(tenantId, campaignId)}
+        AND c."contactId" IN (SELECT "contactId" FROM selected)
+    )
+    SELECT ranked."id", ranked.attempt
+    FROM ranked JOIN selected ON selected."id" = ranked."id"
+  `);
+  const byId = new Map(ranks.map(({ id, attempt }) => [id, Number(attempt)]));
+  return rows.map((row) => ({ ...row, attempt: byId.get(row.id) }));
+}
+
 export async function listCampaignReportAttempts(
   tenantId: string,
   campaignId: string,
@@ -169,7 +268,7 @@ export async function listCampaignReportAttempts(
   const pageSize = 25;
   const rows = await readAttempts(reportWhere(tenantId, campaignId, filters), pageSize + 1, filters.after);
   const next = rows.length > pageSize ? rows[pageSize - 1].id : null;
-  return { rows: rows.slice(0, pageSize), next };
+  return { rows: await addAttemptOrdinals(tenantId, campaignId, rows.slice(0, pageSize)), next };
 }
 
 function spreadsheetCell(value: string | null): string {
@@ -180,12 +279,13 @@ function spreadsheetCell(value: string | null): string {
 export async function* campaignReportCsv(tenantId: string, campaignId: string, filters: ReportFilters) {
   const batchSize = 1000;
   const where = { ...reportWhere(tenantId, campaignId, filters), createdAt: { lte: new Date() } };
-  yield "Contact,Phone,Status,Attempted at (UTC),Delivered at (UTC),Read at (UTC),Failure reason\r\n";
+  yield "Contact,Phone,Status,Attempted at (UTC),Delivered at (UTC),Read at (UTC),Failure reason,Attempt\r\n";
   let after: string | undefined;
   for (;;) {
     const rows = await readAttempts(where, batchSize, after);
     if (!rows.length) return;
-    yield rows.map((row) => [
+    const numbered = await addAttemptOrdinals(tenantId, campaignId, rows);
+    yield numbered.map((row) => [
       row.conversation.contact.name,
       row.conversation.contact.phoneNumber,
       row.status,
@@ -193,6 +293,7 @@ export async function* campaignReportCsv(tenantId: string, campaignId: string, f
       row.deliveredAt?.toISOString() ?? null,
       row.readAt?.toISOString() ?? null,
       row.failureReason,
+      row.attempt?.toString() ?? null,
     ].map(spreadsheetCell).join(",")).join("\r\n") + "\r\n";
     if (rows.length < batchSize) return;
     after = rows[rows.length - 1].id;

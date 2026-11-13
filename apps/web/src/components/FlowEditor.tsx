@@ -1,7 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BarChart3, ClipboardPaste, Copy, FlaskConical, LayoutGrid, ListChecks, Redo2, Save, Search, Undo2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { validateMediaUpload, WA_MEDIA, type WaMediaKind } from "@nexaflow/shared";
+import {
+  BarChart3, Braces, ClipboardPaste, Clock3, Copy, FileText, FlaskConical, GitBranch, Image as ImageIcon, Mic,
+  LayoutGrid, List, ListChecks, MapPin, MessageSquare, Play, Plus, Redo2, Save, Search, ShoppingBag, Sparkles,
+  Square, Trash2, Undo2, Users, Video, Workflow, X,
+} from "lucide-react";
 import {
   ReactFlow,
   Controls,
@@ -23,9 +29,10 @@ import {
   useUpdateNodeInternals,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { api } from "../lib/api";
+import { api, uploadFlowMedia } from "../lib/api";
 import { removeNodeRoutingReferences, switchBranchHandle, switchNextHandle, syncNodeRoutingFromEdges } from "../lib/flowRouting";
 import { checkFlow, tidyLayout, type FlowProblem } from "../lib/flowTools";
+import { usePortalAppearance } from "./PortalAppearance";
 
 /**
  * Visual editor for NexaFlow Flows.
@@ -80,6 +87,67 @@ interface NodeTypeMeta {
 }
 
 const PALETTE_GROUP_ORDER = ["Messages", "Logic", "Data", "Team", "Sales", "AI", "Commerce", "Other"];
+const GROUP_ICONS = { Messages: MessageSquare, Logic: GitBranch, Data: Braces, Team: Users, Sales: ShoppingBag, AI: Sparkles, Commerce: ShoppingBag };
+const ACTION_ICONS: Record<string, typeof Workflow> = {
+  START: Play, END: Square, MESSAGE: MessageSquare, IMAGE: ImageIcon, VIDEO: Video, AUDIO: Mic,
+  DOCUMENT: FileText, LOCATION: MapPin, BUTTONS: ListChecks, LIST: List, SEND_FORM: FileText, DELAY: Clock3,
+  WAIT_FOR_REPLY: Clock3, SWITCH: GitBranch, CONDITION: GitBranch,
+};
+const ACTION_DESCRIPTIONS: Record<string, string> = {
+  START: "Start the chatbot", END: "Finish this path", MESSAGE: "Send text with optional variables",
+  IMAGE: "Send a JPEG or PNG with a caption", VIDEO: "Send a video with a caption", AUDIO: "Send an audio file",
+  DOCUMENT: "Send a PDF or other document", LOCATION: "Send a map pin", BUTTONS: "Offer up to three quick replies",
+  LIST: "Offer a list of choices", CTA_URL: "Open a link with a button", SEND_FORM: "Send a published WhatsApp form",
+  DELAY: "Wait before the next step", WAIT_FOR_REPLY: "Pause for a customer reply", SWITCH: "Route by a value",
+  CONDITION: "Follow a path when rules match", WEBHOOK: "Call an HTTP endpoint",
+};
+const MESSAGE_TYPES: Record<string, { label: string; defaults: Record<string, unknown> }> = {
+  MESSAGE: { label: "Text", defaults: { text: "Hello!" } },
+  IMAGE: { label: "Image", defaults: { mediaUrl: "", caption: "" } },
+  VIDEO: { label: "Video", defaults: { mediaUrl: "", caption: "" } },
+  AUDIO: { label: "Audio", defaults: { mediaUrl: "" } },
+  DOCUMENT: { label: "Document", defaults: { mediaUrl: "", caption: "", filename: "" } },
+  STICKER: { label: "Sticker", defaults: { mediaUrl: "" } },
+  LOCATION: { label: "Location", defaults: { latitude: "", longitude: "", name: "", address: "" } },
+  ASK_LOCATION: { label: "Ask for location", defaults: { question: "Please share your location.", saveAs: "location", retries: 1, retryMessage: "", timeoutSeconds: 0 } },
+  CONTACT_CARD: { label: "Contact card", defaults: { contacts: [{ name: "", phone: "", email: "", organization: "" }] } },
+  BUTTONS: { label: "Reply buttons", defaults: { body: "", buttons: [{ id: "btn_1", title: "" }], waitForButtonReply: true } },
+  LIST: { label: "List", defaults: { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] } },
+  CTA_URL: { label: "Link button", defaults: { body: "", displayText: "Open", url: "https://" } },
+  CATALOG: { label: "Catalog", defaults: { body: "", thumbnailProductId: "" } },
+  PRODUCT_LIST: { label: "Product list", defaults: { catalogId: "", header: "Shop with us", body: "Browse our products and add to cart:", sectionTitle: "Products", footer: "" } },
+  SEND_TEMPLATE: { label: "Template", defaults: { templateName: "", languageCode: "en", bodyParams: [] } },
+  SEND_FORM: { label: "WhatsApp Flow", defaults: { formId: "", body: "", ctaLabel: "Fill form", waitForSubmission: false } },
+  API_CONTROLLED_MESSAGE: { label: "API-controlled message", defaults: { url: "https://", method: "GET", responsePath: "" } },
+  PAYMENT: { label: "Payment", defaults: { body: "", currency: "INR", paymentConfiguration: "", items: [{ name: "", amount: 0, quantity: 1 }] } },
+};
+const FALLBACK_MESSAGE_TYPES = new Set(["MESSAGE", "IMAGE", "VIDEO", "AUDIO", "DOCUMENT", "STICKER", "LOCATION", "CONTACT_CARD", "BUTTONS", "LIST", "CTA_URL", "CATALOG", "PRODUCT_LIST"]);
+const MEDIA_MESSAGE_KINDS: Record<string, WaMediaKind> = { IMAGE: "image", VIDEO: "video", AUDIO: "audio", DOCUMENT: "document", STICKER: "sticker" };
+const stopOutsideWindow = { fallbackTemplateId: null, fallbackBodyParams: [] };
+const CONDITION_OUTPUTS = [{ key: "yes", label: "Yes" }, { key: "no", label: "No" }];
+const editorControl = "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)] aria-expanded:border-[var(--ag-green-strong)] aria-expanded:bg-[var(--nx-live-soft)] aria-expanded:text-[var(--ag-green-strong)] disabled:opacity-50";
+const canvasAddControl = "nodrag nopan absolute z-10 grid size-7 place-items-center rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--ag-green-strong)] shadow-sm transition-colors hover:border-[var(--ag-green-strong)] hover:bg-[var(--nx-live-soft)] active:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-control-selected)]";
+const editorField = "rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] focus:border-[var(--ag-green-strong)] focus:ring-1 focus:ring-[var(--ag-green-strong)]";
+const editorDialog = "m-auto max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55";
+const messageToggle = "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] transition-colors before:ms-0.5 before:h-3.5 before:w-3.5 before:rounded-full before:bg-[var(--nx-muted)] before:transition-transform peer-checked:border-[var(--ag-green-strong)] peer-checked:bg-[var(--nx-live-soft)] peer-checked:before:translate-x-4 peer-checked:before:bg-[var(--ag-green-strong)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ag-green-strong)] rtl:peer-checked:before:-translate-x-4";
+const flowSurfaceStyle = {
+  "--xy-background-color": "var(--nx-canvas)",
+  "--xy-background-pattern-dots-color": "var(--nx-border-strong)",
+  "--xy-edge-stroke": "var(--nx-subtle)",
+  "--xy-edge-stroke-width": 1.5,
+  "--xy-edge-stroke-selected": "var(--ag-green-strong)",
+  "--xy-connectionline-stroke": "var(--ag-green-strong)",
+  "--xy-edge-label-background-color": "var(--nx-surface)",
+  "--xy-edge-label-color": "var(--nx-text)",
+  "--xy-handle-border-color": "var(--nx-surface)",
+  "--xy-controls-button-background-color": "var(--nx-surface)",
+  "--xy-controls-button-background-color-hover": "var(--nx-live-soft)",
+  "--xy-controls-button-color": "var(--nx-text)",
+  "--xy-controls-button-color-hover": "var(--ag-green-strong)",
+  "--xy-controls-button-border-color": "var(--nx-border)",
+  "--xy-minimap-background-color": "var(--nx-surface)",
+  "--xy-minimap-node-background-color": "var(--nx-border-strong)",
+} as CSSProperties;
 
 interface FlowEditorProps {
   initialNodes: NexaNode[];
@@ -88,6 +156,15 @@ interface FlowEditorProps {
   onSave: (nodes: NexaNode[], edges: NexaEdge[]) => Promise<void>;
   onTest: (triggerText: string, definition: FlowDefinition, replies?: PreviewReply[]) => Promise<FlowPreview>;
   publishAction?: (dirty: boolean, getDefinition: () => FlowDefinition) => ReactNode;
+  triggerSettings?: (args: {
+    start: NexaNode | undefined;
+    update: (options: Record<string, unknown>) => void;
+    save: () => Promise<void>;
+    dirty: boolean;
+    disabled: boolean;
+  }) => ReactNode;
+  triggerSummary?: string;
+  triggerDirty?: boolean;
   /** Per-step session counts from the analytics API, shown when Stats is on. */
   stepStats?: Record<string, { reached: number; stopped: number }>;
 }
@@ -103,7 +180,7 @@ function snapshotKey(snap: EditorSnapshot): string {
     snap.nexa.map((n) => {
       const config = { ...n.config };
       delete config._editor;
-      return [n.id, n.type, n.isEntry ?? false, config, n.next ?? null, n.branches ?? null];
+      return [n.id, n.type, n.isEntry ?? false, config, stepName(n), n.next ?? null, n.branches ?? null];
     }),
     snap.nodes.map((n) => [n.id, Math.round(n.position.x), Math.round(n.position.y)]),
     snap.edges.map((e) => [e.source, e.target, e.sourceHandle ?? null]),
@@ -128,68 +205,6 @@ interface AiAgentListResponse {
 // Custom React Flow node renderer
 // ---------------------------------------------------------------------------
 
-const NODE_PILL_STYLES: Record<string, string> = {
-  START: "bg-emerald-600 text-white",
-  END: "bg-slate-600 text-white",
-  MESSAGE: "bg-blue-600 text-white",
-  IMAGE: "bg-sky-600 text-white",
-  VIDEO: "bg-fuchsia-600 text-white",
-  DOCUMENT: "bg-amber-700 text-white",
-  BUTTONS: "bg-rose-600 text-white",
-  LIST: "bg-emerald-700 text-white",
-  CTA_URL: "bg-blue-700 text-white",
-  CATALOG: "bg-teal-700 text-white",
-  PRODUCT_LIST: "bg-teal-600 text-white",
-  PAYMENT: "bg-green-700 text-white",
-  LINK_BOT: "bg-slate-700 text-white",
-  API_CONTROLLED_MESSAGE: "bg-orange-700 text-white",
-  SEND_TEMPLATE: "bg-indigo-600 text-white",
-  CREATE_LEAD: "bg-teal-600 text-white",
-  CONDITION: "bg-amber-600 text-white",
-  DELAY: "bg-purple-600 text-white",
-  ADD_TAG: "bg-pink-600 text-white",
-  AGENT_TRANSFER: "bg-cyan-600 text-white",
-  AI_RESPONSE: "bg-violet-600 text-white",
-  WEBHOOK: "bg-orange-600 text-white",
-  SEND_FORM: "bg-emerald-600 text-white",
-  AUDIO: "bg-sky-700 text-white",
-  STICKER: "bg-pink-500 text-white",
-  LOCATION: "bg-lime-700 text-white",
-  CONTACT_CARD: "bg-blue-500 text-white",
-  GO_TO_STEP: "bg-slate-500 text-white",
-  AB_SPLIT: "bg-orange-500 text-white",
-  RANDOMIZER: "bg-orange-700 text-white",
-  BUSINESS_HOURS_CHECK: "bg-amber-500 text-white",
-  SET_VARIABLE: "bg-stone-500 text-white",
-  SAVE_WHATSAPP_NUMBER: "bg-stone-500 text-white",
-  SHEETS_ADD_ROW: "bg-green-700 text-white",
-  REMOVE_TAG: "bg-pink-700 text-white",
-  UPDATE_CONTACT: "bg-teal-500 text-white",
-  ASSIGN: "bg-cyan-500 text-white",
-  ADD_NOTE: "bg-yellow-700 text-white",
-  NOTIFY_AGENT: "bg-red-500 text-white",
-  SET_CHAT_STATUS: "bg-slate-500 text-white",
-  MOVE_DEAL_STAGE: "bg-teal-700 text-white",
-  ASK_QUESTION: "bg-indigo-500 text-white",
-  ASK_LOCATION: "bg-lime-600 text-white",
-  BOOK_APPOINTMENT: "bg-emerald-700 text-white",
-  WAIT_FOR_REPLY: "bg-rose-600 text-white",
-  SWITCH: "bg-yellow-600 text-white",
-  FILTER: "bg-stone-600 text-white",
-  AI_CLASSIFY_INTENT: "bg-violet-700 text-white",
-  AI_SUMMARIZE: "bg-violet-500 text-white",
-  AI_EXTRACT_DATA: "bg-violet-500 text-white",
-  AI_TRANSLATE: "bg-violet-500 text-white",
-  AI_COMPLIANCE_CHECK: "bg-red-600 text-white",
-  AI_RECOMMEND: "bg-violet-500 text-white",
-  AI_CHURN_PREDICT: "bg-fuchsia-600 text-white",
-  AI_ROUTE_BEST_AGENT: "bg-cyan-700 text-white",
-  // T-052 — full agent (KB-grounded reply + tool dispatch). Distinct
-  // gradient so operators see it as "the big one" in the palette,
-  // not just another AI_* node.
-  AI_AGENT: "bg-gradient-to-r from-violet-700 to-fuchsia-600 text-white",
-};
-
 interface BranchOutput { key: string; label: string }
 
 function isReplyBranchNode(node: NexaNode) {
@@ -209,6 +224,7 @@ function weightedPaths(config: NexaNode["config"]): { id: string; label?: string
 
 /** Steps with named outputs: reply buttons, A/B and random splits, business-hours check. */
 function replyOutputs(node: NexaNode): BranchOutput[] | undefined {
+  if (node.type === "CONDITION" && node.config.conditions) return CONDITION_OUTPUTS;
   if (node.type === "BOOK_APPOINTMENT") {
     return [
       { key: "booked", label: "Booked" },
@@ -254,51 +270,69 @@ function branchOutputs(node: NexaNode): BranchOutput[] | undefined {
   ];
 }
 
+type ConnectedOutput = string | null;
+
 function NexaNodeCard({
   id,
   data,
   selected,
 }: {
   id: string;
-  data: { label: string; type: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[]; stats?: { reached: number; stopped: number } };
+  data: {
+    label: string; action: string; type: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[];
+    stats?: { reached: number; stopped: number };
+    addOutputs?: ConnectedOutput[];
+    activeOutput?: ConnectedOutput;
+    beginConnectedAdd?: (id: string, output: ConnectedOutput, button: HTMLButtonElement) => void;
+  };
   selected: boolean;
 }) {
   const updateNodeInternals = useUpdateNodeInternals();
   const outputs = data.outputs;
+  const Icon = ACTION_ICONS[data.type] ?? Workflow;
   useEffect(() => {
     updateNodeInternals(id);
   }, [id, outputs, updateNodeInternals]);
 
+  function addButton(output: ConnectedOutput, label: string, position: string) {
+    if (!data.addOutputs?.includes(output)) return null;
+    return <button type="button" aria-label={label} title={label} aria-pressed={data.activeOutput === output}
+      className={`${canvasAddControl} ${position}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        data.beginConnectedAdd?.(id, output, event.currentTarget);
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    ><Plus aria-hidden="true" className="size-4" /></button>;
+  }
+
   return (
     <div
-      className={`min-w-[180px] rounded-[14px] border-2 shadow-sm transition-colors ${
-        selected ? "border-[#0b8560]" : "border-[#d8dfdc]"
-      } ${data.isEntry ? "bg-[#edf8f2]" : "bg-white"
+      data-selected={selected}
+      className={`w-[184px] rounded-xl border-2 text-[var(--nx-text)] shadow-sm transition-colors group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[var(--ag-green-strong)] ${
+        selected ? "border-[var(--ag-green-strong)] bg-[var(--nx-live-soft)]" : "border-[var(--nx-border-strong)] bg-[var(--nx-surface)]"
       }`}
     >
       <Handle
         type="target"
         position={Position.Left}
-        className="!h-3 !w-3 !bg-[#879e94]"
+        className="!h-3 !w-3 !bg-[var(--nx-subtle)]"
       />
-      <div className="border-b border-slate-100 px-3 py-1.5">
-        <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2 px-2.5 pt-2.5">
           <span
-            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-              NODE_PILL_STYLES[data.type] ?? "bg-slate-600 text-white"
-            }`}
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"
           >
-            {data.type}
+            <Icon aria-hidden="true" className="h-3.5 w-3.5" />
           </span>
+          <span title={data.action} className="min-w-0 flex-1 truncate text-xs font-semibold">{data.action}</span>
           {data.isEntry && (
-            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
-              entry
+            <span className="text-[10px] font-medium text-[var(--ag-green-strong)]">
+              Entry
             </span>
           )}
-        </div>
       </div>
-      <div className="px-3 py-2 text-xs">
-        <div className="font-medium text-slate-900">{data.label}</div>
+      <div className="px-2.5 py-2 text-xs">
+        <div className="truncate font-mono text-[10px] text-[var(--nx-muted)]">{data.label}</div>
         {data.stats && (
           <div className="mt-1 flex gap-1 text-[10px]" aria-label={`${data.stats.reached} sessions reached this step, ${data.stats.stopped} stopped here`}>
             <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800">{data.stats.reached} reached</span>
@@ -306,27 +340,29 @@ function NexaNodeCard({
           </div>
         )}
         {data.subtitle && (
-          <div className="mt-1 line-clamp-2 text-slate-500">{data.subtitle}</div>
+          <div className="mt-1 line-clamp-2 break-words text-[var(--nx-text)]">{data.subtitle}</div>
         )}
       </div>
       {outputs ? (
-        <div className="border-t border-slate-100 px-3 py-1 text-right text-xs text-slate-700">
+        <div className="border-t border-[var(--nx-border)] px-3 py-1 text-right text-xs text-[var(--nx-text)]">
           {outputs.map((output) => (
             <div key={output.key} className="relative py-1 pr-2">
               {output.label}
               <Handle type="source" id={output.key} position={Position.Right}
-                aria-label={`Connect ${output.label}`} className="!-right-3 !h-3 !w-3 !bg-[#0b8560]" />
+                aria-label={`Connect ${output.label}`} className="!-right-3 !h-3 !w-3 !bg-[var(--nx-live)]" />
+              {addButton(output.key, `Add step after ${data.action} ${output.label}`, "-right-12 top-1/2 -translate-y-1/2")}
             </div>
           ))}
         </div>
-      ) : (
+      ) : (<>
         <Handle
           type="source"
           position={Position.Right}
           isConnectable={data.type !== "END" && data.type !== "LINK_BOT"}
-          className="!h-3 !w-3 !bg-[#0b8560]"
+          className="!h-3 !w-3 !bg-[var(--nx-live)]"
         />
-      )}
+        {addButton(null, data.type === "START" ? "Add step after trigger" : `Add step after ${data.action}`, "-right-9 top-1/2 -translate-y-1/2")}
+      </>)}
     </div>
   );
 }
@@ -374,6 +410,11 @@ function getNodePosition(node: NexaNode, fallback: EditorPosition): EditorPositi
     return editor.position;
   }
   return fallback;
+}
+
+function stepName(node: NexaNode) {
+  const name = (node.config._editor as { name?: unknown } | undefined)?.name;
+  return typeof name === "string" ? name : "";
 }
 
 function makeSubtitle(node: NexaNode): string | undefined {
@@ -429,25 +470,35 @@ function makeSubtitle(node: NexaNode): string | undefined {
   if (node.type === "MOVE_DEAL_STAGE" && typeof c.status === "string") return `→ ${c.status}`;
   if (node.type === "ASSIGN") return c.mode === "team" ? "Team round-robin" : c.mode === "agent" ? "Specific agent" : "Next available agent";
   if (node.type === "CONDITION") {
+    if (node.config.conditions) {
+      const groups = readConditionGroups(node.config.conditions).groups.length;
+      return `${groups} ${groups === 1 ? "group" : "groups"}`;
+    }
     const rules = c.rules as unknown[] | undefined;
     return `${rules?.length ?? 0} rule(s)`;
   }
   return undefined;
 }
 
-function toRFNodes(nexaNodes: NexaNode[]): RFNode[] {
-  return nexaNodes.map((n, idx) => ({
-    id: n.id,
+function makeCanvasNode(node: NexaNode, action: string, position: EditorPosition, selected = false): RFNode {
+  const title = stepName(node).trim() || action;
+  return {
+    id: node.id,
     type: "nexa",
-    position: getNodePosition(n, { x: 80 + (idx % 4) * 240, y: 80 + Math.floor(idx / 4) * 160 }),
+    className: "group",
+    ariaLabel: `${title}: ${node.id}`,
+    deletable: node.type !== "START",
+    position,
+    selected,
     data: {
-      label: n.id,
-      type: n.type,
-      isEntry: n.isEntry,
-      subtitle: makeSubtitle(n),
-      outputs: branchOutputs(n),
+      label: node.id,
+      action: title,
+      type: node.type,
+      isEntry: node.isEntry,
+      subtitle: makeSubtitle(node),
+      outputs: branchOutputs(node),
     },
-  }));
+  };
 }
 
 function toRFEdges(nexaEdges: NexaEdge[], nexaNodes: NexaNode[]): RFEdge[] {
@@ -489,6 +540,9 @@ function toRFEdges(nexaEdges: NexaEdge[], nexaNodes: NexaNode[]): RFEdge[] {
           target,
           markerEnd: { type: MarkerType.ArrowClosed },
         });
+      }
+      if (n.type === "CONDITION" && n.next && !n.branches?.no) {
+        implicit.push({ id: `next_${n.id}_${n.next}`, source: n.id, sourceHandle: "no", target: n.next, markerEnd: { type: MarkerType.ArrowClosed } });
       }
       continue;
     }
@@ -548,17 +602,27 @@ export function FlowEditor({
   onSave,
   onTest,
   publishAction,
+  triggerSettings,
+  triggerSummary,
+  triggerDirty = false,
   stepStats,
 }: FlowEditorProps) {
+  const { dark } = usePortalAppearance();
+  const actionLabels = useMemo(() => new Map(availableNodeTypes.map(({ type, label }) => [type, label])), [availableNodeTypes]);
   const [nexaNodes, setNexaNodes] = useState<NexaNode[]>(initialNodes);
-  const [rfNodes, setRfNodes] = useState<RFNode[]>(() => toRFNodes(initialNodes));
+  const [rfNodes, setRfNodes] = useState<RFNode[]>(() => initialNodes.map((node, index) => makeCanvasNode(
+    node, actionLabels.get(node.type) ?? node.type, getNodePosition(node, { x: 80 + (index % 4) * 240, y: 80 + Math.floor(index / 4) * 160 }),
+  )));
   const [rfEdges, setRfEdges] = useState<RFEdge[]>(() =>
     toRFEdges(initialEdges, initialNodes),
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showTrigger, setShowTrigger] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [stepQuery, setStepQuery] = useState("");
-  const [addingAfterId, setAddingAfterId] = useState<string | null>(null);
+  const [connectedAdd, setConnectedAdd] = useState<{ id: string; output: string | null } | null>(null);
+  const addingAfterId = connectedAdd?.id ?? null;
+  const addingAfterOutput = connectedAdd?.output ?? null;
   const [configDraft, setConfigDraft] = useState("{}");
   const [configValid, setConfigValid] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -571,7 +635,10 @@ export function FlowEditor({
   const [dirty, setDirty] = useState(false);
   const revision = useRef(0);
   const savingRef = useRef(false);
+  const editorRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const connectedAddButtonRef = useRef<HTMLButtonElement | null>(null);
+  const triggerButtonRef = useRef<HTMLButtonElement>(null);
   const paletteSearchRef = useRef<HTMLInputElement>(null);
   const findStepDialogRef = useRef<HTMLDialogElement>(null);
   const findStepInputRef = useRef<HTMLInputElement>(null);
@@ -589,24 +656,62 @@ export function FlowEditor({
   const [problems, setProblems] = useState<FlowProblem[] | null>(null);
   const checkDialogRef = useRef<HTMLDialogElement>(null);
   const [showStats, setShowStats] = useState(false);
+  const [showConnectionHint, setShowConnectionHint] = useState(true);
+  const [openDialog, setOpenDialog] = useState<"check" | "find" | "test" | null>(null);
+  const messageDrafts = useRef(new Map<string, Map<string, Record<string, unknown>>>());
+  const messageTypes = useMemo(() => Object.entries(MESSAGE_TYPES).filter(([type]) => actionLabels.has(type)), [actionLabels]);
 
   const selectedNode = useMemo(
     () => nexaNodes.find((n) => n.id === selectedId) ?? null,
     [nexaNodes, selectedId],
   );
+  const startNode = nexaNodes.find((node) => node.type === "START" && node.isEntry) ?? nexaNodes.find((node) => node.type === "START");
+  const triggerOpen = showTrigger || Boolean(startNode && selectedId === startNode.id);
   const selectedNextId = selectedNode ? rfEdges.find((edge) => edge.source === selectedNode.id)?.target ?? "" : "";
   const query = paletteQuery.trim().toLowerCase();
-  const visibleNodeTypes = availableNodeTypes.filter((node) => `${node.label} ${node.type}`.toLowerCase().includes(query));
+  const visibleNodeTypes = availableNodeTypes.filter((node) => (node.type !== "START" || (!startNode && !connectedAdd)) && `${node.label} ${node.type}`.toLowerCase().includes(query));
+  const beginConnectedAdd = useCallback((nodeId: string, output: ConnectedOutput = null, button?: HTMLButtonElement) => {
+    connectedAddButtonRef.current = button ?? null;
+    setPaletteQuery("");
+    setConnectedAdd({ id: nodeId, output });
+    paletteSearchRef.current?.focus();
+  }, []);
+  const canvasNodes = useMemo(() => {
+    const byId = new Map(nexaNodes.map((node) => [node.id, node]));
+    const usedOutputs = new Map<string, Set<ConnectedOutput>>();
+    for (const edge of rfEdges) {
+      let outputs = usedOutputs.get(edge.source);
+      if (!outputs) {
+        outputs = new Set();
+        usedOutputs.set(edge.source, outputs);
+      }
+      outputs.add(edge.sourceHandle ?? null);
+    }
+    return rfNodes.map((canvasNode) => {
+      const node = byId.get(canvasNode.id);
+      if (!node) return canvasNode;
+      const outputs = branchOutputs(node)?.map(({ key }) => key) ?? (canSetNext(node) ? [null] : []);
+      return {
+        ...canvasNode,
+        data: {
+          ...canvasNode.data,
+          ...(node.id === startNode?.id && triggerSummary ? { subtitle: triggerSummary } : {}),
+          addOutputs: outputs.filter((output) => !usedOutputs.get(node.id)?.has(output)),
+          activeOutput: connectedAdd?.id === node.id ? connectedAdd.output : undefined,
+          beginConnectedAdd,
+        },
+      };
+    });
+  }, [beginConnectedAdd, connectedAdd, nexaNodes, rfEdges, rfNodes, startNode?.id, triggerSummary]);
   const matchingSteps = useMemo(() => {
     const search = stepQuery.trim().toLowerCase();
-    const actionLabels = new Map(availableNodeTypes.map(({ type, label }) => [type, label]));
     return nexaNodes.map((node) => ({
       node,
       label: actionLabels.get(node.type) ?? node.type,
       subtitle: makeSubtitle(node),
-    })).filter(({ node, label, subtitle }) => [node.id, node.type, label, subtitle, node.config.text, node.config.body]
+    })).filter(({ node, label, subtitle }) => [node.id, node.type, label, stepName(node), subtitle, node.config.text, node.config.body]
       .some((value) => typeof value === "string" && value.toLowerCase().includes(search)));
-  }, [availableNodeTypes, nexaNodes, stepQuery]);
+  }, [actionLabels, nexaNodes, stepQuery]);
   const markDirty = useCallback(() => {
     revision.current += 1;
     setDirty(true);
@@ -699,7 +804,7 @@ export function FlowEditor({
     setRfNodes(snap.nodes);
     setRfEdges(snap.edges);
     setSelectedId(null);
-    setAddingAfterId(null);
+    setConnectedAdd(null);
     setHistoryVersion((v) => v + 1);
     markDirty();
   }, [markDirty]);
@@ -725,26 +830,26 @@ export function FlowEditor({
     setHasClipboard(true);
   }, [nexaNodes, selectedId]);
 
-  const pasteClipboard = useCallback(() => {
-    const source = clipboard.current;
+  const duplicateNode = useCallback((source: NexaNode | null) => {
     if (!source || !availableNodeTypes.some((t) => t.type === source.type)) return;
     nodeCounter.current += 1;
     const newId = `n_${nodeCounter.current}_${Date.now().toString(36)}`;
     const original = rfNodes.find((n) => n.id === source.id);
     const position = placeNode(original ? { x: original.position.x + 40, y: original.position.y + 40 } : { x: 120, y: 120 }, rfNodes);
     const config = JSON.parse(JSON.stringify(source.config)) as Record<string, unknown>;
-    config._editor = { position };
+    config._editor = { ...(config._editor as object | undefined), position };
     // A pasted step starts unconnected; outputs are wired again by the user.
     const copy: NexaNode = { id: newId, type: source.type, config };
     setNexaNodes((p) => [...p, copy]);
     setRfNodes((p) => [
       ...p.map((node) => (node.selected ? { ...node, selected: false } : node)),
-      { id: newId, type: "nexa", position, selected: true,
-        data: { label: newId, type: copy.type, subtitle: makeSubtitle(copy), outputs: branchOutputs(copy) } },
+      makeCanvasNode(copy, actionLabels.get(copy.type) ?? copy.type, position, true),
     ]);
     setSelectedId(newId);
     markDirty();
-  }, [availableNodeTypes, markDirty, rfNodes]);
+  }, [actionLabels, availableNodeTypes, markDirty, rfNodes]);
+
+  const pasteClipboard = useCallback(() => duplicateNode(clipboard.current), [duplicateNode]);
 
   const tidyUp = useCallback(() => {
     const positions = tidyLayout(nexaNodes, fromRFEdges(rfEdges));
@@ -757,6 +862,7 @@ export function FlowEditor({
     const definitionNodes = syncNodeRoutingFromEdges(fromRFNodes(rfNodes, nexaNodes), fromRFEdges(rfEdges));
     setProblems(checkFlow(definitionNodes, fromRFEdges(rfEdges)));
     checkDialogRef.current?.showModal();
+    setOpenDialog("check");
   }, [nexaNodes, rfEdges, rfNodes]);
 
   // Keyboard shortcuts on the canvas: Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z (or Ctrl+Y), Ctrl/Cmd+C, Ctrl/Cmd+V.
@@ -764,7 +870,7 @@ export function FlowEditor({
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.closest("input, textarea, select, [contenteditable=true]") || target.closest("dialog"))) return;
-      if (!canvasRef.current?.contains(target) && target !== document.body) return;
+      if (!editorRef.current?.contains(target) && target !== document.body) return;
       const mod = event.metaKey || event.ctrlKey;
       if (!mod) return;
       const key = event.key.toLowerCase();
@@ -788,21 +894,28 @@ export function FlowEditor({
   }, [showStats, stepStats]);
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
-    setRfNodes((nodes) => applyNodeChanges(changes, nodes));
-    const removed = new Set(changes.flatMap((change) => change.type === "remove" ? [change.id] : []));
+    const safeChanges = changes.filter((change) => change.type !== "remove" ||
+      !nexaNodes.some((node) => node.id === change.id && node.type === "START"));
+    setRfNodes((nodes) => applyNodeChanges(safeChanges, nodes));
+    for (const change of safeChanges) {
+      if (change.type === "select") {
+        setSelectedId((id) => change.selected ? change.id : id === change.id ? null : id);
+      }
+    }
+    const removed = new Set(safeChanges.flatMap((change) => change.type === "remove" ? [change.id] : []));
     if (removed.size > 0) {
       const remaining = removeNodeRoutingReferences(nexaNodes, removed);
       setNexaNodes(remaining);
-      const switches = new Map(remaining.filter((node) => node.type === "SWITCH").map((node) => [node.id, node]));
-      setRfNodes((nodes) => nodes.map((node) => {
-        const switchNode = switches.get(node.id);
-        return switchNode ? { ...node, data: { ...node.data, outputs: branchOutputs(switchNode) } } : node;
+      const byId = new Map(remaining.map((node) => [node.id, node]));
+      setRfNodes((nodes) => nodes.map((canvasNode) => {
+        const node = byId.get(canvasNode.id);
+        return node ? { ...canvasNode, data: { ...canvasNode.data, subtitle: makeSubtitle(node), outputs: branchOutputs(node) } } : canvasNode;
       }));
       setRfEdges((edges) => edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)));
       setSelectedId((id) => id && removed.has(id) ? null : id);
-      setAddingAfterId((id) => id && removed.has(id) ? null : id);
+      setConnectedAdd((state) => state && removed.has(state.id) ? null : state);
     }
-    if (removed.size > 0 || changes.some((change) => change.type === "position")) markDirty();
+    if (removed.size > 0 || safeChanges.some((change) => change.type === "position")) markDirty();
   }, [markDirty, nexaNodes]);
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => {
@@ -819,20 +932,17 @@ export function FlowEditor({
 
   const onConnect = useCallback(({ source, target, sourceHandle }: Connection) => {
     setRfEdges((edges) => connectNext(edges, source, target, sourceHandle));
-    setAddingAfterId(null);
+    setConnectedAdd(null);
     markDirty();
   }, [markDirty]);
 
   const addNodeOfType = useCallback(
     (type: string, dropPosition?: EditorPosition) => {
       if (!availableNodeTypes.some((node) => node.type === type)) return;
+      if (type === "START" && (startNode || addingAfterId)) return;
       nodeCounter.current += 1;
       const newId = `n_${nodeCounter.current}_${Date.now().toString(36)}`;
       const extraDefaults: Record<string, Record<string, unknown>> = {
-        AUDIO: { mediaUrl: "" },
-        STICKER: { mediaUrl: "" },
-        LOCATION: { latitude: "", longitude: "", name: "", address: "" },
-        CONTACT_CARD: { contacts: [{ name: "", phone: "" }] },
         GO_TO_STEP: { targetNodeId: "" },
         AB_SPLIT: { paths: [{ id: "a", label: "A", weight: 50 }, { id: "b", label: "B", weight: 50 }] },
         RANDOMIZER: { paths: [{ id: "a", label: "Path 1", weight: 1 }, { id: "b", label: "Path 2", weight: 1 }] },
@@ -848,53 +958,17 @@ export function FlowEditor({
         SET_CHAT_STATUS: { status: "done" },
         MOVE_DEAL_STAGE: { status: "QUALIFIED" },
         ASK_QUESTION: { question: "", answerType: "text", saveAs: "answer", retries: 2, retryMessage: "", timeoutSeconds: 0 },
-        ASK_LOCATION: { question: "Please share your location.", saveAs: "location", retries: 1, retryMessage: "", timeoutSeconds: 0 },
         BOOK_APPOINTMENT: { question: "Choose a time that suits you.", serviceId: "", days: 7, timeoutMinutes: 60 },
       };
-      const defaultConfig: Record<string, unknown> = extraDefaults[type] ? { ...extraDefaults[type] } :
-        type === "MESSAGE"
-          ? { text: "Hello!" }
-          : type === "IMAGE" || type === "VIDEO"
-            ? { mediaUrl: "", caption: "" }
-            : type === "DOCUMENT"
-              ? { mediaUrl: "", caption: "", filename: "" }
-              : type === "BUTTONS"
-                ? { body: "", buttons: [{ id: "btn_1", title: "" }], waitForButtonReply: true }
-                : type === "LIST"
-                  ? { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] }
-                  : type === "CTA_URL"
-                    ? { body: "", displayText: "Open", url: "https://" }
-                    : type === "CATALOG"
-                      ? { body: "", thumbnailProductId: "" }
-                      : type === "PRODUCT_LIST"
-                        ? {
-                            catalogId: "",
-                            header: "Shop with us",
-                            body: "Browse our products and add to cart:",
-                            sectionTitle: "Products",
-                            footer: "",
-                          }
-                      : type === "LINK_BOT"
-                        ? { flowId: "" }
-                        : type === "PAYMENT"
-                          ? {
-                              body: "",
-                              currency: "INR",
-                              paymentConfiguration: "",
-                              items: [{ name: "", amount: 0, quantity: 1 }],
-                            }
-                          : type === "API_CONTROLLED_MESSAGE"
-                      ? { url: "https://", method: "GET", responsePath: "" }
-                      : type === "SEND_TEMPLATE"
-            ? { templateName: "", languageCode: "en", bodyParams: [] }
-            : type === "CREATE_LEAD"
+      const defaultConfig: Record<string, unknown> = MESSAGE_TYPES[type]?.defaults ?? extraDefaults[type] ?? (
+        type === "CREATE_LEAD"
               ? { title: "New lead from workflow" }
               : type === "ADD_TAG"
                 ? { tag: "" }
                 : type === "DELAY"
                   ? { seconds: 60 }
                   : type === "CONDITION"
-                    ? { rules: [], default: "" }
+                    ? { conditions: { mode: "all", groups: [newConditionGroup()] } }
                     : type === "WEBHOOK"
                       ? { url: "https://", method: "POST" }
                       : type === "AI_RESPONSE"
@@ -946,13 +1020,16 @@ export function FlowEditor({
                                         ? { field: "triggerText" }
                                         : type === "FILTER"
                                           ? { requireTag: "" }
-                                          : type === "SEND_FORM"
-                                            ? { formId: "", body: "", ctaLabel: "Fill form", waitForSubmission: false }
-                                            : {};
+          : {});
       const source = nexaNodes.find((node) => node.id === addingAfterId);
-      const attachAfter = source && canSetNext(source) && !rfEdges.some((edge) => edge.source === source.id)
+      const allowsConnection = source && (addingAfterOutput ? branchOutputs(source)?.some(({ key }) => key === addingAfterOutput) : canSetNext(source));
+      const attachAfter = source && allowsConnection && !rfEdges.some((edge) => edge.source === source.id && (edge.sourceHandle ?? null) === addingAfterOutput)
         ? rfNodes.find((node) => node.id === source.id)
         : undefined;
+      if (addingAfterId && !attachAfter) {
+        setConnectedAdd(null);
+        return;
+      }
       const bounds = canvasRef.current?.getBoundingClientRect();
       const center = bounds && rfInstance?.screenToFlowPosition({
         x: bounds.left + bounds.width / 2,
@@ -966,30 +1043,18 @@ export function FlowEditor({
       const newNode: NexaNode = {
         id: newId,
         type,
-        config: { ...defaultConfig, _editor: { position } },
+        config: { ...defaultConfig, ...(FALLBACK_MESSAGE_TYPES.has(type) ? stopOutsideWindow : {}), _editor: { position } },
         isEntry: type === "START" && !nexaNodes.some((n) => n.isEntry || n.type === "START"),
       };
       setNexaNodes((p) => [...p, newNode]);
       setRfNodes((p) => [
         ...p.map((node) => node.selected ? { ...node, selected: false } : node),
-        {
-          id: newId,
-          type: "nexa",
-          position,
-          selected: true,
-          data: {
-            label: newId,
-            type,
-            isEntry: newNode.isEntry,
-            subtitle: makeSubtitle(newNode),
-            outputs: branchOutputs(newNode),
-          },
-        },
+        makeCanvasNode(newNode, actionLabels.get(type) ?? type, position, true),
       ]);
       if (attachAfter) {
-        setRfEdges((edges) => connectNext(edges, attachAfter.id, newId));
+        setRfEdges((edges) => connectNext(edges, attachAfter.id, newId, addingAfterOutput));
       }
-      setAddingAfterId(null);
+      setConnectedAdd(null);
       setSelectedId(newId);
       markDirty();
       if (!dropPosition) {
@@ -1000,11 +1065,12 @@ export function FlowEditor({
         );
       }
     },
-    [addingAfterId, availableNodeTypes, markDirty, nexaNodes, rfEdges, rfInstance, rfNodes],
+    [actionLabels, addingAfterId, addingAfterOutput, availableNodeTypes, markDirty, nexaNodes, rfEdges, rfInstance, rfNodes, startNode],
   );
 
   const onNodeClick = useCallback((_: unknown, node: RFNode) => {
-    setAddingAfterId(null);
+    setShowTrigger(false);
+    setConnectedAdd(null);
     setSelectedId(node.id);
   }, []);
 
@@ -1044,10 +1110,10 @@ export function FlowEditor({
       config: { ...nextCleanConfig, _editor: selectedNode.config._editor },
     };
     const outputs = replyOutputs(nextNode);
-    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT"].includes(selectedNode.type)) {
+    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT", "CONDITION"].includes(selectedNode.type)) {
       setRfEdges((edges) => edges.filter((edge) => edge.source !== nextNode.id ||
         (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
-      if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK")) delete nextNode.branches;
+      if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK" || selectedNode.type === "CONDITION")) delete nextNode.branches;
     }
     updateNode(nextNode);
     setConfigDraft(JSON.stringify(nextCleanConfig, null, 2));
@@ -1055,6 +1121,7 @@ export function FlowEditor({
   }
 
   function updateNode(nextNode: NexaNode) {
+    const action = stepName(nextNode).trim() || actionLabels.get(nextNode.type) || nextNode.type;
     setNexaNodes((prev) =>
       prev.map((n) => (n.id === nextNode.id ? nextNode : n)),
     );
@@ -1063,8 +1130,11 @@ export function FlowEditor({
         rn.id === nextNode.id
           ? {
               ...rn,
+              ariaLabel: `${action}: ${nextNode.id}`,
               data: {
                 ...(rn.data as object),
+                action,
+                type: nextNode.type,
                 subtitle: makeSubtitle(nextNode),
                 outputs: branchOutputs(nextNode),
               },
@@ -1075,10 +1145,57 @@ export function FlowEditor({
     markDirty();
   }
 
+  function changeMessageType(type: string) {
+    const selected = selectedNode;
+    if (!selected || selected.type === type || !actionLabels.has(type) || !MESSAGE_TYPES[type]) return;
+    const outgoing = rfEdges.filter((edge) => edge.source === selected.id);
+    const hasNext = outgoing.some((edge) => !edge.sourceHandle);
+    const previousDrafts = messageDrafts.current.get(selected.id) ?? new Map<string, Record<string, unknown>>();
+    const config = { ...(previousDrafts.get(type) ?? {
+      ...MESSAGE_TYPES[type].defaults,
+      ...(FALLBACK_MESSAGE_TYPES.has(type) ? stopOutsideWindow : {}),
+    }), _editor: selected.config._editor };
+    if (type === "BUTTONS" && hasNext) Object.assign(config, { waitForButtonReply: false });
+    const converted = { ...selected, type, config, next: undefined, branches: undefined };
+    const outputs = branchOutputs(converted);
+    const isCompatible = (edge: RFEdge) => edge.source !== selected.id ||
+      (outputs ? outputs.some(({ key }) => edge.sourceHandle === key) : !edge.sourceHandle && canSetNext(converted));
+    if (outgoing.some((edge) => !isCompatible(edge)) && !confirm("Changing the message type removes incompatible outgoing paths. Continue?")) return;
+    const { _editor, ...savedConfig } = selected.config;
+    previousDrafts.set(selected.type, savedConfig);
+    messageDrafts.current.set(selected.id, previousDrafts);
+    setRfEdges((edges) => edges.filter(isCompatible));
+    setConnectedAdd(null);
+    updateNode(converted);
+    setConfigDraft(JSON.stringify({ ...config, _editor: undefined }, null, 2));
+    setConfigValid(true);
+  }
+
   function deleteSelectedNode() {
-    if (!selectedNode) return;
-    if (!confirm(`Delete node "${selectedNode.id}"?`)) return;
+    if (!selectedNode || selectedNode.type === "START") return false;
+    const name = stepName(selectedNode).trim() || actionLabels.get(selectedNode.type) || selectedNode.id;
+    if (!confirm(`Delete "${name}" and its connections?`)) return false;
     onNodesChange([{ id: selectedNode.id, type: "remove" }]);
+    return true;
+  }
+
+  function onCanvasKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
+      (event.key !== "Delete" && event.key !== "Backspace")) return;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), button, dialog, a")) return;
+    const focusedNode = target.closest(".react-flow__node");
+    if (focusedNode?.getAttribute("data-id") === selectedId && selectedNode?.type !== "START") {
+      event.preventDefault();
+      if (deleteSelectedNode()) canvasRef.current?.focus();
+      return;
+    }
+    const selectedEdge = target.closest(".react-flow__edge.selected");
+    const edge = rfEdges.find(({ id }) => id === selectedEdge?.getAttribute("data-id"));
+    if (!edge) return;
+    event.preventDefault();
+    onEdgesChange([{ type: "remove", id: edge.id }]);
+    canvasRef.current?.focus();
   }
 
   function toggleEntry() {
@@ -1121,12 +1238,31 @@ export function FlowEditor({
   }
 
   function focusCanvasStep(id: string) {
-    setAddingAfterId(null);
+    setConnectedAdd(null);
     setSelectedId(id);
     setRfNodes((nodes) => nodes.map((node) => node.selected === (node.id === id) ? node : { ...node, selected: node.id === id }));
     setRfEdges((edges) => edges.map((edge) => edge.selected ? { ...edge, selected: false } : edge));
     findStepDialogRef.current?.close();
     void rfInstance?.fitView({ nodes: [{ id }], maxZoom: 1 });
+  }
+
+  function clearCanvasSelection() {
+    setShowTrigger(false);
+    setSelectedId(null);
+    setConnectedAdd(null);
+    setRfNodes((nodes) => nodes.map((node) => node.selected ? { ...node, selected: false } : node));
+  }
+
+  function cancelConnectedAdd() {
+    setConnectedAdd(null);
+    const button = connectedAddButtonRef.current;
+    connectedAddButtonRef.current = null;
+    if (button?.isConnected) button.focus();
+  }
+
+  function closeTriggerSettings() {
+    clearCanvasSelection();
+    triggerButtonRef.current?.focus();
   }
 
   async function handleSave() {
@@ -1166,73 +1302,141 @@ export function FlowEditor({
   }
 
   return (
-    <div className="grid gap-3 xl:h-[calc(100vh-180px)] xl:grid-cols-[11rem_minmax(0,1fr)_18rem]">
+    <section ref={editorRef} aria-label="Chatbot canvas" className="space-y-2">
+      <div role="group" aria-label="Chatbot builder controls" className="sticky top-14 z-10 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2">
+        {triggerSettings && <button ref={triggerButtonRef} type="button" aria-expanded={triggerOpen} onClick={() => {
+          if (triggerOpen) clearCanvasSelection();
+          else if (startNode) focusCanvasStep(startNode.id);
+          else setShowTrigger(true);
+        }} className={editorControl}><Play aria-hidden="true" className="h-4 w-4" /> Trigger settings</button>}
+        <button type="button" onClick={() => { setConnectedAdd(null); setPaletteQuery(""); paletteSearchRef.current?.focus(); }} className={editorControl}>
+          <Plus aria-hidden="true" className="h-4 w-4" /> Add step
+        </button>
+        <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo} className={editorControl}>
+          <Undo2 aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <button type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo} className={editorControl}>
+          <Redo2 aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <button type="button" aria-label="Copy step" title="Copy the selected step (Ctrl+C)" disabled={!selectedNode || selectedNode.type === "START"} onClick={copySelected} className={editorControl}>
+          <Copy aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <button type="button" aria-label="Paste step" title="Paste (Ctrl+V)" disabled={!hasClipboard} onClick={pasteClipboard} className={editorControl}>
+          <ClipboardPaste aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <button type="button" aria-label="Tidy up" title="Tidy up (auto-layout)" disabled={rfNodes.length === 0} onClick={tidyUp} className={editorControl}>
+          <LayoutGrid aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <button type="button" onClick={runCheck} disabled={rfNodes.length === 0} aria-haspopup="dialog" aria-expanded={openDialog === "check"} className={editorControl}>
+          <ListChecks aria-hidden="true" className="h-4 w-4" /> Check
+        </button>
+        {stepStats && (
+          <button type="button" aria-pressed={showStats} onClick={() => setShowStats((v) => !v)}
+            title="Sessions per step, from the latest 1,000 sessions"
+            className={editorControl}>
+            <BarChart3 aria-hidden="true" className="h-4 w-4" /> Stats
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label="Find a step"
+          aria-haspopup="dialog"
+          aria-expanded={openDialog === "find"}
+          title="Find a step"
+          disabled={rfNodes.length === 0}
+          onClick={() => {
+            setStepQuery("");
+            findStepDialogRef.current?.showModal();
+            setOpenDialog("find");
+            findStepInputRef.current?.focus();
+          }}
+          className={editorControl}
+        >
+          <Search aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="Test chatbot"
+          aria-haspopup="dialog"
+          aria-expanded={openDialog === "test"}
+          disabled={!configValid || rfNodes.length === 0}
+          onClick={() => {
+            setPreview(null);
+            previewDialogRef.current?.showModal();
+            setOpenDialog("test");
+          }}
+          className={`sm:ms-auto ${editorControl}`}
+        >
+          <FlaskConical aria-hidden="true" className="h-4 w-4" /> Test
+        </button>
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={saving || (!dirty && !triggerDirty) || !configValid}
+          className={editorControl}
+        >
+          <Save aria-hidden="true" className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
+        </button>
+        {publishAction?.(dirty || saving, getDefinition)}
+        {(dirty || triggerDirty) && <span role="status" className="rounded-md bg-amber-100 px-2 py-1 text-xs text-amber-800">Unsaved changes</span>}
+        {saveError && <span role="alert" className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">{saveError}</span>}
+      </div>
+      <div className="grid min-w-0 gap-2 xl:h-[max(37rem,calc(100dvh-220px))] xl:grid-cols-[14rem_minmax(0,1fr)_18rem]">
       {/* Left palette */}
-      <div aria-label="Bot actions" className="max-h-56 space-y-3 overflow-y-auto rounded-[14px] border border-[#e3e8e6] bg-white p-3 xl:max-h-none">
-        <div>
-          <h2 className="mb-2 text-sm font-semibold text-slate-900">Bot actions</h2>
+      <aside aria-label="Bot actions" className="flex max-h-52 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
+        <div className="border-b border-[var(--nx-border)] p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--nx-text)]">Bot actions</h2>
+            {addingAfterId && <button type="button" onClick={cancelConnectedAdd} aria-label="Cancel connected add" title="Cancel connected add" className="grid size-7 shrink-0 place-items-center rounded-lg text-[var(--nx-text)] hover:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]"><X aria-hidden="true" className="size-4" /></button>}
+          </div>
+          <div className="relative">
+            <Search aria-hidden="true" className="pointer-events-none absolute inset-y-0 start-2.5 my-auto h-4 w-4 text-[var(--nx-muted)]" />
+            <input ref={paletteSearchRef} type="search" aria-label="Search bot actions" placeholder="Find an action"
+              value={paletteQuery} onChange={(event) => setPaletteQuery(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Escape" && connectedAdd) { event.preventDefault(); cancelConnectedAdd(); } }}
+              className={`min-h-9 w-full scroll-mt-48 ps-8 pe-2 text-sm ${editorField}`} />
+          </div>
           {addingAfterId && (
-            <div className="mb-2 rounded-md bg-emerald-50 p-2 text-xs text-emerald-800">
-              <p>Choose an action to connect after the selected step.</p>
-              <button type="button" onClick={() => setAddingAfterId(null)} className="mt-1 font-semibold underline">Cancel connected add</button>
-            </div>
+            <p role="status" className="mt-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-2 py-1.5 text-xs text-[var(--nx-text)]">Choose an action to connect.</p>
           )}
-          <input
-            ref={paletteSearchRef}
-            type="search"
-            aria-label="Search bot actions"
-            placeholder="Find an action"
-            value={paletteQuery}
-            onChange={(event) => setPaletteQuery(event.target.value)}
-            className="nx-workspace-field mb-2 w-full"
-          />
-          <div className="space-y-1">
+        </div>
+        <div className="space-y-3 overflow-y-auto p-2">
             {PALETTE_GROUP_ORDER.flatMap((group) => {
               const inGroup = visibleNodeTypes.filter((nt) => (nt.category ?? "Other") === group ||
                 (group === "Other" && !PALETTE_GROUP_ORDER.includes(nt.category ?? "Other")));
               if (!inGroup.length) return [];
-              return [
-                <h3 key={`group-${group}`} className="pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 first:pt-0">{group}</h3>,
-                ...inGroup.map((nt) => (
-              <button
-                key={nt.type}
-                type="button"
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.setData("application/reactflow", nt.type);
-                  e.dataTransfer.effectAllowed = "move";
-                }}
-                onClick={() => addNodeOfType(nt.type)}
-                className={`block w-full cursor-grab rounded-md border border-slate-200 px-2 py-1.5 text-left text-xs hover:bg-slate-50 active:cursor-grabbing`}
-              >
-                <span
-                  className={`mr-1.5 inline-block rounded px-1 py-0.5 text-[9px] font-medium ${
-                    NODE_PILL_STYLES[nt.type] ?? "bg-slate-600 text-white"
-                  }`}
-                >
-                  {nt.type}
-                </span>
-                <span className="text-slate-700">{nt.label}</span>
-              </button>
-                )),
-              ];
+              const GroupIcon = GROUP_ICONS[group as keyof typeof GROUP_ICONS] ?? Workflow;
+              return <div key={group} className="space-y-0.5">
+                <h3 className="flex items-center gap-1.5 px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--nx-muted)]">
+                  <GroupIcon aria-hidden="true" className="h-3 w-3 text-[var(--ag-green-strong)]" />{group}
+                </h3>
+                {inGroup.map((nt) => {
+                  const Icon = ACTION_ICONS[nt.type] ?? GroupIcon;
+                  return <button key={nt.type} type="button" draggable aria-label={nt.label}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData("application/reactflow", nt.type);
+                      event.dataTransfer.effectAllowed = "move";
+                    }}
+                    onClick={() => addNodeOfType(nt.type)}
+                    className="flex w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1.5 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><Icon aria-hidden="true" className="h-4 w-4" /></span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold">{nt.label}</span>
+                      {ACTION_DESCRIPTIONS[nt.type] && <span className="block text-[11px] leading-tight text-[var(--nx-muted)]">{ACTION_DESCRIPTIONS[nt.type]}</span>}
+                    </span>
+                  </button>;
+                })}
+              </div>;
             })}
-            {visibleNodeTypes.length === 0 && <p className="py-2 text-xs text-slate-600">No matching actions.</p>}
-          </div>
+            {visibleNodeTypes.length === 0 && <p role="status" className="px-2 py-1 text-xs text-[var(--nx-muted)]">No matching actions.</p>}
         </div>
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-2 text-[10px] text-slate-600">
-          Drag a node from here onto the canvas to add it (or click it). Drag a
-          placed node to reposition it, and drag from the right dot of one node
-          onto the left dot of another to connect them.
-        </div>
-      </div>
+      </aside>
 
       {/* Canvas */}
       <div
         ref={canvasRef}
-        role="region"
-        aria-label="Chatbot canvas"
-        className="relative min-h-[34rem] overflow-hidden rounded-[14px] border border-[#e3e8e6] bg-[#f6f8f7]"
+        role="group" aria-label="Flow diagram" tabIndex={0} onKeyDown={onCanvasKeyDown}
+        className="relative h-[max(32rem,65dvh)] min-w-0 overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-canvas)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] xl:h-full"
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes("application/reactflow")) return;
           e.preventDefault();
@@ -1250,105 +1454,46 @@ export function FlowEditor({
         }}
       >
         <ReactFlow
-          nodes={rfNodes}
+          nodes={canvasNodes}
           edges={rfEdges}
+          colorMode={dark ? "dark" : "light"}
+          style={flowSurfaceStyle}
+          defaultMarkerColor="var(--nx-subtle)"
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
           isValidConnection={isValidConnection}
           onNodeClick={onNodeClick}
-          onPaneClick={() => {
-            setSelectedId(null);
-            setAddingAfterId(null);
-          }}
+          onPaneClick={clearCanvasSelection}
           onInit={setRfInstance}
+          deleteKeyCode={null}
           nodeTypes={nodeTypes}
           fitView
         >
-          <Background gap={20} size={1} color="#c6d0cb" />
-          <MiniMap pannable zoomable className="hidden !bg-white sm:block" />
-          <Controls position="bottom-center" orientation="horizontal" className="overflow-hidden rounded-full border border-[#e3e8e6] bg-white" />
+          <Background gap={18} size={1.25} />
+          <MiniMap pannable zoomable className="hidden overflow-hidden rounded-lg border border-[var(--nx-border)] sm:block" />
+          <Controls position="bottom-left" orientation="horizontal" aria-label="Canvas zoom and view"
+            className="gap-0.5 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 [&_.react-flow__controls-button]:!size-9 [&_.react-flow__controls-button]:!rounded-xl [&_.react-flow__controls-button]:!border-0 [&_.react-flow__controls-button:active]:!bg-[var(--nx-control-selected)] [&_.react-flow__controls-button:focus-visible]:outline [&_.react-flow__controls-button:focus-visible]:outline-2 [&_.react-flow__controls-button:focus-visible]:-outline-offset-2 [&_.react-flow__controls-button:focus-visible]:outline-[var(--ag-green-strong)] [&_.react-flow__controls-button_svg]:!max-h-4 [&_.react-flow__controls-button_svg]:!max-w-4" />
         </ReactFlow>
-        <div className="absolute inset-x-0 top-0 flex flex-wrap items-center justify-end gap-2 border-b border-[#e3e8e6] bg-white/95 px-3 py-2">
-          {dirty && (
-            <span role="status" className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">
-              Unsaved changes
-            </span>
-          )}
-          {saveError && (
-            <span role="alert" className="rounded-md bg-red-50 px-2 py-0.5 text-[11px] text-red-700">
-              {saveError}
-            </span>
-          )}
-          <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo} className="nx-workspace-button px-2">
-            <Undo2 aria-hidden="true" className="h-4 w-4" />
-          </button>
-          <button type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo} className="nx-workspace-button px-2">
-            <Redo2 aria-hidden="true" className="h-4 w-4" />
-          </button>
-          <button type="button" aria-label="Copy step" title="Copy the selected step (Ctrl+C)" disabled={!selectedNode || selectedNode.type === "START"} onClick={copySelected} className="nx-workspace-button px-2">
-            <Copy aria-hidden="true" className="h-4 w-4" />
-          </button>
-          <button type="button" aria-label="Paste step" title="Paste (Ctrl+V)" disabled={!hasClipboard} onClick={pasteClipboard} className="nx-workspace-button px-2">
-            <ClipboardPaste aria-hidden="true" className="h-4 w-4" />
-          </button>
-          <button type="button" aria-label="Tidy up" title="Tidy up (auto-layout)" disabled={rfNodes.length === 0} onClick={tidyUp} className="nx-workspace-button px-2">
-            <LayoutGrid aria-hidden="true" className="h-4 w-4" />
-          </button>
-          <button type="button" onClick={runCheck} disabled={rfNodes.length === 0} className="nx-workspace-button">
-            <ListChecks aria-hidden="true" className="h-4 w-4" /> Check
-          </button>
-          {stepStats && (
-            <button type="button" aria-pressed={showStats} onClick={() => setShowStats((v) => !v)}
-              title="Sessions per step, from the latest 1,000 sessions"
-              className={`nx-workspace-button ${showStats ? "ring-2 ring-emerald-500" : ""}`}>
-              <BarChart3 aria-hidden="true" className="h-4 w-4" /> Stats
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label="Find a step"
-            title="Find a step"
-            disabled={rfNodes.length === 0}
-            onClick={() => {
-              setStepQuery("");
-              findStepDialogRef.current?.showModal();
-              findStepInputRef.current?.focus();
-            }}
-            className="nx-workspace-button px-2"
-          >
-            <Search aria-hidden="true" className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            aria-label="Test chatbot"
-            disabled={!configValid || rfNodes.length === 0}
-            onClick={() => {
-              setPreview(null);
-              previewDialogRef.current?.showModal();
-            }}
-            className="nx-workspace-button"
-          >
-            <FlaskConical aria-hidden="true" className="h-4 w-4" /> Test
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving || !dirty || !configValid}
-            className="nx-workspace-button"
-          >
-            <Save aria-hidden="true" className="h-4 w-4" /> {saving ? "Saving…" : "Save draft"}
-          </button>
-          {publishAction?.(dirty || saving, getDefinition)}
-        </div>
+        {showConnectionHint && (
+          <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center">
+            <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1 text-xs text-[var(--nx-muted)] shadow-sm">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--nx-live)]" aria-hidden="true" />
+              Drag between dots or use + to connect the next step.
+              <button type="button" aria-label="Dismiss connection hint" onClick={() => setShowConnectionHint(false)}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full hover:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]"><X aria-hidden="true" className="h-4 w-4" /></button>
+            </div>
+          </div>
+        )}
         <dialog
           ref={checkDialogRef}
           aria-labelledby="chatbot-check-title"
-          className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40"
+          onClose={() => setOpenDialog(null)}
+          className={`${editorDialog} max-w-lg`}
         >
           <div className="flex items-center justify-between gap-3">
             <h2 id="chatbot-check-title" className="font-semibold">Check chatbot</h2>
-            <button type="button" onClick={() => checkDialogRef.current?.close()} className="nx-workspace-button">Close</button>
+            <button type="button" onClick={() => checkDialogRef.current?.close()} className={editorControl}>Close</button>
           </div>
           {problems && problems.length === 0 && (
             <p role="status" className="mt-3 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">No problems found. Every step is set up and reachable.</p>
@@ -1383,16 +1528,17 @@ export function FlowEditor({
         <dialog
           ref={findStepDialogRef}
           aria-labelledby="chatbot-find-step-title"
+          onClose={() => setOpenDialog(null)}
           onKeyDown={(event) => {
             if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
             event.preventDefault();
             event.currentTarget.close();
           }}
-          className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40"
+          className={`${editorDialog} max-w-lg`}
         >
           <div className="flex items-center justify-between gap-3">
             <h2 id="chatbot-find-step-title" className="font-semibold">Find a step</h2>
-            <button type="button" onClick={() => findStepDialogRef.current?.close()} className="nx-workspace-button">Close</button>
+            <button type="button" onClick={() => findStepDialogRef.current?.close()} className={editorControl}>Close</button>
           </div>
           <input
             ref={findStepInputRef}
@@ -1401,14 +1547,14 @@ export function FlowEditor({
             placeholder="Search by action, step ID or message"
             value={stepQuery}
             onChange={(event) => setStepQuery(event.target.value)}
-            className="nx-workspace-field mt-3 w-full"
+            className={`mt-3 min-h-9 w-full px-3 text-sm ${editorField}`}
           />
           {matchingSteps.length ? (
             <ul className="mt-3 space-y-1">
               {matchingSteps.map(({ node, label, subtitle }) => (
                 <li key={node.id}>
                   <button type="button" onClick={() => focusCanvasStep(node.id)}
-                    className="block w-full rounded-md border border-slate-200 px-3 py-2 text-start text-sm hover:bg-slate-50">
+                    className="block w-full rounded-md border border-[var(--nx-border)] px-3 py-2 text-start text-sm hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
                     <span className="font-semibold">{label}</span>
                     <span className="ms-2 text-xs text-slate-500">{node.id}</span>
                     {subtitle && <span className="mt-0.5 block truncate text-xs text-slate-600">{subtitle}</span>}
@@ -1421,14 +1567,15 @@ export function FlowEditor({
         <dialog
           ref={previewDialogRef}
           aria-labelledby="chatbot-preview-title"
-          className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40"
+          onClose={() => setOpenDialog(null)}
+          className={`${editorDialog} max-w-xl`}
         >
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 id="chatbot-preview-title" className="font-semibold">Test chatbot</h2>
               <p className="mt-1 text-sm text-slate-600">Preview the current canvas safely. Test runs send no WhatsApp messages.</p>
             </div>
-            <button type="button" onClick={() => previewDialogRef.current?.close()} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">Close</button>
+            <button type="button" onClick={() => previewDialogRef.current?.close()} className={editorControl}>Close</button>
           </div>
           <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => {
             event.preventDefault();
@@ -1440,7 +1587,7 @@ export function FlowEditor({
                 value={sampleMessage}
                 maxLength={2000}
                 onChange={(event) => setSampleMessage(event.target.value)}
-                className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5"
+                className={`mt-1 block w-full px-2 py-1.5 ${editorField}`}
               />
             </label>
             <button type="submit" disabled={previewing} className="rounded-md bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
@@ -1464,13 +1611,13 @@ export function FlowEditor({
             </div>
           )}
           {preview?.awaitingReply && (
-            <div className="mt-4 space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-              <p className="text-sm font-semibold text-emerald-950">Try a reply</p>
+            <div className="mt-4 space-y-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-live-soft)] p-3">
+              <p className="text-sm font-semibold text-[var(--nx-text)]">Try a reply</p>
               <div className="flex flex-wrap gap-2">
                 {preview.awaitingReply.buttons.map((button) => (
                   <button key={button.id} type="button" disabled={previewing}
                     onClick={() => void handleTest({ kind: "button", nodeId: preview.awaitingReply!.nodeId, buttonId: button.id })}
-                    className="rounded-md border border-emerald-300 bg-white px-3 py-1.5 text-sm text-emerald-950 hover:bg-emerald-100 disabled:opacity-50">
+                    className={editorControl}>
                     {button.title}
                   </button>
                 ))}
@@ -1479,7 +1626,7 @@ export function FlowEditor({
                 event.preventDefault();
                 if (previewTextReply.trim()) void handleTest({ kind: "text", nodeId: preview.awaitingReply!.nodeId, text: previewTextReply });
               }}>
-                <label className="min-w-40 flex-1 text-sm text-emerald-950">
+                <label className="min-w-40 flex-1 text-sm text-[var(--nx-text)]">
                   Typed reply
                   <input className={fieldInput} value={previewTextReply} maxLength={2000}
                     onChange={(event) => setPreviewTextReply(event.target.value)} />
@@ -1495,26 +1642,57 @@ export function FlowEditor({
       </div>
 
       {/* Right config panel */}
-      <div className="max-h-[32rem] overflow-y-auto rounded-[14px] border border-[#e3e8e6] bg-white p-3 xl:max-h-none">
+      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+        {triggerSettings && triggerOpen && <div className="mb-3 space-y-3 border-b border-[var(--nx-border)] pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--nx-text)]">Trigger settings</h2>
+            <button type="button" aria-label="Close trigger settings" onClick={closeTriggerSettings} className={`${editorControl} w-8 px-0`}><X aria-hidden="true" className="h-4 w-4" /></button>
+          </div>
+          {triggerSettings({ start: startNode, update: (options) => {
+            if (!startNode) return;
+            updateNode({ ...startNode, config: { ...startNode.config, triggerOptions: options } });
+            if (selectedId === startNode.id) {
+              const { _editor, ...config } = startNode.config;
+              setConfigDraft(JSON.stringify({ ...config, triggerOptions: options }, null, 2));
+              setConfigValid(true);
+            }
+          }, save: handleSave, dirty, disabled: saving || !configValid })}
+        </div>}
         {selectedNode ? (
           <div className="space-y-3">
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Selected node
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] pb-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xs font-medium text-[var(--nx-muted)]">Step settings</h2>
+                <p className="mt-1 break-words text-sm font-semibold text-[var(--nx-text)]">{actionLabels.get(selectedNode.type) ?? selectedNode.type}</p>
+                {selectedNode.id === startNode?.id && triggerSummary && <p className="text-xs text-[var(--nx-muted)]">{triggerSummary}</p>}
               </div>
-              <div className="mt-1 flex items-center gap-1.5">
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                    NODE_PILL_STYLES[selectedNode.type] ?? "bg-slate-600 text-white"
-                  }`}
-                >
-                  {selectedNode.type}
-                </span>
-                <span className="font-mono text-[10px] text-slate-500">
-                  {selectedNode.id}
-                </span>
+              <div className="flex gap-1">
+                <button type="button" aria-label="Duplicate step" title="Duplicate step" disabled={selectedNode.type === "START"}
+                  onClick={() => duplicateNode(selectedNode)} className={`${editorControl} w-8 px-0`}><Copy aria-hidden="true" className="h-4 w-4" /></button>
+                <button type="button" aria-label="Delete node" title={selectedNode.type === "START" ? "The trigger is required" : "Delete step"} onClick={deleteSelectedNode} disabled={selectedNode.type === "START"}
+                  className={`${editorControl} w-8 px-0`}><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
+                <button type="button" aria-label="Close step settings" title="Close step settings" onClick={() => { clearCanvasSelection(); canvasRef.current?.focus(); }}
+                  className={`${editorControl} w-8 px-0`}><X aria-hidden="true" className="h-4 w-4" /></button>
               </div>
             </div>
+
+            <label className="block text-xs font-medium text-[var(--nx-text)]">
+              Step name
+              <input value={stepName(selectedNode)} maxLength={80} placeholder={actionLabels.get(selectedNode.type) ?? selectedNode.type}
+                className={fieldInput} onChange={(event) => updateNode({ ...selectedNode, config: { ...selectedNode.config,
+                  _editor: { ...(selectedNode.config._editor as object | undefined), name: event.target.value },
+                } })} />
+            </label>
+
+            {MESSAGE_TYPES[selectedNode.type] && (
+              <label className="block text-xs font-medium text-[var(--nx-text)]">
+                Message type
+                <select value={selectedNode.type} onChange={(event) => changeMessageType(event.target.value)} className={fieldInput}>
+                  {!actionLabels.has(selectedNode.type) && <option value={selectedNode.type}>{MESSAGE_TYPES[selectedNode.type].label}</option>}
+                  {messageTypes.map(([type, { label }]) => <option key={type} value={type}>{label}</option>)}
+                </select>
+              </label>
+            )}
 
             <div>
               <label className="flex items-center gap-2 text-xs">
@@ -1537,10 +1715,10 @@ export function FlowEditor({
                     onChange={(event) => {
                       const target = event.target.value;
                       setRfEdges((edges) => connectNext(edges, selectedNode.id, target));
-                      setAddingAfterId(null);
+                      setConnectedAdd(null);
                       markDirty();
                     }}
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5"
+                    className={fieldInput}
                   >
                     <option value="">Finish this path</option>
                     {nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => (
@@ -1549,26 +1727,25 @@ export function FlowEditor({
                   </select>
                 </label>
                 {!selectedNextId && (
-                  <button type="button" className="text-xs font-semibold text-emerald-800 underline"
-                    onClick={() => {
-                      setPaletteQuery("");
-                      setAddingAfterId(selectedNode.id);
-                      paletteSearchRef.current?.focus();
-                    }}
+                  <button type="button" aria-pressed={addingAfterId === selectedNode.id} className={editorControl}
+                    onClick={() => beginConnectedAdd(selectedNode.id)}
                   >Add next step</button>
                 )}
               </div>
             )}
 
-            {isReplyBranchNode(selectedNode) && (
+            {(isReplyBranchNode(selectedNode) || (selectedNode.type === "CONDITION" && selectedNode.config.conditions != null)) && (
               <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
-                <h3 className="text-xs font-semibold text-slate-900">Reply paths</h3>
-                <p className="text-xs text-slate-600">Choose a next step or connect each output on the canvas. The prompt expires after 24 hours.</p>
-                {replyOutputs(selectedNode)?.map((output) => (
-                  <label key={output.key} className="block text-xs font-medium text-slate-700">
+                <h3 className="text-xs font-semibold text-slate-900">{selectedNode.type === "CONDITION" ? "Condition paths" : "Reply paths"}</h3>
+                <p className="text-xs text-slate-600">Choose a next step or connect each output on the canvas.{selectedNode.type === "BUTTONS" && " The prompt expires after 24 hours."}</p>
+                {replyOutputs(selectedNode)?.map((output) => {
+                  const targetId = rfEdges.find((edge) => edge.source === selectedNode.id && edge.sourceHandle === output.key)?.target ?? "";
+                  return <div key={output.key} className="flex items-end gap-1.5">
+                    <label className="min-w-0 flex-1 text-xs font-medium text-slate-700">
                     {output.label} next step
                     <select
-                      value={rfEdges.find((edge) => edge.source === selectedNode.id && edge.sourceHandle === output.key)?.target ?? ""}
+                      aria-label={`${output.label} next step`}
+                      value={targetId}
                       onChange={(event) => {
                         const target = event.target.value;
                         setRfEdges((edges) => connectNext(edges, selectedNode.id, target, output.key));
@@ -1581,8 +1758,12 @@ export function FlowEditor({
                         <option key={node.id} value={node.id}>{node.type} · {makeSubtitle(node) || node.id}</option>
                       ))}
                     </select>
-                  </label>
-                ))}
+                    </label>
+                    {!targetId && <button type="button" aria-label={`Add ${output.label.toLowerCase()} next step`} title={`Add ${output.label.toLowerCase()} next step`}
+                      aria-pressed={addingAfterId === selectedNode.id && addingAfterOutput === output.key} onClick={() => beginConnectedAdd(selectedNode.id, output.key)}
+                      className={`${editorControl} px-2`}><Plus aria-hidden="true" className="h-4 w-4" /></button>}
+                  </div>;
+                })}
               </div>
             )}
 
@@ -1646,14 +1827,14 @@ export function FlowEditor({
                   <input type="number" min={0} max={2592000} step={1}
                     value={typeof selectedNode.config.timeoutSeconds === "number" ? selectedNode.config.timeoutSeconds : 0}
                     onChange={(event) => patchSelectedConfig({ timeoutSeconds: Number(event.target.value) })}
-                    className="mt-1 w-full rounded-md border border-rose-200 bg-white px-2 py-1.5" />
+                    className={fieldInput} />
                 </label>
                 <p className="text-xs text-slate-600">Use 0 to wait without a deadline. A reply follows the normal connection.</p>
                 <label className="block text-xs font-medium text-slate-700">
                   If there is no reply
                   <select value={typeof selectedNode.config.timeoutNodeId === "string" ? selectedNode.config.timeoutNodeId : ""}
                     onChange={(event) => patchSelectedConfig({ timeoutNodeId: event.target.value })}
-                    className="mt-1 w-full rounded-md border border-rose-200 bg-white px-2 py-1.5">
+                    className={fieldInput}>
                     <option value="">Finish the run</option>
                     {nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => (
                       <option key={node.id} value={node.id}>{node.type} · {node.id}</option>
@@ -1685,7 +1866,7 @@ export function FlowEditor({
                         agentName: agent?.name ?? "",
                       });
                     }}
-                    className="mt-1 w-full rounded-md border border-violet-200 bg-white px-2 py-1.5 text-xs focus:border-violet-500 focus:outline-none"
+                    className={fieldInput}
                   >
                     <option value="">Choose an agent...</option>
                     {agentOptions.map((agent) => (
@@ -1781,8 +1962,12 @@ export function FlowEditor({
               </div>
             )}
 
-            {selectedNode.type !== "AI_AGENT" && (
+            {selectedNode.type === "MESSAGE" && <MessageStepFields key={selectedNode.id} config={selectedNode.config} patch={patchSelectedConfig} nodes={nexaNodes} />}
+            {selectedNode.type === "CONDITION" && selectedNode.config.conditions != null && <ConditionGroupFields allowAnswers value={selectedNode.config.conditions} onChange={(conditions) => patchSelectedConfig({ conditions })} />}
+            {selectedNode.type === "CONDITION" && selectedNode.config.conditions == null && <LegacyConditionFields config={selectedNode.config} steps={nexaNodes.filter((node) => node.id !== selectedNode.id)} patch={patchSelectedConfig} />}
+            {selectedNode.type !== "AI_AGENT" && selectedNode.type !== "MESSAGE" && selectedNode.type !== "CONDITION" && (
               <NodeConfigForm
+                key={`settings:${selectedNode.id}:${selectedNode.type}`}
                 type={selectedNode.type}
                 config={selectedNode.config as Record<string, unknown>}
                 patch={patchSelectedConfig}
@@ -1793,6 +1978,7 @@ export function FlowEditor({
                 }))}
               />
             )}
+            {FALLBACK_MESSAGE_TYPES.has(selectedNode.type) && <MessageFallbackFields key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
 
             <div>
               <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -1809,9 +1995,7 @@ export function FlowEditor({
                 }}
                 onBlur={applyConfig}
                 spellCheck={false}
-                className={`mt-1 block w-full rounded-md border px-2 py-1 font-mono text-[11px] ${
-                  configValid ? "border-slate-300" : "border-red-400"
-                }`}
+                className={`${fieldInput} block font-mono !text-[11px] aria-[invalid=true]:border-red-400`}
               />
               {!configValid && (
                 <p className="mt-1 text-[11px] text-red-600">
@@ -1820,7 +2004,7 @@ export function FlowEditor({
               )}
               <button
                 onClick={applyConfig}
-                className="mt-2 w-full rounded-md border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50"
+                className={`mt-2 w-full ${editorControl}`}
               >
                 Apply
               </button>
@@ -1828,20 +2012,19 @@ export function FlowEditor({
 
             <ConfigHint type={selectedNode.type} />
 
-            <button
-              onClick={deleteSelectedNode}
-              className="w-full rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
-            >
-              Delete node
-            </button>
+            <div className="sticky bottom-0 flex justify-end gap-1.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] pt-2">
+              <button type="button" onClick={clearCanvasSelection} className={editorControl}>Done</button>
+            </div>
           </div>
         ) : (
-          <p className="text-xs text-slate-500">
-            Click a node to edit its config, or use the palette to add one.
-          </p>
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--nx-text)]">Step settings</h2>
+            <p className="mt-1 text-xs text-[var(--nx-muted)]">Select a step on the canvas to edit it.</p>
+          </div>
         )}
+      </aside>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -1896,7 +2079,7 @@ function ConfigHint({ type }: { type: string }) {
   const hint = (() => {
     switch (type) {
       case "MESSAGE":
-        return '{ "text": "Hi {{contactName}}, …" }';
+        return '{ "text": "Hi {{first_name}}, …" }';
       case "SEND_TEMPLATE":
         return '{ "templateName": "hello_world", "languageCode": "en", "bodyParams": ["{{name}}"] }';
       case "CREATE_LEAD":
@@ -1960,7 +2143,400 @@ function ConfigHint({ type }: { type: string }) {
 // ---------------------------------------------------------------------------
 
 const fieldInput =
-  "mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs focus:border-emerald-500 focus:outline-none";
+  `mt-1 w-full px-2 py-1.5 text-xs ${editorField}`;
+
+type ConditionRule = {
+  field: "message" | "answer" | "contactName" | "contactPhone" | "contactTag" | "conversationStatus" |
+    "businessHours" | "serviceWindow" | "localTime" | "weekday" | "whatsappNumber";
+  operator: "equals" | "notEquals" | "contains" | "startsWith" | "exists" | "regex";
+  path?: string;
+  value?: string;
+};
+type ConditionGroup = { mode: "all" | "any"; rules: ConditionRule[] };
+type ConditionGroups = { mode: "all" | "any"; groups: ConditionGroup[] };
+const conditionFields: Record<ConditionRule["field"], string> = {
+  message: "Customer message", answer: "Field / answer", contactTag: "Contact tag", contactName: "Contact name", contactPhone: "Contact phone",
+  conversationStatus: "Conversation status", businessHours: "Business hours", serviceWindow: "24-hour window",
+  localTime: "Time of day", weekday: "Day of week", whatsappNumber: "WhatsApp number",
+};
+const conditionOperators: Record<ConditionRule["operator"], string> = {
+  equals: "Exactly matches", notEquals: "Does not match", contains: "Contains", startsWith: "Starts with", exists: "Exists", regex: "Regex",
+};
+const equalityOperators: ConditionRule["operator"][] = ["equals", "notEquals"];
+const fullConditionOperators = Object.keys(conditionOperators) as ConditionRule["operator"][];
+const fixedConditionFields = new Set<ConditionRule["field"]>(["conversationStatus", "businessHours", "serviceWindow", "localTime", "weekday", "whatsappNumber"]);
+function operatorsForCondition(field: ConditionRule["field"], saved?: ConditionRule["operator"]): ConditionRule["operator"][] {
+  if (field === "contactTag" || fixedConditionFields.has(field)) {
+    return saved && !equalityOperators.includes(saved) ? [...equalityOperators, saved] : equalityOperators;
+  }
+  return fullConditionOperators;
+}
+const newConditionRule = (): ConditionRule => ({ field: "message", operator: "contains", value: "" });
+const newConditionGroup = (): ConditionGroup => ({ mode: "all", rules: [newConditionRule()] });
+const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const conditionValueOptions: Partial<Record<ConditionRule["field"], Array<{ value: string; label: string }>>> = {
+  conversationStatus: [{ value: "open", label: "Open" }, { value: "pending", label: "Pending" }, { value: "done", label: "Done" }],
+  businessHours: [{ value: "open", label: "Within business hours" }, { value: "closed", label: "Outside business hours" }],
+  serviceWindow: [{ value: "open", label: "Window open" }, { value: "closed", label: "Window closed" }],
+  weekday: dayNames.map((day) => ({ value: day, label: day })),
+};
+
+function ConditionRuleValue({ rule, name, onChange }: { rule: ConditionRule; name: string; onChange: (value: string) => void }) {
+  const label = rule.operator === "regex" ? "Pattern" : rule.field === "contactTag" ? "Tag name" : "Value";
+  const equality = equalityOperators.includes(rule.operator);
+  const choices = equality ? conditionValueOptions[rule.field] : undefined;
+  const value = rule.value ?? "";
+  const comparableChoice = choices?.find((choice) => choice.value.toLowerCase() === value.toLowerCase())?.value;
+  return <label className="block text-xs text-[var(--nx-text)]">{label}
+    {choices ? <select aria-label={name} className={fieldInput} value={comparableChoice ?? value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">Choose a value</option>
+      {value && !comparableChoice && <option value={value}>{value}</option>}
+      {choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+    </select> : equality && rule.field === "localTime" ? (
+      <input aria-label={name} type="time" className={fieldInput} value={value} onChange={(event) => onChange(event.target.value)} />
+    ) : (
+      <input aria-label={name} className={fieldInput} value={value} maxLength={200}
+        inputMode={rule.field === "whatsappNumber" && equality ? "tel" : undefined}
+        placeholder={rule.field === "whatsappNumber" && equality ? "+91 98765 43210" : undefined}
+        onChange={(event) => onChange(event.target.value)} />
+    )}
+    {(rule.field === "localTime" || rule.field === "weekday") && <span className="mt-1 block text-[var(--nx-muted)]">Uses your business hours time zone.</span>}
+  </label>;
+}
+
+function readConditionGroups(value: unknown): ConditionGroups {
+  if (!value || typeof value !== "object") return { mode: "all", groups: [] };
+  const { mode, groups } = value as Partial<ConditionGroups>;
+  return { mode: mode === "any" ? "any" : "all", groups: Array.isArray(groups) ? groups.filter((group) => group && Array.isArray(group.rules)) : [] };
+}
+
+export function ConditionGroupFields({ value, onChange, allowAnswers = false }: {
+  value: unknown;
+  onChange: (value: ConditionGroups) => void;
+  allowAnswers?: boolean;
+}) {
+  const { mode, groups } = readConditionGroups(value);
+  const changeGroup = (index: number, next: ConditionGroup) => onChange({ mode, groups: groups.map((group, offset) => offset === index ? next : group) });
+
+  return <fieldset className="min-w-0 space-y-2.5 rounded-lg border border-[var(--nx-border)] p-2.5">
+    <legend className="px-1 text-xs font-semibold text-[var(--nx-text)]">Only if</legend>
+    {groups.length > 0 && <label className="block text-xs font-medium text-[var(--nx-text)]">
+      Match groups
+      <select className={fieldInput} value={mode} onChange={(event) => onChange({ mode: event.target.value === "any" ? "any" : "all", groups })}>
+        <option value="all">All groups</option><option value="any">Any group</option>
+      </select>
+    </label>}
+    {groups.map((group, index) => <fieldset key={index} className="min-w-0 space-y-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-canvas)] p-2">
+      <legend className="px-1 text-xs font-semibold text-[var(--nx-text)]">Group {index + 1}</legend>
+      <div className="flex items-end gap-1.5">
+        <label className="min-w-0 flex-1 text-xs font-medium text-[var(--nx-text)]">Match rules in group {index + 1}
+          <select className={fieldInput} value={group.mode} onChange={(event) => changeGroup(index, { ...group, mode: event.target.value === "any" ? "any" : "all" })}>
+            <option value="all">All rules</option><option value="any">Any rule</option>
+          </select>
+        </label>
+        <button type="button" aria-label={`Remove group ${index + 1}`} title={`Remove group ${index + 1}`} onClick={() => onChange({ mode, groups: groups.filter((_, offset) => offset !== index) })}
+          className={`${editorControl} px-2`}><X aria-hidden="true" className="h-4 w-4" /></button>
+      </div>
+      {group.rules.map((rule, ruleIndex) => {
+        const ruleName = `Rule ${ruleIndex + 1} in group ${index + 1}`;
+        function changeRule(next: ConditionRule) {
+          changeGroup(index, { ...group, rules: group.rules.map((existing, offset) => offset === ruleIndex ? next : existing) });
+        }
+        return <div key={ruleIndex} className="space-y-1.5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2">
+          <label className="block text-xs text-[var(--nx-text)]">Field
+            <select aria-label={`${ruleName} field`} className={fieldInput} value={rule.field} onChange={(event) => {
+              const field = event.target.value as ConditionRule["field"];
+              const operator = operatorsForCondition(field).includes(rule.operator) ? rule.operator : "equals";
+              changeRule({ field, operator, ...(field === "answer" ? { path: "" } : {}), ...(operator === "exists" ? {} : { value: "" }) });
+            }}>
+              {Object.entries(conditionFields).filter(([field]) => allowAnswers || field !== "answer").map(([field, label]) => <option key={field} value={field}>{label}</option>)}
+            </select>
+          </label>
+          {rule.field === "answer" && <label className="block text-xs text-[var(--nx-text)]">Saved variable path
+            <input aria-label={`${ruleName} variable path`} className={fieldInput} value={rule.path ?? ""} placeholder="e.g. answer or response.city" maxLength={100}
+              onChange={(event) => changeRule({ ...rule, path: event.target.value })} />
+            <span className="mt-1 block text-[var(--nx-muted)]">Use the variable saved by an earlier step.</span>
+          </label>}
+          <label className="block text-xs text-[var(--nx-text)]">Operator
+            <select aria-label={`${ruleName} operator`} className={fieldInput} value={rule.operator} onChange={(event) => {
+              const operator = event.target.value as ConditionRule["operator"];
+              changeRule({ field: rule.field, operator, ...(rule.field === "answer" ? { path: rule.path ?? "" } : {}), ...(operator !== "exists" ? { value: rule.value ?? "" } : {}) });
+            }}>
+              {operatorsForCondition(rule.field, rule.operator).map((operator) => <option key={operator} value={operator}>{
+                rule.field === "contactTag" && operator === "equals" ? "Has tag" : rule.field === "contactTag" && operator === "notEquals" ? "Does not have tag" : conditionOperators[operator]
+              }</option>)}
+            </select>
+          </label>
+          {rule.operator !== "exists" && <ConditionRuleValue rule={rule} name={`${ruleName} value`} onChange={(value) => changeRule({ ...rule, value })} />}
+          <button type="button" aria-label={`Remove ${ruleName.toLowerCase()}`} className={`${editorControl} px-2`} disabled={group.rules.length <= 1}
+            onClick={() => changeGroup(index, { ...group, rules: group.rules.filter((_, offset) => offset !== ruleIndex) })}>
+            <X aria-hidden="true" className="h-3 w-3" /> Remove rule
+          </button>
+        </div>;
+      })}
+      <button type="button" className={editorControl} aria-label={`Add rule to group ${index + 1}`} disabled={group.rules.length >= 8}
+        onClick={() => changeGroup(index, { ...group, rules: [...group.rules, newConditionRule()] })}><Plus aria-hidden="true" className="h-4 w-4" /> Add rule</button>
+    </fieldset>)}
+    <button type="button" className={editorControl} disabled={groups.length >= 5}
+      onClick={() => onChange({ mode, groups: [...groups, newConditionGroup()] })}><Plus aria-hidden="true" className="h-4 w-4" /> Add group</button>
+  </fieldset>;
+}
+
+function LegacyConditionFields({ config, steps, patch }: { config: NexaNode["config"]; steps: NexaNode[]; patch: (value: NexaNode["config"]) => void }) {
+  type Rule = { path: string; op: string; value?: unknown; goto: string };
+  const rules = Array.isArray(config.rules) ? config.rules.filter((rule): rule is Rule => !!rule && typeof rule === "object") : [];
+  const choices = <><option value="">Finish this path</option>{steps.map((node) => <option key={node.id} value={node.id}>{stepName(node) || `${node.type} · ${node.id}`}</option>)}</>;
+  return <fieldset className="min-w-0 space-y-2 rounded-lg border border-[var(--nx-border)] p-2.5">
+    <legend className="px-1 text-xs font-semibold text-[var(--nx-text)]">Condition rules</legend>
+    <p className="text-xs text-[var(--nx-muted)]">Checks each rule in order and follows the first matching path.</p>
+    {rules.map((rule, index) => {
+      const change = (fields: Partial<Rule>) => patch({ rules: rules.map((item, offset) => offset === index ? { ...item, ...fields } : item) });
+      return <fieldset key={index} className="min-w-0 space-y-1.5 rounded border border-[var(--nx-border)] p-2">
+        <legend className="px-1 text-xs">Rule {index + 1}</legend>
+        <label className="block text-xs">Variable path<input className={fieldInput} value={rule.path ?? ""} placeholder="triggerText" onChange={(event) => change({ path: event.target.value })} /></label>
+        <label className="block text-xs">Operator<select className={fieldInput} value={rule.op} onChange={(event) => change({ op: event.target.value })}>
+          <option value="equals">Exactly matches</option><option value="contains">Contains</option><option value="startsWith">Starts with</option><option value="gt">Greater than</option><option value="lt">Less than</option><option value="exists">Exists</option>
+        </select></label>
+        {rule.op !== "exists" && <label className="block text-xs">Value<input className={fieldInput} value={String(rule.value ?? "")} onChange={(event) => change({ value: event.target.value })} /></label>}
+        <label className="block text-xs">When matched<select className={fieldInput} value={rule.goto ?? ""} onChange={(event) => change({ goto: event.target.value })}>{choices}</select></label>
+        <button type="button" className={editorControl} onClick={() => patch({ rules: rules.filter((_, offset) => offset !== index) })}>Remove rule {index + 1}</button>
+      </fieldset>;
+    })}
+    <button type="button" className={editorControl} onClick={() => patch({ rules: [...rules, { path: "triggerText", op: "contains", value: "", goto: "" }] })}>Add rule</button>
+    <label className="block text-xs">When no rule matches<select className={fieldInput} value={typeof config.default === "string" ? config.default : ""} onChange={(event) => patch({ default: event.target.value })}>{choices}</select></label>
+  </fieldset>;
+}
+
+interface FallbackTemplate {
+  id: string;
+  name: string;
+  language: string;
+  bodyText: string;
+  bodyParamsCount: number;
+}
+
+const messageVariableGroups = [
+  { label: "Contact", variables: [{ key: "name", label: "Full name" }, { key: "first_name", label: "First name" }, { key: "phone", label: "WhatsApp number" }] },
+  { label: "Conversation", variables: [{ key: "triggerText", label: "Incoming message" }, { key: "lastReplyText", label: "Last reply" }] },
+];
+
+function MessageStepFields({ config, patch, nodes }: {
+  config: NexaNode["config"];
+  patch: (config: NexaNode["config"]) => void;
+  nodes: NexaNode[];
+}) {
+  const text = typeof config.text === "string" ? config.text : "";
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const selection = useRef<{ start: number; end: number } | null>(null);
+  const insertedCaret = useRef<number | null>(null);
+  const stepVariables = Array.from(new Set(nodes.flatMap((node) => {
+    const name = node.type === "SET_VARIABLE" || node.type === "SAVE_WHATSAPP_NUMBER" ? node.config.name
+      : node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION" ? node.config.saveAs : null;
+    return typeof name === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? [name] : [];
+  })));
+
+  function insertVariable(key: string) {
+    const placeholder = `{{${key}}}`;
+    const { start, end } = selection.current ?? { start: text.length, end: text.length };
+    const nextText = `${text.slice(0, start)}${placeholder}${text.slice(end)}`;
+    if (nextText.length > 4096) return;
+    insertedCaret.current = start + placeholder.length;
+    patch({ text: nextText });
+  }
+
+  return (
+    <div className="space-y-3">
+      <label className="block text-xs font-medium text-[var(--nx-text)]">
+        Message text
+        <textarea ref={textarea} aria-label="Message text" rows={4} value={text} maxLength={4096}
+          onChange={(event) => patch({ text: event.target.value })} placeholder="Thanks for messaging us!"
+          onSelect={(event) => { selection.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd }; }}
+          className={fieldInput} />
+      </label>
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <button type="button" className={editorControl}><Braces aria-hidden="true" className="h-4 w-4" /> Insert a variable</button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content data-portal-appearance-overlay aria-label="Message variables" align="start" sideOffset={5} collisionPadding={8}
+            className="z-50 max-h-72 w-60 overflow-y-auto rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2 text-[var(--nx-text)] shadow-lg"
+            onCloseAutoFocus={(event) => {
+              if (insertedCaret.current === null) return;
+              event.preventDefault();
+              textarea.current?.focus();
+              textarea.current?.setSelectionRange(insertedCaret.current, insertedCaret.current);
+              insertedCaret.current = null;
+            }}>
+            {messageVariableGroups.map((group) => (
+              <div key={group.label}>
+                <p className="px-2 py-1 text-xs font-semibold text-[var(--nx-muted)]">{group.label}</p>
+                {group.variables.map(({ key, label }) => (
+                  <Popover.Close asChild key={key}>
+                    <button type="button" onClick={() => insertVariable(key)} className={`mb-1 w-full !justify-between ${editorControl}`}>
+                      {label}<code className="text-[10px] text-[var(--nx-muted)]">{key}</code>
+                    </button>
+                  </Popover.Close>
+                ))}
+              </div>
+            ))}
+            {stepVariables.length > 0 && <>
+              <p className="px-2 py-1 text-xs font-semibold text-[var(--nx-muted)]">Saved by steps</p>
+              {stepVariables.map((key) => (
+                <Popover.Close asChild key={key}>
+                  <button type="button" onClick={() => insertVariable(key)} className={`mb-1 w-full !justify-start ${editorControl}`}><code>{key}</code></button>
+                </Popover.Close>
+              ))}
+            </>}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--nx-text)]">
+        <input type="checkbox" role="switch" checked={config.previewUrl === true} className="peer sr-only"
+          onChange={(event) => patch({ previewUrl: event.target.checked })} />
+        <span aria-hidden="true" className={messageToggle} />
+        Show link preview
+      </label>
+    </div>
+  );
+}
+
+function MessageFallbackFields({ config, patch }: { config: NexaNode["config"]; patch: (config: NexaNode["config"]) => void }) {
+  const fallbackId = typeof config.fallbackTemplateId === "string" ? config.fallbackTemplateId : "";
+  const fallbackValues = Array.isArray(config.fallbackBodyParams) ? config.fallbackBodyParams : [];
+  const [choosingTemplate, setChoosingTemplate] = useState(Boolean(fallbackId));
+  const [retry, setRetry] = useState(0);
+  const [templates, setTemplates] = useState<FallbackTemplate[] | null>(null);
+  const [templateError, setTemplateError] = useState(false);
+  const fallback = templates?.find(({ id }) => id === fallbackId);
+  const useTemplate = Boolean(fallbackId) || choosingTemplate;
+  useEffect(() => {
+    if (!useTemplate) return;
+    const controller = new AbortController();
+    void api.get<FallbackTemplate[]>("/api/v1/flows/fallback-templates", { signal: controller.signal }).then(
+      (items) => { if (!controller.signal.aborted) setTemplates(items); },
+      () => { if (!controller.signal.aborted) setTemplateError(true); },
+    );
+    return () => controller.abort();
+  }, [useTemplate, retry]);
+
+  return (
+    <div className="space-y-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-canvas)] p-2.5">
+      <label className="block text-xs font-medium text-[var(--nx-text)]">
+        Outside the 24-hour messaging window
+        <select className={fieldInput} value={useTemplate ? "template" : "stop"} onChange={(event) => {
+          const enable = event.target.value === "template";
+          setChoosingTemplate(enable);
+          if (!enable) {
+            setTemplates(null);
+            setTemplateError(false);
+            patch(stopOutsideWindow);
+          }
+        }}>
+          <option value="stop">Stop this path</option>
+          <option value="template">Send an approved template</option>
+        </select>
+      </label>
+      {useTemplate && (templateError ? (
+        <div className="space-y-1">
+          <p role="alert" className="text-xs text-red-700">Could not load approved templates.</p>
+          <button type="button" className={editorControl} onClick={() => { setTemplateError(false); setRetry((value) => value + 1); }}>Retry templates</button>
+        </div>
+      ) : templates === null ? <p role="status" className="text-xs text-[var(--nx-muted)]">Loading approved templates…</p>
+        : templates.length === 0 && !fallbackId ? <p role="status" className="text-xs text-[var(--nx-muted)]">No eligible approved templates on the primary WhatsApp number.</p>
+        : <>
+          <label className="block text-xs font-medium text-[var(--nx-text)]">
+            Approved template
+            <select className={fieldInput} value={fallbackId} onChange={(event) => {
+              const id = event.target.value;
+              const template = templates.find((item) => item.id === id);
+              patch({ fallbackTemplateId: id || null, fallbackBodyParams: template ? Array.from({ length: template.bodyParamsCount }, () => "") : [] });
+            }}>
+              <option value="">Choose a template</option>
+              {fallbackId && !fallback && <option value={fallbackId} disabled>Saved template unavailable</option>}
+              {templates.map((template) => <option key={template.id} value={template.id}>{template.name} · {template.language}</option>)}
+            </select>
+          </label>
+          {fallback && <p className="whitespace-pre-wrap break-words text-xs text-[var(--nx-muted)]">{fallback.bodyText}</p>}
+          {fallback && Array.from({ length: fallback.bodyParamsCount }, (_, index) => (
+            <label key={index} className="block text-xs font-medium text-[var(--nx-text)]">
+              Template body value {index + 1}
+              <input className={fieldInput} maxLength={1000} placeholder="Text or {{variable}}" value={String(fallbackValues[index] ?? "")}
+                onChange={(event) => patch({ fallbackBodyParams: Array.from({ length: fallback.bodyParamsCount }, (_, offset) =>
+                  index === offset ? event.target.value : String(fallbackValues[offset] ?? "")) })} />
+            </label>
+          ))}
+        </>)}
+    </div>
+  );
+}
+
+function MediaStepFields({ type, config, patch }: { type: string; config: NexaNode["config"]; patch: (config: NexaNode["config"]) => void }) {
+  const kind = MEDIA_MESSAGE_KINDS[type];
+  const label = MESSAGE_TYPES[type].label;
+  const spec = WA_MEDIA[kind];
+  const mediaUrl = typeof config.mediaUrl === "string" ? config.mediaUrl : "";
+  const [uploading, setUploading] = useState(false);
+  const [fileName, setFileName] = useState("");
+  const [error, setError] = useState("");
+  const active = useRef(false);
+  const currentConfig = useRef({ config, patch });
+  useEffect(() => { currentConfig.current = { config, patch }; }, [config, patch]);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+
+  async function upload(file: File) {
+    const problems = validateMediaUpload(kind, file.type, file.size);
+    if (file.size > 20 * 1024 * 1024 && spec.maxBytes > 20 * 1024 * 1024) problems.push("Upload a file of 20 MB or smaller.");
+    if (problems.length) {
+      setError(problems.join(" "));
+      return;
+    }
+    setUploading(true);
+    setError("");
+    try {
+      const { url } = await uploadFlowMedia(file, kind);
+      if (!active.current) return;
+      const current = currentConfig.current;
+      current.patch({ mediaUrl: url, ...(kind === "document" && !current.config.filename ? { filename: file.name } : {}) });
+      setFileName(file.name);
+    } catch (cause) {
+      if (active.current) setError(cause instanceof Error ? cause.message : "Upload failed. Try again.");
+    } finally {
+      if (active.current) setUploading(false);
+    }
+  }
+
+  return <div className="space-y-2">
+    <label className="block text-xs font-medium text-[var(--nx-text)]">
+      {label} file upload
+      <input type="file" accept={spec.mime.join(",")} disabled={uploading}
+        className={`${fieldInput} file:me-2 file:rounded file:border-0 file:bg-[var(--nx-live-soft)] file:px-2 file:py-1 file:text-[var(--ag-green-strong)] disabled:opacity-60`}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void upload(file);
+        }} />
+    </label>
+    {uploading && <p role="status" className="text-xs text-[var(--nx-muted)]">Uploading {label.toLowerCase()}…</p>}
+    {fileName && !uploading && <p role="status" className="break-words text-xs text-[var(--ag-green-strong)]">{fileName} uploaded.</p>}
+    {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+    {kind === "sticker" && <p className="text-xs text-[var(--nx-muted)]">Use a 512 × 512 WebP file up to 100 KB.</p>}
+    <label className="block text-xs font-medium text-[var(--nx-text)]">
+      {label} URL (public https link)
+      <input value={mediaUrl} disabled={uploading} onChange={(event) => { setFileName(""); patch({ mediaUrl: event.target.value }); }}
+        placeholder="https://example.com/file" className={fieldInput} />
+    </label>
+    {!mediaUrl.trim() && !uploading && <p className="text-xs font-medium text-amber-700">Still to do: Add the file.</p>}
+    {kind !== "audio" && kind !== "sticker" && <label className="block text-xs font-medium text-[var(--nx-text)]">
+      Caption (optional)
+      <input value={typeof config.caption === "string" ? config.caption : ""} disabled={uploading} onChange={(event) => patch({ caption: event.target.value })} className={fieldInput} />
+    </label>}
+    {kind === "document" && <label className="block text-xs font-medium text-[var(--nx-text)]">
+      Filename (optional)
+      <input value={typeof config.filename === "string" ? config.filename : ""} disabled={uploading} onChange={(event) => patch({ filename: event.target.value })}
+        placeholder="brochure.pdf" className={fieldInput} />
+    </label>}
+  </div>;
+}
 
 // SEND_FORM config: pick a published form, set the body/CTA, and choose whether
 // the flow waits for the submission before continuing. Fetches forms itself so
@@ -2061,20 +2637,6 @@ function NodeConfigForm({
     typeof config[k] === "number" ? (config[k] as number) : d;
 
   switch (type) {
-    case "MESSAGE":
-      return (
-        <label className="block text-xs font-medium text-slate-600">
-          Message text
-          <textarea
-            aria-label="Message text"
-            rows={4}
-            value={str("text")}
-            onChange={(e) => patch({ text: e.target.value })}
-            placeholder="Hi {{contactName}}, …"
-            className={fieldInput}
-          />
-        </label>
-      );
     case "SEND_TEMPLATE": {
       const params = Array.isArray(config.bodyParams)
         ? (config.bodyParams as unknown[]).map(String).join(", ")
@@ -2185,41 +2747,10 @@ function NodeConfigForm({
       );
     case "IMAGE":
     case "VIDEO":
-    case "DOCUMENT": {
-      const kind = type === "IMAGE" ? "Image" : type === "VIDEO" ? "Video" : "Document";
-      return (
-        <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-600">
-            {kind} URL (public https link)
-            <input
-              value={str("mediaUrl")}
-              onChange={(e) => patch({ mediaUrl: e.target.value })}
-              placeholder="https://example.com/file"
-              className={fieldInput}
-            />
-          </label>
-          <label className="block text-xs font-medium text-slate-600">
-            Caption (optional)
-            <input
-              value={str("caption")}
-              onChange={(e) => patch({ caption: e.target.value })}
-              className={fieldInput}
-            />
-          </label>
-          {type === "DOCUMENT" && (
-            <label className="block text-xs font-medium text-slate-600">
-              Filename (optional)
-              <input
-                value={str("filename")}
-                onChange={(e) => patch({ filename: e.target.value })}
-                placeholder="brochure.pdf"
-                className={fieldInput}
-              />
-            </label>
-          )}
-        </div>
-      );
-    }
+    case "DOCUMENT":
+    case "AUDIO":
+    case "STICKER":
+      return <MediaStepFields type={type} config={config} patch={patch} />;
     case "BOOK_APPOINTMENT":
       return <BookingStepForm config={config} patch={patch} />;
     case "ASK_QUESTION":
@@ -2281,25 +2812,23 @@ function NodeConfigForm({
         </div>
       );
     }
-    case "AUDIO":
-    case "STICKER":
-      return (
-        <label className="block text-xs font-medium text-slate-600">
-          {type === "AUDIO" ? "Audio URL (MP3, AAC or OGG, up to 16 MB)" : "Sticker URL (WebP, 512×512)"}
-          <input value={str("mediaUrl")} onChange={(e) => patch({ mediaUrl: e.target.value })} placeholder="https://" className={fieldInput} />
-        </label>
-      );
-    case "LOCATION":
+    case "LOCATION": {
+      const latitude = String(config.latitude ?? "");
+      const longitude = String(config.longitude ?? "");
+      const invalidCoordinates = !latitude.trim() || !longitude.trim() ||
+        !Number.isFinite(Number(latitude)) || Math.abs(Number(latitude)) > 90 ||
+        !Number.isFinite(Number(longitude)) || Math.abs(Number(longitude)) > 180;
       return (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-xs font-medium text-slate-600">Latitude
-              <input inputMode="decimal" value={String(config.latitude ?? "")} onChange={(e) => patch({ latitude: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="28.6139" className={fieldInput} />
+              <input inputMode="decimal" value={latitude} onChange={(e) => patch({ latitude: e.target.value })} placeholder="28.6139" className={fieldInput} />
             </label>
             <label className="block text-xs font-medium text-slate-600">Longitude
-              <input inputMode="decimal" value={String(config.longitude ?? "")} onChange={(e) => patch({ longitude: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="77.2090" className={fieldInput} />
+              <input inputMode="decimal" value={longitude} onChange={(e) => patch({ longitude: e.target.value })} placeholder="77.2090" className={fieldInput} />
             </label>
           </div>
+          {invalidCoordinates && <p className="text-xs font-medium text-amber-700">Still to do: Set the location.</p>}
           <label className="block text-xs font-medium text-slate-600">Place name (optional)
             <input value={str("name")} onChange={(e) => patch({ name: e.target.value })} className={fieldInput} />
           </label>
@@ -2308,8 +2837,9 @@ function NodeConfigForm({
           </label>
         </div>
       );
+    }
     case "CONTACT_CARD": {
-      const contacts = Array.isArray(config.contacts) ? (config.contacts as Array<Record<string, string>>) : [];
+      const contacts = Array.isArray(config.contacts) ? config.contacts.filter((contact): contact is Record<string, string> => Boolean(contact && typeof contact === "object")) : [];
       const setContact = (index: number, key: string, value: string) =>
         patch({ contacts: contacts.map((c, i) => (i === index ? { ...c, [key]: value } : c)) });
       return (
@@ -2317,15 +2847,17 @@ function NodeConfigForm({
           {contacts.map((c, index) => (
             <fieldset key={index} className="space-y-1 rounded-md border border-slate-200 p-2">
               <legend className="px-1 text-[10px] font-semibold text-slate-500">Contact {index + 1}</legend>
-              <input aria-label={`Contact ${index + 1} name`} value={c.name ?? ""} onChange={(e) => setContact(index, "name", e.target.value)} placeholder="Name" className={fieldInput} />
-              <input aria-label={`Contact ${index + 1} phone`} value={c.phone ?? ""} onChange={(e) => setContact(index, "phone", e.target.value)} placeholder="+91 98100 00000" className={fieldInput} />
-              <input aria-label={`Contact ${index + 1} email`} value={c.email ?? ""} onChange={(e) => setContact(index, "email", e.target.value)} placeholder="Email (optional)" className={fieldInput} />
-              <button type="button" onClick={() => patch({ contacts: contacts.filter((_, i) => i !== index) })} className="text-[11px] text-red-700 underline">Remove</button>
+              <label className="block text-xs text-[var(--nx-text)]">Name<input aria-label={`Contact ${index + 1} name`} value={c.name ?? ""} onChange={(e) => setContact(index, "name", e.target.value)} className={fieldInput} /></label>
+              <label className="block text-xs text-[var(--nx-text)]">Phone<input aria-label={`Contact ${index + 1} phone`} inputMode="tel" value={c.phone ?? ""} onChange={(e) => setContact(index, "phone", e.target.value)} placeholder="+91 98100 00000" className={fieldInput} /></label>
+              <label className="block text-xs text-[var(--nx-text)]">Email (optional)<input aria-label={`Contact ${index + 1} email`} inputMode="email" value={c.email ?? ""} onChange={(e) => setContact(index, "email", e.target.value)} className={fieldInput} /></label>
+              <label className="block text-xs text-[var(--nx-text)]">Organization (optional)<input aria-label={`Contact ${index + 1} organization`} value={c.organization ?? ""} onChange={(e) => setContact(index, "organization", e.target.value)} className={fieldInput} /></label>
+              <button type="button" aria-label={`Remove contact ${index + 1}`} onClick={() => patch({ contacts: contacts.filter((_, i) => i !== index) })} className={editorControl}><X aria-hidden="true" className="h-4 w-4" /> Remove</button>
             </fieldset>
           ))}
           {contacts.length < 5 && (
-            <button type="button" onClick={() => patch({ contacts: [...contacts, { name: "", phone: "" }] })} className="text-xs font-semibold text-emerald-800 underline">Add contact</button>
+            <button type="button" onClick={() => patch({ contacts: [...contacts, { name: "", phone: "" }] })} className={editorControl}><Plus aria-hidden="true" className="h-4 w-4" /> Add contact</button>
           )}
+          {!contacts.some(({ name, phone }) => String(name ?? "").trim() && String(phone ?? "").trim()) && <p className="text-xs font-medium text-amber-700">Still to do: Add a contact name and phone.</p>}
         </div>
       );
     }

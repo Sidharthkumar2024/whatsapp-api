@@ -24,7 +24,7 @@ const write = requirePermission(Permissions.LEAD_UPDATE);
 const settings = requirePermission(Permissions.TEAM_MANAGE);
 
 /** Agents see their own deals only. */
-const ownScope = (req: RequestWithAuth): Prisma.LeadWhereInput => (req.userRole === "AGENT" ? { assigneeId: req.userId } : {});
+const ownScope = (req: RequestWithAuth): Prisma.LeadWhereInput => (req.userRole === "AGENT" ? { assigneeId: req.userId ?? "" } : {});
 
 async function assertAssignee(tenantId: string, assigneeId: string | null | undefined) {
   if (!assigneeId) return;
@@ -132,7 +132,7 @@ const boardQuery = z.object({
 function dealFilter(req: RequestWithAuth, pipelineId: string, q: z.infer<typeof boardQuery>): Prisma.LeadWhereInput {
   return {
     tenantId: req.tenantId!, pipelineId, ...ownScope(req),
-    ...(q.ownerId ? { assigneeId: q.ownerId === "none" ? null : q.ownerId } : {}),
+    ...(q.ownerId ? { AND: [{ assigneeId: q.ownerId === "none" ? null : q.ownerId }] } : {}),
     ...(q.status ? { stage: { kind: q.status === "open" ? "OPEN" : q.status === "won" ? "WON" : "LOST" } } : {}),
     ...(q.tag ? { dealTags: { has: q.tag } } : {}),
     ...(q.search ? { OR: [

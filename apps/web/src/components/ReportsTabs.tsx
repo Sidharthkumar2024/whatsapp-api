@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
+  { href: "/dashboard/analytics", label: "Analytics" },
   { href: "/reports/overview", label: "Overview" },
   { href: "/reports/campaigns", label: "Campaigns" },
   { href: "/reports/conversations", label: "Conversations" },
@@ -18,24 +19,24 @@ const TABS = [
   { href: "/reports/bot", label: "Bot" },
 ];
 
-export function ReportsTabs() {
+export function ReportsTabs({ showAnalytics = true }: { showAnalytics?: boolean }) {
   const pathname = usePathname();
   return (
-    <nav aria-label="Report sections" className="mb-5 flex min-w-0 items-center gap-1 overflow-x-auto border-b border-slate-200 text-sm">
-      {TABS.map((t) => {
-        const active = pathname === t.href || pathname?.startsWith(`${t.href}/`);
+    <nav aria-label="Report sections" className="mb-5 flex flex-wrap gap-2 border-b border-[var(--nx-border)] pb-3">
+      {TABS.filter(({ href }) => showAnalytics || href !== "/dashboard/analytics").map(({ href, label }) => {
+        const active = pathname === href || (href !== "/dashboard/analytics" && pathname?.startsWith(`${href}/`));
         return (
           <Link
-            key={t.href}
-            href={t.href}
+            key={href}
+            href={href}
             aria-current={active ? "page" : undefined}
-            className={`whitespace-nowrap border-b-2 px-3 py-2.5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5c52d6] ${
+            className={`inline-flex min-h-9 items-center rounded-[10px] border px-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] ${
               active
-                ? "border-[#5147c3] text-[#5147c3]"
-                : "border-transparent text-slate-600 hover:text-slate-900"
+                ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"
+                : "border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:border-[var(--nx-control-selected-border)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)] active:bg-[var(--nx-control-selected)] active:text-[var(--ag-green-strong)]"
             }`}
           >
-            {t.label}
+            {label}
           </Link>
         );
       })}

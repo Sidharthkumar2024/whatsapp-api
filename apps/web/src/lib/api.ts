@@ -244,9 +244,21 @@ export async function uploadInboxMedia(
   file: File,
   kind: "image" | "video" | "audio" | "document",
 ): Promise<{ url: string; mimeType: string }> {
+  return uploadWhatsAppMedia(file, kind, "upload");
+}
+
+export async function uploadFlowMedia(file: File, kind: "image" | "video" | "audio" | "document" | "sticker") {
+  return uploadWhatsAppMedia(file, kind, "flow-upload");
+}
+
+async function uploadWhatsAppMedia(
+  file: File,
+  kind: "image" | "video" | "audio" | "document" | "sticker",
+  path: "upload" | "flow-upload",
+): Promise<{ url: string; mimeType: string }> {
   const token = await getBrowserAccessToken();
   const qs = `?kind=${kind}&fileName=${encodeURIComponent(file.name || "file")}`;
-  const res = await fetch(`${API_BASE}/api/v1/media/upload${qs}`, {
+  const res = await fetch(`${API_BASE}/api/v1/media/${path}${qs}`, {
     method: "POST",
     headers: {
       "Content-Type": file.type || "application/octet-stream",
@@ -254,10 +266,7 @@ export async function uploadInboxMedia(
     },
     body: file,
   });
-  const text = await res.text();
-  const parsed = text
-    ? (JSON.parse(text) as ApiResponse<{ url: string; mimeType: string }>)
-    : null;
+  const parsed = await res.json().catch(() => null) as ApiResponse<{ url: string; mimeType: string }> | null;
   if (!res.ok || !parsed?.success || !parsed.data) {
     throw new ApiClientError(
       parsed?.error?.code ?? "UNKNOWN",
@@ -406,6 +415,7 @@ export async function logout(): Promise<void> {
 
 export interface MeResponse {
   user: AuthUserPublic;
+  access?: { permissions: string[] } | null;
   features?: Record<string, boolean>;
   products?: Record<string, boolean>;
   productAccess?: ProductAccessItem[];

@@ -1,13 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type SetStateAction } from "react";
+import Link from "next/link";
 import { MessageStatus, type AuthUserPublic } from "@nexaflow/shared";
 import { api, ApiClientError, uploadInboxMedia, API_BASE } from "../lib/api";
-import { resolveSendKind, previewText } from "../lib/inboxFormat";
+import { inboxMessageText, resolveSendKind, previewText } from "../lib/inboxFormat";
 import { renderQuickReply } from "../lib/quickReplyVariables";
 import { useInbox } from "../hooks/useInbox";
 import { platformAppHref } from "../lib/platformOrigins";
 import { FollowUpComposer } from "./FollowUpComposer";
+import { BrowserPushSettings } from "./BrowserPushSettings";
+import { useInboxDesktopAlerts } from "../hooks/useInboxDesktopAlerts";
 import { InboxAssignment } from "./InboxAssignment";
 import { InboxCustomerActivity } from "./InboxCustomerActivity";
 import { InboxTemplatePicker } from "./InboxTemplatePicker";
@@ -16,6 +19,7 @@ import { usePortalAppearance } from "./PortalAppearance";
 import {
   AlertCircle,
   ArrowLeft,
+  BellRing,
   CalendarClock,
   Check,
   CheckCheck,
@@ -61,6 +65,7 @@ interface ConvoListItem {
     direction: "INBOUND" | "OUTBOUND";
     createdAt: string;
     mediaType?: string | null;
+    status?: MessageStatus | null;
   }>;
 }
 
@@ -94,13 +99,16 @@ interface ThreadMessage {
 interface ConvoDetail {
   id: string;
   channel?: ConvoListItem["channel"];
+  isActive?: boolean;
   lastInboundAt?: string | null;
   chatbotPaused?: boolean;
   chatbotPausedUntil?: string | null;
   pendingSince?: string | null;
+  labels?: string[];
   contact: { id: string; name: string; phoneNumber: string };
   agent: { id: string; name: string } | null;
   messages: ThreadMessage[];
+  olderMessagesCursor?: string | null;
 }
 
 interface FormItem {
@@ -108,13 +116,25 @@ interface FormItem {
   name: string;
 }
 
+type QuickReplyStep = {
+  type: string;
+  text?: string;
+  caption?: string;
+  header?: string;
+  footer?: string;
+  name?: string;
+  address?: string;
+  buttons?: string[];
+  rows?: Array<{ title: string }>;
+};
+
 interface QuickReply {
   id: string;
   shortcut: string;
   title: string;
   body: string;
   additionalMessages?: string[];
-  steps?: Array<{ type: string }> | null;
+  steps?: QuickReplyStep[] | null;
   mode?: "EDIT" | "SEND";
 }
 
@@ -260,10 +280,33 @@ const STATUS_FILTERS = [
 ] as const;
 type Assignment = (typeof ASSIGNMENT_FILTERS)[number]["value"];
 type ChatStatus = (typeof STATUS_FILTERS)[number]["value"];
+type InboxCounts = Record<Assignment | "unread", number>;
+const INBOX_COUNT_FIELDS = ["mine", "unassigned", "all", "assigned", "unread"] as const;
 
 const INBOX_TOOL_BUTTON = "nx-workspace-button h-8 w-8 !px-0 dark:border-[#445761] dark:bg-[#202c33] dark:text-[#e9edef] dark:hover:bg-[#2a3942]";
-const INBOX_TABS = "nx-workspace-tabs dark:bg-[#202c33]";
-const INBOX_TAB = "nx-workspace-tab flex-1 dark:text-[#b7c2c9] dark:aria-pressed:bg-[#34444d] dark:aria-pressed:text-white";
+const INBOX_TABS = "grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-1";
+const INBOX_FILTER = "min-h-9 min-w-0 rounded-[10px] px-1.5 py-1 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-current";
+const INBOX_TAB = `${INBOX_FILTER} border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]`;
+
+function InboxError({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-800 dark:border-rose-400/30 dark:bg-rose-950 dark:text-rose-200">
+      <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+      <p role="alert" className="min-w-0 flex-1 break-words">{message}</p>
+      <button type="button" aria-label="Dismiss error" onClick={onDismiss} className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-current dark:hover:bg-rose-900">
+        <X aria-hidden="true" className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+function InboxCount({ count }: { count: number }) {
+  return (
+    <span aria-hidden="true" className="min-w-5 shrink-0 rounded-full bg-black/5 px-1 text-center text-[10px] tabular-nums dark:bg-white/10">
+      {count > 999 ? "999+" : count.toLocaleString()}
+    </span>
+  );
+}
 
 // --- Power tools ported from the previous card-grid inbox --------------------
 // Same endpoints and payload shapes; surfaced here as a contact-details side
@@ -316,6 +359,18 @@ function fmtTime(iso: string | null): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: "always", style: "short" });
+
+function fmtListTime(iso: string, now: number): string {
+  const timestamp = Date.parse(iso);
+  if (!Number.isFinite(timestamp)) return "";
+  const minutes = Math.max(0, Math.floor((now - timestamp) / 60_000));
+  if (!minutes) return "Just now";
+  if (minutes < 60) return relativeTime.format(-minutes, "minute");
+  if (minutes < 1440) return relativeTime.format(-Math.floor(minutes / 60), "hour");
+  return fmtDay(iso);
 }
 
 function fmtDay(iso: string): string {
@@ -392,8 +447,18 @@ export function WhatsAppInbox({
     currentSelection.current = selection;
   }, [selectedId, selection]);
 
-  const [thread, setThread] = useState<ConvoDetail | null>(null);
+  const [loadedThread, setThread] = useState<ConvoDetail | null>(null);
+  const thread = loadedThread?.id === selectedId ? loadedThread : null;
   const [threadLoading, setThreadLoading] = useState(false);
+  const [history, setHistory] = useState<{
+    selection: InboxSelection;
+    messages: ThreadMessage[];
+    cursor: string | null;
+  } | null>(null);
+  const [historyError, setHistoryError] = useState("");
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const historyRequest = useRef<AbortController | null>(null);
+  const historyAnchor = useRef<{ height: number; top: number } | null>(null);
   const [windowNow, setWindowNow] = useState(() => Date.now());
   const [draftState, setDraftState] = useState<{ selection: InboxSelection | null; text: string } | null>(null);
   const draft = draftState?.selection === selection ? draftState.text : "";
@@ -406,10 +471,13 @@ export function WhatsAppInbox({
     });
   }, [selection]);
   const [quickReplyPickerId, setQuickReplyPickerId] = useState<string | null>(null);
-  const [quickReplies, setQuickReplies] = useState<QuickReply[] | null>(null);
+  const [quickReplyResults, setQuickReplyResults] = useState<{ conversationId: string; items: QuickReply[] } | null>(null);
   const [quickReplyError, setQuickReplyError] = useState<string | null>(null);
   const [quickReplySearch, setQuickReplySearch] = useState("");
   const [sequence, setSequence] = useState<QuickReplySequence | null>(null);
+  const [quickReplyReview, setQuickReplyReview] = useState<{ selection: InboxSelection; reply: QuickReply } | null>(null);
+  const [sendingQuickReply, setSendingQuickReply] = useState(false);
+  const quickReplySendLock = useRef(false);
   const quickReplyList = useRef<HTMLUListElement>(null);
   const sequencePanel = useRef<HTMLElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -448,21 +516,35 @@ export function WhatsAppInbox({
   }, [panelOpen, closeDetails]);
   const [chatbotUpdateId, setChatbotUpdateId] = useState<string | null>(null);
   // Workspace switch: round-robin new chats to agents, or leave them unassigned.
-  const canSetAutoAssign = !agentPortal && (user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD");
+  const canManageQuickReplies = !agentPortal && (user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD");
   const [autoAssign, setAutoAssign] = useState<boolean | null>(null);
+  const [autoAssignSaving, setAutoAssignSaving] = useState(false);
+  const [autoAssignError, setAutoAssignError] = useState<string | null>(null);
+  const [showBrowserNotifications, setShowBrowserNotifications] = useState(false);
+  const browserNotificationsButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!canSetAutoAssign) return;
-    api.get<{ autoAssign: boolean }>("/api/v1/inbox-settings").then((r) => setAutoAssign(r.autoAssign)).catch(() => setAutoAssign(null));
-  }, [canSetAutoAssign]);
+    if (!canManageQuickReplies) return;
+    const request = new AbortController();
+    void api.get<{ autoAssign: boolean; canManageAutoAssign?: boolean }>("/api/v1/inbox-settings", { signal: request.signal })
+      .then((r) => {
+        if (!request.signal.aborted) setAutoAssign((r.canManageAutoAssign ?? user.role === "BUSINESS_ADMIN") ? r.autoAssign : null);
+      })
+      .catch(() => { if (!request.signal.aborted) setAutoAssign(null); });
+    return () => request.abort();
+  }, [canManageQuickReplies, user.id, user.role, user.tenantId]);
   async function flipAutoAssign() {
-    if (autoAssign === null) return;
+    if (autoAssign === null || autoAssignSaving) return;
     const next = !autoAssign;
+    setAutoAssignSaving(true);
+    setAutoAssignError(null);
     setAutoAssign(next);
     try {
       await api.put("/api/v1/inbox-settings", { autoAssign: next });
     } catch (cause) {
       setAutoAssign(!next);
-      setErr(cause instanceof Error ? cause.message : "Could not change auto-assign.");
+      setAutoAssignError(cause instanceof Error ? cause.message : "Could not change auto-assign.");
+    } finally {
+      setAutoAssignSaving(false);
     }
   }
   const [sentiment, setSentiment] = useState<Sentiment | null>(null);
@@ -483,12 +565,13 @@ export function WhatsAppInbox({
     if (user.role === "AGENT") params.set("assignedToMe", "true");
     else if (assignment !== "all") params.set("assignment", assignment);
     if (statusFilter !== "all") params.set("status", statusFilter);
+    if (unreadOnly) params.set("unreadOnly", "true");
     if (numberId) {
       params.set("wabaNumberId", numberId);
       params.set("includePrimaryFallback", "true");
     }
     return `/api/v1/conversations?${params.toString()}`;
-  }, [user.role, assignment, numberId, statusFilter]);
+  }, [user.role, assignment, numberId, statusFilter, unreadOnly]);
 
   const {
     data: convos,
@@ -502,6 +585,47 @@ export function WhatsAppInbox({
   });
   const currentRefresh = useRef(refresh);
   useEffect(() => { currentRefresh.current = refresh; }, [refresh]);
+
+  const countQuery = new URLSearchParams({ inbox: "1" });
+  if (numberId) countQuery.set("wabaNumberId", numberId);
+  const countsEndpoint = `/api/v1/conversations/counts?${countQuery}`;
+  const countsScope = `${user.tenantId}:${user.id}:${countsEndpoint}`;
+  const countDescriptionId = useId();
+  const [loadedCounts, setLoadedCounts] = useState<{ scope: string; counts: InboxCounts } | null>(null);
+  const inboxCounts = !listError && loadedCounts?.scope === countsScope ? loadedCounts.counts : undefined;
+  const unreadChats = inboxCounts?.unread ?? 0;
+  useInboxDesktopAlerts(user, countsScope, inboxCounts?.unread);
+  const [listNow, setListNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setListNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (!unreadChats) return;
+    const originalTitle = document.title;
+    const count = unreadChats > 999 ? "999+" : unreadChats.toLocaleString();
+    const title = `(${count}) ${originalTitle}`;
+    document.title = title;
+    return () => { if (document.title === title) document.title = originalTitle; };
+  }, [unreadChats]);
+  useEffect(() => {
+    if (!user.tenantId || listLoading || listError) return;
+    const request = new AbortController();
+    void api.get<InboxCounts>(countsEndpoint, { signal: request.signal })
+      .then((counts) => {
+        if (request.signal.aborted) return;
+        if (counts && INBOX_COUNT_FIELDS.every((key) => {
+          const count = counts[key];
+          return Number.isSafeInteger(count) && count >= 0;
+        })) {
+          setLoadedCounts({ scope: countsScope, counts });
+        } else {
+          setLoadedCounts(null);
+        }
+      })
+      .catch(() => { if (!request.signal.aborted) setLoadedCounts(null); });
+    return () => request.abort();
+  }, [convos, countsEndpoint, countsScope, listError, listLoading, user.tenantId]);
 
   async function markInboxRead() {
     const scope = numberId ? "on this WhatsApp number" : "across your inbox";
@@ -547,14 +671,16 @@ export function WhatsAppInbox({
   // opens that chat (used by AI hand-off alerts).
   const deepLinked = useRef(false);
   useEffect(() => {
-    if (deepLinked.current || convos.length === 0) return;
+    if (deepLinked.current) return;
     const query = new URLSearchParams(window.location.search);
     const contactId = query.get("contact");
-    const conversationId = query.get("conversation"); // e.g. from an AI hand-off alert
+    const conversationId = query.get("conversation");
     if (!contactId && !conversationId) { deepLinked.current = true; return; }
+    if (!conversationId && convos.length === 0) return;
     const match = conversationId ? convos.find((c) => c.id === conversationId) : convos.find((c) => c.contact.id === contactId);
     deepLinked.current = true;
     if (match) setSelection({ id: match.id, unread: (match.unreadCount ?? 0) > 0 });
+    else if (conversationId && /^[a-zA-Z0-9_-]{1,64}$/.test(conversationId)) setSelection({ id: conversationId, unread: true });
   }, [convos]);
 
   const filtered = useMemo(() => {
@@ -566,6 +692,8 @@ export function WhatsAppInbox({
         (c.messages[0]?.content ?? "").toLowerCase().includes(q))
     ));
   }, [convos, search, unreadOnly]);
+  const quickRepliesQuery = new URLSearchParams({ from: "inbox" });
+  if (numberId) quickRepliesQuery.set("number", numberId);
 
   const loadThread = useCallback(async (id: string, signal?: AbortSignal, background = false) => {
     if (currentConversationId.current !== id) return false;
@@ -576,19 +704,64 @@ export function WhatsAppInbox({
     try {
       const detail = await api.get<ConvoDetail>(`/api/v1/conversations/${id}`, { signal });
       if (signal?.aborted || currentConversationId.current !== id) return false;
+      const activeSelection = currentSelection.current;
       setThread(detail);
+      setHistory((previous) => {
+        if (!previous || previous.selection !== activeSelection) return previous;
+        const known = new Set(previous.messages.map(({ id: messageId }) => messageId));
+        const additions = detail.messages.filter(({ id: messageId }) => !known.has(messageId));
+        return additions.length ? { ...previous, messages: [...previous.messages, ...additions] } : previous;
+      });
       return true;
     } catch (e) {
       const lostAccess = e instanceof ApiClientError && [401, 403, 404].includes(e.status);
       if (!signal?.aborted && currentConversationId.current === id && (!background || lostAccess)) {
         setErr(e instanceof Error ? e.message : "Failed to load conversation.");
         setThread(null);
+        setHistory(null);
+        historyRequest.current?.abort();
       }
       return false;
     } finally {
       if (!background && !signal?.aborted && currentConversationId.current === id) setThreadLoading(false);
     }
   }, []);
+
+  async function loadOlderMessages() {
+    if (!selection || selectedThread?.id !== selection.id || !olderCursor || historyRequest.current) return;
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    setHistoryLoading(true);
+    setHistoryError("");
+    try {
+      const page = await api.get<{ messages: ThreadMessage[]; olderMessagesCursor: string | null }>(
+        `/api/v1/conversations/${encodeURIComponent(selection.id)}/messages?${new URLSearchParams({ before: olderCursor })}`,
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted || currentSelection.current !== selection) return;
+      const element = scrollRef.current;
+      if (element) historyAnchor.current = { height: element.scrollHeight, top: element.scrollTop };
+      setHistory((previous) => ({
+        selection,
+        messages: [...page.messages, ...(previous?.selection === selection ? previous.messages : selectedThread.messages)],
+        cursor: page.olderMessagesCursor,
+      }));
+    } catch (error) {
+      if (controller.signal.aborted || currentSelection.current !== selection) return;
+      if (error instanceof ApiClientError && [401, 403, 404].includes(error.status)) {
+        setHistory(null);
+        setThread(null);
+        setErr(error.message);
+      } else {
+        setHistoryError("Could not load older messages. Try again.");
+      }
+    } finally {
+      if (historyRequest.current === controller) {
+        historyRequest.current = null;
+        setHistoryLoading(false);
+      }
+    }
+  }
 
   const loadNotes = useCallback(async (id: string) => {
     try {
@@ -598,7 +771,11 @@ export function WhatsAppInbox({
     }
   }, []);
 
-  async function toggleChatbotPause(conversationId: string, paused: boolean, forMinutes?: number) {
+  async function toggleChatbotPause(event: MouseEvent<HTMLButtonElement>) {
+    const { conversationId, pauseAction } = event.currentTarget.dataset;
+    if (!conversationId || currentConversationId.current !== conversationId) return;
+    const paused = pauseAction !== "resume";
+    const forMinutes = pauseAction === "pause-2h" ? 120 : undefined;
     setChatbotUpdateId(conversationId);
     try {
       const data = await api.patch<{ id: string; chatbotPaused: boolean; chatbotPausedUntil: string | null }>(
@@ -693,6 +870,10 @@ export function WhatsAppInbox({
   // clears every per-contact tool result — stale AI output attributed to the
   // wrong customer would be worse than showing nothing.
   useEffect(() => {
+    setHistory(null);
+    setHistoryLoading(false);
+    setHistoryError("");
+    historyAnchor.current = null;
     setSentiment(null);
     setSummary(null);
     setLead(null);
@@ -705,6 +886,7 @@ export function WhatsAppInbox({
     setDraft("");
     setReplyTo(null);
     setQuickReplyPickerId(null);
+    setQuickReplyReview(null);
     setSequence(null);
     setFormPickerId(null);
     setFormError(null);
@@ -729,7 +911,11 @@ export function WhatsAppInbox({
         // Keep the unread badge when the read update fails.
       }
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      historyRequest.current?.abort();
+      historyRequest.current = null;
+    };
   }, [selection, loadThread, loadNotes, setDraft]);
 
   // The list re-fetches on socket events and polls when disconnected.
@@ -741,18 +927,32 @@ export function WhatsAppInbox({
     return () => controller.abort();
   }, [convos, loadThread]);
 
-  // Auto-scroll to the newest message.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const anchor = historyAnchor.current;
+    historyAnchor.current = null;
+    if (el && anchor) el.scrollTop = anchor.top + el.scrollHeight - anchor.height;
+  }, [history]);
+
+  // Jump to the latest message when opening a thread. Preserve scroll when
+  // the operator is reading older messages and a refresh brings a new one.
+  const previousThread = useRef<string | null>(null);
+  const newestMessageId = thread?.messages.at(-1)?.id;
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [thread?.messages.length, selectedId]);
+    const threadChanged = previousThread.current !== selectedId;
+    if (el && (threadChanged || el.scrollHeight - el.scrollTop - el.clientHeight < 140)) el.scrollTop = el.scrollHeight;
+    if (newestMessageId) previousThread.current = selectedId;
+  }, [newestMessageId, selectedId]);
 
   const selectedConvo = useMemo(
-    () => convos.find((c) => c.id === selectedId) ?? null,
-    [convos, selectedId],
+    () => convos.find((c) => c.id === selectedId) ?? (thread?.id === selectedId ? thread : null),
+    [convos, selectedId, thread],
   );
 
-  const selectedThread = thread?.id === selectedId ? thread : null;
+  const selectedThread = thread;
+  const selectedHistory = selectedThread && history?.selection === selection ? history : null;
+  const olderCursor = selectedHistory ? selectedHistory.cursor : selectedThread?.olderMessagesCursor;
   const quickReplyContact = selectedThread?.contact ?? selectedConvo?.contact;
   const quickReplyContext = { contactName: quickReplyContact?.name, contactPhone: quickReplyContact?.phoneNumber, agentName: user.name };
   const isWhatsApp = (selectedThread?.channel ?? selectedConvo?.channel) === "WHATSAPP";
@@ -783,17 +983,21 @@ export function WhatsAppInbox({
   }, [windowExpiresAt]);
 
   const activeSequence = sequence?.selection === selection && selectedThread ? sequence : null;
-  const showQuickReplies = selectedId !== null && quickReplyPickerId === selectedId && !windowExpired && !activeSequence;
+  const activeQuickReplyReview = quickReplyReview?.selection === selection && !windowExpired ? quickReplyReview : null;
+  const showQuickReplies = selectedId !== null && quickReplyPickerId === selectedId && !windowExpired && !activeSequence && !activeQuickReplyReview;
+  const quickReplies = quickReplyResults?.conversationId === selectedId ? quickReplyResults.items : null;
   const shortcutQuery = QUICK_REPLY_COMMAND.test(draft.trim()) ? draft.trim().toLowerCase() : "";
   const quickReplyQuery = quickReplySearch.trim().toLowerCase();
   const matchingQuickReplies = quickReplies?.filter((reply) => shortcutQuery
     ? reply.shortcut.toLowerCase().startsWith(shortcutQuery)
     : [reply.shortcut, reply.title, reply.body, ...(reply.additionalMessages ?? [])].some((text) => text.toLowerCase().includes(quickReplyQuery))) ?? [];
 
-  // Replies with photos, buttons, lists and so on, or set to "send as is",
-  // are sent by the server in order. Plain text ones go to the composer.
   async function sendQuickReplyNow(reply: QuickReply, conversationId: string) {
+    if (quickReplySendLock.current || currentConversationId.current !== conversationId || freeFormWindowExpired()) return;
+    quickReplySendLock.current = true;
+    setSendingQuickReply(true);
     setQuickReplyPickerId(null);
+    setQuickReplyReview(null);
     if (QUICK_REPLY_COMMAND.test(draft.trim())) setDraft("");
     try {
       const r = await api.post<{ sent: number; total: number; error: string | null }>(`/api/v1/canned-replies/${reply.id}/send`, { conversationId });
@@ -803,24 +1007,32 @@ export function WhatsAppInbox({
     } catch (cause) {
       if (currentConversationId.current === conversationId) setErr(cause instanceof Error ? cause.message : "Could not send the quick reply.");
     } finally {
+      quickReplySendLock.current = false;
+      setSendingQuickReply(false);
       void loadThread(conversationId, undefined, true);
     }
   }
 
   function insertQuickReply(reply: QuickReply) {
     if (!selection || currentSelection.current !== selection || sendingText.current || freeFormWindowExpired()) return;
-    if (reply.mode === "SEND" || reply.steps?.some((step) => step.type !== "text")) {
+    if (reply.mode === "SEND") {
       void sendQuickReplyNow(reply, selection.id);
       return;
     }
-    if (reply.additionalMessages?.length) {
-      const messages = [reply.body, ...reply.additionalMessages].map((text) => renderQuickReply(text, quickReplyContext));
+    if (reply.steps?.some((step) => step.type !== "text")) {
+      setQuickReplyPickerId(null);
+      setQuickReplyReview({ selection, reply });
+      return;
+    }
+    const savedTexts = reply.steps?.length ? reply.steps.map((step) => step.text ?? "") : [reply.body, ...(reply.additionalMessages ?? [])];
+    if (savedTexts.length > 1) {
+      const messages = savedTexts.map((text) => renderQuickReply(text, quickReplyContext));
       setSequence({ selection, title: reply.title, messages, next: 0 });
       if (shortcutQuery) setDraft("");
       setQuickReplyPickerId(null);
       return;
     }
-    const body = renderQuickReply(reply.body, quickReplyContext);
+    const body = renderQuickReply(savedTexts[0], quickReplyContext);
     setDraft((current) => current && !QUICK_REPLY_COMMAND.test(current.trim())
       ? `${current}\n${body}`
       : body);
@@ -834,13 +1046,13 @@ export function WhatsAppInbox({
   }, [sequenceOpen]);
 
   useEffect(() => {
-    if (!showQuickReplies) return;
+    if (!showQuickReplies || !selectedId) return;
     const controller = new AbortController();
-    setQuickReplies(null);
+    setQuickReplyResults(null);
     setQuickReplyError(null);
-    void api.get<QuickReply[]>(`/api/v1/canned-replies${numberId ? `?wabaNumberId=${encodeURIComponent(numberId)}` : ""}`, { signal: controller.signal }).then(
+    void api.get<QuickReply[]>(`/api/v1/canned-replies?${new URLSearchParams({ conversationId: selectedId })}`, { signal: controller.signal }).then(
       (items) => {
-        if (!controller.signal.aborted) setQuickReplies(items);
+        if (!controller.signal.aborted) setQuickReplyResults({ conversationId: selectedId, items });
       },
       (error) => {
         if (!controller.signal.aborted) {
@@ -1040,8 +1252,9 @@ export function WhatsAppInbox({
 
   // React to a message with an emoji (empty string removes the agent's reaction).
   const react = useCallback(
-    async (messageId: string, emoji: string) => {
-      if (!selectedId) return;
+    async (event: MouseEvent<HTMLButtonElement>) => {
+      const { messageId, emoji } = event.currentTarget.dataset;
+      if (!selectedId || !messageId || emoji === undefined) return;
       setReactTarget(null);
       try {
         await api.post(`/api/v1/conversations/${selectedId}/react`, {
@@ -1073,30 +1286,39 @@ export function WhatsAppInbox({
   }, [selectedId, suggesting, freeFormWindowExpired, setDraft]);
 
   // Group thread messages by day for the sticky date chips.
+  const recentMessages = selectedThread?.messages;
+  const olderMessages = selectedHistory?.messages;
   const grouped = useMemo(() => {
     const out: Array<{ day: string; items: ThreadMessage[] }> = [];
-    for (const m of thread?.messages ?? []) {
+    const messages = new Map([...(olderMessages ?? []), ...(recentMessages ?? [])].map((message) => [message.id, message]));
+    for (const m of messages.values()) {
       const day = fmtDay(m.createdAt);
       const last = out[out.length - 1];
       if (last && last.day === day) last.items.push(m);
       else out.push({ day, items: [m] });
     }
     return out;
-  }, [thread]);
+  }, [olderMessages, recentMessages]);
 
   return (
-    <div className="relative flex h-[calc(100dvh-8.5rem)] min-h-[320px] overflow-hidden rounded-[10px] border border-[#dce6e1] bg-white text-[#17372a] dark:border-[#2a3942] dark:bg-[#111b21] dark:text-[#e9edef] md:h-[calc(100dvh-6rem)]">
+    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-white text-[#17372a] dark:bg-[#111b21] dark:text-[#e9edef]">
       {/* ---------------- Left pane: conversation list ---------------- */}
       <aside
         aria-label="Chat list"
-        className={`w-full shrink-0 flex-col border-[#e3eae6] dark:border-[#2a3942] md:w-[min(330px,40%)] md:border-r ${
+        className={`min-h-0 w-full min-w-0 shrink-0 flex-col border-[#e3eae6] dark:border-[#2a3942] md:w-[min(360px,44%)] md:border-r ${
           selectedConvo ? "hidden md:flex" : "flex"
         }`}
       >
         {/* List header */}
-        <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 px-3 dark:bg-[#202c33]">
+        <div className="relative flex min-h-12 shrink-0 items-center justify-between gap-2 px-3 dark:bg-[#202c33]" onKeyDown={(event) => {
+          if (event.key === "Escape" && showBrowserNotifications) {
+            event.stopPropagation();
+            setShowBrowserNotifications(false);
+            browserNotificationsButton.current?.focus();
+          }
+        }}>
           <h2 className="min-w-0 truncate text-sm font-semibold">Chats</h2>
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             <span
               title={
                 realtimeConnected ? "Realtime connected" : "Polling every 15s"
@@ -1124,17 +1346,16 @@ export function WhatsAppInbox({
             >
               <RefreshCw aria-hidden="true" className="h-4 w-4" />
             </button>
-            {canSetAutoAssign && autoAssign !== null && (
-              <button type="button" role="switch" aria-checked={autoAssign} onClick={() => void flipAutoAssign()}
-                title={autoAssign ? "New chats are shared out to available agents. Click to leave them unassigned." : "New chats stay unassigned. Click to share them out to available agents."}
-                className={`h-8 rounded-lg px-2 text-[11px] font-semibold ${autoAssign ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200" : "bg-slate-100 text-slate-600 dark:bg-[#202c33] dark:text-[#b7c2c9]"}`}>
-                Auto-assign {autoAssign ? "on" : "off"}
-              </button>
-            )}
             <button type="button" disabled={listLoading || markingInboxRead || markingUnread} onClick={() => void markInboxRead()}
               title="Mark all as read" aria-label="Mark all as read" className={INBOX_TOOL_BUTTON}>
               <CheckCheck aria-hidden="true" className="h-4 w-4" />
             </button>
+            {user.tenantId && (
+              <button ref={browserNotificationsButton} type="button" aria-label="Desktop notifications" title="Desktop notifications" aria-expanded={showBrowserNotifications}
+                aria-controls={showBrowserNotifications ? "inbox-browser-notifications" : undefined} onClick={() => setShowBrowserNotifications((open) => !open)} className={INBOX_TOOL_BUTTON}>
+                <BellRing aria-hidden="true" className="size-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPreference(dark ? "light" : "dark")}
@@ -1149,9 +1370,48 @@ export function WhatsAppInbox({
               )}
             </button>
           </div>
+          {showBrowserNotifications && (
+            <div id="inbox-browser-notifications" className="absolute inset-x-2 top-full z-20 max-h-[65dvh] overflow-auto">
+              <BrowserPushSettings user={user} allowInboxFallback />
+            </div>
+          )}
         </div>
+        {canManageQuickReplies && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-3 pb-2 pt-1">
+            {autoAssign !== null && (
+              <button type="button" role="switch" aria-label="Auto-assign" aria-checked={autoAssign} disabled={autoAssignSaving} onClick={() => void flipAutoAssign()}
+                title="Share new chats among available agents"
+                className={`inline-flex min-h-9 items-center gap-2 rounded-[10px] border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-70 ${
+                  autoAssign
+                    ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"
+                    : "border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"
+                }`}>
+                <span aria-hidden="true" className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${autoAssign ? "bg-[#197f5d]" : "bg-[#6a7b74]"}`}>
+                  <span className={`absolute left-0.5 top-0.5 size-3 rounded-full bg-white transition-transform ${autoAssign ? "translate-x-3" : ""}`} />
+                </span>
+                <span>Auto-assign {autoAssign ? "on" : "off"}</span>
+              </button>
+            )}
+            <Link href={platformAppHref(`/canned-replies?${quickRepliesQuery}`)} className="nx-workspace-button min-h-9 text-xs">
+              <ClipboardList aria-hidden="true" className="size-4" />
+              Quick replies
+            </Link>
+          </div>
+        )}
+        {autoAssignError && <InboxError message={autoAssignError} onDismiss={() => setAutoAssignError(null)} />}
         {readNotice && (
-          <p role={readNotice.error ? "alert" : "status"} className="px-3 pb-2 text-xs">{readNotice.text}</p>
+          readNotice.error
+            ? <InboxError message={readNotice.text} onDismiss={() => setReadNotice(null)} />
+            : <p role="status" className="shrink-0 px-3 pb-2 text-xs">{readNotice.text}</p>
+        )}
+        {inboxCounts && (
+          <div className="sr-only">
+            {INBOX_COUNT_FIELDS.map((key) => (
+              <span key={key} id={`${countDescriptionId}-${key}`}>
+                {inboxCounts[key].toLocaleString()} {key === "unread" && "unread "}WhatsApp chats across statuses
+              </span>
+            ))}
+          </div>
         )}
 
         {(numberOptions.length > 0 || numberId) && (
@@ -1162,7 +1422,7 @@ export function WhatsAppInbox({
                 <select
                   value={numberId ?? ""}
                   onChange={(event) => onNumberChange(event.target.value)}
-                  className="nx-workspace-field flex-1 dark:border-[#384751] dark:bg-[#202c33] dark:text-[#e9edef]"
+                  className="nx-workspace-field min-w-0 flex-1 dark:border-[#384751] dark:bg-[#202c33] dark:text-[#e9edef]"
                 >
                   <option value="">All numbers</option>
                   {numberId && !numberOptions.some(({ id }) => id === numberId) && (
@@ -1205,23 +1465,28 @@ export function WhatsAppInbox({
           <button
             type="button"
             aria-pressed={unreadOnly}
+            aria-describedby={inboxCounts ? `${countDescriptionId}-unread` : undefined}
+            title={inboxCounts ? `${inboxCounts.unread.toLocaleString()} unread WhatsApp chats across statuses` : undefined}
             onClick={() => setUnreadOnly((current) => !current)}
-            className="nx-workspace-button h-9 aria-pressed:border-[#a8d4bf] aria-pressed:bg-[#e6f5ed] aria-pressed:text-[#126248] dark:border-[#34444d] dark:bg-[#202c33] dark:text-[#b7c2c9] dark:aria-pressed:bg-[#27483d] dark:aria-pressed:text-[#c6f0dc]"
+            className="nx-workspace-button min-h-9 shrink-0 aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
           >
             Unread
+            {inboxCounts && <InboxCount count={inboxCounts.unread} />}
           </button>
         </div>
 
         <div className="space-y-1.5 border-b border-[#e3eae6] px-3 pb-2 dark:border-[#2a3942]">
           {!agentPortal && user.role !== "AGENT" && (
-            <div role="group" aria-label="Assignment filters" className="grid grid-cols-[repeat(auto-fit,minmax(4.25rem,1fr))] gap-1">
+            <div role="group" aria-label="Assignment filters" className="grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-1.5">
               {ASSIGNMENT_FILTERS.map(({ value, label, colors }) => (
                 <button
                   key={value}
                   type="button"
                   aria-pressed={assignment === value}
+                  aria-describedby={inboxCounts ? `${countDescriptionId}-${value}` : undefined}
+                  title={inboxCounts ? `${label} · ${inboxCounts[value].toLocaleString()} WhatsApp chats across statuses` : undefined}
                   onClick={() => setAssignment(value)}
-                  className={`min-h-8 rounded-lg px-1.5 text-xs font-semibold transition-colors aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-current ${colors}`}
+                  className={`${INBOX_FILTER} flex items-center justify-center rounded-xl aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-current ${colors}`}
                 >
                   {label}
                 </button>
@@ -1238,7 +1503,7 @@ export function WhatsAppInbox({
         </div>
 
         {/* Conversation rows */}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="nx-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {listError ? (
             <div role="alert" className="p-6 text-center text-sm text-[#667781] dark:text-[#b7c2c9]">
               <p>{listError}</p>
@@ -1283,11 +1548,11 @@ export function WhatsAppInbox({
                         {c.contact.name}
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-[11px] text-[#667781] dark:text-[#8696a0]">
-                        {fmtTime(c.lastMessageAt)}
+                        {c.lastMessageAt && <time dateTime={c.lastMessageAt} title={`${fmtDay(c.lastMessageAt)} · ${fmtTime(c.lastMessageAt)}`}>{fmtListTime(c.lastMessageAt, listNow)}</time>}
                         {unreadCount > 0 && (
-                          <span className="min-w-5 rounded-full bg-[#0b8560] px-1.5 text-center font-semibold text-white">
-                            {unreadCount.toLocaleString()}
-                            <span className="sr-only"> {unreadCount === 1 ? "unread message" : "unread messages"}</span>
+                          <span title={`${unreadCount.toLocaleString()} unread messages`} className="min-w-5 shrink-0 rounded-full bg-[#0b8560] px-1.5 text-center font-semibold tabular-nums text-white">
+                            <span aria-hidden="true">{unreadCount > 999 ? "999+" : unreadCount.toLocaleString()}</span>
+                            <span className="sr-only">{unreadCount.toLocaleString()} {unreadCount === 1 ? "unread message" : "unread messages"}</span>
                           </span>
                         )}
                       </span>
@@ -1298,6 +1563,7 @@ export function WhatsAppInbox({
                           {CHANNEL_LABEL[c.channel] ?? c.channel}
                         </span>
                       )}
+                      {last?.direction === "OUTBOUND" && <DeliveryIndicator status={last.status} />}
                       <span className="truncate">
                         {last
                           ? `${last.direction === "OUTBOUND" ? "You: " : ""}${previewText(last)}`
@@ -1324,15 +1590,16 @@ export function WhatsAppInbox({
 
       {/* ---------------- Right pane: message thread ---------------- */}
       <section
-        className={`min-w-0 flex-1 flex-col ${selectedConvo ? "flex" : "hidden md:flex"}`}
+        className={`min-h-0 min-w-0 flex-1 flex-col ${selectedConvo ? "flex" : "hidden md:flex"}`}
       >
         {!selectedConvo ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#f6f8f7] px-4 text-center dark:bg-[#222e35]">
             <div className="mb-1 grid h-12 w-12 place-items-center rounded-[10px] bg-[#e5f3eb] text-[#0b8560] dark:bg-[#27483d] dark:text-[#bce8d3]">
               <MessageCircle aria-hidden="true" className="h-6 w-6" />
             </div>
-            <h2 className="text-sm font-semibold">Select a conversation</h2>
-            <p className="max-w-xs text-sm text-[#536b60] dark:text-[#a7b9c3]">Open a chat from the list to view and reply to messages.</p>
+            <h2 className="text-sm font-semibold">{selectedId && threadLoading ? "Opening conversation…" : "Select a conversation"}</h2>
+            {err && selectedId ? <InboxError message={err} onDismiss={() => { setErr(null); setSelection(null); }} />
+              : <p className="max-w-xs text-sm text-[#536b60] dark:text-[#a7b9c3]">Open a chat from the list to view and reply to messages.</p>}
           </div>
         ) : (
           <>
@@ -1365,7 +1632,7 @@ export function WhatsAppInbox({
                     : " · Unassigned"}
                 </div>
               </div>
-              {selectedConvo.labels?.length > 0 && (
+              {selectedConvo.labels && selectedConvo.labels.length > 0 && (
                 <div className="hidden items-center gap-1 sm:flex">
                   {selectedConvo.labels.slice(0, 3).map((l) => (
                     <span
@@ -1388,7 +1655,7 @@ export function WhatsAppInbox({
               {selectedThread && (lastInboundAt > 0 || selectedThread.messages.some((message) => message.direction === "INBOUND")) && (
                 <button
                   type="button"
-                  disabled={markingUnread || markingInboxRead || sending || uploading || sendingLocation || Boolean(sendingFormId) || (selectedConvo.unreadCount ?? 0) > 0}
+                  disabled={markingUnread || markingInboxRead || sending || uploading || sendingLocation || Boolean(sendingFormId) || ("unreadCount" in selectedConvo && (selectedConvo.unreadCount ?? 0) > 0)}
                   onClick={() => void markChatUnread()}
                   aria-label="Mark as unread"
                   title="Mark as unread"
@@ -1426,10 +1693,18 @@ export function WhatsAppInbox({
                 const file = e.dataTransfer.files?.[0];
                 if (file) void handleAttach(file);
               }}
-              className={`flex-1 overflow-y-auto bg-[#f6f8f7] px-4 py-4 dark:bg-[#0b141a] ${
+              className={`nx-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#f6f8f7] px-4 py-4 dark:bg-[#0b141a] ${
                 dragOver ? "ring-2 ring-inset ring-[#0b8560]" : ""
               }`}
             >
+              {olderCursor && (
+                <div className="mb-3 text-center">
+                  <button type="button" className="nx-workspace-button min-h-9" disabled={historyLoading} onClick={() => void loadOlderMessages()}>
+                    {historyLoading ? "Loading older messages…" : "Load older messages"}
+                  </button>
+                  {historyError && <p role="alert" className="mt-2 text-sm text-rose-700 dark:text-rose-300">{historyError}</p>}
+                </div>
+              )}
               {threadLoading && !thread ? (
                 <div className="py-10 text-center text-sm text-[#667781] dark:text-[#8696a0]">
                   Loading messages…
@@ -1529,7 +1804,7 @@ export function WhatsAppInbox({
                               m.mediaType !== "document" &&
                               m.mediaType !== "audio" && (
                                 <div className="whitespace-pre-wrap break-words">
-                                  {linkify(m.content)}
+                                  {linkify(inboxMessageText(m))}
                                 </div>
                               )}
                             <div
@@ -1581,7 +1856,9 @@ export function WhatsAppInbox({
                                   <button
                                     key={e}
                                     type="button"
-                                    onClick={() => void react(m.id, e)}
+                                    data-message-id={m.id}
+                                    data-emoji={e}
+                                    onClick={react}
                                     className="rounded-full px-1 text-base hover:bg-black/5 dark:hover:bg-white/10"
                                   >
                                     {e}
@@ -1598,14 +1875,10 @@ export function WhatsAppInbox({
               )}
             </div>
 
-            {err && (
-              <div className="bg-red-50 px-4 py-1.5 text-center text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300">
-                {err}
-              </div>
-            )}
+            {err && <InboxError message={err} onDismiss={() => setErr(null)} />}
 
             {/* Composer */}
-            <div className="relative border-t border-[#e3eae6] bg-white px-3 pt-2 dark:border-[#2a3942] dark:bg-[#202c33]">
+            <div className="relative shrink-0 border-t border-[#e3eae6] bg-white px-3 pt-2 dark:border-[#2a3942] dark:bg-[#202c33]">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
                 {isWhatsApp && (
                   <p className={windowExpired ? "text-amber-900 dark:text-amber-200" : "text-[#54656f] dark:text-[#b9c3c9]"}>
@@ -1628,10 +1901,11 @@ export function WhatsAppInbox({
                 {isWhatsApp && selectedId && thread?.id === selectedId && (
                   <InboxTemplatePicker key={selectedId} conversationId={selectedId} onSent={() => { void loadThread(selectedId); void refresh(); }} />
                 )}
-                {!windowExpired && !activeSequence && (
+                {!windowExpired && !activeSequence && !activeQuickReplyReview && (
                   <button
                     type="button"
                     aria-expanded={showQuickReplies}
+                    disabled={sendingQuickReply}
                     aria-controls={showQuickReplies ? "inbox-quick-replies" : undefined}
                     onClick={() => {
                       setQuickReplySearch("");
@@ -1643,8 +1917,28 @@ export function WhatsAppInbox({
                   </button>
                 )}
               </div>
+              {activeQuickReplyReview && (
+                <section aria-label="Review quick reply" className="mt-2 rounded-lg border border-[#d8dedc] p-3 text-sm dark:border-[#2a3942]">
+                  <h3 className="font-semibold">Review {activeQuickReplyReview.reply.title}</h3>
+                  <ol className="mt-2 max-h-[min(10rem,22dvh)] list-decimal space-y-1 overflow-auto pl-5 text-xs">
+                    {activeQuickReplyReview.reply.steps?.map((step, index) => (
+                      <li key={index} className="break-words">
+                        <span className="font-medium capitalize">{step.type === "location_request" ? "Ask for location" : step.type}</span>
+                        {[step.header, step.text, step.caption, step.name, step.address, step.buttons?.join(" · "), step.rows?.map(({ title }) => title).join(" · "), step.footer]
+                          .filter((value): value is string => !!value).map((value, part) => (
+                            <span key={part} className="block">{renderQuickReply(value, quickReplyContext)}</span>
+                          ))}
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" className="nx-workspace-button" onClick={() => { setQuickReplyReview(null); composer.current?.focus(); }}>Cancel</button>
+                    <button type="button" className="nx-workspace-button nx-workspace-button-primary" onClick={() => void sendQuickReplyNow(activeQuickReplyReview.reply, activeQuickReplyReview.selection.id)}>Send quick reply</button>
+                  </div>
+                </section>
+              )}
               {showQuickReplies && (
-                <div id="inbox-quick-replies" className="mt-1 max-h-48 overflow-auto rounded-lg border border-[#d8dedc] bg-white p-2 dark:border-[#2a3942] dark:bg-[#233138]">
+                <div id="inbox-quick-replies" className="mt-1 max-h-[min(12rem,30dvh)] overflow-auto rounded-lg border border-[#d8dedc] bg-white p-2 dark:border-[#2a3942] dark:bg-[#233138]">
                   {!shortcutQuery && quickReplies && quickReplies.length > 0 && (
                     <input
                       type="search"
@@ -1685,6 +1979,7 @@ export function WhatsAppInbox({
                           >
                             <span className="font-medium">{reply.title}</span>
                             <span className="ml-2 text-[#54656f] dark:text-[#b9c3c9]">{reply.shortcut}</span>
+                            {reply.mode === "SEND" && <span className="ml-2 text-[#54656f] dark:text-[#b9c3c9]">Sends immediately</span>}
                             {!!reply.additionalMessages?.length && (
                               <span className="ml-2 text-[#54656f] dark:text-[#b9c3c9]">{reply.additionalMessages.length + 1} messages</span>
                             )}
@@ -1697,13 +1992,9 @@ export function WhatsAppInbox({
                 </div>
               )}
             </div>
-            {attachErr && (
-              <div className="bg-white px-3 pt-1 text-xs text-red-700 dark:bg-[#202c33] dark:text-red-300">
-                {attachErr}
-              </div>
-            )}
+            {attachErr && <InboxError message={attachErr} onDismiss={() => setAttachErr(null)} />}
             {replyTo && !activeSequence && (
-              <div className="flex items-center gap-2 border-l-4 border-[#0b8560] bg-[#edf6f1] px-3 py-1.5 dark:bg-[#202c33]">
+              <div className="flex shrink-0 items-center gap-2 border-l-4 border-[#0b8560] bg-[#edf6f1] px-3 py-1.5 dark:bg-[#202c33]">
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-medium text-[#06cf9c]">
                     Replying to{" "}
@@ -1730,11 +2021,11 @@ export function WhatsAppInbox({
                 ref={sequencePanel}
                 tabIndex={-1}
                 aria-label="Quick reply sequence"
-                className="space-y-2 bg-white px-3 py-2 text-xs dark:bg-[#202c33]"
+                className="shrink-0 space-y-2 bg-white px-3 py-2 text-xs dark:bg-[#202c33]"
               >
                 <h3 className="font-semibold">{activeSequence.title}</h3>
                 <p className="text-[#54656f] dark:text-[#b9c3c9]">Review the messages below. Send each one separately in this order.</p>
-                <ol className="max-h-48 space-y-1.5 overflow-y-auto">
+                <ol className="max-h-[min(12rem,30dvh)] space-y-1.5 overflow-y-auto">
                   {activeSequence.messages.map((message, index) => (
                     <li key={index}>
                       <label className="block">
@@ -1798,7 +2089,7 @@ export function WhatsAppInbox({
                   </button>
                 </div>
               </section>
-            ) : <div className="relative flex flex-wrap items-end gap-1.5 bg-white px-3 py-2 dark:bg-[#202c33]">
+            ) : <div className="relative flex shrink-0 flex-wrap items-end gap-1.5 bg-white px-3 py-2 dark:bg-[#202c33]">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -2010,19 +2301,19 @@ export function WhatsAppInbox({
                 return paused ? (
                   <button type="button" disabled={busy} className={btn}
                     title="Chatbot flows and AI auto-replies are paused for this chat."
-                    onClick={() => void toggleChatbotPause(thread.id, false)}>
+                    data-conversation-id={thread.id} data-pause-action="resume" onClick={toggleChatbotPause}>
                     {busy ? "Updating…" : until ? `Resume chatbot (paused until ${until.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})` : "Resume chatbot"}
                   </button>
                 ) : (
                   <>
                     <button type="button" disabled={busy} className={btn}
                       title="Pause chatbot flows and AI auto-replies for 2 hours, then resume on their own."
-                      onClick={() => void toggleChatbotPause(thread.id, true, 120)}>
+                      data-conversation-id={thread.id} data-pause-action="pause-2h" onClick={toggleChatbotPause}>
                       {busy ? "Updating…" : "Pause bot 2 h"}
                     </button>
                     <button type="button" disabled={busy} className={btn}
                       title="Pause chatbot flows and AI auto-replies for this chat until you resume them."
-                      onClick={() => void toggleChatbotPause(thread.id, true)}>
+                      data-conversation-id={thread.id} data-pause-action="pause" onClick={toggleChatbotPause}>
                       Pause bot
                     </button>
                   </>

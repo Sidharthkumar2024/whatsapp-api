@@ -36,12 +36,12 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
         </button>
         <div>
           <h1 id="template-starter-heading" className="text-2xl font-bold tracking-tight text-[#0f1f1a]">Template library</h1>
-          <p className="mt-1 text-sm text-[#536760]">{TEMPLATE_STARTERS.length} editable starters. Preview a sample and customize your draft before submitting it to Meta.</p>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">{TEMPLATE_STARTERS.length} editable starters. Preview a sample and customize your draft before submitting it to Meta.</p>
         </div>
       </header>
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <label className="relative min-w-44 flex-1">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[#60716a]" />
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[var(--nx-muted)]" />
           <input type="search" aria-label="Search templates" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search templates"
             className="nx-workspace-field w-full pl-8" />
         </label>
@@ -81,29 +81,29 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
       </p>
       {selected ? (
         <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,0.55fr)]">
-          <ul className="grid content-start gap-3 sm:grid-cols-2">
+          <ul aria-label="Starter templates" className="grid max-h-[24rem] content-start gap-3 overflow-y-auto p-1 sm:grid-cols-2 lg:max-h-none lg:overflow-visible">
             {results.map((starter) => (
               <li key={starter.id}>
                 <button
                   type="button"
                   aria-pressed={starter.id === selected.id}
                   onClick={() => setSelectedId(starter.id)}
-                  className="h-full w-full rounded-[14px] border border-[#e3e8e6] bg-white p-3 text-start hover:border-[#6ba590] aria-pressed:border-[#0b8560] aria-pressed:bg-[#eff8f4]"
+                  className="h-full w-full rounded-[14px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-start hover:border-[var(--nx-border-strong)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]"
                 >
-                  <span className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[#536760]">
+                  <span className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[var(--nx-muted)]">
                     {[STARTER_INDUSTRIES[starter.industry], starter.category === "UTILITY" ? "Utility" : "Marketing", STARTER_LANGUAGES[starter.language], starter.quickReplies?.length ? "Reply buttons" : "Text"].map((badge) => (
                       <span key={badge} className="rounded-full bg-[#edf1ef] px-2 py-0.5">{badge}</span>
                     ))}
                   </span>
                   <span className="mt-2 block text-sm font-semibold text-[#0f1f1a]">{starter.title}</span>
-                  <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-[#536760]">{starter.body}</span>
+                  <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-[var(--nx-muted)]">{starter.body}</span>
                 </button>
               </li>
             ))}
           </ul>
           <div className="min-w-0 self-start rounded-2xl border border-[#e3e8e6] bg-white p-4 lg:sticky lg:top-24">
             <h3 className="text-sm font-semibold text-slate-950">Message preview</h3>
-            <div className="mt-3 rounded-lg bg-[#e9efe7] p-3">
+            <div className="mt-3 rounded-lg bg-[#e9efe7] p-3 [[data-portal-appearance=dark]_&]:bg-[#14221c]">
               <div className="rounded-lg bg-white p-3 shadow-sm">
                 <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">
                   {selected.body.replace(/\{\{(\d+)\}\}/g, (variable, index: string) => selected.samples[index] ?? variable)}

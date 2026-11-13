@@ -19,8 +19,11 @@ import {
 } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { requireFeature } from "../services/features.service";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   contentTypeForExt,
+  extForContentType,
   extFromName,
   readMedia,
   storeMedia,
@@ -42,40 +45,32 @@ router.get("/file/:tenantId/:fileName", async (req, res: Response) => {
   }
 });
 
-router.post(
-  "/upload",
-  requireAuth,
-  requireTenantScope,
-  // Gated by CONVERSATION_REPLY so inbox agents (AGENT / TEAM_LEAD) can attach
-  // media to a chat — the same capability that lets them reply at all.
-  requirePermission(Permissions.CONVERSATION_REPLY),
-  express.raw({ type: () => true, limit: "20mb" }),
-  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
-    try {
-      const kind = String(req.query.kind ?? "");
-      const fileName = String(req.query.fileName ?? "file");
-      const mimeType = (req.headers["content-type"] ?? "application/octet-stream")
-        .toString()
-        .split(";")[0]
-        .trim();
-      if (!KINDS.includes(kind)) {
-        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Invalid media kind "${kind}".`);
-      }
-      const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      const violations = validateMediaUpload(kind as WaMediaKind, mimeType, buffer.length);
-      if (violations.length > 0) {
-        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, violations.join(" "));
-      }
-      const stored = await storeMedia({
-        tenantId: req.tenantId!,
-        ext: extFromName(fileName),
-        buffer,
-      });
-      res.status(201).json({ success: true, data: { ...stored, mimeType, kind } });
-    } catch (err) {
-      next(err);
+const parseMedia = express.raw({ type: () => true, limit: "20mb" });
+
+async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFunction) {
+  try {
+    const kind = String(req.query.kind ?? "");
+    const fileName = String(req.query.fileName ?? "file");
+    const mimeType = (req.headers["content-type"] ?? "application/octet-stream").split(";")[0].trim();
+    if (!KINDS.includes(kind)) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Invalid media kind "${kind}".`);
     }
-  },
-);
+    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const violations = validateMediaUpload(kind as WaMediaKind, mimeType, buffer.length);
+    if (violations.length > 0) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, violations.join(" "));
+    }
+    const stored = await storeMedia({ tenantId: req.tenantId!, ext: extForContentType(mimeType, fileName), buffer });
+    if (req.path === "/flow-upload") {
+      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "FlowMedia", resourceId: stored.id, newValues: { kind, sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
+    }
+    res.status(201).json({ success: true, data: { ...stored, mimeType, kind } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+router.post("/upload", requireAuth, requireTenantScope, requirePermission(Permissions.CONVERSATION_REPLY), parseMedia, uploadMedia);
+router.post("/flow-upload", requireAuth, requireTenantScope, requirePermission(Permissions.FLOW_PUBLISH), requireFeature("flows"), parseMedia, uploadMedia);
 
 export default router;

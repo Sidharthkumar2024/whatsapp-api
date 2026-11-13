@@ -26,7 +26,7 @@ import {
   getRazorpayPaymentLink,
   type RazorpayPaymentLink,
 } from "../lib/razorpay";
-import { sendConversationReply } from "./conversationSend.service";
+import { checkConversationReplyEligibility, sendConversationReply } from "./conversationSend.service";
 import { conversationAssignmentScope, type ChatAccess } from "./conversationAccess";
 import { createOrder, getOrder, type OrderDetail } from "./order.service";
 import { MAX_RUNS_PER_EVENT } from "./flow/flowTrigger.service";
@@ -120,13 +120,14 @@ export async function requestPaymentInConversation(args: {
   const conversation = await prisma.conversation.findFirst({
     where: { id: args.conversationId, tenantId: args.tenantId },
     include: {
-      contact: { select: { id: true, name: true, phoneNumber: true } },
+      contact: { select: { id: true, name: true, phoneNumber: true, optedOut: true } },
     },
   });
   if (!conversation) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
   }
 
+  await checkConversationReplyEligibility(args.tenantId, conversation);
   const creds = await getTenantRazorpayCreds(args.tenantId);
 
   // Order first: it's the reference_id Razorpay echoes back, so even if
@@ -164,6 +165,7 @@ export async function requestPaymentInConversation(args: {
     conversationId: conversation.id,
     body,
     actorUserId: args.actorUserId,
+    isHumanInboxReply: true,
   });
 
   return {

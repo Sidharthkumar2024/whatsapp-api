@@ -3,6 +3,7 @@ import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, UserRole } from "@nexaflow/shared";
 import { getRedis } from "../lib/redis";
 import { getZonedDayMinute, isValidTimezone } from "./businessHours.service";
+import { canReadConversationAsMember } from "./conversationAccess";
 
 export type AgentAvailability = "AVAILABLE" | "BUSY" | "OFFLINE";
 
@@ -547,6 +548,7 @@ export async function setOwnAgentAvailability(args: {
 export async function getEligibleRoutingCandidates(
   tenantId: string,
   teamId?: string | null,
+  inbox?: { numberId: string | null },
 ): Promise<RoutingCandidate[]> {
   if (teamId) {
     const team = await prisma.team.findFirst({
@@ -569,14 +571,26 @@ export async function getEligibleRoutingCandidates(
       email: true,
       createdAt: true,
       agentWorkforceConfig: true,
+      ...(inbox && {
+        role: true,
+        assignedTeamId: true,
+        customRole: { select: { tenantId: true, permissions: true, chatScope: true, numberIds: true } },
+      }),
     },
   });
-  const userIds = users.map((user) => user.id);
+  const candidates = inbox
+    ? users.filter((user) => canReadConversationAsMember(tenantId, user, {
+        agentId: user.id,
+        teamId: teamId ?? null,
+        wabaNumberId: inbox.numberId,
+      }, null))
+    : users;
+  const userIds = candidates.map((user) => user.id);
   const [counts, presence] = await Promise.all([
     loadConversationCounts(tenantId, userIds),
     readLivePresence(tenantId, userIds),
   ]);
-  return users.flatMap((user) => {
+  return candidates.flatMap((user) => {
     const config = normalizeAgentWorkforceConfig(user.agentWorkforceConfig);
     const openConversationCount = counts.get(user.id) ?? 0;
     const eligibility = evaluateWorkforceEligibility({

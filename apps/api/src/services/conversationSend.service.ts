@@ -4,6 +4,7 @@ import {
   sendWhatsAppText,
   sendWhatsAppMedia,
   sendWhatsAppLocation,
+  sendWhatsAppLocationRequest,
   sendWhatsAppReaction,
   sendWhatsAppButtons,
   sendWhatsAppList,
@@ -64,10 +65,43 @@ export interface SendConversationReplyInput {
   replyToMessageId?: string;
   /** Attributed actor for the wallet-debit audit trail; omit for system/automation sends. */
   actorUserId?: string;
+  /** An authenticated operator deliberately sent this from the Inbox. */
+  isHumanInboxReply?: boolean;
   /** Debit reason; defaults to `Conversation reply <id>`. */
   reason?: string;
   /** Run the compliance firewall (heuristics-only) before sending. Default true. */
   enforceComplianceCheck?: boolean;
+}
+
+type ReplyConversation = {
+  channel: ConversationChannel;
+  lastInboundAt: Date | null;
+  wabaNumberId: string | null;
+  contact: { optedOut: boolean };
+};
+
+function assertReplyContact(conversation: ReplyConversation) {
+  if (conversation.contact.optedOut) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
+  }
+  if (conversation.channel === ConversationChannel.WHATSAPP) {
+    assertWhatsAppReplyWindow(conversation.lastInboundAt);
+  }
+}
+
+async function checkWhatsAppSender(tenantId: string, conversation: ReplyConversation) {
+  const config = await getReplySender(tenantId, conversation.wabaNumberId);
+  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
+  await assertCanAffordMessage(tenantId, billing);
+  await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
+  assertWhatsAppReplyWindow(conversation.lastInboundAt);
+  return { config, billing };
+}
+
+/** Preflight before the caller creates an external resource for a reply. */
+export async function checkConversationReplyEligibility(tenantId: string, conversation: ReplyConversation) {
+  assertReplyContact(conversation);
+  if (conversation.channel === ConversationChannel.WHATSAPP) await checkWhatsAppSender(tenantId, conversation);
 }
 
 /**
@@ -89,12 +123,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   if (!conversation) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
   }
-  if (conversation.contact.optedOut) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
-  }
-  if (conversation.channel === ConversationChannel.WHATSAPP) {
-    assertWhatsAppReplyWindow(conversation.lastInboundAt);
-  }
+  assertReplyContact(conversation);
 
   // Reply-to-quote: resolve the quoted message ONCE, scoped to THIS
   // conversation. We persist replyToId only when the target is confirmed to
@@ -193,11 +222,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
   // Gate checks before we mutate Meta state.
   // Multi-number inbox: send from the number this thread is bound to when
   // set; otherwise fall back to the tenant's primary credentials.
-  const config = await getReplySender(tenantId, conversation.wabaNumberId);
-  const billing = await resolveWhatsAppMessageBilling(tenantId, config);
-  await assertCanAffordMessage(tenantId, billing);
-  await assertCanSend(tenantId, { phoneNumberId: config.phoneNumberId });
-  assertWhatsAppReplyWindow(conversation.lastInboundAt);
+  const { config, billing } = await checkWhatsAppSender(tenantId, conversation);
 
   const to = conversation.contact.phoneNumber.replace(/^\+/, "");
   // Quoted message's provider id (from the conversation-scoped lookup above)
@@ -241,6 +266,7 @@ export async function sendConversationReply(input: SendConversationReplyInput) {
       mediaType: input.mediaType ?? null,
       replyToId: quoted?.id ?? null,
       metaMessageId,
+      inboxHumanReply: input.isHumanInboxReply && input.actorUserId ? true : undefined,
     },
   });
 
@@ -332,6 +358,7 @@ export interface SendConversationLocationInput {
   name?: string;
   address?: string;
   actorUserId?: string;
+  isHumanInboxReply?: boolean;
 }
 
 /**
@@ -393,6 +420,7 @@ export async function sendConversationLocation(input: SendConversationLocationIn
       status: MessageStatus.SENT,
       content,
       metaMessageId,
+      inboxHumanReply: input.isHumanInboxReply && input.actorUserId ? true : undefined,
     },
   });
 
@@ -402,23 +430,26 @@ export async function sendConversationLocation(input: SendConversationLocationIn
 export type ConversationInteractive =
   | { kind: "buttons"; body: string; buttons: string[]; header?: string; footer?: string }
   | { kind: "list"; body: string; buttonLabel: string; rows: Array<{ title: string; description?: string }>; header?: string; footer?: string }
+  | { kind: "location_request"; body: string }
   | { kind: "contact"; name: string; phone: string };
 
 /** Pure: the text kept in the inbox for an interactive message. */
 export function interactiveTranscript(m: ConversationInteractive): string {
   if (m.kind === "buttons") return `${m.body}\n${m.buttons.map((b) => `[${b}]`).join(" ")}`;
   if (m.kind === "list") return `${m.body}\n${m.rows.map((r) => `• ${r.title}`).join("\n")}`;
+  if (m.kind === "location_request") return `${m.body}\n[Send location]`;
   return `👤 ${m.name} · ${m.phone}`;
 }
 
 /**
- * Send a reply-button message, a list menu or a contact card on a WhatsApp
+ * Send a reply-button message, list menu, contact card or location request on a WhatsApp
  * conversation, with the same checks as a text reply: not opted out, inside
  * the 24-hour window, compliance on the text, affordable, throttled, debited
  * on the ledger after the provider accepts it, and stored in the thread.
  */
 export async function sendConversationInteractive(input: {
   tenantId: string; conversationId: string; actorUserId?: string; message: ConversationInteractive;
+  isHumanInboxReply?: boolean;
 }) {
   const { tenantId, conversationId, message: m } = input;
   const conversation = await prisma.conversation.findFirst({
@@ -428,7 +459,7 @@ export async function sendConversationInteractive(input: {
   if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
   if (conversation.contact.optedOut) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Contact has opted out; cannot reply.");
   if (conversation.channel !== ConversationChannel.WHATSAPP) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Buttons, lists and contact cards are only supported on WhatsApp.");
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Interactive replies are only supported on WhatsApp.");
   }
   assertWhatsAppReplyWindow(conversation.lastInboundAt);
   const content = interactiveTranscript(m);
@@ -443,15 +474,28 @@ export async function sendConversationInteractive(input: {
   assertWhatsAppReplyWindow(conversation.lastInboundAt);
 
   const base = { ...billing, tenantId, phoneNumberId: config.phoneNumberId, accessToken: config.accessToken, to: conversation.contact.phoneNumber.replace(/^\+/, "") };
-  const metaMessageId = m.kind === "buttons"
-    ? await sendWhatsAppButtons({ ...base, body: m.body, header: m.header, footer: m.footer, buttons: m.buttons.map((title, i) => ({ id: `qr_${i + 1}`, title })) })
-    : m.kind === "list"
-      ? await sendWhatsAppList({ ...base, body: m.body, header: m.header, footer: m.footer, buttonLabel: m.buttonLabel, rows: m.rows.map((r, i) => ({ id: `qr_row_${i + 1}`, ...r })) })
-      : await sendWhatsAppContacts({ ...base, contacts: [{ name: m.name, phone: m.phone }] });
+  let metaMessageId: string;
+  switch (m.kind) {
+    case "buttons":
+      metaMessageId = await sendWhatsAppButtons({ ...base, body: m.body, header: m.header, footer: m.footer, buttons: m.buttons.map((title, i) => ({ id: `qr_${i + 1}`, title })) });
+      break;
+    case "list":
+      metaMessageId = await sendWhatsAppList({ ...base, body: m.body, header: m.header, footer: m.footer, buttonLabel: m.buttonLabel, rows: m.rows.map((row, i) => ({ id: `qr_row_${i + 1}`, ...row })) });
+      break;
+    case "location_request":
+      metaMessageId = await sendWhatsAppLocationRequest({ ...base, body: m.body });
+      break;
+    case "contact":
+      metaMessageId = await sendWhatsAppContacts({ ...base, contacts: [{ name: m.name, phone: m.phone }] });
+      break;
+  }
   await recordSend(tenantId, { phoneNumberId: config.phoneNumberId });
   await debitMessage(tenantId, metaMessageId, { ...billing, actorUserId: input.actorUserId, reason: `Conversation reply ${conversation.id}` });
   const message = await prisma.message.create({
-    data: { conversationId: conversation.id, direction: MessageDirection.OUTBOUND, status: MessageStatus.SENT, content, metaMessageId },
+    data: {
+      conversationId: conversation.id, direction: MessageDirection.OUTBOUND, status: MessageStatus.SENT, content, metaMessageId,
+      inboxHumanReply: input.isHumanInboxReply && input.actorUserId ? true : undefined,
+    },
   });
   return { message, metaMessageId, conversation };
 }

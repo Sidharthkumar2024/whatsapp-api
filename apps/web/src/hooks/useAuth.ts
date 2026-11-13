@@ -20,6 +20,7 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
   const roles = opts.roles;
   const rolesKey = roles?.join(",");
   const [user, setUser] = useState<AuthUserPublic | null>(null);
+  const [access, setAccess] = useState<{ permissions: string[] } | null>(null);
   const [features, setFeatures] = useState<Record<string, boolean> | null>(
     null,
   );
@@ -50,6 +51,7 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
         return;
       }
       setUser(me.user);
+      setAccess(me.access ?? null);
       setFeatures(me.features ?? null);
       setProducts(me.products ?? null);
       setLoading(false);
@@ -61,6 +63,7 @@ export function useAuth(opts: { required?: boolean; roles?: RoleName[] } = {}) {
 
   return {
     user,
+    access,
     features,
     products,
     loading,

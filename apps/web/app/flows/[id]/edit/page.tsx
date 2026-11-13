@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Rocket, Settings2 } from "lucide-react";
+import { ArrowLeft, Rocket } from "lucide-react";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
 import { FlowVersionsPanel, type VersionContent } from "../../../../src/components/FlowVersionsPanel";
 import { api, ApiClientError } from "../../../../src/lib/api";
 import {
+  ConditionGroupFields,
   FlowEditor,
+  type FlowDefinition,
   type FlowPreview,
   type NexaEdge,
   type NexaNode,
@@ -34,8 +36,8 @@ interface NodeTypeMeta {
 }
 
 const FLOW_TRIGGERS = [
-  { value: "keyword", label: "Keyword (WhatsApp)" },
-  { value: "message_received", label: "Any inbound message" },
+  { value: "message_received", label: "New message" },
+  { value: "keyword", label: "Match keyword" },
   { value: "ad_referral", label: "Message from Click-to-WhatsApp ad" },
   { value: "first_message", label: "Contact’s first message to this number" },
   { value: "outside_business_hours", label: "Message outside business hours" },
@@ -50,6 +52,8 @@ const FLOW_TRIGGERS = [
   { value: "payment_confirmed", label: "Razorpay payment confirmed" },
   { value: "shopify_order_created", label: "Shopify order created" },
   { value: "shopify_order_paid", label: "Shopify order paid" },
+  { value: "shopify_order_fulfilled", label: "Shopify order fulfilled" },
+  { value: "shopify_payment_failed", label: "Shopify payment failed" },
   { value: "woo_order_created", label: "WooCommerce new order" },
   { value: "woo_order_completed", label: "WooCommerce order completed" },
   { value: "incoming_webhook", label: "Incoming webhook" },
@@ -60,6 +64,23 @@ const FLOW_TRIGGERS = [
   { value: "payment_failed", label: "Razorpay payment link failed or expired" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
+const inboundTriggers = new Set<string>(["keyword", "message_received", "ad_referral", "first_message", "outside_business_hours", "unmatched_message"]);
+const triggerField = "mt-1 block w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-2 py-1.5 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--ag-green-strong)] focus:ring-1 focus:ring-[var(--ag-green-strong)]";
+
+function regexMode(definition: FlowDefinition | null) {
+  const starts = definition?.nodes.filter((node) => node.type === "START") ?? [];
+  const options = (starts.find((node) => node.isEntry) ?? starts[0])?.config.triggerOptions as { keywordMatch?: unknown } | undefined;
+  return options?.keywordMatch === "regex";
+}
+
+function formatTriggerKeywords(content: VersionContent) {
+  return content.triggerKeywords.join(content.trigger === "keyword" && regexMode(content.definition) ? "\n" : ", ");
+}
+
+function readTriggerKeywords(trigger: string, keywords: string, definition: FlowDefinition | null) {
+  if (!["keyword", "tag_added", "contact_date", "no_reply", "incoming_webhook"].includes(trigger)) return [];
+  return keywords.split(trigger === "keyword" && regexMode(definition) ? "\n" : ",").map((value) => value.trim()).filter(Boolean);
+}
 
 export default function FlowEditPage() {
   const params = useParams<{ id: string }>();
@@ -80,7 +101,6 @@ export default function FlowEditPage() {
   const [fallbackMessage, setFallbackMessage] = useState("");
   const [trigger, setTrigger] = useState("keyword");
   const [keywords, setKeywords] = useState("");
-  const [savingSettings, setSavingSettings] = useState(false);
   const [changingStatus, setChangingStatus] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [canvasRevision, setCanvasRevision] = useState(0);
@@ -91,7 +111,7 @@ export default function FlowEditPage() {
     setTimeoutMinutes(content.timeoutMinutes);
     setFallbackMessage(content.fallbackMessage ?? "");
     setTrigger(content.trigger);
-    setKeywords(content.triggerKeywords.join(", "));
+    setKeywords(formatTriggerKeywords(content));
   }
 
   useEffect(() => {
@@ -139,43 +159,24 @@ export default function FlowEditPage() {
 
   const { isPublished } = flow;
   const draft = flow.draft ?? flow;
-  const settingsDirty = trigger !== draft.trigger || keywords !== draft.triggerKeywords.join(", ") ||
+  const settingsDirty = trigger !== draft.trigger || keywords !== formatTriggerKeywords(draft) ||
     timeoutMinutes !== draft.timeoutMinutes || fallbackMessage !== (draft.fallbackMessage ?? "");
 
   const handleSave = async (nodes: NexaNode[], edges: NexaEdge[]) => {
+    const definition = { nodes, edges };
     const updated = await api.patch<FlowDetail>(`/api/v1/flows/${flow.id}/draft`, {
-      definition: { nodes, edges },
+      definition,
+      ...(settingsDirty ? { timeoutMinutes, fallbackMessage: fallbackMessage || null, trigger, triggerKeywords: readTriggerKeywords(trigger, keywords, definition) } : {}),
       expectedRevision: flow.editRevision,
     });
     setFlow(updated);
-  };
-
-  const saveSettings = async () => {
-    if (!flow) return;
-    setSavingSettings(true);
-    setNotice(null);
-    setActionError(null);
-    try {
-      const triggerKeywords = trigger === "scheduled_date" ? [] : keywords.split(",").map((k) => k.trim()).filter(Boolean);
-      const updated = await api.patch<FlowDetail>(`/api/v1/flows/${flow.id}/draft`, {
-        timeoutMinutes,
-        fallbackMessage: fallbackMessage || null,
-        trigger,
-        triggerKeywords,
-        expectedRevision: flow.editRevision,
-      });
-      setFlow(updated);
-      const saved = updated.draft ?? updated;
-      setTimeoutMinutes((current) => current === timeoutMinutes ? saved.timeoutMinutes : current);
-      setFallbackMessage((current) => current === fallbackMessage ? saved.fallbackMessage ?? "" : current);
-      setTrigger((current) => current === trigger ? saved.trigger : current);
-      setKeywords((current) => current === keywords ? saved.triggerKeywords.join(", ") : current);
-      setNotice("Draft settings saved.");
-    } catch (e) {
-      setActionError(e instanceof ApiClientError ? e.message : "Save failed");
-    } finally {
-      setSavingSettings(false);
-    }
+    if (!settingsDirty) return;
+    const saved = updated.draft ?? updated;
+    setTimeoutMinutes((current) => current === timeoutMinutes ? saved.timeoutMinutes : current);
+    setFallbackMessage((current) => current === fallbackMessage ? saved.fallbackMessage ?? "" : current);
+    setTrigger((current) => current === trigger ? saved.trigger : current);
+    setKeywords((current) => current === keywords ? formatTriggerKeywords(saved) : current);
+    setNotice("Draft settings saved.");
   };
 
   async function publish(event: FormEvent<HTMLFormElement>) {
@@ -246,14 +247,14 @@ export default function FlowEditPage() {
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5">
         <div className="flex min-w-0 items-center gap-3">
           <Link href="/flows" aria-label="Back to flows" className="nx-workspace-button w-8 px-0">
             <ArrowLeft aria-hidden="true" className="h-4 w-4" />
           </Link>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-            <h1 className="break-words text-xl font-bold text-[#0f1f1a]">{flow.name}</h1>
+            <h1 className="break-words text-base font-semibold text-[var(--nx-text)]">{flow.name}</h1>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                 isPublished
@@ -265,11 +266,10 @@ export default function FlowEditPage() {
             </span>
             {isPublished && flow.draft && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Unpublished draft changes</span>}
             </div>
-            <p className="text-xs text-[#536760]">
+            <p className="text-xs text-[var(--nx-muted)]">
             Trigger: <b>{flow.trigger}</b>
             {flow.triggerKeywords.length > 0 &&
               ` · keywords: ${flow.triggerKeywords.join(", ")}`}
-            {flow.isActive ? " · active" : " · paused"}
             </p>
           </div>
         </div>
@@ -278,8 +278,10 @@ export default function FlowEditPage() {
           <button type="button" onClick={() => void unpublish()} disabled={changingStatus} className="nx-workspace-button">Unpublish</button>
         )}
         {isPublished && (
-          <button type="button" onClick={() => void toggleActive()} disabled={changingStatus} className="nx-workspace-button">
-            {flow.isActive ? "Pause flow" : "Activate flow"}
+          <button type="button" role="switch" aria-label="Flow active" aria-checked={flow.isActive} onClick={() => void toggleActive()} disabled={changingStatus}
+            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-checked:border-[var(--ag-green-strong)] aria-checked:bg-[var(--nx-live-soft)] aria-checked:text-[var(--ag-green-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50">
+            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${flow.isActive ? "bg-[var(--nx-live)]" : "bg-[var(--nx-muted)]"}`} />
+            {flow.isActive ? "On" : "Off"}
           </button>
         )}
         </div>
@@ -294,141 +296,7 @@ export default function FlowEditPage() {
         <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>
       )}
 
-      <details className="mb-3">
-        <summary className="nx-workspace-button w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-          <Settings2 aria-hidden="true" className="h-4 w-4" /> Trigger settings
-        </summary>
-        <div className="mt-2 flex flex-wrap items-end gap-3 rounded-[14px] border border-[#e3e8e6] bg-white p-3">
-        <label className="text-xs font-medium text-slate-600">
-          Trigger
-          <select
-            aria-label="Trigger"
-            value={trigger}
-            onChange={(e) => {
-              const next = e.target.value;
-              setTrigger(next);
-              // Time triggers store their settings in the keyword list; start from valid defaults.
-              if (next === "contact_date" && trigger !== "contact_date") setKeywords("birthday, 0, 10:00, yearly");
-              if (next === "no_reply" && trigger !== "no_reply") setKeywords("24");
-            }}
-            className="mt-1 block w-48 rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
-          >
-            {FLOW_TRIGGERS.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {trigger === "outside_business_hours" && (
-          <p className="max-w-48 self-center text-xs text-slate-600">
-            {user.role === "BUSINESS_ADMIN" ? (
-              <>
-                Enable and set your weekly schedule in{" "}
-                <Link className="font-medium text-emerald-700 underline" href="/settings/business-hours">Business Hours</Link>.
-              </>
-            ) : "This trigger uses the weekly schedule set by your account admin."}
-          </p>
-        )}
-        {(trigger === "keyword" || trigger === "tag_added") && (
-          <label className="min-w-[12rem] flex-1 text-xs font-medium text-slate-600">
-            {trigger === "tag_added" ? "Tags (comma-separated)" : "Keywords (comma-separated)"}
-            <input
-              value={keywords}
-              onChange={(e) => setKeywords(e.target.value)}
-              placeholder="book, price, vip"
-              className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
-            />
-          </label>
-        )}
-        {trigger === "contact_date" && (() => {
-          const [field = "", offset = "0", time = "10:00", repeat = "yearly"] = keywords.split(",").map((k) => k.trim());
-          const write = (next: Partial<{ field: string; offset: string; time: string; repeat: string }>) => {
-            const v = { field, offset, time, repeat, ...next };
-            setKeywords([v.field, v.offset, v.time, v.repeat].join(", "));
-          };
-          const cls = "mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
-          return (
-            <div className="flex flex-1 flex-wrap items-end gap-2">
-              <label className="min-w-[9rem] flex-1 text-xs font-medium text-slate-600">Contact field with the date
-                <input value={field} onChange={(e) => write({ field: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="birthday" className={cls} />
-              </label>
-              <label className="w-28 text-xs font-medium text-slate-600">Days before (−) / after (+)
-                <input type="number" min={-365} max={365} value={offset} onChange={(e) => write({ offset: e.target.value || "0" })} className={cls} />
-              </label>
-              <label className="w-24 text-xs font-medium text-slate-600">At
-                <input type="time" value={time} onChange={(e) => write({ time: e.target.value })} className={cls} />
-              </label>
-              <label className="w-28 text-xs font-medium text-slate-600">Repeat
-                <select value={repeat} onChange={(e) => write({ repeat: e.target.value })} className={cls}>
-                  <option value="yearly">Every year</option>
-                  <option value="once">Once</option>
-                </select>
-              </label>
-              <p className="basis-full text-xs text-slate-500">
-                Dates as YYYY-MM-DD or DD/MM/YYYY in the contact field. Time uses your business hours time zone. Outside the 24-hour window, start with a template step.
-              </p>
-            </div>
-          );
-        })()}
-        {trigger === "no_reply" && (
-          <label className="w-48 text-xs font-medium text-slate-600">
-            Hours without a reply
-            <input type="number" min={1} max={720} value={keywords.split(",")[0]?.trim() || "24"}
-              onChange={(e) => setKeywords(String(Math.min(720, Math.max(1, Number(e.target.value) || 1))))}
-              className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
-            <span className="mt-1 block font-normal text-slate-500">Runs once per silence, after our last message. After 24 hours, start with a template step.</span>
-          </label>
-        )}
-        {trigger === "payment_failed" && (
-          <p className="max-w-64 self-center text-xs text-slate-600">
-            Runs when a live Razorpay payment link sent in a chat is cancelled or expires. Use it to resend the link or hand over to your team.
-          </p>
-        )}
-        {trigger === "incoming_webhook" && (
-          <label className="min-w-[12rem] flex-1 text-xs font-medium text-slate-600">
-            Webhook name
-            <input
-              value={keywords}
-              onChange={(e) => setKeywords(e.target.value)}
-              placeholder="new_booking"
-              maxLength={40}
-              className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-            />
-            <span className="mt-1 block">
-              Use a name unique among your active flows. <Link href="/integrations/zapier" className="underline">Webhook setup</Link>
-            </span>
-          </label>
-        )}
-        <label className="text-xs font-medium text-slate-600">
-          Bot timeout (minutes)
-          <input
-            type="number"
-            min={1}
-            max={1440}
-            value={timeoutMinutes}
-            onChange={(e) => setTimeoutMinutes(Number(e.target.value))}
-            className="mt-1 block w-28 rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
-          />
-        </label>
-        <label className="min-w-[16rem] flex-1 text-xs font-medium text-slate-600">
-          Fallback message (sent when no node matches)
-          <input
-            value={fallbackMessage}
-            onChange={(e) => setFallbackMessage(e.target.value)}
-            placeholder="Sorry, I didn't get that. Type 'menu' to start over."
-            className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
-          />
-        </label>
-        <button
-          onClick={() => void saveSettings()}
-          disabled={savingSettings}
-          className="nx-workspace-button nx-workspace-button-primary"
-        >
-          {savingSettings ? "Saving…" : "Save settings"}
-        </button>
-        </div>
-      </details>
+
       <details className="mt-3 rounded-md border border-slate-200 bg-white p-3">
         <summary className="cursor-pointer text-sm font-semibold text-slate-800">Loop limits</summary>
         <p className="mt-2 text-xs text-slate-500">
@@ -480,14 +348,174 @@ export default function FlowEditPage() {
         nodeTypes={nodeTypes}
         stepStats={stepStats}
         onSave={handleSave}
+        triggerDirty={settingsDirty}
+        triggerSummary={FLOW_TRIGGERS.find(({ value }) => value === trigger)?.label}
+        triggerSettings={({ start, update, save, dirty, disabled }) => {
+          const options = start?.config.triggerOptions && typeof start.config.triggerOptions === "object"
+            ? start.config.triggerOptions as Record<string, unknown> : {};
+          const chooseTrigger = (next: string) => {
+            if (next === trigger) return;
+            const groups = (options.conditions as { groups?: unknown[] } | undefined)?.groups;
+            if (!inboundTriggers.has(next) && groups?.length) {
+              if (!window.confirm("This trigger does not use inbound message conditions. Remove those conditions and switch triggers?")) return;
+              const { conditions, ...remainingOptions } = options;
+              update(remainingOptions);
+            }
+            setTrigger(next);
+            if (next === "contact_date") setKeywords("birthday, 0, 10:00, yearly");
+            else if (next === "no_reply") setKeywords("24");
+            else setKeywords("");
+          };
+          return <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="WhatsApp triggers">
+              {FLOW_TRIGGERS.filter(({ value }) => inboundTriggers.has(value)).map(({ value, label }) => (
+                <button key={value} type="button" aria-pressed={trigger === value} onClick={() => chooseTrigger(value)}
+                  className="min-h-10 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 py-1.5 text-start text-xs text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)]">{label}</button>
+              ))}
+            </div>
+            <label className="block text-xs font-medium text-[var(--nx-text)]">
+              Trigger
+              <select aria-label="Trigger" value={trigger} className={triggerField} onChange={(event) => chooseTrigger(event.target.value)}>
+                {FLOW_TRIGGERS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {trigger === "keyword" && start && <label className="block text-xs font-medium text-[var(--nx-text)]">
+              Keyword match
+              <select className={triggerField} value={typeof options.keywordMatch === "string" ? options.keywordMatch : "legacy"}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if ((options.keywordMatch === "regex") !== (next === "regex")) {
+                    setKeywords((value) => value.split(options.keywordMatch === "regex" ? "\n" : ",").map((item) => item.trim()).filter(Boolean).join(next === "regex" ? "\n" : ", "));
+                  }
+                  update({ ...options, keywordMatch: next === "legacy" ? undefined : next });
+                }}>
+                <option value="legacy">Existing keyword behavior</option>
+                <option value="exact">Exactly</option>
+                <option value="contains">Contains</option>
+                <option value="startsWith">Starts with</option>
+                <option value="regex">Regex</option>
+              </select>
+            </label>}
+            {trigger === "outside_business_hours" && (
+              <p className="max-w-48 self-center text-xs text-slate-600">
+                {user.role === "BUSINESS_ADMIN" ? (
+                  <>
+                    Enable and set your weekly schedule in{" "}
+                    <Link className="font-medium text-emerald-700 underline" href="/settings/business-hours">Business Hours</Link>.
+                  </>
+                ) : "This trigger uses the weekly schedule set by your account admin."}
+              </p>
+            )}
+            {trigger === "keyword" && options.keywordMatch === "regex" ? (
+              <label className="block text-xs font-medium text-[var(--nx-text)]">Regex patterns, one per line
+                <textarea rows={3} className={triggerField} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="^book\b" />
+                <span className="mt-1 block text-[var(--nx-muted)]">Up to 20 patterns, 40 characters each. Backreferences and lookaround are unavailable in RE2.</span>
+              </label>
+            ) : (trigger === "keyword" || trigger === "tag_added") && (
+              <label className="min-w-[12rem] flex-1 text-xs font-medium text-slate-600">
+                {trigger === "tag_added" ? "Tags (comma-separated)" : "Keywords (comma-separated)"}
+                <input
+                  value={keywords}
+                  onChange={(e) => setKeywords(e.target.value)}
+                  placeholder="book, price, vip"
+                  className={triggerField}
+                />
+              </label>
+            )}
+            {trigger === "contact_date" && (() => {
+              const [field = "", offset = "0", time = "10:00", repeat = "yearly"] = keywords.split(",").map((k) => k.trim());
+              const write = (next: Partial<{ field: string; offset: string; time: string; repeat: string }>) => {
+                const v = { field, offset, time, repeat, ...next };
+                setKeywords([v.field, v.offset, v.time, v.repeat].join(", "));
+              };
+              const cls = triggerField;
+              return (
+                <div className="flex flex-1 flex-wrap items-end gap-2">
+                  <label className="min-w-[9rem] flex-1 text-xs font-medium text-slate-600">Contact field with the date
+                    <input value={field} onChange={(e) => write({ field: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })} placeholder="birthday" className={cls} />
+                  </label>
+                  <label className="w-28 text-xs font-medium text-slate-600">Days before (−) / after (+)
+                    <input type="number" min={-365} max={365} value={offset} onChange={(e) => write({ offset: e.target.value || "0" })} className={cls} />
+                  </label>
+                  <label className="w-24 text-xs font-medium text-slate-600">At
+                    <input type="time" value={time} onChange={(e) => write({ time: e.target.value })} className={cls} />
+                  </label>
+                  <label className="w-28 text-xs font-medium text-slate-600">Repeat
+                    <select value={repeat} onChange={(e) => write({ repeat: e.target.value })} className={cls}>
+                      <option value="yearly">Every year</option>
+                      <option value="once">Once</option>
+                    </select>
+                  </label>
+                  <p className="basis-full text-xs text-slate-500">
+                    Dates as YYYY-MM-DD or DD/MM/YYYY in the contact field. Time uses your business hours time zone. Outside the 24-hour window, start with a template step.
+                  </p>
+                </div>
+              );
+            })()}
+            {trigger === "no_reply" && (
+              <label className="w-48 text-xs font-medium text-slate-600">
+                Hours without a reply
+                <input type="number" min={1} max={720} value={keywords.split(",")[0]?.trim() || "24"}
+                  onChange={(e) => setKeywords(String(Math.min(720, Math.max(1, Number(e.target.value) || 1))))}
+                  className={triggerField} />
+                <span className="mt-1 block font-normal text-slate-500">Runs once per silence, after our last message. After 24 hours, start with a template step.</span>
+              </label>
+            )}
+            {trigger === "payment_failed" && (
+              <p className="max-w-64 self-center text-xs text-slate-600">
+                Runs when a live Razorpay payment link sent in a chat is cancelled or expires. Use it to resend the link or hand over to your team.
+              </p>
+            )}
+            {trigger === "incoming_webhook" && (
+              <label className="min-w-[12rem] flex-1 text-xs font-medium text-slate-600">
+                Webhook name
+                <input
+                  value={keywords}
+                  onChange={(e) => setKeywords(e.target.value)}
+                  placeholder="new_booking"
+                  maxLength={40}
+                  className={triggerField}
+                />
+                <span className="mt-1 block">
+                  Use a name unique among your active flows. <Link href="/integrations/zapier" className="underline">Webhook setup</Link>
+                </span>
+              </label>
+            )}
+            {start && inboundTriggers.has(trigger) && <ConditionGroupFields value={options.conditions} onChange={(conditions) => update({ ...options, conditions })} />}
+            <label className="block text-xs font-medium text-slate-600">
+              Bot timeout (minutes)
+              <input
+                type="number"
+                min={1}
+                max={1440}
+                value={timeoutMinutes}
+                onChange={(e) => setTimeoutMinutes(Number(e.target.value))}
+                className={triggerField}
+              />
+            </label>
+            <label className="min-w-[16rem] flex-1 text-xs font-medium text-slate-600">
+              Fallback message (sent when no node matches)
+              <input
+                value={fallbackMessage}
+                onChange={(e) => setFallbackMessage(e.target.value)}
+                placeholder="Sorry, I didn't get that. Type 'menu' to start over."
+                className={triggerField}
+              />
+            </label>
+            <button type="button" onClick={() => void save()} disabled={disabled || (!dirty && !settingsDirty)}
+              className="nx-workspace-button nx-workspace-button-primary">Save settings</button>
+          </div>;
+        }}
         publishAction={(draftPending, getDefinition) => {
-          const unsaved = draftPending || settingsDirty || savingSettings || changingStatus;
+          const unsaved = draftPending || settingsDirty || changingStatus;
           return <>
             <FlowVersionsPanel flowId={flow.id} runtimeVersion={flow.runtimeVersion} isPublished={isPublished}
               isActive={flow.isActive} draftPending={unsaved} onApply={applyVersion}
-              getDraft={() => ({ definition: getDefinition(), trigger, timeoutMinutes, fallbackMessage,
-                triggerKeywords: keywords.split(",").map((value) => value.trim()).filter(Boolean) })} />
-            <button type="button" onClick={() => { setPublishNote(""); setActionError(null); publishDialog.current?.showModal(); }}
+              getDraft={() => {
+                const definition = getDefinition();
+                return { definition, trigger, timeoutMinutes, fallbackMessage, triggerKeywords: readTriggerKeywords(trigger, keywords, definition) };
+              }} />
+            <button type="button" aria-haspopup="dialog" onClick={() => { setPublishNote(""); setActionError(null); publishDialog.current?.showModal(); }}
               disabled={unsaved || (isPublished && !flow.draft)}
               title={unsaved ? "Save the draft and settings before publishing" : undefined}
               className="nx-workspace-button nx-workspace-button-primary">
@@ -501,7 +529,7 @@ export default function FlowEditPage() {
         )}
       />
       <dialog ref={publishDialog} aria-labelledby="publish-chatbot-title" onCancel={(event) => { if (changingStatus) event.preventDefault(); }}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40">
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55">
         <form onSubmit={publish}>
           <h2 id="publish-chatbot-title" className="text-base font-semibold">{isPublished ? "Publish chatbot changes" : "Publish chatbot"}</h2>
           <p className="mt-1 text-sm text-slate-600">Publishing saves a version for new runs. Conversations in progress keep their starting version.</p>

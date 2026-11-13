@@ -211,7 +211,7 @@ test("customer menu and Billing expose payment history without AI credit purchas
   await page.keyboard.press("Control+k");
   const search = page.getByRole("dialog", { name: "Search pages and tools" });
   await expect(search).toBeVisible();
-  const query = search.getByRole("textbox");
+  const query = search.getByRole("searchbox");
   await expect(query).toBeFocused();
   await query.fill("drip");
   await expect(search.getByRole("link", { name: "Drip sequences" })).toHaveAttribute("href", "/dashboard/workflow-builder");

@@ -9,6 +9,12 @@ const allConversationRoles = conversationReaderRoles.filter((role) => role !== U
 
 /** The parts of a member's custom role (ADR-073/087) that limit which chats they see. */
 export type ChatAccess = Pick<CustomRoleRules, "chatScope" | "teamId" | "numberIds">;
+type ConversationReader = {
+  id: string;
+  role: string;
+  assignedTeamId: string | null;
+  customRole: { tenantId: string; permissions: string[]; chatScope: string; numberIds: string[] } | null;
+};
 
 /** Pure: does this member see only part of the inbox? */
 export function isChatRestricted(userRole?: string, access?: ChatAccess | null): boolean {
@@ -76,8 +82,22 @@ export function canSeeConversation(
   return true;
 }
 
-/** Members who should get realtime events for a conversation. */
-export async function conversationViewerIds(tenantId: string, conversationId: string): Promise<string[]> {
+export function canReadConversationAsMember(
+  tenantId: string,
+  member: ConversationReader,
+  conversation: Parameters<typeof canSeeConversation>[1],
+  primaryNumberId: string | null,
+) {
+  const role = member.customRole;
+  if (role && (role.tenantId !== tenantId || !role.permissions.includes(Permissions.CONVERSATION_READ))) return false;
+  const access: ChatAccess | null = role && (member.role === UserRole.TEAM_LEAD || member.role === UserRole.AGENT)
+    ? { chatScope: role.chatScope === "assigned" ? "assigned" : role.chatScope === "team" ? "team" : "all", teamId: member.assignedTeamId, numberIds: role.numberIds }
+    : null;
+  return canSeeConversation({ id: member.id, role: member.role, access }, conversation, primaryNumberId);
+}
+
+/** Members who can receive this conversation's events and notification previews. */
+export async function conversationViewers(tenantId: string, conversationId: string): Promise<Array<{ id: string; maskPhone: boolean }>> {
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, tenantId },
     select: { agentId: true, teamId: true, wabaNumberId: true },
@@ -95,20 +115,14 @@ export async function conversationViewerIds(tenantId: string, conversationId: st
     },
     select: {
       id: true, role: true, assignedTeamId: true,
-      customRole: { select: { tenantId: true, chatScope: true, numberIds: true } },
+      customRole: { select: { tenantId: true, permissions: true, chatScope: true, numberIds: true, maskPhone: true } },
     },
   });
   const restricted = users.some((u) => u.customRole);
   const primary = restricted && !conversation.wabaNumberId
     ? await prisma.wabaNumber.findFirst({ where: { tenantId, isPrimary: true }, select: { id: true } })
     : null;
-  return users.filter((u) => {
-    const role = u.customRole;
-    // A role from another tenant would be a data error: show nothing.
-    if (role && role.tenantId !== tenantId) return false;
-    const access: ChatAccess | null = role && (u.role === UserRole.TEAM_LEAD || u.role === UserRole.AGENT)
-      ? { chatScope: role.chatScope === "assigned" ? "assigned" : role.chatScope === "team" ? "team" : "all", teamId: u.assignedTeamId, numberIds: role.numberIds }
-      : null;
-    return canSeeConversation({ id: u.id, role: u.role, access }, conversation, primary?.id ?? null);
-  }).map(({ id }) => id);
+  return users
+    .filter((member) => canReadConversationAsMember(tenantId, member, conversation, primary?.id ?? null))
+    .map(({ id, customRole }) => ({ id, maskPhone: customRole?.maskPhone ?? false }));
 }

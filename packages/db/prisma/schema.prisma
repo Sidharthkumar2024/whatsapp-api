@@ -2098,6 +2098,8 @@ model Message {
   replies   Message[] @relation("MessageReply")
 
   aiGenerated Boolean @default(false)
+  /// True for a deliberate Inbox reply. New WhatsApp inbound rows carry false so reports can identify tracked conversations. Null means unclassified.
+  inboxHumanReply Boolean?
   // Campaign message hidden from inbox threads (Campaign.showInInbox off, ADR-086).
   hiddenInInbox Boolean @default(false)
   aiModel     String? // "claude-3-sonnet", etc.

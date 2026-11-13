@@ -60,7 +60,7 @@ vi.mock("./whatsapp.service", () => ({
   sendWhatsAppTemplate: mocks.sendTemplate,
 }));
 
-vi.mock("./conversationAccess", () => ({ conversationViewerIds: mocks.conversationViewers }));
+vi.mock("./conversationAccess", () => ({ conversationViewers: mocks.conversationViewers }));
 
 import { Prisma } from "@nexaflow/db";
 import { notifyLogin, notifyTenantInboundReply } from "./whatsappNotification.service";
@@ -102,7 +102,7 @@ beforeEach(() => {
 });
 
 it("looks up inbound-reply preferences only for people who can read the conversation", async () => {
-  mocks.conversationViewers.mockResolvedValue(["owner", "assigned-agent"]);
+  mocks.conversationViewers.mockResolvedValue([{ id: "owner", maskPhone: false }, { id: "assigned-agent", maskPhone: true }]);
   mocks.preferenceFindMany.mockResolvedValue([]);
   await notifyTenantInboundReply({
     tenantId: "tenant_1",

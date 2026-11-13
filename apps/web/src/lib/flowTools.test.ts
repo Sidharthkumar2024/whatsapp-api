@@ -56,4 +56,14 @@ describe("checkFlow", () => {
     const nodes = [n("s", "START", { isEntry: true }), n("m", "MESSAGE", { config: { text: "x" } })];
     expect(checkFlow(nodes, [{ from: "s", to: "m" }])).toEqual([]);
   });
+
+  it("flags missing media and invalid coordinates as errors without treating zero coordinates as missing", () => {
+    const nodes = [
+      n("s", "START", { isEntry: true, next: "image" }),
+      n("image", "IMAGE", { config: { mediaUrl: "" }, next: "location" }),
+      n("location", "LOCATION", { config: { latitude: null, longitude: 181 }, next: "zero" }),
+      n("zero", "LOCATION", { config: { latitude: 0, longitude: "0" } }),
+    ];
+    expect(checkFlow(nodes, []).map(({ nodeId }) => nodeId)).toEqual(["image", "location"]);
+  });
 });

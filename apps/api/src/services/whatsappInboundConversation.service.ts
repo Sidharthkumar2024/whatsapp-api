@@ -22,7 +22,7 @@ export async function findOrCreateInboundWhatsAppConversation(input: {
 }) {
   const { tenantId, contactId, phoneNumberId, wabaNumberId, metaMessageId, timestamp, referral } = input;
   const scope = activeWhatsAppConversationScope(tenantId, contactId);
-  let agentCandidate: string | null | undefined;
+  let agentCandidate: { numberId: string | null; agentId: string | null } | null = null;
 
   for (;;) {
     const result = await withWhatsAppConversationTransaction(async (tx) => {
@@ -54,10 +54,15 @@ export async function findOrCreateInboundWhatsAppConversation(input: {
 
       // Agent selection reads workforce state and advances a Redis cursor.
       // Release the transaction first, then recheck the conversation before writing.
-      // Auto-assign off: new chats stay unassigned for the team to pick up.
-      if (!existingConvo?.agentId && agentCandidate === undefined && tenant.inboxAutoAssign === false) agentCandidate = null;
-      if (!existingConvo?.agentId && agentCandidate === undefined) return undefined;
-      const agentId = existingConvo?.agentId ?? agentCandidate ?? undefined;
+      let agentId = existingConvo?.agentId ?? undefined;
+      if (!agentId && tenant.inboxAutoAssign !== false) {
+        const primary = !number && isPrimary
+          ? await tx.wabaNumber.findFirst({ where: { tenantId, phoneNumberId, isPrimary: true }, select: { id: true } })
+          : null;
+        const numberId = number?.id ?? primary?.id ?? null;
+        if (!agentCandidate || agentCandidate.numberId !== numberId) return { routeForNumber: numberId };
+        agentId = agentCandidate.agentId ?? undefined;
+      }
       const now = new Date();
       const providerTime = Number(timestamp) * 1000;
       const inboundAt = Number.isSafeInteger(providerTime) && providerTime > 0 && providerTime <= now.getTime()
@@ -80,7 +85,8 @@ export async function findOrCreateInboundWhatsAppConversation(input: {
         : await tx.conversation.create({ data: { ...scope, ...activity, wabaNumberId, ...referral } });
       return { conversation, existingConvo, now };
     });
-    if (result !== undefined) return result;
-    agentCandidate = await pickNextAgent(tenantId);
+    if (!result || result.routeForNumber === undefined) return result;
+    const numberId = result.routeForNumber;
+    agentCandidate = { numberId, agentId: await pickNextAgent(tenantId, { inbox: { numberId } }) };
   }
 }

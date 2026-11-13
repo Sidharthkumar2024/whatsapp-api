@@ -1,5 +1,7 @@
-import { prisma, type ConversationChannel, type Prisma } from "@nexaflow/db";
+import { Prisma, prisma, type ConversationChannel } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { maskPhone, maskPhoneLabel } from "../middleware/privacy";
+import { conversationAssignmentScope, type ChatAccess } from "./conversationAccess";
 import { roundAvgSeconds } from "./reportsConversations.service";
 import { csvEscape } from "./analyticsExport.service";
 
@@ -19,39 +21,85 @@ export interface InboxReportRow {
   resolutionCount: number;
 }
 
+type ReportAccess = ChatAccess & { maskPhone: boolean };
+type ReportOptions = { userId?: string; access?: ReportAccess | null; through?: Date; includeActivity?: boolean };
+type HourlyCount = { weekday: number; hour: number; received: bigint };
+
+function inboxTrafficScope(tenantId: string, selectedNumber: { id: string; isPrimary: boolean } | undefined, options: ReportOptions) {
+  const { access, userId } = options;
+  const clauses = [Prisma.sql`c."tenantId" = ${tenantId}`];
+  if (selectedNumber) {
+    clauses.push(Prisma.sql`c."channel" = 'WHATSAPP'`);
+    clauses.push(selectedNumber.isPrimary
+      ? Prisma.sql`(c."wabaNumberId" = ${selectedNumber.id} OR c."wabaNumberId" IS NULL)`
+      : Prisma.sql`c."wabaNumberId" = ${selectedNumber.id}`);
+  }
+  if (access?.chatScope === "assigned" || (access?.chatScope === "team" && !access.teamId)) {
+    clauses.push(Prisma.sql`c."agentId" = ${userId ?? ""}`);
+  } else if (access?.chatScope === "team") {
+    clauses.push(Prisma.sql`(c."agentId" = ${userId ?? ""} OR c."teamId" = ${access.teamId})`);
+  }
+  const allowedNumbers = access?.numberIds ?? [];
+  if (allowedNumbers.length) {
+    clauses.push(Prisma.sql`(c."wabaNumberId" IN (${Prisma.join(allowedNumbers)})
+      OR (c."wabaNumberId" IS NULL AND EXISTS (
+        SELECT 1 FROM "WabaNumber" n WHERE n."tenantId" = ${tenantId} AND n."isPrimary"
+          AND n."id" IN (${Prisma.join(allowedNumbers)})
+      )))`);
+  }
+  return Prisma.join(clauses, " AND ");
+}
+
 export async function getInboxReport(
   tenantId: string,
   since: Date,
   wabaNumberId?: string,
-): Promise<InboxReportRow[]> {
+  options: ReportOptions = {},
+) {
+  const { access, userId, through = new Date(), includeActivity = false } = options;
+  const allowedNumbers = access?.numberIds ?? [];
+  if (wabaNumberId && allowedNumbers.length && !allowedNumbers.includes(wabaNumberId)) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
+  }
   const numbers = await prisma.wabaNumber.findMany({
-    where: { tenantId, ...(wabaNumberId ? { id: wabaNumberId } : {}) },
+    where: { tenantId, ...(wabaNumberId ? { id: wabaNumberId } : allowedNumbers.length ? { id: { in: allowedNumbers } } : {}) },
     select: { id: true, label: true, displayPhoneNumber: true, phoneNumberId: true, isPrimary: true },
     orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }, { id: "asc" }],
   });
   const numbersById = new Map(numbers.map((number) => [number.id, number]));
   const primary = numbers.find((number) => number.isPrimary);
-  const scope: Prisma.ConversationWhereInput = { tenantId };
+  const scope: Prisma.ConversationWhereInput = { tenantId, ...conversationAssignmentScope(undefined, userId, access) };
+  const selectedNumber = wabaNumberId ? numbersById.get(wabaNumberId) : undefined;
   if (wabaNumberId) {
-    const number = numbersById.get(wabaNumberId);
-    if (!number) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
+    if (!selectedNumber) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
     scope.channel = "WHATSAPP";
-    if (number.isPrimary) scope.OR = [{ wabaNumberId: number.id }, { wabaNumberId: null }];
-    else scope.wabaNumberId = number.id;
+    if (selectedNumber.isPrimary) scope.OR = [{ wabaNumberId: selectedNumber.id }, { wabaNumberId: null }];
+    else scope.wabaNumberId = selectedNumber.id;
   }
 
-  const [started, resolved] = await Promise.all([
+  const window = { gte: since, lt: through };
+  const [started, resolved, hourly] = await Promise.all([
     prisma.conversation.groupBy({
       by: ["channel", "wabaNumberId"],
-      where: { ...scope, createdAt: { gte: since } },
+      where: { ...scope, createdAt: window },
       _count: { _all: true, firstResponseSeconds: true },
       _sum: { firstResponseSeconds: true },
     }),
     prisma.conversation.groupBy({
       by: ["channel", "wabaNumberId"],
-      where: { ...scope, isActive: false, updatedAt: { gte: since } },
+      where: { ...scope, isActive: false, updatedAt: window },
       _count: { _all: true },
     }),
+    includeActivity ? prisma.$queryRaw<HourlyCount[]>`
+      SELECT EXTRACT(ISODOW FROM m."createdAt")::int AS weekday,
+        EXTRACT(HOUR FROM m."createdAt")::int AS hour, COUNT(*) AS received
+      FROM "Message" m JOIN "Conversation" c ON c."id" = m."conversationId"
+      WHERE ${inboxTrafficScope(tenantId, selectedNumber, options)}
+        AND m."direction" = 'INBOUND' AND NOT m."hiddenInInbox"
+        AND m."createdAt" >= (${since}::timestamptz AT TIME ZONE 'UTC')
+        AND m."createdAt" < (${through}::timestamptz AT TIME ZONE 'UTC')
+      GROUP BY 1, 2 ORDER BY 1, 2
+    ` : Promise.resolve(null),
   ]);
 
   const rows = new Map<string, {
@@ -66,12 +114,17 @@ export async function getInboxReport(
     const inboxId = number ? `${channel}:${number.id}` : channel;
     let row = rows.get(inboxId);
     if (!row) {
-      const numberName = number && [number.label?.trim(), number.displayPhoneNumber?.trim()].filter(Boolean).join(" · ");
+      const label = number?.label?.trim();
+      const phone = number?.displayPhoneNumber?.trim();
+      const numberName = [
+        label && (access?.maskPhone ? maskPhoneLabel(label) : label),
+        phone && (access?.maskPhone ? maskPhone(phone) : phone),
+      ].filter(Boolean).join(" · ");
       row = {
         report: {
           inboxId,
           ...(number ? { wabaNumberId: number.id } : {}),
-          inboxName: numberName || number?.phoneNumberId || channelInboxNames[channel],
+          inboxName: numberName || (!access?.maskPhone && number?.phoneNumberId) || channelInboxNames[channel],
           conversations: 0,
           avgFirstResponseSeconds: null,
           resolutionCount: 0,
@@ -96,10 +149,17 @@ export async function getInboxReport(
   }
   if (rows.size === 0) rowFor("WHATSAPP", null);
 
-  return Array.from(rows.values(), ({ report, firstResponseCount, firstResponseSecondsSum }) => ({
+  const reportRows = Array.from(rows.values(), ({ report, firstResponseCount, firstResponseSecondsSum }) => ({
     ...report,
     avgFirstResponseSeconds: roundAvgSeconds(firstResponseCount ? firstResponseSecondsSum / firstResponseCount : null),
   }));
+  return {
+    rows: reportRows,
+    hourlyActivity: hourly ? {
+      timeZone: "UTC" as const,
+      counts: hourly.map(({ weekday, hour, received }) => ({ weekday, hour, received: Number(received) })),
+    } : undefined,
+  };
 }
 
 export function inboxReportToCsv(rows: InboxReportRow[]): string {

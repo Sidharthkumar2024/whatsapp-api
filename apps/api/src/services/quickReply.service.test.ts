@@ -51,6 +51,18 @@ describe("CSV", () => {
     expect(replies).toEqual([{ shortcut: "/hours", title: "Hours", mode: "SEND", numbers: ["+919810000001"], steps }]);
   });
 
+  it("preserves button headers and footers and location addresses in a CSV round trip", () => {
+    const richSteps: Step[] = [
+      { type: "buttons", text: "Can we help?", buttons: ["Yes"], header: "Support, Inc.", footer: "Mon–Fri" },
+      { type: "location", latitude: 18.95, longitude: 72.82, name: "Shop", address: "45 Main Street, Mumbai" },
+      { type: "location_request", text: "Please share your location, {{first_name}}." },
+    ];
+    const csv = toCsv([{ ...reply, wabaNumberIds: [], steps: richSteps }], new Map());
+    const { replies, errors } = parseQuickReplyCsv(csv);
+    expect(errors).toEqual([]);
+    expect(replies[0].steps).toEqual(richSteps);
+  });
+
   it("neutralises spreadsheet formulas on export", () => {
     const csv = toCsv([{ ...reply, steps: [{ type: "text", text: "=HYPERLINK(1)" }] }], new Map());
     expect(csv.split("\n")[1]).toContain("'=HYPERLINK(1)");
@@ -95,5 +107,14 @@ describe("sendQuickReply", () => {
     m.reply.mockResolvedValue({ id: "r1", steps, body: "", additionalMessages: [], wabaNumberIds: ["other"] });
     await expect(sendQuickReply(args)).rejects.toMatchObject({ statusCode: 400 });
     expect(m.text).not.toHaveBeenCalled();
+  });
+
+  it("renders and sends a location request through the scoped interactive path", async () => {
+    m.reply.mockResolvedValue({ id: "r1", steps: [{ type: "location_request", text: "Share your location, {{first_name}}." }], body: "", additionalMessages: [], wabaNumberIds: ["n1"] });
+    expect(await sendQuickReply(args)).toMatchObject({ sent: 1, total: 1, error: null });
+    expect(m.interactive).toHaveBeenCalledWith({ tenantId: "t1", conversationId: "c1", actorUserId: "u1", isHumanInboxReply: true, message: { kind: "location_request", body: "Share your location, Asha." } });
+    m.convo.mockResolvedValueOnce(null);
+    await expect(sendQuickReply(args)).rejects.toMatchObject({ statusCode: 404 });
+    expect(m.interactive).toHaveBeenCalledTimes(1);
   });
 });

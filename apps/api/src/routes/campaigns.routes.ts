@@ -30,6 +30,8 @@ import {
 import {
   campaignTemplateIssue,
   enqueueCampaign,
+  CAMPAIGN_RETRY_HOURS,
+  campaignMediaHeader,
   enqueueCampaignResume,
   parseAudience,
   renderCampaignTemplateBody,
@@ -40,7 +42,7 @@ import { normalizeRecipientNumbers } from "../services/broadcastRecipients.servi
 import { countAudience, tierDailyLimit } from "../services/campaignPersonalize";
 import { requireFeature } from "../services/features.service";
 import { campaignReportCsv, findCampaignReport,
-  listCampaignSkips, getCampaignDeliverySummary, listCampaignReportAttempts } from "../services/campaignReport.service";
+  listCampaignSkips, getCampaignDeliverySummary, listCampaignReportAttempts, requireCampaignReportId } from "../services/campaignReport.service";
 import {
   ComplianceScope,
   enforceCompliance,
@@ -96,6 +98,8 @@ const createSchema = z.object({
   audience: audienceSchema,
   scheduledFor: scheduledForSchema,
   recurrence: campaignRecurrenceSchema.optional(),
+  retryAfterHours: z.number().int().refine((hours) => CAMPAIGN_RETRY_HOURS.includes(hours), "Choose an available retry delay.").optional(),
+  headerMediaUrl: z.string().trim().max(2048).optional(),
   // Limited-time offer templates only (ADR-075).
   offer: z.object({ expiresAt: z.string().datetime().optional(), couponCode: z.string().trim().max(15).optional() }).optional(),
   // ADR-086: false keeps these messages out of inbox threads.
@@ -103,6 +107,9 @@ const createSchema = z.object({
 }).refine(
   ({ recurrence, scheduledFor, type }) => !recurrence || Boolean(scheduledFor && type === CampaignType.BROADCAST),
   { message: "A repeating broadcast needs a future first send time.", path: ["recurrence"] },
+).refine(
+  ({ retryAfterHours, recurrence, type }) => retryAfterHours === undefined || (!recurrence && type === CampaignType.BROADCAST),
+  { message: "Retry delays are available for one-time broadcasts.", path: ["retryAfterHours"] },
 );
 const requireCampaignSend = requirePermission(Permissions.CAMPAIGN_SEND);
 const requireCampaignSchedule = (req: RequestWithAuth, res: Response, next: NextFunction) =>
@@ -205,10 +212,10 @@ router.get("/:id/report", requireCampaignReport, async (req: RequestWithAuth, re
 
 router.get("/:id/report/skipped", requireCampaignReport, async (req: RequestWithAuth, res, next) => {
   try {
-    const campaign = await findCampaignReport(req.tenantId!, req.params.id);
+    const campaignId = await requireCampaignReportId(req.tenantId!, req.params.id);
     const after = typeof req.query.after === "string" && req.query.after.length <= 40 ? req.query.after : undefined;
     res.set("Cache-Control", "private, no-store");
-    res.json({ success: true, data: await listCampaignSkips(req.tenantId!, campaign.id, after) });
+    res.json({ success: true, data: await listCampaignSkips(req.tenantId!, campaignId, after) });
   } catch (err) {
     next(err);
   }
@@ -217,9 +224,9 @@ router.get("/:id/report/skipped", requireCampaignReport, async (req: RequestWith
 router.get("/:id/report.csv", requireCampaignReport, requireExportAllowed, async (req: RequestWithAuth, res, next) => {
   try {
     const filters = reportFilters.parse(req.query);
-    const campaign = await findCampaignReport(req.tenantId!, req.params.id);
+    const campaignId = await requireCampaignReportId(req.tenantId!, req.params.id);
     res.type("text/csv").attachment("campaign-delivery.csv").set("Cache-Control", "private, no-store");
-    await pipeline(Readable.from(campaignReportCsv(req.tenantId!, campaign.id, filters)), res);
+    await pipeline(Readable.from(campaignReportCsv(req.tenantId!, campaignId, filters)), res);
   } catch (err) {
     if (!res.destroyed) next(err);
   }
@@ -255,6 +262,7 @@ router.post(
       const issue = campaignTemplateIssue(template, body.audience.bodyParams, isOffer ? body.offer ?? null : undefined, firstSendAt);
       if (issue) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, issue);
       const templateOffer = isOffer ? cleanOfferValues(template, body.offer ?? null, firstSendAt) : null;
+      if (body.type === CampaignType.BROADCAST || body.headerMediaUrl) campaignMediaHeader(template, body.headerMediaUrl);
 
       // Pre-send Compliance Firewall check. Throws ComplianceBlockedError
       // (→ 403) when the tenant's mode enforces the verdict; otherwise
@@ -281,13 +289,18 @@ router.post(
             allowDuplicates: body.audience.allowDuplicates,
           })
         : undefined;
-      const audience = cleanNumbers
-        ? { ...body.audience, numbers: cleanNumbers }
-        : body.audience;
+      const audience = {
+        ...body.audience,
+        ...(cleanNumbers && { numbers: cleanNumbers }),
+        ...(body.retryAfterHours !== undefined && { retryAfterHours: body.retryAfterHours }),
+        ...(body.headerMediaUrl !== undefined && { headerMediaUrl: body.headerMediaUrl }),
+      };
       const totalContacts =
         (cleanNumbers?.length ?? 0) + (body.audience.contactIds?.length ?? 0);
 
-      if (body.recurrence && !(audience.contactIds?.length || audience.groupIds?.length || audience.tags?.length || audience.numbers?.length)) {
+      const filter = audience.filterSpec;
+      const hasAudienceFilter = filter && (filter.tagsAny?.length || filter.tagsAll?.length || filter.inactiveSinceDays || filter.interactedWithinDays || filter.hasEmail !== undefined);
+      if (body.recurrence && !(audience.contactIds?.length || audience.groupIds?.length || audience.tags?.length || audience.numbers?.length || hasAudienceFilter)) {
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose recipients for this repeating broadcast.");
       }
       const campaignInput = {
@@ -319,7 +332,7 @@ router.post(
           action: "CREATE",
           resource: "Campaign",
           resourceId: campaign.id,
-          newValues: { name: campaign.name, status: campaign.status },
+          newValues: { name: campaign.name, status: campaign.status, retryAfterHours: body.retryAfterHours },
         });
       }
 

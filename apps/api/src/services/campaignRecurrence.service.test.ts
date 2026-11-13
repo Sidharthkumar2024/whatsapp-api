@@ -67,6 +67,22 @@ describe("finite recurring broadcast schedules", () => {
     expect(yearly[1].toISOString()).toBe("2029-02-28T04:30:00.000Z");
   });
 
+  it("spaces runs by the chosen calendar interval and preserves older schedules", () => {
+    const first = "2027-03-07T14:00:00.000Z";
+    expect(dates(first, { frequency: "WEEKLY", interval: 2 })).toEqual([
+      first, "2027-03-21T13:00:00.000Z", "2027-04-04T13:00:00.000Z",
+    ]);
+    expect(campaignRecurrenceSchema.safeParse({ ...config, interval: 13 }).success).toBe(false);
+    expect(campaignRecurrenceSchema.parse({ ...config, interval: 1 }).interval).toBeUndefined();
+    expect(readCampaignRecurrence(encodeCampaignRecurrence({
+      ...config, interval: 2, seriesId, runNumber: 1, stoppedAt: null, skippedAt: null,
+    }))?.interval).toBe(2);
+    expect(nextForeverRunDate({
+      frequency: "MONTHLY", interval: 2, forever: true, timeZone: "UTC",
+      seriesId, runNumber: 2, stoppedAt: null, skippedAt: null, firstAt: "2027-01-31T10:00:00.000Z",
+    })?.toISOString()).toBe("2027-05-31T10:00:00.000Z");
+  });
+
   it("preserves ordinary campaigns and attributes the stop marker to every run of its own series", () => {
     const stoppedAt = "2027-03-13T00:00:00.000Z";
     const first = { ...config, seriesId, runNumber: 1, stoppedAt: null, skippedAt: null };
@@ -96,6 +112,12 @@ describe("repeat until stopped (ADR-086)", () => {
   it("works out the next weekly date from the first send", () => {
     const next = nextForeverRunDate({ ...forever, seriesId, runNumber: 3, stoppedAt: null, skippedAt: null, firstAt: "2027-01-04T09:00:00.000Z" });
     expect(next?.toISOString()).toBe("2027-01-25T09:00:00.000Z");
+  });
+
+  it("keeps a forever series running through a missing spring clock time", () => {
+    const series = { ...forever, ...config, forever: true, seriesId, stoppedAt: null, skippedAt: null, firstAt: "2027-03-13T07:30:00.000Z" };
+    expect(nextForeverRunDate({ ...series, runNumber: 1 })?.toISOString()).toBe("2027-03-14T07:30:00.000Z");
+    expect(nextForeverRunDate({ ...series, runNumber: 2 })?.toISOString()).toBe("2027-03-15T06:30:00.000Z");
   });
 
   it("ends a forever series after its until date and ignores finite series", () => {

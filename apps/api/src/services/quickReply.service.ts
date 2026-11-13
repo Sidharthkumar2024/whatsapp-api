@@ -1,6 +1,6 @@
 /**
  * Quick replies v2: a reply is up to 5 messages sent in order — text, photo,
- * video, document, audio, reply buttons, list, contact card or location —
+ * video, document, audio, reply buttons, list, contact card, location or location request —
  * with {{name}} {{first_name}} {{phone}} {{agent_name}} filled in. A reply
  * can be limited to some WhatsApp numbers and is either put in the composer
  * to edit (EDIT) or sent as is (SEND). CSV import/export uses one row per
@@ -32,6 +32,7 @@ export const stepSchema = z.discriminatedUnion("type", [
     type: z.literal("location"), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
     name: z.string().trim().max(100).optional(), address: z.string().trim().max(200).optional(),
   }),
+  z.object({ type: z.literal("location_request"), text: z.string().trim().min(1).max(1024) }),
 ]);
 export const stepsSchema = z.array(stepSchema).min(1).max(5);
 export type Step = z.infer<typeof stepSchema>;
@@ -62,7 +63,7 @@ export function fillVars(text: string, ctx: VarContext): string {
 /** Pure: a step with variables filled in. */
 export function renderStep(step: Step, ctx: VarContext): Step {
   switch (step.type) {
-    case "text": return { ...step, text: fillVars(step.text, ctx) };
+    case "text": case "location_request": return { ...step, text: fillVars(step.text, ctx) };
     case "image": case "video": case "document": case "audio": return { ...step, caption: step.caption ? fillVars(step.caption, ctx) : undefined };
     case "buttons": return { ...step, text: fillVars(step.text, ctx) };
     case "list": return { ...step, text: fillVars(step.text, ctx) };
@@ -92,7 +93,7 @@ export async function sendQuickReply(args: {
     }
   }
   const ctx: VarContext = { name: conversation.contact.name, phone: conversation.contact.phoneNumber, agentName: args.actorName };
-  const base = { tenantId: args.tenantId, conversationId: conversation.id, actorUserId: args.actorUserId };
+  const base = { tenantId: args.tenantId, conversationId: conversation.id, actorUserId: args.actorUserId, isHumanInboxReply: true };
   const sent: string[] = [];
   for (const raw of stepsOf(reply)) {
     const step = renderStep(raw, ctx);
@@ -108,6 +109,8 @@ export async function sendQuickReply(args: {
         sent.push((await sendConversationInteractive({ ...base, message: { kind: "contact", name: step.name, phone: step.phone } })).message.id);
       } else if (step.type === "location") {
         sent.push((await sendConversationLocation({ ...base, latitude: step.latitude, longitude: step.longitude, name: step.name, address: step.address })).message.id);
+      } else if (step.type === "location_request") {
+        sent.push((await sendConversationInteractive({ ...base, message: { kind: "location_request", body: step.text } })).message.id);
       }
     } catch (err) {
       return { sent: sent.length, total: stepsOf(reply).length, error: err instanceof Error ? err.message : "Send failed", messageIds: sent };
@@ -123,6 +126,7 @@ export async function sendQuickReply(args: {
 export const CSV_COLUMNS = [
   "shortcut", "title", "step", "mode", "numbers", "type", "text", "url",
   "buttons", "list_button", "list_rows", "contact_name", "contact_phone", "latitude", "longitude",
+  "buttons_header", "buttons_footer", "location_address",
 ] as const;
 
 const cell = (v: unknown) => {
@@ -144,6 +148,8 @@ export function toCsv(replies: Array<{ shortcut: string; title: string; mode: st
         list_rows: s.type === "list" ? s.rows.map((x) => (x.description ? `${x.title} - ${x.description}` : x.title)).join(" | ") : "",
         contact_name: s.type === "contact" ? s.name : "", contact_phone: s.type === "contact" ? s.phone : "",
         latitude: s.type === "location" ? s.latitude : "", longitude: s.type === "location" ? s.longitude : "",
+        buttons_header: s.type === "buttons" ? s.header : "", buttons_footer: s.type === "buttons" ? s.footer : "",
+        location_address: s.type === "location" ? s.address : "",
       };
       lines.push(CSV_COLUMNS.map((c) => cell(row[c])).join(","));
     });
@@ -197,9 +203,14 @@ export function parseQuickReplyCsv(text: string): { replies: ImportedReply[]; er
     const type = get(r, "type").toLowerCase() || "text";
     const text = get(r, "text");
     const draft: Record<string, unknown> = { type };
-    if (type === "text") draft.text = text;
+    if (type === "text" || type === "location_request") draft.text = text;
     else if (["image", "video", "document", "audio"].includes(type)) { draft.url = get(r, "url"); if (text) draft.caption = text; }
-    else if (type === "buttons") { draft.text = text; draft.buttons = get(r, "buttons").split("|").map((b) => b.trim()).filter(Boolean); }
+    else if (type === "buttons") {
+      draft.text = text;
+      draft.buttons = get(r, "buttons").split("|").map((b) => b.trim()).filter(Boolean);
+      draft.header = get(r, "buttons_header") || undefined;
+      draft.footer = get(r, "buttons_footer") || undefined;
+    }
     else if (type === "list") {
       draft.text = text; draft.buttonLabel = get(r, "list_button") || "Choose";
       draft.rows = get(r, "list_rows").split("|").map((x) => x.trim()).filter(Boolean).map((x) => {
@@ -207,7 +218,11 @@ export function parseQuickReplyCsv(text: string): { replies: ImportedReply[]; er
         return rest.length ? { title: title.trim(), description: rest.join(" - ").trim() } : { title: title.trim() };
       });
     } else if (type === "contact") { draft.name = get(r, "contact_name"); draft.phone = get(r, "contact_phone"); }
-    else if (type === "location") { draft.latitude = Number(get(r, "latitude")); draft.longitude = Number(get(r, "longitude")); if (text) draft.name = text; }
+    else if (type === "location") {
+      draft.latitude = Number(get(r, "latitude")); draft.longitude = Number(get(r, "longitude"));
+      if (text) draft.name = text;
+      draft.address = get(r, "location_address") || undefined;
+    }
     const parsed = stepSchema.safeParse(draft);
     if (!parsed.success) { errors.push({ line, message: `${type}: ${parsed.error.issues[0]?.message ?? "invalid"}` }); return; }
     const g = groups.get(shortcut) ?? { title: get(r, "title") || shortcut.slice(1), mode: get(r, "mode"), numbers: get(r, "numbers"), steps: [] };

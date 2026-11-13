@@ -19,6 +19,11 @@ export function maskPhone(value: string): string {
   return value.replace(/\d/g, (d) => (++seen > digits - 4 ? d : MASK_CHAR));
 }
 
+/** Notification titles fall back to the phone when a contact has no name. */
+export function maskPhoneLabel(value: string): string {
+  return /^\+?[\d ().-]+$/.test(value.trim()) ? maskPhone(value) : value;
+}
+
 export function maskPhonesDeep(value: unknown, depth = 0): unknown {
   if (depth > 12 || value === null || typeof value !== "object") return value;
   if (value instanceof Date) return value;

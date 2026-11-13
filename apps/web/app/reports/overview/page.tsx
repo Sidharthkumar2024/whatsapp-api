@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ArrowUpRight, BarChart2, Inbox, Megaphone, RefreshCw, Users } from "lucide-react";
+import Link from "next/link";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { ReportsTabs } from "../../../src/components/ReportsTabs";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -28,7 +29,7 @@ const REPORTS = [
 ];
 
 export default function ReportsOverviewPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
+  const { user, features, products, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
   const [snapshot, setSnapshot] = useState<{ data: Overview; checkedAt: Date } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [request, setRequest] = useState(0);
@@ -53,28 +54,28 @@ export default function ReportsOverviewPage() {
   const refreshing = !snapshot && !error;
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-5">
-        <p className="text-sm font-semibold text-[#5147c3]">Reports</p>
-        <h1 className="nx-display mt-1 text-3xl font-semibold text-slate-950 sm:text-4xl">Inbox reports</h1>
-        <p className="mt-2 text-sm text-slate-600">Track conversation workload, response times and team activity across your workspace.</p>
+        <p className="text-sm font-semibold text-[var(--ag-green-strong)]">Reports</p>
+        <h1 className="nx-display mt-1 text-3xl font-semibold text-[var(--nx-text)] sm:text-4xl">Inbox reports</h1>
+        <p className="mt-2 text-sm text-[var(--nx-muted)]">Track conversation workload, response times and team activity across your workspace.</p>
       </header>
-      <ReportsTabs />
+      <ReportsTabs showAnalytics={products?.analytics !== false} />
 
-      <section aria-labelledby="snapshot-heading" aria-busy={refreshing} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <section aria-labelledby="snapshot-heading" aria-busy={refreshing} className="nx-card p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#eeedff] text-[#5147c3]">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
               <BarChart2 aria-hidden="true" className="h-5 w-5" />
             </span>
             <div>
-              <h2 id="snapshot-heading" className="text-base font-semibold text-slate-950">Conversation snapshot</h2>
-              <p className="mt-0.5 text-sm text-slate-600">All inboxes. Categories may overlap.</p>
+              <h2 id="snapshot-heading" className="text-base font-semibold text-[var(--nx-text)]">Conversation snapshot</h2>
+              <p className="mt-0.5 text-sm text-[var(--nx-muted)]">All inboxes. Categories may overlap.</p>
             </div>
           </div>
           <button
             type="button"
-            className="nx-workspace-button inline-flex min-h-10 items-center gap-2"
+            className="nx-workspace-button min-h-10 hover:border-[var(--nx-control-selected-border)]"
             disabled={refreshing}
             onClick={() => setRequest((value) => value + 1)}
           >
@@ -88,15 +89,15 @@ export default function ReportsOverviewPage() {
         ) : (
           <dl className="mt-4 grid grid-cols-2 gap-2.5 xl:grid-cols-4">
             {TILES.map(({ key, label, hint }) => (
-              <div key={key} className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
-                <dt className="text-sm font-semibold text-slate-800">{label}</dt>
-                <dd className="mt-1 text-2xl font-semibold tabular-nums text-slate-950 sm:text-3xl">{snapshot?.data[key].toLocaleString() ?? "—"}</dd>
-                <dd className="mt-1 text-xs text-slate-600">{hint}</dd>
+              <div key={key} className="min-w-0 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 sm:p-4">
+                <dt className="text-sm font-semibold text-[var(--nx-text)]">{label}</dt>
+                <dd className="mt-1 text-2xl font-semibold tabular-nums text-[var(--nx-text)] sm:text-3xl">{snapshot?.data[key].toLocaleString() ?? "—"}</dd>
+                <dd className="mt-1 text-xs text-[var(--nx-muted)]">{hint}</dd>
               </div>
             ))}
           </dl>
         )}
-        <p role="status" className="mt-3 text-xs text-slate-600">
+        <p role="status" className="mt-3 text-xs text-[var(--nx-muted)]">
           {snapshot
             ? `Updated ${snapshot.checkedAt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
             : refreshing ? "Loading conversation snapshot…" : "Snapshot unavailable"}
@@ -104,17 +105,19 @@ export default function ReportsOverviewPage() {
       </section>
 
       <section className="mt-6" aria-labelledby="report-destinations-heading">
-        <h2 id="report-destinations-heading" className="text-lg font-semibold text-slate-950">Explore reports</h2>
+        <h2 id="report-destinations-heading" className="text-lg font-semibold text-[var(--nx-text)]">Explore reports</h2>
         <div className="mt-3 grid gap-3 lg:grid-cols-3">
           {REPORTS.map(({ title, description, href, icon: Icon }) => (
-            <a key={href} href={href} className="flex min-w-0 items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 hover:border-[#c6c2ef] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5c52d6]">
-              <Icon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[#5147c3]" />
+            <Link key={href} href={href} className="group flex min-w-0 items-start gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 transition-colors hover:border-[var(--nx-control-selected-border)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] active:bg-[var(--nx-control-selected)]">
+              <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
+                <Icon aria-hidden="true" className="size-[18px]" />
+              </span>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-slate-950">{title}</div>
-                <p className="mt-1 text-xs leading-5 text-slate-600">{description}</p>
+                <h3 className="text-sm font-semibold text-[var(--nx-text)]">{title}</h3>
+                <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">{description}</p>
               </div>
-              <ArrowUpRight aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-500" />
-            </a>
+              <ArrowUpRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--nx-muted)] group-hover:text-[var(--ag-green-strong)] group-focus-visible:text-[var(--ag-green-strong)]" />
+            </Link>
           ))}
         </div>
       </section>

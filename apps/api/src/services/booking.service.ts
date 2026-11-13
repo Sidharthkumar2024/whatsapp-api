@@ -2,7 +2,7 @@ import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { isValidTimezone } from "./businessHours.service";
 import {
-  defaultWeekly, isSlotOpen, LIMITS, listSlots, normalizeWeekly,
+  addDays, defaultWeekly, isSlotOpen, LIMITS, listSlots, localDateOf, normalizeWeekly, zonedToUtc,
   type AvailabilitySettings, type Block, type Busy, type Slot, type WeeklyDay,
 } from "./bookingSlots";
 
@@ -76,28 +76,29 @@ export interface BookingSettingsInput {
 }
 
 export async function updateBookingSettings(tenantId: string, input: BookingSettingsInput): Promise<BookingSettingsView> {
-  const current = await getBookingSettings(tenantId);
-  const timezone = (input.timezone ?? current.timezone).trim();
-  if (!isValidTimezone(timezone)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a valid time zone.");
-  const defaultServiceId = input.defaultServiceId === undefined ? current.defaultServiceId : input.defaultServiceId;
-  if (defaultServiceId) {
-    const service = await prisma.service.findFirst({ where: { id: defaultServiceId, tenantId }, select: { id: true } });
-    if (!service) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "That service was not found in this workspace.");
-  }
-  const data = {
-    selfBookingEnabled: input.selfBookingEnabled ?? current.selfBookingEnabled,
-    timezone,
-    weekly: normalizeWeekly(input.weekly ?? current.weekly) as unknown as Prisma.InputJsonValue,
-    slotMinutes: clamp(input.slotMinutes ?? current.slotMinutes, LIMITS.slotMinutes, 30),
-    capacity: clamp(input.capacity ?? current.capacity, LIMITS.capacity, 1),
-    bufferMinutes: clamp(input.bufferMinutes ?? current.bufferMinutes, LIMITS.bufferMinutes, 0),
-    minNoticeMinutes: clamp(input.minNoticeMinutes ?? current.minNoticeMinutes, LIMITS.minNoticeMinutes, 60),
-    horizonDays: clamp(input.horizonDays ?? current.horizonDays, LIMITS.horizonDays, 30),
-    holdMinutes: clamp(input.holdMinutes ?? current.holdMinutes, LIMITS.holdMinutes, 10),
-    defaultServiceId: defaultServiceId || null,
-  };
-  await prisma.bookingSettings.upsert({ where: { tenantId }, update: data, create: { tenantId, ...data } });
-  return getBookingSettings(tenantId);
+  return withBookingLock(tenantId, async (tx) => {
+    const current = await getBookingSettings(tenantId, tx);
+    const timezone = (input.timezone ?? current.timezone).trim();
+    if (!isValidTimezone(timezone)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a valid time zone.");
+    const defaultServiceId = input.defaultServiceId === undefined ? current.defaultServiceId : input.defaultServiceId;
+    if (defaultServiceId) {
+      const service = await tx.service.findFirst({ where: { id: defaultServiceId, tenantId }, select: { id: true } });
+      if (!service) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "That service was not found in this workspace.");
+    }
+    const data = {
+      selfBookingEnabled: input.selfBookingEnabled ?? current.selfBookingEnabled,
+      timezone,
+      weekly: normalizeWeekly(input.weekly ?? current.weekly) as unknown as Prisma.InputJsonValue,
+      slotMinutes: clamp(input.slotMinutes ?? current.slotMinutes, LIMITS.slotMinutes, 30),
+      capacity: clamp(input.capacity ?? current.capacity, LIMITS.capacity, 1),
+      bufferMinutes: clamp(input.bufferMinutes ?? current.bufferMinutes, LIMITS.bufferMinutes, 0),
+      minNoticeMinutes: clamp(input.minNoticeMinutes ?? current.minNoticeMinutes, LIMITS.minNoticeMinutes, 60),
+      horizonDays: clamp(input.horizonDays ?? current.horizonDays, LIMITS.horizonDays, 30),
+      holdMinutes: clamp(input.holdMinutes ?? current.holdMinutes, LIMITS.holdMinutes, 10),
+      defaultServiceId: defaultServiceId || null,
+    };
+    return toView(await tx.bookingSettings.upsert({ where: { tenantId }, update: data, create: { tenantId, ...data } }));
+  });
 }
 
 /** Bookings, unexpired holds and blocks that overlap a window, for the slot engine. */
@@ -147,15 +148,30 @@ async function serviceMinutes(db: Db, tenantId: string, serviceId: string | null
   return service.durationMinutes;
 }
 
-export async function listFreeSlots(tenantId: string, input: { serviceId?: string | null; fromDate?: string; days?: number; now?: Date }): Promise<{
+export function assertPublicBookingEnabled(settings: Pick<BookingSettingsView, "selfBookingEnabled">) {
+  if (!settings.selfBookingEnabled) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Online booking is turned off for this business.");
+  }
+}
+
+export async function listFreeSlots(tenantId: string, input: { serviceId?: string | null; fromDate?: string; days?: number; now?: Date; selfBookingOnly?: boolean }): Promise<{
   settings: BookingSettingsView; slots: Slot[];
 }> {
   const settings = await getBookingSettings(tenantId);
+  if (input.selfBookingOnly) assertPublicBookingEnabled(settings);
   const now = input.now ?? new Date();
   const days = Math.min(62, Math.max(1, input.days ?? 7));
   const duration = await serviceMinutes(prisma, tenantId, input.serviceId ?? settings.defaultServiceId, settings.slotMinutes);
-  const windowEnd = new Date(now.getTime() + (settings.horizonDays + 2) * 86_400_000);
-  const occupancy = await loadOccupancy(prisma, tenantId, now, windowEnd);
+  if (input.selfBookingOnly && !settings.configured) return { settings, slots: [] };
+  const today = localDateOf(now, settings.timezone);
+  const fromDate = input.fromDate && input.fromDate > today ? input.fromDate : today;
+  const horizonEnd = addDays(today, settings.horizonDays);
+  if (fromDate >= horizonEnd) return { settings, slots: [] };
+  const rangeEnd = addDays(fromDate, days);
+  const effectiveEnd = rangeEnd < horizonEnd ? rangeEnd : horizonEnd;
+  const windowStart = zonedToUtc(fromDate, "00:00", settings.timezone);
+  const windowEnd = new Date(zonedToUtc(effectiveEnd, "00:00", settings.timezone).getTime() + settings.bufferMinutes * 60_000);
+  const occupancy = await loadOccupancy(prisma, tenantId, windowStart, windowEnd);
   return { settings, slots: listSlots({ settings, serviceMinutes: duration, now, fromDate: input.fromDate, days, ...occupancy }) };
 }
 
@@ -177,8 +193,10 @@ export async function assertSlotBookable(tx: Prisma.TransactionClient, tenantId:
   excludeAppointmentId?: string;
   excludeHoldId?: string;
   now?: Date;
+  selfBookingOnly?: boolean;
 }): Promise<void> {
   const settings = await getBookingSettings(tenantId, tx);
+  if (input.selfBookingOnly) assertPublicBookingEnabled(settings);
   if (!settings.configured) return;
   const now = input.now ?? new Date();
   const from = new Date(input.startsAt.getTime() - 86_400_000);
@@ -221,12 +239,12 @@ export async function listBookingBlocks(tenantId: string, from: Date, to: Date) 
   });
 }
 
-export async function createBookingBlock(tenantId: string, input: { startsAt: Date; endsAt: Date; reason?: string | null; createdById?: string }) {
+export async function createBookingBlock(tenantId: string, input: { startsAt: Date; endsAt: Date; reason?: string | null; createdById?: string }, db: Db = prisma) {
   if (!(input.endsAt > input.startsAt)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The end must be after the start.");
   if (input.endsAt.getTime() - input.startsAt.getTime() > 366 * 86_400_000) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Block at most one year at a time.");
   }
-  return prisma.bookingBlock.create({
+  return db.bookingBlock.create({
     data: { tenantId, startsAt: input.startsAt, endsAt: input.endsAt, reason: input.reason?.trim().slice(0, 120) || null, createdById: input.createdById ?? null },
     select: { id: true, startsAt: true, endsAt: true, reason: true },
   });

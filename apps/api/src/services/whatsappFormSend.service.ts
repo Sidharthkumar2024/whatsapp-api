@@ -59,6 +59,8 @@ export interface SendFormMessageInput {
   flowRunId?: string;
   /** Attributed actor for the wallet-debit audit trail. */
   actorUserId?: string;
+  /** An authenticated operator deliberately sent this form from the Inbox. */
+  isHumanInboxReply?: boolean;
   /** Debit reason; defaults to `WhatsApp form <id>`. */
   reason?: string;
 }
@@ -231,6 +233,7 @@ export async function sendFormMessage(
       status: MessageStatus.SENT,
       content: `[form] ${form.name}`,
       metaMessageId,
+      inboxHumanReply: input.isHumanInboxReply && input.actorUserId ? true : undefined,
     },
   });
 

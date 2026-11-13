@@ -43,6 +43,11 @@ import { interpolate } from "./interpolate";
 import { ASK_STEP_TYPES, MAX_RETRIES, readAnswerRules } from "./askValidation";
 export { ASK_STEP_TYPES };
 import { actionFlowNodeHandlers, previewActionNode } from "./actionNodes";
+import { isReplyWindowOpen } from "../../lib/whatsappReplyWindow";
+import { parseVerifiedMetaBusinessId } from "../../lib/metaDirectBilling";
+import { prepareApprovedTextTemplate } from "../conversationTemplate.service";
+import { recordOutboundWhatsAppMessage } from "../whatsappConversation.service";
+import { fieldsForCondition, loadConditionFields, matchesConditionGroups, type ConditionFields } from "./conditionGroups";
 
 // ----------------------------------------------------------------------------
 // Variable interpolation helper — replaces {{var.path}} in strings.
@@ -97,20 +102,109 @@ const messageHandler: NodeHandler = {
   type: "MESSAGE",
   label: "Send WhatsApp message",
   async run(node, ctx): Promise<NodeRunResult> {
-    const template = getConfig<string>(node, "text", "");
-    if (!template) {
+    const template = node.config.text;
+    if (typeof template !== "string" || !template.trim()) {
       throw new FlowRuntimeError("MESSAGE node missing 'text' config", node.id);
     }
-    const text = interpolate(template, ctx.vars);
+    if (!ctx.contactId) throw new FlowRuntimeError("MESSAGE requires a contactId", node.id);
+    const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId, tenantId: ctx.tenantId } });
+    if (!contact || contact.optedOut) {
+      return { nextNodeId: node.next ?? null, trail: { skipped: "contact opted out or missing" } };
+    }
+    const vars = { ...contactMessageVariables(contact), ...ctx.vars };
+    const text = interpolate(template, vars);
+    if (!text.trim() || text.length > 4096) {
+      throw new FlowRuntimeError("Rendered message must contain 1–4096 characters", node.id);
+    }
     return sendContentNode(node, ctx, {
       nodeType: "MESSAGE",
+      contact,
       logContent: text,
       vars: { lastSentMessage: text },
       trail: { chars: text.length },
-      send: (sender) => sendWhatsAppText({ ...sender, body: text }),
+      send: (sender) => sendWhatsAppText({ ...sender, body: text, ...(node.config.previewUrl === true ? { previewUrl: true } : {}) }),
     });
   },
 };
+
+function contactMessageVariables(contact: { name?: string; phoneNumber: string }) {
+  const name = contact.name?.trim() ?? "";
+  return { name, first_name: name.split(/\s+/)[0], phone: contact.phoneNumber };
+}
+
+type SendContact = { id: string; phoneNumber: string; optedOut: boolean; optedInAt?: Date | null };
+
+export const windowFallbackNodeTypes = new Set([
+  "MESSAGE", "IMAGE", "VIDEO", "AUDIO", "DOCUMENT", "STICKER", "LOCATION", "CONTACT_CARD",
+  "BUTTONS", "LIST", "CTA_URL", "CATALOG", "PRODUCT_LIST",
+]);
+
+export function readFlowLocation(config: Record<string, unknown>) {
+  function coordinate(value: unknown, maximum: number): number | null {
+    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+    const number = Number(value);
+    return Number.isFinite(number) && Math.abs(number) <= maximum ? number : null;
+  }
+  const latitude = coordinate(config.latitude, 90);
+  const longitude = coordinate(config.longitude, 180);
+  return latitude === null || longitude === null ? null : { latitude, longitude };
+}
+
+async function hasClosedReplyWindow(node: FlowNode, ctx: FlowExecutionContext, contactId: string) {
+  const conversation = await prisma.conversation.findFirst({
+    where: {
+      tenantId: ctx.tenantId, contactId, channel: "WHATSAPP",
+      ...(ctx.conversationId ? { id: ctx.conversationId } : {
+        isActive: true,
+        OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId: ctx.tenantId, status: "ACTIVE", isPrimary: true } }],
+      }),
+    },
+    orderBy: [{ lastInboundAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
+    select: { lastInboundAt: true },
+  });
+  // Legacy steps with no timestamp let the provider enforce the window. A new
+  // explicit choice (including Stop) treats an unknown window as closed.
+  return Boolean((conversation?.lastInboundAt || node.config.fallbackTemplateId !== undefined) &&
+    !isReplyWindowOpen(conversation?.lastInboundAt));
+}
+
+async function sendMessageFallback(node: FlowNode, ctx: FlowExecutionContext, templateId: string, contact: SendContact): Promise<NodeRunResult> {
+  if (!contact.optedInAt) return { nextNodeId: null, trail: { skipped: "No recorded WhatsApp opt-in for the fallback" } };
+  const account = await prisma.tenant.findUnique({
+    where: { id: ctx.tenantId },
+    select: { wabaId: true, wabaPhoneNumber: true, metaBusinessId: true, wabaAccessToken: true },
+  });
+  const wabaId = account?.wabaId;
+  if (!wabaId || !parseVerifiedMetaBusinessId(account.metaBusinessId)) {
+    return { nextNodeId: null, trail: { skipped: "Fallback requires the verified primary WhatsApp number" } };
+  }
+  const values = Array.isArray(node.config.fallbackBodyParams) ? node.config.fallbackBodyParams : [];
+  const prepared = await prepareApprovedTextTemplate({
+    tenantId: ctx.tenantId, templateId, bodyParams: values.map((value) => interpolate(String(value), ctx.vars)),
+  });
+  const result = await sendContentNode(node, ctx, {
+    nodeType: `${node.type} fallback`,
+    contact,
+    logContent: prepared.content,
+    templateId,
+    primaryOnly: true,
+    vars: { lastTemplate: prepared.template.name },
+    trail: { templateName: prepared.template.name },
+    async send(sender) {
+      if (sender.phoneNumberId !== account.wabaPhoneNumber || !sender.metaBillingDirect) {
+        throw new FlowRuntimeError("Fallback requires the verified primary WhatsApp number", node.id);
+      }
+      await prepared.verify(wabaId, sender.accessToken);
+      const [currentAccount, currentContact] = await Promise.all([
+        prisma.tenant.findFirst({ where: { id: ctx.tenantId, wabaId, wabaPhoneNumber: sender.phoneNumberId, wabaAccessToken: account.wabaAccessToken, metaBusinessId: account.metaBusinessId }, select: { id: true } }),
+        prisma.contact.findFirst({ where: { id: contact.id, tenantId: ctx.tenantId, phoneNumber: contact.phoneNumber, optedOut: false, optedInAt: { not: null } }, select: { id: true } }),
+      ]);
+      if (!currentAccount || !currentContact) throw new FlowRuntimeError("WhatsApp connection or consent changed during fallback verification", node.id);
+      return sendWhatsAppTemplate({ ...sender, templateName: prepared.template.name, languageCode: prepared.template.language, bodyParams: prepared.bodyParams });
+    },
+  });
+  return result.trail?.sent ? result : { ...result, nextNodeId: null };
+}
 
 // ----------------------------------------------------------------------------
 // SEND_TEMPLATE — send an approved WhatsApp template
@@ -179,6 +273,7 @@ const sendTemplateHandler: NodeHandler = {
         nextNodeId: node.next ?? null,
         vars: { lastTemplate: templateName },
         trail: { sent: true, templateName },
+        sentTemplate: { providerMessageId: metaMessageId, senderPhoneNumberId: sender.phoneNumberId },
       };
     } catch (err) {
       if (err instanceof ApiError) {
@@ -244,7 +339,23 @@ function evaluateCondition(
   node: FlowNode,
   vars: Record<string, unknown>,
   triggerText: string | undefined,
+  fields?: ConditionFields,
 ): NodeRunResult {
+  if (node.config.conditions !== undefined) {
+    const matched = matchesConditionGroups(node.config.conditions, fields ?? { ...fieldsForCondition({
+      name: typeof vars.name === "string" ? vars.name : "Asha Patel",
+      phoneNumber: typeof vars.phone === "string" ? vars.phone : "+919000000000",
+      tags: Array.isArray(vars.tags) ? vars.tags.filter((tag): tag is string => typeof tag === "string") : [],
+    }, triggerText), answers: vars,
+      conversationStatus: typeof vars.conversationStatus === "string" ? vars.conversationStatus : "open",
+      businessHours: typeof vars.businessHours === "string" ? vars.businessHours : "open",
+      serviceWindow: typeof vars.serviceWindow === "string" ? vars.serviceWindow : "open",
+      localTime: typeof vars.localTime === "string" ? vars.localTime : "10:00",
+      weekday: typeof vars.weekday === "string" ? vars.weekday : "Monday",
+      whatsappNumber: typeof vars.whatsappNumber === "string" ? vars.whatsappNumber : "+919000000001",
+    });
+    return { nextNodeId: node.branches?.[matched ? "yes" : "no"] ?? node.next ?? null, trail: { matched } };
+  }
   const rules = getConfig<ConditionRule[]>(node, "rules", []);
   const fallback = getConfig<string | undefined>(node, "default", node.next);
 
@@ -294,7 +405,11 @@ const conditionHandler: NodeHandler = {
   type: "CONDITION",
   label: "Branch on condition",
   async run(node, ctx) {
-    return evaluateCondition(node, ctx.vars, ctx.triggerText);
+    const fields = node.config.conditions === undefined ? undefined : await loadConditionFields({
+      tenantId: ctx.tenantId, contactId: ctx.contactId, conversationId: ctx.conversationId,
+      message: ctx.triggerText, conditions: [node.config.conditions], answers: ctx.vars,
+    });
+    return evaluateCondition(node, ctx.vars, ctx.triggerText, fields);
   },
 };
 
@@ -552,11 +667,14 @@ async function sendContentNode(
   ctx: FlowExecutionContext,
   opts: {
     nodeType: string;
+    contact?: SendContact;
     /** Text stored on the logged outbound Message row. */
     logContent: string;
+    templateId?: string;
     /** Vars merged into the run context on success. */
     vars?: Record<string, unknown>;
     requireMatchingConversation?: boolean;
+    primaryOnly?: boolean;
     /** Extra trail metadata on success. */
     trail?: Record<string, unknown>;
     /** Type-specific provider send; resolves to the provider message id. */
@@ -572,16 +690,24 @@ async function sendContentNode(
   if (!ctx.contactId) {
     throw new FlowRuntimeError(`${opts.nodeType} requires a contactId`, node.id);
   }
-  const contact = await prisma.contact.findUnique({ where: { id: ctx.contactId, tenantId: ctx.tenantId } });
+  const contact = opts.contact ?? await prisma.contact.findUnique({ where: { id: ctx.contactId, tenantId: ctx.tenantId } });
   if (!contact || contact.optedOut) {
     return { nextNodeId: node.next ?? null, trail: { skipped: "contact opted out or missing" } };
   }
 
+  if (!opts.templateId && windowFallbackNodeTypes.has(node.type) && await hasClosedReplyWindow(node, ctx, contact.id)) {
+    const fallback = node.config.fallbackTemplateId;
+    if (typeof fallback !== "string" || !fallback) {
+      return { nextNodeId: null, trail: { skipped: "WhatsApp reply window closed" } };
+    }
+    return sendMessageFallback(node, { ...ctx, vars: { ...contactMessageVariables(contact), ...ctx.vars } }, fallback, contact);
+  }
+
   if (opts.requireMatchingConversation && !ctx.conversationId) {
-    return { nextNodeId: null, trail: { skipped: "Reply buttons require a conversation on the primary WhatsApp number" } };
+    return { nextNodeId: null, trail: { skipped: "Reply buttons require an existing WhatsApp conversation" } };
   }
   const sender = await resolveChatbotSender({ ...ctx, contactId: ctx.contactId }, {
-    primaryOnly: opts.requireMatchingConversation,
+    primaryOnly: opts.primaryOnly,
   });
   if ("reason" in sender) {
     return {
@@ -618,49 +744,36 @@ async function sendContentNode(
       reason: `Flow ${opts.nodeType} node ${node.id}`,
     });
 
-    const convo =
-      ctx.conversationId ??
-      (
-        await prisma.conversation.upsert({
-          where: {
-            id:
-              (
-                await prisma.conversation.findFirst({
-                  where: {
-                    tenantId: ctx.tenantId,
-                    contactId: contact.id,
-                    isActive: true,
-                    channel: "WHATSAPP",
-                    OR: [{ wabaNumberId: null }, { wabaNumber: { tenantId: ctx.tenantId, phoneNumberId: sender.phoneNumberId } }],
-                  },
-                  select: { id: true },
-                })
-              )?.id ?? "____none____",
-          },
-          update: { lastMessageAt: new Date() },
-          create: {
-            tenantId: ctx.tenantId,
-            contactId: contact.id,
-            isActive: true,
-            lastMessageAt: new Date(),
-          },
-        })
-      ).id;
-
-    await prisma.message.create({
-      data: {
-        conversationId: convo,
-        direction: MessageDirection.OUTBOUND,
-        status: MessageStatus.SENT,
+    let conversationId = ctx.conversationId;
+    if (conversationId) {
+      await prisma.message.create({
+        data: {
+          conversationId,
+          direction: MessageDirection.OUTBOUND,
+          status: MessageStatus.SENT,
+          content: opts.logContent,
+          templateId: opts.templateId,
+          metaMessageId,
+          aiGenerated: false,
+        },
+      });
+    } else {
+      // Resolve the same number and thread that the inbound reply will use.
+      const message = await recordOutboundWhatsAppMessage({
+        tenantId: ctx.tenantId,
+        contactId: contact.id,
+        phoneNumberId: sender.phoneNumberId,
         content: opts.logContent,
+        templateId: opts.templateId,
         metaMessageId,
-        aiGenerated: false,
-      },
-    });
+      });
+      conversationId = message.conversationId;
+    }
 
     return {
       nextNodeId: node.next ?? null,
       vars: opts.vars,
+      replyConversationId: conversationId,
       trail: { sent: true, ...(opts.trail ?? {}) },
     };
   } catch (err) {
@@ -738,11 +851,11 @@ const locationHandler: NodeHandler = {
   type: "LOCATION",
   label: "Send location",
   async run(node, ctx): Promise<NodeRunResult> {
-    const latitude = Number(getConfig<unknown>(node, "latitude", NaN));
-    const longitude = Number(getConfig<unknown>(node, "longitude", NaN));
-    if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+    const location = readFlowLocation(node.config);
+    if (!location) {
       throw new FlowRuntimeError("LOCATION node needs a valid latitude and longitude", node.id);
     }
+    const { latitude, longitude } = location;
     const name = interpolate(getConfig<string>(node, "name", ""), ctx.vars).trim() || undefined;
     const address = interpolate(getConfig<string>(node, "address", ""), ctx.vars).trim() || undefined;
     return sendContentNode(node, ctx, {
@@ -830,8 +943,9 @@ const buttonsHandler: NodeHandler = {
           footer,
         }),
     });
-    if (!branching || result.trail?.sent !== true) return result;
+    if (!branching || result.trail?.sent !== true || result.trail.templateName) return result;
     return {
+      ...result,
       nextNodeId: null,
       waitForReply: true,
       waitUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
@@ -1209,8 +1323,8 @@ const askQuestionHandler: NodeHandler = {
       trail: { asked: true },
       send: (sender) => sendWhatsAppText({ ...sender, body: text }),
     });
-    if (sent.trail?.skipped) return sent;
-    return { nextNodeId: node.next ?? null, waitForReply: true, waitUntil, vars: { askAttempts: 0 }, trail: { ...sent.trail, waiting: true } };
+    if (!sent.trail?.sent) return { ...sent, status: "FAILED" };
+    return { ...sent, waitForReply: true, waitUntil, vars: { askAttempts: 0 }, trail: { ...sent.trail, waiting: true } };
   },
 };
 
@@ -1227,8 +1341,8 @@ const askLocationHandler: NodeHandler = {
       trail: { asked: true },
       send: (sender) => sendWhatsAppLocationRequest({ ...sender, body }),
     });
-    if (sent.trail?.skipped) return sent;
-    return { nextNodeId: node.next ?? null, waitForReply: true, waitUntil, vars: { askAttempts: 0 }, trail: { ...sent.trail, waiting: true } };
+    if (!sent.trail?.sent) return { ...sent, status: "FAILED" };
+    return { ...sent, waitForReply: true, waitUntil, vars: { askAttempts: 0 }, trail: { ...sent.trail, waiting: true } };
   },
 };
 
@@ -1281,9 +1395,10 @@ const bookAppointmentHandler: NodeHandler = {
     }
     const offers = slots.slice(0, 10).map((s) => ({ startsAt: s.startsAt, label: bookingSlotLabel(s.localDate, s.localTime) }));
     const sent = await sendBookingTimes(node, ctx, offers);
-    if (sent.trail?.skipped) return sent;
+    if (!sent.trail?.sent) return { ...sent, status: "FAILED" };
     const minutes = Number(getConfig<unknown>(node, "timeoutMinutes", 60)) || 0;
     return {
+      ...sent,
       nextNodeId: node.next ?? null,
       waitForReply: true,
       waitUntil: minutes > 0 ? new Date(Date.now() + Math.min(minutes, 1440) * 60_000) : undefined,
@@ -1459,7 +1574,7 @@ export function previewFlowNode(node: FlowNode, vars: Record<string, unknown>, t
     case "MESSAGE": {
       const message = getConfig<string>(node, "text", "");
       if (!message) throw new FlowRuntimeError("Message text is missing", node.id);
-      return { nextNodeId, detail: interpolate(message, vars) };
+      return { nextNodeId, detail: interpolate(message, { ...contactMessageVariables({ name: "Asha Patel", phoneNumber: "+919000000000" }), ...vars }) };
     }
     case "SEND_TEMPLATE": {
       const template = getConfig<string>(node, "templateName", "");

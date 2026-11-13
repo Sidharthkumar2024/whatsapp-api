@@ -5,10 +5,11 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { Permissions } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { listMetaPaymentConfigurations } from "../services/commercePaymentConfigurations.service";
 import {
   connectMetaCatalog,
   createCatalog,
@@ -21,7 +22,7 @@ import {
   syncCatalogProducts,
   updateProduct,
 } from "../services/commerce.service";
-import { fetchMetaCatalogProducts } from "../services/commerceCatalogMeta.service";
+import { fetchMetaCatalogProducts, getMetaCommercePreferences, updateMetaCommercePreferences } from "../services/commerceCatalogMeta.service";
 import {
   createOrder,
   deleteOrder,
@@ -33,6 +34,33 @@ import {
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.COMMERCE_MANAGE));
+
+const commercePreferencesSchema = z.object({ catalogVisible: z.boolean(), cartEnabled: z.boolean() }).strict();
+
+router.get("/numbers/:id/payment-configurations", async (req: RequestWithAuth, res, next) => {
+  try {
+    if (req.customRole?.numberIds?.length && !req.customRole.numberIds.includes(req.params.id)) {
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
+    }
+    const data = await listMetaPaymentConfigurations(req.tenantId!, req.params.id);
+    res.set("Cache-Control", "private, no-store").json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
+router.get("/numbers/:id/preferences", async (req: RequestWithAuth, res, next) => {
+  try {
+    res.json({ success: true, data: await getMetaCommercePreferences(req.tenantId!, req.params.id) });
+  } catch (error) { next(error); }
+});
+
+router.patch("/numbers/:id/preferences", async (req: RequestWithAuth, res, next) => {
+  try {
+    const values = commercePreferencesSchema.parse(req.body);
+    const data = await updateMetaCommercePreferences(req.tenantId!, req.params.id, values);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WhatsAppCommercePreferences", resourceId: req.params.id, newValues: data, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
 
 const catalogSchema = z.object({ name: z.string().trim().min(1).max(120) });
 

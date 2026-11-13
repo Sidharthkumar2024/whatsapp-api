@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   recordLimit: vi.fn().mockResolvedValue(undefined),
   loadTicket: vi.fn(),
   createTicket: vi.fn(),
+  numberEntitlement: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -21,6 +22,7 @@ vi.mock("@nexaflow/db", () => ({
   SupportTicketPriority: { LOW: "LOW", MEDIUM: "MEDIUM", HIGH: "HIGH", URGENT: "URGENT" },
 }));
 vi.mock("../services/ai.service", () => ({ runTenantLlmJson: mocks.ai }));
+vi.mock("../services/whatsappNumberEntitlement.service", () => ({ getWhatsAppNumberEntitlement: mocks.numberEntitlement }));
 vi.mock("../services/auth.service", () => ({ authService: {} }));
 vi.mock("../services/impersonation.service", () => ({}));
 vi.mock("../services/platformSession.service", () => ({}));
@@ -92,6 +94,22 @@ function ask(body: unknown = accepted, headers: Record<string, string> = { "x-te
 }
 
 describe("workspace support AI", () => {
+  it("answers WhatsApp number capacity from the authenticated workspace without calling the AI provider", async () => {
+    mocks.numberEntitlement.mockResolvedValue({ used: 2, limit: 5 });
+    const response = await ask({ ...accepted, question: "How many WhatsApp numbers can I connect?" }, { "x-test-user": "business-b" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      success: true, data: {
+        status: "answered",
+        answer: "This workspace has 2 connected WhatsApp numbers. Its active plan allows 5.",
+        guideIds: ["subscription", "numbers"],
+      },
+    });
+    expect(mocks.numberEntitlement).toHaveBeenCalledTimes(1);
+    expect(mocks.numberEntitlement).toHaveBeenCalledWith("tenant-b");
+    expect(mocks.ai).not.toHaveBeenCalled();
+  });
+
   it("uses only the question and curated guidance and restricts returned references to known IDs", async () => {
     mocks.ai.mockResolvedValue({ answer: "Open the API reference.", guideIds: ["api", "untrusted-site", "api"] });
     const response = await ask({ ...accepted, question: `  ${question}  ` });

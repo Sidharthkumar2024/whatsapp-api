@@ -126,8 +126,12 @@ async function verifyTemplateOnMeta(
 export async function listInboxApprovedTemplates(scope: InboxTemplateScope) {
   const conversation = await getInboxTemplateConversation(scope);
   if (!canSendInboxTemplate(conversation)) return [];
+  return listApprovedTextTemplates(scope.tenantId);
+}
+
+export async function listApprovedTextTemplates(tenantId: string) {
   const templates = await prisma.whatsAppTemplate.findMany({
-    where: { tenantId: scope.tenantId, ...approvedTextTemplate },
+    where: { tenantId, ...approvedTextTemplate },
     select: templateSelect,
     orderBy: [{ name: "asc" }, { language: "asc" }],
   });
@@ -139,18 +143,14 @@ export async function listInboxApprovedTemplates(scope: InboxTemplateScope) {
   });
 }
 
-export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { templateId: string; bodyParams?: string[] }) {
-  const conversation = await getInboxTemplateConversation(scope);
-  if (!canSendInboxTemplate(conversation)) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Approved templates require the verified primary WhatsApp number and a contact who can receive messages.");
-  }
+export async function prepareApprovedTextTemplate(scope: { tenantId: string; templateId: string; bodyParams?: string[] }) {
   const template = await prisma.whatsAppTemplate.findFirst({
     where: { tenantId: scope.tenantId, id: scope.templateId, ...approvedTextTemplate },
     select: templateSelect,
   });
   const definition = template && templateContent(template);
   if (!template || !definition) {
-    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an approved text template supported by the inbox.");
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an approved text template.");
   }
   const rawParams = scope.bodyParams ?? [];
   if (!Array.isArray(rawParams) || rawParams.length !== definition.bodyParamsCount || rawParams.some((value) =>
@@ -159,6 +159,15 @@ export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { te
   }
   const bodyParams = rawParams.map((value) => value.trim());
   const content = template.bodyText.replace(positionalPlaceholder, (_placeholder, position: string) => bodyParams[Number(position) - 1]);
+  return { template, bodyParams, content, verify: (wabaId: string, accessToken: string) => verifyTemplateOnMeta(wabaId, accessToken, template, definition) };
+}
+
+export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { templateId: string; bodyParams?: string[] }) {
+  const conversation = await getInboxTemplateConversation(scope);
+  if (!canSendInboxTemplate(conversation)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Approved templates require the verified primary WhatsApp number and a contact who can receive messages.");
+  }
+  const { template, bodyParams, content, verify } = await prepareApprovedTextTemplate(scope);
   await assertComplianceAllowed({
     tenantId: scope.tenantId,
     scope: ComplianceScope.TEMPLATE,
@@ -172,7 +181,7 @@ export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { te
   if (!accessToken) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect the primary WhatsApp number before sending templates.");
   const config = { phoneNumberId: tenant.wabaPhoneNumber!, accessToken };
   await assertCanSend(scope.tenantId, { phoneNumberId: config.phoneNumberId });
-  await verifyTemplateOnMeta(tenant.wabaId!, accessToken, template, definition);
+  await verify(tenant.wabaId!, accessToken);
 
   const current = await getInboxTemplateConversation(scope);
   const billing = await resolveWhatsAppMessageBilling(scope.tenantId, config);
@@ -201,6 +210,7 @@ export async function sendInboxApprovedTemplate(scope: InboxTemplateScope & { te
       content,
       templateId: template.id,
       metaMessageId,
+      inboxHumanReply: true,
     },
   });
   return { conversation: current, message, metaMessageId };

@@ -16,6 +16,8 @@
   --nx-primary-800: 49 44 121;
   --nx-primary-900: 42 39 96;
   --nx-primary-950: 24 22 58;
+  --nx-control-selected: #dcf1e7;
+  --nx-control-selected-border: #8bc6ad;
 
   --nx-ink: #12121a;
   --nx-ink-soft: #252530;
@@ -86,6 +88,21 @@ body {
   outline-offset: 2px;
 }
 
+.nx-command-search:focus-within {
+  border-color: var(--ag-green-strong, #0b8560);
+  box-shadow: 0 0 0 2px var(--nx-control-selected, #e2f2ea);
+}
+
+.nx-command-search input:focus-visible,
+.nx-workspace-field[type="search"]:focus-visible {
+  outline: none;
+}
+
+.nx-workspace-field[type="search"]:focus {
+  border-color: var(--ag-green-strong, #0b8560);
+  box-shadow: 0 0 0 2px var(--nx-control-selected, #e2f2ea);
+}
+
 input,
 select,
 textarea,
@@ -95,6 +112,96 @@ button {
 
 .nx-portal-appearance-trigger {
   @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#dce6e1] bg-white text-[#456458] transition hover:bg-[#edf6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0b8560];
+}
+
+:is(button, a).nx-header-action:is([aria-expanded="true"], :active),
+button.nx-portal-appearance-trigger:is([aria-expanded="true"], :active),
+.nx-workspace-button:not(.nx-workspace-button-primary):is([aria-expanded="true"], [aria-pressed="true"], :active),
+.nx-workspace-tab:is([aria-pressed="true"], [aria-selected="true"], :active),
+:is(button, a).nx-popover-item:is([aria-current="page"], [aria-selected="true"], :focus-visible, :active) {
+  background-color: var(--nx-control-selected);
+  color: var(--ag-green-strong);
+}
+
+:is(button, a).nx-header-action:is([aria-expanded="true"], :active),
+button.nx-portal-appearance-trigger:is([aria-expanded="true"], :active),
+.nx-workspace-button:not(.nx-workspace-button-primary):is([aria-expanded="true"], [aria-pressed="true"], :active) {
+  border-color: var(--nx-control-selected-border);
+}
+
+.nx-workspace-button-primary:active {
+  background-color: #096449;
+  border-color: #096449;
+  color: #fff;
+}
+
+.nx-header-action:focus-visible,
+.nx-portal-appearance-trigger:focus-visible,
+.nx-popover-item:focus-visible {
+  outline: 2px solid var(--ag-green-strong);
+  outline-offset: 2px;
+}
+
+.nx-home-disclosure {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  color: var(--nx-text);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.nx-home-disclosure::-webkit-details-marker {
+  display: none;
+}
+
+.nx-home-disclosure:hover {
+  background-color: var(--nx-surface-raised);
+}
+
+.nx-home-disclosure:active,
+.nx-home-disclosure:focus-visible {
+  background-color: var(--nx-control-selected);
+}
+
+.nx-home-disclosure:focus-visible,
+.nx-workspace-select:focus-visible {
+  outline: 2px solid var(--ag-green-strong);
+  outline-offset: -2px;
+}
+
+.nx-home-chevron {
+  @apply size-4 shrink-0 transition-transform motion-reduce:transition-none;
+  color: var(--ag-green-strong);
+  stroke-width: 2.25;
+}
+
+.nx-workspace-select {
+  height: 36px;
+  appearance: none;
+  border-radius: 10px;
+  padding-inline: 10px 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23456458' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 8px center;
+  background-repeat: no-repeat;
+  background-size: 16px;
+}
+
+.nx-workspace-select.min-h-10 {
+  border-radius: 0.75rem;
+}
+
+.nx-workspace-select:dir(rtl) {
+  background-position: left 8px center;
+}
+
+:where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay]) .nx-workspace-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238dd9b7' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 .nx-portal-appearance-menu {
@@ -363,6 +470,9 @@ body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
   --nx-subtle: #9cb1a5;
   --nx-brand-soft: #30304c;
   --nx-live-soft: #203c30;
+  --nx-control-selected: #204637;
+  --nx-control-selected-border: #438366;
+  --nx-warning: #d4a553;
   --nx-warning-soft: #44341d;
   --ag-border-soft: var(--nx-border);
   --ag-green-strong: #8dd9b7;
@@ -457,15 +567,28 @@ body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
   :is(.border-slate-100, .border-slate-200, .border-slate-300, .border-gray-100, .border-gray-200,
       [class~="border-[#e4e4eb]"], [class~="border-[#dce6e1]"], [class~="border-[#e3e8e6]"],
       [class~="border-[#e3eaf2]"], [class~="border-[#e3eae6]"], [class~="border-[#dedee7]"],
-      [class~="border-[#dce8d3]"], .nx-workspace-field, .nx-input, .nx-portal-appearance-trigger) {
+      [class~="border-[#dce8d3]"], .nx-workspace-field, .nx-input, .nx-portal-appearance-trigger,
+      .nx-workspace-button:not(:where(.nx-workspace-button-primary))) {
   border-color: var(--nx-border);
+}
+
+:is([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
+  :is(.nx-header-action, .nx-portal-appearance-trigger, .nx-popover-item, .nx-workspace-select,
+      .nx-workspace-button:not(:where(.nx-workspace-button-primary))):hover:where(:not(:disabled,
+      [aria-expanded="true"], [aria-pressed="true"], [aria-selected="true"], [aria-current="page"],
+      .nx-popover-item:focus-visible, :active)) {
+  background-color: var(--nx-surface-raised);
+  color: var(--nx-text);
+}
+
+:is([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay]) .nx-workspace-select:focus-visible {
+  background-color: var(--nx-surface-raised);
+  color: var(--nx-text);
 }
 
 :where([data-portal-appearance="dark"], body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay])
   :is([class~="hover:bg-white"], [class~="hover:bg-slate-50"], [class~="hover:bg-slate-100"],
-      [class~="hover:bg-[#edf6f1]"], [class~="hover:bg-[#f4f4f8]"], .nx-portal-appearance-trigger,
-      .nx-workspace-button:not(:where(.nx-workspace-button-primary))):hover,
-:where([data-portal-appearance="dark"]) .nx-workspace-tab:is([aria-pressed="true"], [aria-selected="true"]) {
+      [class~="hover:bg-[#edf6f1]"], [class~="hover:bg-[#f4f4f8]"]):hover:where(:not([aria-expanded="true"], [aria-pressed="true"], :active)) {
   background-color: var(--nx-surface-raised);
   color: var(--nx-text);
 }

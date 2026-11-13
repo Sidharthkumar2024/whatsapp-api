@@ -4,6 +4,7 @@
 // template on time, and stop when the customer acts (stop tag, reply, status).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Plus, Settings2, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -22,7 +23,11 @@ interface Settings {
 interface LogRow { id: string; dueAt: string; status: string; reason: string | null; testMode: boolean; createdAt: string; rule: { name: string } }
 interface Template { id: string; name: string; language: string; status: string; bodyText?: string }
 
-const field = "mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+const field = "mt-1 block min-h-9 w-full min-w-0 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]";
+const control = "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 text-sm font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
+const primary = "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-700 px-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 active:bg-emerald-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
+const dialogSurface = "m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3.5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55 sm:p-5";
+const errorBox = "rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-[var(--nx-text)]";
 const errText = (e: unknown, fallback: string) => (e instanceof ApiClientError ? e.message : fallback);
 const list = (v: unknown) => (Array.isArray(v) ? v.join(", ") : "");
 const nums = (v: string) => v.split(",").map((x) => Number(x.trim())).filter((n) => Number.isFinite(n) && String(n) !== "");
@@ -180,6 +185,12 @@ export default function AutoRemindersPage() {
     if (user && tab === "log") void api.get<LogRow[]>("/api/v1/auto-reminders/log?limit=100").then(setLog).catch((e) => setErr(errText(e, "Unable to load the log.")));
   }, [user, tab]);
 
+  function openNewReminder() {
+    setErr(null);
+    setDraft(null);
+    setDialog("new");
+  }
+
   function startFrom(recipe: Recipe | null) {
     const first = approved[0];
     setDraft(recipe
@@ -242,51 +253,57 @@ export default function AutoRemindersPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-950">Auto reminders</h1>
-          <p className="max-w-2xl text-sm text-slate-500">Appointment, payment, renewal, birthday, fee and follow-up reminders: sent on time with an approved template, and stopped when the customer acts.</p>
+      <header className="mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h1 className="text-xl font-semibold text-[var(--nx-text)] sm:text-2xl">Auto reminders</h1>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => { setErr(null); setSettingsDraft(settings); setDialog("settings"); }} disabled={!settings} className={control}>
+              <Settings2 aria-hidden="true" className="size-4" /> Settings
+            </button>
+            <button type="button" onClick={openNewReminder} className={primary}>
+              <Plus aria-hidden="true" className="size-4" /> New reminder
+            </button>
+          </div>
         </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => { setSettingsDraft(settings); setDialog("settings"); }} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700">Settings</button>
-          <button type="button" onClick={() => { setDraft(null); setDialog("new"); }} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white">New reminder</button>
-        </div>
+        <p className="mt-1.5 max-w-2xl text-sm text-[var(--nx-muted)]">Schedule WhatsApp reminders with an approved template and stop them when the customer acts.</p>
       </header>
 
       {settings && (
-        <p className={`mb-4 rounded-md border p-3 text-sm ${settings.testMode ? "border-amber-200 bg-amber-50 text-amber-900" : settings.enabled ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-slate-200 bg-slate-50 text-slate-700"}`}>
+        <p className={`mb-3 break-words rounded-xl border px-3 py-2 text-sm text-[var(--nx-text)] ${settings.testMode ? "border-amber-500/40 bg-amber-500/10" : settings.enabled ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)]" : "border-[var(--nx-border)] bg-[var(--nx-surface-raised)]"}`}>
           {!settings.enabled ? "Reminders are paused." : settings.testMode
             ? `Test mode: every reminder goes to ${settings.testNumber} instead of the customer.`
             : `Reminders are running · sent ${settings.sendFrom}–${settings.sendUntil} (${settings.timezone})${settings.maxPerContactPerDay ? ` · max ${settings.maxPerContactPerDay} per contact per day` : ""}`}
         </p>
       )}
-      {err && <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
-      {notice && <p role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+      {err && !dialog && <p role="alert" className={`mb-3 ${errorBox}`}>{err}</p>}
+      {notice && <p role="status" className="mb-3 rounded-xl border border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] px-3 py-2 text-sm text-[var(--nx-text)]">{notice}</p>}
 
-      <div className="mb-4 inline-flex rounded-md border border-slate-200 bg-white text-sm" role="tablist">
+      <div className="mb-3 inline-flex max-w-full flex-wrap gap-0.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-0.5 text-sm" role="tablist" aria-label="Auto reminders views">
         {(["rules", "log"] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-            className={`px-3 py-1.5 ${tab === t ? "bg-slate-900 text-white" : "text-slate-600"}`}>{t === "rules" ? `Reminders ${rules.length}` : "Log"}</button>
+            className={`min-h-9 whitespace-nowrap rounded-lg px-2.5 font-medium transition-colors active:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] ${tab === t ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)]"}`}>
+            {t === "rules" ? `Reminders ${rules.length}` : "Log"}
+          </button>
         ))}
       </div>
 
       {tab === "rules" && (
         rules.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
-            No reminders yet. <button type="button" className="font-semibold text-emerald-700 underline" onClick={() => setDialog("new")}>Start from a recipe</button>
+          <div className="rounded-2xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 py-5 text-center text-sm text-[var(--nx-muted)]">
+            No reminders yet. <button type="button" className="min-h-9 font-semibold text-[var(--ag-green-strong)] underline underline-offset-2" onClick={openNewReminder}>Start from a recipe</button>
           </div>
         ) : (
           <ul className="space-y-2">
             {rules.map((rule) => (
-              <li key={rule.id} className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="font-semibold text-slate-900">{rule.name} <span className={`ms-2 rounded px-1.5 py-0.5 text-[11px] ${rule.enabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{rule.enabled ? "On" : "Off"}</span></p>
-                  <p className="text-sm text-slate-600">{describe(rule)}</p>
-                  <p className="text-xs text-slate-500">Template {rule.templateName} ({rule.languageCode}) · last 30 days: {rule.last30Days.sent} sent, {rule.last30Days.skipped} skipped, {rule.last30Days.failed} failed</p>
+              <li key={rule.id} className="flex flex-col gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 break-words">
+                  <p className="font-semibold text-[var(--nx-text)]">{rule.name} <span className={`ms-2 rounded-full px-1.5 py-0.5 text-[11px] ${rule.enabled ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"}`}>{rule.enabled ? "On" : "Off"}</span></p>
+                  <p className="text-sm text-[var(--nx-muted)]">{describe(rule)}</p>
+                  <p className="text-xs text-[var(--nx-muted)]">Template {rule.templateName} ({rule.languageCode}) · last 30 days: {rule.last30Days.sent} sent, {rule.last30Days.skipped} skipped, {rule.last30Days.failed} failed</p>
                 </div>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => void toggle(rule)} className="rounded-md border border-slate-300 px-3 py-1 text-xs">{rule.enabled ? "Turn off" : "Turn on"}</button>
-                  <button type="button" onClick={() => void remove(rule)} className="rounded-md border border-red-200 px-3 py-1 text-xs text-red-700">Delete</button>
+                <div className="flex shrink-0 gap-1.5">
+                  <button type="button" onClick={() => void toggle(rule)} className={control}>{rule.enabled ? "Turn off" : "Turn on"}</button>
+                  <button type="button" onClick={() => void remove(rule)} className={`${control} hover:border-red-500/50`}>Delete</button>
                 </div>
               </li>
             ))}
@@ -295,13 +312,13 @@ export default function AutoRemindersPage() {
       )}
 
       {tab === "log" && (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <div role="region" aria-label="Scrollable reminder log" tabIndex={0} className="overflow-x-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
           <table className="w-full min-w-[640px] text-sm">
-            <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="px-3 py-2">When</th><th className="px-3 py-2">Reminder</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Detail</th></tr></thead>
+            <thead className="bg-[var(--nx-surface-raised)] text-left text-xs text-[var(--nx-muted)]"><tr><th className="px-3 py-2">When</th><th className="px-3 py-2">Reminder</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Detail</th></tr></thead>
             <tbody>
               {log.length === 0 && <tr><td colSpan={4} className="px-3 py-6 text-center text-slate-500">Nothing sent yet.</td></tr>}
               {log.map((row) => (
-                <tr key={row.id} className="border-t border-slate-100">
+                <tr key={row.id} className="border-t border-[var(--nx-border)]">
                   <td className="px-3 py-2">{new Date(row.createdAt).toLocaleString()}</td>
                   <td className="px-3 py-2">{row.rule.name}{row.testMode ? " (test)" : ""}</td>
                   <td className="px-3 py-2">{row.status}</td>
@@ -314,28 +331,29 @@ export default function AutoRemindersPage() {
       )}
 
       <dialog ref={newRef} onClose={() => setDialog(null)} aria-label="New auto reminder"
-        className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40">
-        <div className="mb-3 flex items-center justify-between">
+        className={`${dialogSurface} max-w-2xl`}>
+        <div className="mb-2 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] pb-2">
           <h2 className="text-lg font-semibold">New auto reminder</h2>
-          <button type="button" onClick={() => setDialog(null)} className="rounded-md border border-slate-300 px-2 py-1 text-xs">Close</button>
+          <button type="button" onClick={() => newRef.current?.close()} aria-label="Close" className={control}><X aria-hidden="true" className="size-4" /></button>
         </div>
+        {dialog === "new" && err && <p role="alert" className={`mb-2 ${errorBox}`}>{err}</p>}
         {!draft ? (
           <>
-            <p className="mb-3 text-sm text-slate-600">Start from a recipe. Every value can be changed.</p>
+            <p className="mb-2 text-sm text-[var(--nx-muted)]">Start from a recipe. Every value can be changed.</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {recipes.map((recipe) => (
-                <button key={recipe.id} type="button" onClick={() => startFrom(recipe)} className="rounded-lg border border-slate-200 p-3 text-left hover:border-emerald-500">
+                <button key={recipe.id} type="button" onClick={() => startFrom(recipe)} className="rounded-xl border border-[var(--nx-border)] p-2.5 text-left hover:border-[var(--ag-green-strong)] active:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
                   <span className="block font-semibold">{recipe.name}</span>
-                  <span className="text-xs text-slate-600">{recipe.description}</span>
+                  <span className="text-xs text-[var(--nx-muted)]">{recipe.description}</span>
                 </button>
               ))}
-              <button type="button" onClick={() => startFrom(null)} className="rounded-lg border border-dashed border-slate-300 p-3 text-left">
+              <button type="button" onClick={() => startFrom(null)} className="rounded-xl border border-dashed border-[var(--nx-border-strong)] p-2.5 text-left hover:border-[var(--ag-green-strong)] active:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
                 <span className="block font-semibold">Start from scratch</span>
               </button>
             </div>
           </>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <label className="block text-xs font-medium text-slate-600">Name
               <input value={draft.name} maxLength={80} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={field} />
             </label>
@@ -370,20 +388,21 @@ export default function AutoRemindersPage() {
                 {draft.bodyParams.length > 0 && <button type="button" className="text-xs text-red-700 underline" onClick={() => setDraft({ ...draft, bodyParams: draft.bodyParams.slice(0, -1) })}>Remove last</button>}
               </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setDraft(null)} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Back</button>
-              <button type="button" onClick={() => void createRule()} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white">Create reminder</button>
+            <div className="flex flex-wrap justify-end gap-1.5 border-t border-[var(--nx-border)] pt-2">
+              <button type="button" onClick={() => { setErr(null); setDraft(null); }} className={control}>Back</button>
+              <button type="button" onClick={() => void createRule()} className={primary}>Create reminder</button>
             </div>
           </div>
         )}
       </dialog>
 
       <dialog ref={settingsRef} onClose={() => setDialog(null)} aria-label="Reminder settings"
-        className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40">
+        className={`${dialogSurface} max-w-lg`}>
         <h2 className="mb-1 text-lg font-semibold">Reminder settings</h2>
-        <p className="mb-3 text-sm text-slate-600">These apply to every auto reminder.</p>
+        <p className="mb-2 text-sm text-[var(--nx-muted)]">These apply to every auto reminder.</p>
+        {dialog === "settings" && err && <p role="alert" className={`mb-2 ${errorBox}`}>{err}</p>}
         {settingsDraft && (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settingsDraft.enabled} onChange={(e) => setSettingsDraft({ ...settingsDraft, enabled: e.target.checked })} /> Reminders are running</label>
             <div className="grid grid-cols-2 gap-2">
               <label className="text-xs font-medium text-slate-600">Send from<input type="time" value={settingsDraft.sendFrom} onChange={(e) => setSettingsDraft({ ...settingsDraft, sendFrom: e.target.value })} className={field} /></label>
@@ -399,9 +418,9 @@ export default function AutoRemindersPage() {
                 <input value={settingsDraft.testNumber ?? ""} onChange={(e) => setSettingsDraft({ ...settingsDraft, testNumber: e.target.value })} placeholder="+91 98765 43210" className={field} />
               </label>
             )}
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setDialog(null)} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Cancel</button>
-              <button type="button" onClick={() => void saveSettings()} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white">Save</button>
+            <div className="flex flex-wrap justify-end gap-1.5 border-t border-[var(--nx-border)] pt-2">
+              <button type="button" onClick={() => settingsRef.current?.close()} className={control}>Cancel</button>
+              <button type="button" onClick={() => void saveSettings()} className={primary}>Save</button>
             </div>
           </div>
         )}

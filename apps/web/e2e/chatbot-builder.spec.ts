@@ -10,7 +10,14 @@ interface FixtureNode {
     body?: string;
     buttons?: { id: string; title: string }[];
     timeoutNodeId?: string;
-    _editor: { position: { x: number; y: number }; note?: string };
+    previewUrl?: boolean;
+    mediaUrl?: string;
+    caption?: string;
+    fallbackTemplateId?: string | null;
+    fallbackBodyParams?: string[];
+    triggerOptions?: { keywordMatch?: string; conditions?: unknown };
+    conditions?: unknown;
+    _editor: { position: { x: number; y: number }; name?: string; note?: string };
   };
 }
 
@@ -49,6 +56,7 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
   const saves: Definition[] = [];
   const settingsSaves: FixtureSettings[] = [];
   const tests: Array<{ triggerText: string; definition: Definition; replies?: { kind: string; buttonId?: string; text?: string }[] }> = [];
+  let templateRequests = 0;
   await page.addInitScript(() => localStorage.setItem("nx_access", "mock-chatbot-access"));
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -72,14 +80,35 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
         return success({ agents: [] });
       case "/api/v1/flows":
         return success([{ id: "builder-fixture", name: "Support bot" }]);
+      case "/api/v1/flows/builder-fixture/analytics":
+        return success({ stepStats: { reply: { reached: 5, stopped: 2 } } });
+      case "/api/v1/flows/fallback-templates":
+        if (++templateRequests === 1) {
+          return route.fulfill({ headers, status: 503, json: { success: false, error: { code: "SERVICE_UNAVAILABLE", message: "Try again." } } });
+        }
+        return success([{ id: "template-1", name: "order_update", language: "en", bodyText: "Hi {{1}}, your order is ready.", bodyParamsCount: 1 }]);
+      case "/api/v1/media/flow-upload":
+        if (url.searchParams.get("kind") === "image" && url.searchParams.get("fileName") === "order.png") {
+          return success({ url: "https://example.test/order.png", mimeType: "image/png" });
+        }
+        return route.fulfill({ headers, status: 400, json: { success: false, error: { code: "BAD_REQUEST", message: "Invalid fixture upload." } } });
       case "/api/v1/flows/node-types":
         return success([
-          { type: "START", label: "Start" },
-          { type: "MESSAGE", label: "Send WhatsApp message" },
-          { type: "BUTTONS", label: "Send reply buttons" },
-          { type: "WAIT_FOR_REPLY", label: "Wait for reply" },
-          { type: "SWITCH", label: "Switch" },
-          { type: "END", label: "End" },
+          { type: "START", label: "Start", category: "Logic" },
+          { type: "MESSAGE", label: "Send WhatsApp message", category: "Messages" },
+          { type: "IMAGE", label: "Send image", category: "Messages" },
+          { type: "AUDIO", label: "Send audio", category: "Messages" },
+          { type: "STICKER", label: "Send sticker", category: "Messages" },
+          { type: "CONTACT_CARD", label: "Send contact card", category: "Messages" },
+          { type: "LOCATION", label: "Send location", category: "Messages" },
+          { type: "ASK_LOCATION", label: "Ask location", category: "Messages" },
+          { type: "SEND_TEMPLATE", label: "Send template", category: "Messages" },
+          { type: "SEND_FORM", label: "Send WhatsApp form", category: "Messages" },
+          { type: "BUTTONS", label: "Send reply buttons", category: "Messages" },
+          { type: "WAIT_FOR_REPLY", label: "Wait for reply", category: "Logic" },
+          { type: "CONDITION", label: "Branch on condition", category: "Logic" },
+          { type: "SWITCH", label: "Switch", category: "Logic" },
+          { type: "END", label: "End", category: "Logic" },
         ]);
       case "/api/v1/flows/builder-fixture":
         if (request.method() === "PATCH") {
@@ -94,14 +123,15 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
         if (body.definition) {
           draft = body.definition;
           saves.push(body.definition);
-        } else {
+        }
+        if (typeof body.trigger === "string") {
           draft ??= definition;
           const { timeoutMinutes, fallbackMessage, trigger, triggerKeywords } = body;
           draftSettings = { timeoutMinutes, fallbackMessage, trigger, triggerKeywords };
           settingsSaves.push(draftSettings);
         }
         revision += 1;
-        if (saves.length + settingsSaves.length === 1) await holdFirstSave;
+        if (revision === 1) await holdFirstSave;
         return success(detail());
       }
       case "/api/v1/flows/builder-fixture/publish":
@@ -171,6 +201,170 @@ async function drag(page: Page, source: Locator, destination: { x: number; y: nu
 
 test.use({ viewport: { width: 1600, height: 1150 } });
 
+test("dark builder keeps controls, keyboard selection, and the variable popover legible", async ({ page, baseURL }) => {
+  await mockBuilder(page, baseURL!);
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  const flow = canvas.locator(".react-flow");
+  await expect(flow).toHaveClass(/\bdark\b/);
+  const viewport = flow.locator(".react-flow__viewport");
+  const zoomOut = canvas.getByRole("button", { name: "Zoom Out" });
+  const zoomIn = canvas.getByRole("button", { name: "Zoom In" });
+  await zoomOut.click();
+  const zoomedOut = await viewport.evaluate((element) => getComputedStyle(element).transform);
+  await zoomIn.click();
+  await expect.poll(() => viewport.evaluate((element) => getComputedStyle(element).transform)).not.toBe(zoomedOut);
+  const palette = page.getByRole("complementary", { name: "Bot actions" });
+  const search = palette.getByRole("searchbox", { name: "Search bot actions" });
+  await canvas.getByRole("button", { name: "Add step", exact: true }).click();
+  await expect(search).toBeFocused();
+  const stats = canvas.getByRole("button", { name: "Stats" });
+  const idle = await stats.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await stats.press("Space");
+  await expect(stats).toHaveAttribute("aria-pressed", "true");
+  await expect(stats).not.toHaveCSS("background-color", idle);
+  await expect(canvas.getByText("5 reached")).toBeVisible();
+
+  const node = canvas.getByTestId("rf__node-reply");
+  await node.press("Enter");
+  const selected = node.locator("[data-selected=true]");
+  await expect(selected).toBeVisible();
+  const field = page.getByRole("combobox", { name: "Next step" });
+  await field.focus();
+  await expect(field).toHaveCSS("color-scheme", "dark");
+  await expect.poll(() => selected.evaluate((element) => getComputedStyle(element).borderTopColor))
+    .toBe(await field.evaluate((element) => getComputedStyle(element).borderTopColor));
+  const vars = page.getByRole("button", { name: "Insert a variable" });
+  await vars.press("Enter");
+  await expect(vars).toHaveAttribute("aria-expanded", "true");
+  const popover = page.getByRole("dialog", { name: "Message variables" });
+  await expect(popover).toHaveCSS("color-scheme", "dark");
+  await expect(popover).toHaveCSS("background-color", idle);
+  await popover.getByRole("button", { name: /First name/ }).press("Escape");
+  await expect(vars).toBeFocused();
+  await expect(vars).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Close step settings" }).click();
+  await expect(selected).toHaveCount(0);
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+});
+
+test("message options insert a variable, retry fallback loading, and survive draft reload", async ({ page, baseURL }) => {
+  const { saves, tests } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  const reply = canvas.getByTestId("rf__node-reply");
+  await reply.click();
+  await page.getByLabel("Step name").fill("Order message");
+  const message = page.getByLabel("Message text");
+  await message.fill("Hi friend!");
+  await message.press("Home");
+  await message.press("ArrowRight");
+  await message.press("ArrowRight");
+  await message.press("ArrowRight");
+  for (let index = 0; index < 6; index += 1) await message.press("Shift+ArrowRight");
+  await page.getByRole("button", { name: "Insert a variable" }).click();
+  await page.getByRole("dialog", { name: "Message variables" }).getByRole("button", { name: /First name/ }).click();
+  await expect(message).toHaveValue("Hi {{first_name}}!");
+  await expect(message).toBeFocused();
+  const preview = page.getByRole("switch", { name: "Show link preview" });
+  await preview.press("Space");
+  await expect(preview).toBeChecked();
+  const behavior = page.getByRole("combobox", { name: "Outside the 24-hour messaging window" });
+  await behavior.selectOption("template");
+  await expect(page.getByRole("alert").filter({ hasText: "Could not load approved templates" })).toBeVisible();
+  await page.getByRole("button", { name: "Retry templates" }).click();
+  const template = page.getByRole("combobox", { name: "Approved template" });
+  await template.selectOption("template-1");
+  await page.getByLabel("Template body value 1").fill("{{first_name}}");
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(saves[0].nodes.find(({ id }) => id === "reply")?.config).toMatchObject({
+    text: "Hi {{first_name}}!", previewUrl: true, fallbackTemplateId: "template-1", fallbackBodyParams: ["{{first_name}}"],
+    _editor: { name: "Order message" },
+  });
+  await page.reload();
+  await reply.getByText("Order message").click();
+  await expect(template).toHaveValue("template-1");
+  await expect(preview).toBeChecked();
+  await expect(page.getByLabel("Template body value 1")).toHaveValue("{{first_name}}");
+  await behavior.selectOption("stop");
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(saves[1].nodes.find(({ id }) => id === "reply")?.config).toMatchObject({ fallbackTemplateId: null, fallbackBodyParams: [] });
+  expect(tests).toEqual([]);
+});
+
+test("message type switches to the corresponding editor and preserves saved wiring", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  const start = canvas.getByTestId("rf__node-start");
+  const step = canvas.getByTestId("rf__node-reply");
+  const next = page.getByRole("combobox", { name: "Next step" });
+  await start.click();
+  await next.selectOption("reply");
+  await step.click();
+  await next.selectOption("start");
+  await page.getByLabel("Step name").fill("Order message");
+  const type = page.getByRole("combobox", { name: "Message type" });
+  await expect(type.locator("option")).toContainText(["Text", "Image", "Reply buttons", "Template", "WhatsApp Flow"]);
+  await type.selectOption("IMAGE");
+  const media = page.getByLabel("Image URL (public https link)");
+  await expect(page.getByText("Still to do: Add the file.")).toBeVisible();
+  await page.getByLabel("Image file upload").setInputFiles({ name: "order.png", mimeType: "image/png", buffer: Buffer.from("fixture png") });
+  await expect(media).toHaveValue("https://example.test/order.png");
+  await expect(page.getByText("order.png uploaded.")).toBeVisible();
+  await page.getByLabel("Caption (optional)").fill("Order ready");
+  await expect(next).toHaveValue("start");
+  await type.selectOption("AUDIO");
+  await expect(page.getByLabel("Audio file upload")).toBeVisible();
+  await expect(page.getByLabel("Caption (optional)")).toBeHidden();
+  await type.selectOption("LOCATION");
+  await expect(page.getByText("Still to do: Set the location.")).toBeVisible();
+  await page.getByLabel("Latitude").fill("28.6139");
+  await page.getByLabel("Longitude").fill("77.2090");
+  await expect(page.getByText("Still to do: Set the location.")).toBeHidden();
+  await type.selectOption("STICKER");
+  await expect(page.getByLabel("Sticker file upload")).toHaveAttribute("accept", "image/webp");
+  await expect(page.getByText("Use a 512 × 512 WebP file up to 100 KB.")).toBeVisible();
+  await type.selectOption("CONTACT_CARD");
+  await expect(page.getByText("Still to do: Add a contact name and phone.")).toBeVisible();
+  await page.getByLabel("Contact 1 name").fill("Asha Patel");
+  await page.getByLabel("Contact 1 phone").fill("+91 98100 00000");
+  await page.getByLabel("Contact 1 organization").fill("Nexadly");
+  await expect(page.getByText("Still to do: Add a contact name and phone.")).toBeHidden();
+  await page.getByRole("button", { name: "Add contact" }).click();
+  await expect(page.getByLabel("Contact 2 name")).toBeVisible();
+  await page.getByRole("button", { name: "Remove contact 2" }).click();
+  await expect(page.getByLabel("Contact 2 name")).toBeHidden();
+  await type.selectOption("BUTTONS");
+  await expect(page.getByLabel("Wait for a reply and use separate paths")).not.toBeChecked();
+  await expect(next).toHaveValue("start");
+  await type.selectOption("MESSAGE");
+  await expect(page.getByLabel("Message text")).toHaveValue("Welcome");
+  await type.selectOption("IMAGE");
+  await expect(media).toHaveValue("https://example.test/order.png");
+  await expect(page.getByLabel("Caption (optional)")).toHaveValue("Order ready");
+  await page.getByRole("button", { name: "Close step settings" }).click();
+  await expect(page.getByLabel("Step name")).toBeHidden();
+  const save = canvas.getByRole("button", { name: "Save draft" });
+  await save.click();
+  await expect(save).toBeDisabled();
+  expect(saves[0].nodes.find(({ id }) => id === "reply")).toMatchObject({
+    id: "reply", type: "IMAGE", next: "start", config: {
+      mediaUrl: "https://example.test/order.png", caption: "Order ready",
+      _editor: { name: "Order message", position: { x: 330, y: 255 } },
+    },
+  });
+  expect(saves[0].edges).toEqual(expect.arrayContaining([{ from: "start", to: "reply" }, { from: "reply", to: "start" }]));
+  await page.reload();
+  await step.getByText("Order message").click();
+  await expect(type).toHaveValue("IMAGE");
+  await expect(media).toHaveValue("https://example.test/order.png");
+  await expect(next).toHaveValue("start");
+});
+
 test("Find a step selects and centers a matching canvas node without editing the draft", async ({ page, baseURL }) => {
   const { saves, tests } = await mockBuilder(page, baseURL!);
   await page.goto("/flows/builder-fixture/edit");
@@ -231,6 +425,107 @@ test("draft settings preserve edits made while the previous save is pending", as
   ]);
 });
 
+test("Start node saves keyword matching and nested trigger rules in the same draft", async ({ page, baseURL }) => {
+  const { saves, settingsSaves } = await mockBuilder(page, baseURL!);
+  await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
+  await page.goto("/flows/builder-fixture/edit");
+  const start = page.getByTestId("rf__node-start");
+  await start.click();
+  const settings = page.getByRole("complementary", { name: "Step settings" });
+  const match = settings.getByRole("button", { name: "Match keyword" });
+  await expect(match).toHaveAttribute("aria-pressed", "true");
+  await settings.getByRole("combobox", { name: "Keyword match" }).selectOption("regex");
+  await settings.getByLabel("Regex patterns, one per line").fill("^order.{1,3}$\n^quote$");
+  await settings.getByRole("button", { name: "Add group" }).click();
+  await settings.getByLabel("Rule 1 in group 1 value").fill("order");
+  await settings.getByRole("button", { name: "Add rule to group 1" }).click();
+  await settings.getByLabel("Rule 2 in group 1 field").selectOption("contactPhone");
+  await settings.getByLabel("Rule 2 in group 1 operator").selectOption("exists");
+  await settings.getByRole("button", { name: "Add group" }).click();
+  await settings.getByLabel("Match groups").selectOption("any");
+  await settings.getByLabel("Match rules in group 2").selectOption("any");
+  const triggerField = settings.getByLabel("Rule 1 in group 2 field");
+  await expect(triggerField.locator('option[value="answer"]')).toHaveCount(0);
+  await triggerField.selectOption("contactTag");
+  await expect(settings.getByLabel("Rule 1 in group 2 operator").locator("option")).toHaveText(["Has tag", "Does not have tag"]);
+  await settings.getByLabel("Rule 1 in group 2 operator").selectOption("notEquals");
+  await settings.getByLabel("Rule 1 in group 2 value").fill("vip");
+  await settings.getByRole("button", { name: "Add rule to group 2" }).click();
+  await settings.getByLabel("Rule 2 in group 2 field").selectOption("businessHours");
+  await settings.getByLabel("Rule 2 in group 2 value").selectOption("open");
+  await settings.getByRole("button", { name: "Close trigger settings" }).click();
+  await expect(settings.getByLabel("Match groups")).toBeHidden();
+  await start.click();
+  await expect(settings.getByLabel("Match groups")).toHaveValue("any");
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect.poll(() => settingsSaves.length).toBe(1);
+  expect(settingsSaves[0]).toMatchObject({ trigger: "keyword", triggerKeywords: ["^order.{1,3}$", "^quote$"] });
+  expect(saves[0].nodes.find((node) => node.id === "start")?.config.triggerOptions).toEqual({
+    keywordMatch: "regex",
+    conditions: { mode: "any", groups: [
+      { mode: "all", rules: [{ field: "message", operator: "contains", value: "order" }, { field: "contactPhone", operator: "exists" }] },
+      { mode: "any", rules: [{ field: "contactTag", operator: "notEquals", value: "vip" }, { field: "businessHours", operator: "equals", value: "open" }] },
+    ] },
+  });
+  await expect(page.getByText("Draft settings saved.")).toBeVisible();
+  await page.reload();
+  await start.click();
+  await expect(settings.getByLabel("Regex patterns, one per line")).toHaveValue("^order.{1,3}$\n^quote$");
+  await expect(settings.getByLabel("Rule 1 in group 2 value")).toHaveValue("vip");
+  await settings.getByRole("button", { name: "New message" }).click();
+  await expect(settings.getByLabel("Keyword match")).toBeHidden();
+  await expect(settings.getByLabel("Match groups")).toHaveValue("any");
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect.poll(() => settingsSaves.length).toBe(2);
+  expect(settingsSaves[1]).toMatchObject({ trigger: "message_received", triggerKeywords: [] });
+});
+
+test("nested Condition groups wire and preserve both results", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  const settings = page.getByRole("complementary", { name: "Step settings" });
+  await page.getByTestId("rf__node-start").click();
+  await settings.getByRole("button", { name: "Add next step" }).click();
+  await page.getByRole("button", { name: "Branch on condition", exact: true }).click();
+  const condition = canvas.getByRole("group", { name: /^Branch on condition:/ });
+  const field = settings.getByLabel("Rule 1 in group 1 field");
+  await field.selectOption("answer");
+  await settings.getByLabel("Rule 1 in group 1 variable path").fill("response.city");
+  await settings.getByLabel("Rule 1 in group 1 operator").selectOption("exists");
+  await expect(settings.getByLabel("Rule 1 in group 1 variable path")).toHaveValue("response.city");
+  await settings.getByRole("button", { name: "Add group" }).click();
+  await settings.getByLabel("Rule 1 in group 2 field").selectOption("contactTag");
+  await settings.getByLabel("Rule 1 in group 2 operator").selectOption("equals");
+  await settings.getByLabel("Rule 1 in group 2 value").fill("vip");
+  await settings.getByRole("button", { name: "Add rule to group 2" }).click();
+  await settings.getByLabel("Rule 2 in group 2 field").selectOption("localTime");
+  await settings.getByLabel("Rule 2 in group 2 value").fill("09:30");
+  await settings.getByRole("combobox", { name: "Yes next step", exact: true }).selectOption("reply");
+  await settings.getByRole("button", { name: "Add no next step" }).click();
+  await expect(page.getByRole("searchbox", { name: "Search bot actions" })).toBeFocused();
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  const endId = (await canvas.getByRole("group", { name: /^End: / }).getAttribute("data-id"))!;
+  await expect(canvas.locator(".react-flow__edge")).toHaveCount(3);
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(saves[0].nodes.find((node) => node.type === "CONDITION")).toMatchObject({
+    branches: { yes: "reply", no: endId },
+    config: { conditions: { mode: "all", groups: [
+      { mode: "all", rules: [{ field: "answer", operator: "exists", path: "response.city" }] },
+      { mode: "all", rules: [{ field: "contactTag", operator: "equals", value: "vip" }, { field: "localTime", operator: "equals", value: "09:30" }] },
+    ] } },
+  });
+  await page.reload();
+  await condition.click();
+  await expect(settings.getByLabel("Rule 1 in group 1 variable path")).toHaveValue("response.city");
+  await expect(settings.getByLabel("Rule 2 in group 2 value")).toHaveValue("09:30");
+  await expect(settings.getByRole("combobox", { name: "Yes next step", exact: true })).toHaveValue("reply");
+  await expect(settings.getByRole("combobox", { name: "No next step", exact: true })).toHaveValue(endId);
+  await settings.getByRole("button", { name: "Remove group 2" }).click();
+  await expect(settings.getByLabel("Rule 1 in group 2 value")).toBeHidden();
+});
+
 test("advanced configuration rejects non-object JSON without replacing node values", async ({ page, baseURL }) => {
   const { saves } = await mockBuilder(page, baseURL!);
   await page.goto("/flows/builder-fixture/edit");
@@ -256,17 +551,69 @@ test("deleting the no-reply target clears the saved timeout route", async ({ pag
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto("/flows/builder-fixture/edit");
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
-  await page.getByRole("button", { name: "WAIT_FOR_REPLY Wait for reply" }).click();
+  await page.getByRole("button", { name: "Wait for reply", exact: true }).click();
   const timeoutTarget = page.getByLabel("If there is no reply");
   await timeoutTarget.selectOption("reply");
   await canvas.getByTestId("rf__node-reply").click();
   await page.getByRole("button", { name: "Delete node" }).click();
-  await canvas.locator(".react-flow__node").filter({ hasText: "WAIT_FOR_REPLY" }).click();
+  await canvas.locator(".react-flow__node").filter({ hasText: "Wait for reply" }).click();
   await expect(timeoutTarget).toHaveValue("");
   await canvas.getByRole("button", { name: "Save draft" }).click();
   await expect(canvas.getByRole("button", { name: "Save draft" })).toBeDisabled();
   expect(saves[0].nodes.find((node) => node.type === "WAIT_FOR_REPLY")?.config.timeoutNodeId).toBe("");
   expect(saves[0].nodes.some((node) => node.id === "reply")).toBe(false);
+});
+
+test("canvas plus connects a trigger, and focused Delete preserves the trigger and clears its edge", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  const confirms: string[] = [];
+  page.on("dialog", async (dialog) => {
+    confirms.push(dialog.message());
+    await dialog.accept();
+  });
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  const diagram = canvas.getByRole("group", { name: "Flow diagram" });
+  const settings = page.getByRole("complementary", { name: "Step settings" });
+  const palette = page.getByRole("complementary", { name: "Bot actions" });
+  const start = canvas.getByTestId("rf__node-start");
+  const plus = start.getByRole("button", { name: "Add step after trigger" });
+  const search = palette.getByRole("searchbox");
+  await start.press("Enter");
+  await expect(settings.getByRole("button", { name: "Delete node" })).toBeDisabled();
+  await start.press("Delete");
+  await expect(start).toBeVisible();
+  await settings.getByRole("button", { name: "Close trigger settings" }).click();
+  await expect(canvas.getByRole("button", { name: "Trigger settings" })).toBeFocused();
+  await plus.press("Enter");
+  await expect(search).toBeFocused();
+  await expect(palette.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+  await palette.getByRole("button", { name: "Cancel connected add" }).click();
+  await expect(plus).toBeFocused();
+  await plus.click();
+  await palette.getByRole("button", { name: "End", exact: true }).click();
+  const added = diagram.getByRole("group", { name: /^End: / });
+  await expect(added).toBeVisible();
+  await expect(diagram.locator(".react-flow__edge")).toHaveCount(1);
+  await expect(plus).toHaveCount(0);
+  const stepName = settings.getByLabel("Step name");
+  await stepName.fill("Finish flow");
+  await stepName.press("Home");
+  await stepName.press("Delete");
+  await expect(stepName).toHaveValue("inish flow");
+  const renamed = diagram.getByRole("group", { name: /^inish flow: / });
+  await renamed.click();
+  await expect(renamed).toBeFocused();
+  await page.keyboard.press("Delete");
+  await expect(renamed).toHaveCount(0);
+  await expect(diagram.locator(".react-flow__edge")).toHaveCount(0);
+  await expect(plus).toBeVisible();
+  await expect(diagram).toBeFocused();
+  expect(confirms).toEqual(['Delete "inish flow" and its connections?']);
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0].nodes.map(({ id }) => id)).toEqual(["start", "reply"]);
+  expect(saves[0].edges).toEqual([]);
 });
 
 test("reply buttons have independent canvas outputs, saved paths and interactive preview", async ({ page, baseURL }) => {
@@ -275,22 +622,22 @@ test("reply buttons have independent canvas outputs, saved paths and interactive
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   await canvas.getByTestId("rf__node-start").click();
   await page.getByRole("button", { name: "Add next step" }).click();
-  await page.getByRole("button", { name: "BUTTONS Send reply buttons" }).click();
-  const prompt = canvas.locator(".react-flow__node").filter({ hasText: "BUTTONS" });
+  await page.getByRole("button", { name: "Send reply buttons", exact: true }).click();
+  const prompt = canvas.locator(".react-flow__node").filter({ hasText: "Send reply buttons" });
   await page.getByLabel("Body text").fill("Choose a team");
   await page.getByPlaceholder("Button 1").fill("Sales");
   await page.getByRole("button", { name: "Add button" }).click();
   await page.getByPlaceholder("Button 2").fill("Support");
 
-  await page.getByRole("button", { name: "END End", exact: true }).click();
-  const endNode = canvas.locator(".react-flow__node").filter({ hasText: "END" });
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  const endNode = canvas.getByRole("group", { name: /^End: / });
   const endId = (await endNode.getAttribute("data-testid"))!.replace("rf__node-", "");
   await prompt.click();
-  await page.getByLabel("Sales next step").selectOption(endId);
+  await page.getByRole("combobox", { name: "Sales next step", exact: true }).selectOption(endId);
   const reply = canvas.getByTestId("rf__node-reply");
   await drag(page, prompt.getByLabel("Connect Support"), await centerOf(reply.locator(".react-flow__handle.target")));
-  await expect(page.getByLabel("Support next step")).toHaveValue("reply");
-  await page.getByLabel("Typed reply next step").selectOption("reply");
+  await expect(page.getByRole("combobox", { name: "Support next step", exact: true })).toHaveValue("reply");
+  await page.getByRole("combobox", { name: "Typed reply next step", exact: true }).selectOption("reply");
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(4);
 
   await canvas.getByRole("button", { name: "Save draft" }).click();
@@ -301,9 +648,9 @@ test("reply buttons have independent canvas outputs, saved paths and interactive
   await page.reload();
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(4);
   await prompt.click();
-  await expect(page.getByLabel("Sales next step")).toHaveValue(endId);
-  await expect(page.getByLabel("Support next step")).toHaveValue("reply");
-  await expect(page.getByLabel("Typed reply next step")).toHaveValue("reply");
+  await expect(page.getByRole("combobox", { name: "Sales next step", exact: true })).toHaveValue(endId);
+  await expect(page.getByRole("combobox", { name: "Support next step", exact: true })).toHaveValue("reply");
+  await expect(page.getByRole("combobox", { name: "Typed reply next step", exact: true })).toHaveValue("reply");
 
   await canvas.getByRole("button", { name: "Test chatbot" }).click();
   const preview = page.getByRole("dialog", { name: "Test chatbot" });
@@ -324,13 +671,13 @@ test("Switch cases and default wiring save as branches and survive reload", asyn
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   await canvas.getByTestId("rf__node-start").click();
   await page.getByRole("button", { name: "Add next step" }).click();
-  await page.getByRole("button", { name: "SWITCH Switch" }).click();
+  await page.getByRole("button", { name: "Switch", exact: true }).click();
   await page.getByLabel("Variable to match").fill("contact.intent");
   await page.getByLabel("Case value").fill("SaLeS");
   await page.getByLabel("New case next step").selectOption("reply");
   await page.getByRole("button", { name: "Add case" }).click();
   await expect(page.getByRole("combobox", { name: "sales next step", exact: true })).toHaveValue("reply");
-  const switchNode = canvas.locator(".react-flow__node").filter({ hasText: "SWITCH" });
+  const switchNode = canvas.locator(".react-flow__node").filter({ hasText: "Switch" });
   const reply = canvas.getByTestId("rf__node-reply");
   await drag(page, switchNode.getByLabel("Connect Default"), await centerOf(reply.locator(".react-flow__handle.target")));
   await expect(page.getByLabel("Default next step")).toHaveValue("reply");
@@ -364,8 +711,9 @@ test("canvas drop, movement, and wiring survive save and reload", async ({ page,
   const movedPosition = await reply.evaluate((node) => node.style.transform);
 
   await page.getByRole("searchbox", { name: "Search bot actions" }).fill("end");
-  const bounds = (await canvas.boundingBox())!;
-  await page.getByRole("button", { name: "END End", exact: true }).dragTo(canvas, {
+  const graph = canvas.locator(".react-flow");
+  const bounds = (await graph.boundingBox())!;
+  await page.getByRole("button", { name: "End", exact: true }).dragTo(graph, {
     targetPosition: { x: Math.floor(bounds.width * 0.7), y: Math.floor(bounds.height * 0.48) },
   });
   await expect(canvas.locator(".react-flow__node")).toHaveCount(3);
@@ -455,7 +803,7 @@ test("click-to-add connects the next step and a save keeps newer edits dirty", a
   const search = page.getByRole("searchbox", { name: "Search bot actions" });
   await expect(search).toBeFocused();
   await search.fill("whatsapp");
-  await page.getByRole("button", { name: /Send WhatsApp message/ }).click();
+  await page.getByRole("complementary", { name: "Bot actions" }).getByRole("button", { name: "Send WhatsApp message", exact: true }).click();
   await expect(canvas.locator(".react-flow__node")).toHaveCount(3);
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(1);
   await expect(page.getByLabel("Message text")).toHaveValue("Hello!");

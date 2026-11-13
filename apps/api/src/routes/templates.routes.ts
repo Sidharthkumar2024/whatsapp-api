@@ -29,6 +29,7 @@ import { syncTemplatesFromMeta } from "../services/whatsappTemplateSync.service"
 import { LTO_LIMITS, LTO_TYPE, validateOfferTemplate } from "../services/limitedTimeOffer";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
+import { getTenantFeatures } from "../services/features.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -441,11 +442,32 @@ const generateSchema = z.object({
   placeholders: z.array(z.string()).max(10).optional(),
 });
 
+async function templateGenerationEnabled(tenantId: string): Promise<boolean> {
+  const subscription = await prisma.subscription.findFirst({
+    where: { tenantId, status: "ACTIVE" },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    select: { plan: { select: { creativeStudioEnabled: true } } },
+  });
+  return Boolean(subscription?.plan.creativeStudioEnabled && (await getTenantFeatures(tenantId)).aiStudio);
+}
+
+router.get("/ai/capabilities", requirePermission(Permissions.TEMPLATE_SUBMIT), async (req: RequestWithAuth, res, next) => {
+  try {
+    const generationEnabled = await templateGenerationEnabled(req.tenantId!);
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: { generationEnabled } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post(
   "/ai/generate",
   requirePermission(Permissions.TEMPLATE_SUBMIT),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      if (!await templateGenerationEnabled(req.tenantId!)) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "AI template generation is available on plans with AI Studio.");
+      }
       const body = generateSchema.parse(req.body);
       const variants = await generateWhatsAppTemplate(req.tenantId!, body);
       res.json({ success: true, data: { variants } });

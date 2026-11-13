@@ -3,7 +3,7 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
-import { Permissions } from "@nexaflow/shared";
+import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
@@ -14,7 +14,9 @@ router.use(requireAuth, requireTenantScope);
 router.get("/", requirePermission(Permissions.CONVERSATION_READ), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const t = await prisma.tenant.findUnique({ where: { id: req.tenantId! }, select: { inboxAutoAssign: true } });
-    res.json({ success: true, data: { autoAssign: t?.inboxAutoAssign ?? true } });
+    const canManageAutoAssign = RolePermissions[req.userRole!]?.includes(Permissions.TEAM_MANAGE) &&
+      (!req.customRole || req.customRole.permissions.includes(Permissions.TEAM_MANAGE));
+    res.json({ success: true, data: { autoAssign: t?.inboxAutoAssign ?? true, canManageAutoAssign } });
   } catch (err) {
     next(err);
   }

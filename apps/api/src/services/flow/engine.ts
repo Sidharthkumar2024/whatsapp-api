@@ -6,6 +6,7 @@ import { REPLY_STEP_TYPES } from "./askValidation";
 import { eligibleScheduledConversation, isInitialScheduledRun, isSchedulableFlow } from "./flowSchedule.service";
 import { ensureFlowRuntimeVersion, findFlowVersion } from "./flowVersions.service";
 import { CHATBOT_PAUSED_REASON, isConversationChatbotPaused } from "../chatbotPause.service";
+import { loadConditionFields, matchesConditionGroups, matchesTriggerKeyword, storedTriggerOptions } from "./conditionGroups";
 import {
   FlowDefinition,
   FlowExecutionContext,
@@ -109,7 +110,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   const scope = { id: run.id, tenantId: run.tenantId, status: run.status };
   // The Inbox can cancel a run while a node is awaiting a dependency. Never
   // let its old executor overwrite that terminal state or hand off afterward.
-  const persist = (data: Prisma.FlowRunUpdateManyMutationInput) => prisma.flowRun.updateMany({ where: scope, data });
+  const persist = (data: Prisma.FlowRunUncheckedUpdateManyInput) => prisma.flowRun.updateMany({ where: scope, data });
   const stopIfPaused = async () => {
     if (!(await isConversationChatbotPaused(run))) return false;
     await persist({ status: "ABORTED", resumeAt: null, completedAt: new Date(), error: CHATBOT_PAUSED_REASON });
@@ -314,6 +315,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
       if (result.waitForReply) {
         await persist({
           status: "WAITING",
+          ...(result.replyConversationId && !run.conversationId ? { conversationId: result.replyConversationId } : {}),
           currentNodeId: node.id,
           resumeAt: result.waitUntil ?? null,
           context: JSON.stringify({ ...vars, waitingForReply: true }),
@@ -334,6 +336,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
       if (result.status === "FAILED" || result.status === "ABORTED") {
         await persist({
           status: result.status,
+          ...(typeof result.trail?.error === "string" ? { error: result.trail.error } : {}),
           context: JSON.stringify(vars),
           trail: JSON.stringify(trail),
           completedAt: new Date(),
@@ -466,24 +469,24 @@ export async function startFlowRun(args: {
 export async function findFlowForInbound(
   tenantId: string,
   inboundText: string,
+  contactId?: string,
+  conversationId?: string,
+  inboundAt?: Date,
+  inboundLabel?: string,
 ): Promise<string | null> {
-  const lower = inboundText.toLowerCase().trim();
   const flows = await prisma.chatbotFlow.findMany({
     where: { tenantId, isActive: true, trigger: "keyword" },
-    select: { id: true, triggerKeywords: true },
+    select: { id: true, triggerKeywords: true, nodes: true },
   });
-  for (const flow of flows) {
-    for (const kw of flow.triggerKeywords) {
-      if (!kw) continue;
-      const k = kw.toLowerCase().trim();
-      if (!k) continue;
-      // Match if inbound starts with keyword or is exactly keyword
-      if (lower === k || lower.startsWith(`${k} `) || lower.includes(` ${k} `)) {
-        return flow.id;
-      }
-    }
-  }
-  return null;
+  const candidates = flows.flatMap((flow) => {
+    const options = storedTriggerOptions(flow.nodes);
+    const keywordText = options?.keywordMatch ? inboundLabel || inboundText : inboundText;
+    return flow.triggerKeywords.some((keyword) => matchesTriggerKeyword(keywordText, keyword, options?.keywordMatch))
+      ? [{ id: flow.id, conditions: options?.conditions }] : [];
+  });
+  const conditions = candidates.flatMap((candidate) => candidate.conditions?.groups.length ? [candidate.conditions] : []);
+  const fields = conditions.length ? await loadConditionFields({ tenantId, contactId, conversationId, message: inboundLabel || inboundText, at: inboundAt, conditions }) : {};
+  return candidates.find((candidate) => !candidate.conditions || matchesConditionGroups(candidate.conditions, fields))?.id ?? null;
 }
 
 // ----------------------------------------------------------------------------

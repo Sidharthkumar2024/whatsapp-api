@@ -1,13 +1,14 @@
 "use client";
 
-// WhatsApp Commerce — manage product catalogs and the products you can send in
-// chat. Meta catalog connect/sync + orders + checkout land in following slices.
+// WhatsApp Commerce — manage catalogs and the products you can send in chat.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { CatalogPreferences } from "./CatalogPreferences";
+import { CommerceTabs } from "./CommerceTabs";
 
 interface Catalog {
   id: string;
@@ -37,6 +38,7 @@ export default function CommercePage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [catalogName, setCatalogName] = useState("");
 
   // new-product form
@@ -45,21 +47,23 @@ export default function CommercePage() {
   const [priceMajor, setPriceMajor] = useState("");
   const [busy, setBusy] = useState(false);
   const [metaCatalogId, setMetaCatalogId] = useState("");
+  const [linking, setLinking] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const linkedMetaCatalogId = catalogs.find(({ id }) => id === selected)?.metaCatalogId;
 
-  async function loadCatalogs() {
+  const loadCatalogs = useCallback(async () => {
     try {
       setErr(null);
       const cats = await api.get<Catalog[]>("/api/v1/commerce/catalogs");
       setCatalogs(cats);
-      if (!selected && cats.length) setSelected(cats[0].id);
+      setSelected((previous) => cats.some(({ id }) => id === previous) ? previous : cats[0]?.id ?? null);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load catalogs.");
     }
-  }
+  }, []);
   useEffect(() => {
     if (user) void loadCatalogs();
-  }, [user]);
+  }, [user, loadCatalogs]);
 
   async function loadProducts(catalogId: string) {
     try {
@@ -134,27 +138,34 @@ export default function CommercePage() {
   }
 
   async function connectMeta() {
-    if (!selected || !metaCatalogId.trim()) return;
+    if (!selected || !metaCatalogId.trim() || linking) return;
+    setLinking(true);
+    setErr(null);
+    setNotice(null);
     try {
       await api.post(`/api/v1/commerce/catalogs/${selected}/connect-meta`, {
         metaCatalogId: metaCatalogId.trim(),
       });
       setMetaCatalogId("");
       await loadCatalogs();
+      setNotice("Meta catalog ID saved.");
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to connect Meta catalog.");
+      setErr(e instanceof ApiClientError ? e.message : "Unable to save the Meta catalog ID.");
+    } finally {
+      setLinking(false);
     }
   }
 
   async function syncMeta() {
-    if (!selected) return;
+    if (!selected || !linkedMetaCatalogId || syncing || linking) return;
     setSyncing(true);
     setErr(null);
+    setNotice(null);
     try {
       const r = await api.post<{ synced: number }>(`/api/v1/commerce/catalogs/${selected}/sync`, {});
       if (selected) await loadProducts(selected);
       await loadCatalogs();
-      alert(`Synced ${r.synced} product(s) from Meta.`);
+      setNotice(`Synced ${r.synced} product(s) from Meta.`);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Sync failed.");
     } finally {
@@ -166,24 +177,19 @@ export default function CommercePage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-4 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-950">Commerce</h1>
-          <p className="max-w-2xl text-sm text-slate-500">
-            Build product catalogs to send in WhatsApp chats, and track orders.
-          </p>
-        </div>
-        <Link
-          href="/commerce/orders"
-          className="shrink-0 rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
-          Orders →
-        </Link>
+      <header className="mb-4">
+        <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Meta Catalog</h1>
+        <p className="max-w-2xl text-sm text-[var(--nx-muted)]">Manage the products customers can browse and order in WhatsApp.</p>
       </header>
 
+      <CommerceTabs current="catalog" />
+
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
+      {notice && <p role="status" className="mb-4 text-sm text-[var(--ag-green-strong)]">{notice}</p>}
+
+      <CatalogPreferences />
 
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         {/* Catalogs */}
@@ -206,7 +212,13 @@ export default function CommercePage() {
             {catalogs.map((c) => (
               <li key={c.id}>
                 <button
-                  onClick={() => setSelected(c.id)}
+                  type="button"
+                  disabled={linking || syncing}
+                  onClick={() => {
+                    setSelected(c.id);
+                    setMetaCatalogId("");
+                    setNotice(null);
+                  }}
                   className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm ${
                     selected === c.id ? "bg-emerald-50 text-emerald-800" : "hover:bg-slate-50 text-slate-700"
                   }`}
@@ -238,29 +250,30 @@ export default function CommercePage() {
                 </button>
               </div>
 
-              <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50 p-2">
-                <span className="text-xs font-medium text-slate-500">Meta catalog</span>
-                <input
-                  value={metaCatalogId}
-                  onChange={(e) => setMetaCatalogId(e.target.value)}
-                  placeholder="Meta catalog ID"
-                  className="w-44 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                />
-                <button
-                  onClick={connectMeta}
-                  className="rounded-md border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-white"
-                >
-                  Connect
-                </button>
-                <button
-                  onClick={syncMeta}
-                  disabled={syncing}
-                  className="rounded-md bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-                >
-                  {syncing ? "Syncing…" : "Sync from Meta"}
-                </button>
-                <span className="text-xs text-slate-400">(needs a connected Meta account)</span>
-              </div>
+              <section aria-labelledby="meta-catalog-connection" className="mb-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+                <h3 id="meta-catalog-connection" className="text-sm font-semibold text-[var(--nx-text)]">Import products from Meta</h3>
+                <p className="mt-1 text-sm text-[var(--nx-muted)]">Link the catalog to your WhatsApp Business Account in Commerce Manager, then save its catalog ID here. Product sync uses the Meta account connected under Meta Ads.</p>
+                {linkedMetaCatalogId && <p className="mt-2 text-sm text-[var(--nx-text)]">Saved catalog ID <span className="font-mono">{linkedMetaCatalogId}</span></p>}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <input
+                    aria-label="Meta catalog ID"
+                    value={metaCatalogId}
+                    onChange={(e) => setMetaCatalogId(e.target.value)}
+                    placeholder="Meta catalog ID"
+                    className="nx-workspace-field w-44 max-w-full"
+                  />
+                  <button type="button" onClick={connectMeta} disabled={linking || syncing || !metaCatalogId.trim()} className="nx-workspace-button">
+                    {linking ? "Saving…" : "Save catalog ID"}
+                  </button>
+                  <button type="button" onClick={syncMeta} disabled={linking || syncing || !linkedMetaCatalogId} className="nx-workspace-button nx-workspace-button-primary">
+                    {syncing ? "Syncing…" : "Sync from Meta"}
+                  </button>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium text-[var(--ag-green-strong)]">
+                  <a href="https://business.facebook.com/commerce" target="_blank" rel="noreferrer" className="underline">Open Commerce Manager</a>
+                  <Link href="/meta-ads" className="underline">Manage Meta account connection</Link>
+                </div>
+              </section>
 
               <div className="mb-4 grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_2fr_1fr_auto]">
                 <input
@@ -319,8 +332,9 @@ export default function CommercePage() {
               </div>
             </>
           ) : (
-            <div className="rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
-              Create or select a catalog to manage products.
+            <div className="rounded-xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] p-6 text-center text-sm text-[var(--nx-muted)]">
+              <p>Create or select a catalog to add products or import them from Meta.</p>
+              <a href="https://business.facebook.com/commerce" target="_blank" rel="noreferrer" className="mt-3 inline-block font-medium text-[var(--ag-green-strong)] underline">Open Commerce Manager</a>
             </div>
           )}
         </section>

@@ -8,6 +8,10 @@ import cannedReplies from "./canned-replies.routes";
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
+  findReply: vi.fn(),
+  findConversation: vi.fn(),
+  findNumber: vi.fn(),
+  findNumbers: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   delete: vi.fn(),
@@ -16,7 +20,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
-  prisma: { cannedReply: mocks },
+  prisma: {
+    cannedReply: { ...mocks, findFirst: mocks.findReply },
+    conversation: { findFirst: mocks.findConversation },
+    wabaNumber: { findFirst: mocks.findNumber, findMany: mocks.findNumbers },
+  },
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
@@ -36,10 +44,15 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
+    const numberIds = req.get("x-test-numbers")?.split(",") ?? [];
+    const allowExport = req.get("x-test-no-export") !== "1";
     Object.assign(req, {
       userId: "test-user",
       tenantId: "tenant-1",
       userRole: req.get("x-test-role") ?? "BUSINESS_ADMIN",
+      customRole: numberIds.length || !allowExport ? {
+        numberIds, allowExport, chatScope: "all", permissions: ["conversation:read", "conversation:reply"],
+      } : null,
     });
     next();
   });
@@ -77,6 +90,21 @@ function prismaError(code: "P2002" | "P2025") {
 }
 
 describe("Quick Reply routes", () => {
+  it("lists number choices within the workspace and custom role without allowing Agents", async () => {
+    const number = { id: "number-1", label: "Support", displayPhoneNumber: "+15551234567" };
+    mocks.findNumbers.mockResolvedValue([number]);
+    const scoped = await fetch(`${base}/number-options`, { headers: { "x-test-role": "TEAM_LEAD", "x-test-numbers": "number-1" } });
+    expect(await scoped.json()).toEqual({ success: true, data: { numbers: [number], canUseAll: false } });
+    expect(mocks.findNumbers).toHaveBeenCalledWith({
+      where: { tenantId: "tenant-1", id: { in: ["number-1"] } },
+      select: { id: true, label: true, displayPhoneNumber: true },
+      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+    });
+    expect(await (await fetch(`${base}/number-options`)).json()).toMatchObject({ data: { canUseAll: true } });
+    expect((await fetch(`${base}/number-options`, { headers: { "x-test-role": "AGENT" } })).status).toBe(403);
+    expect(mocks.findNumbers).toHaveBeenCalledTimes(2);
+  });
+
   it("creates and lists the first body and ordered extra messages", async () => {
     const additionalMessages = ["Please come in", "\n  Find us near the entrance  ", "Bring your receipt", "Thanks!"];
     const saved = { ...reply, additionalMessages };
@@ -196,5 +224,42 @@ describe("Quick Reply routes", () => {
     expect(mocks.findMany).toHaveBeenCalledWith({ where: { tenantId: "tenant-1" }, orderBy: { shortcut: "asc" } });
     expect((await write("POST", "", payload, "WHITE_LABEL_ADMIN")).status).toBe(403);
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("loads replies for the active conversation number, ignoring the outer Inbox number filter", async () => {
+    mocks.findConversation.mockResolvedValue({ channel: "WHATSAPP", wabaNumberId: "number-2" });
+    const res = await fetch(`${base}?conversationId=thread-1&wabaNumberId=number-1`, { headers: { "x-test-role": "AGENT" } });
+    expect(res.status).toBe(200);
+    expect(mocks.findConversation).toHaveBeenCalledWith({
+      where: { id: "thread-1", tenantId: "tenant-1", agentId: "test-user" }, select: { channel: true, wabaNumberId: true },
+    });
+    expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      tenantId: "tenant-1", OR: [{ wabaNumberIds: { isEmpty: true } }, { wabaNumberIds: { hasSome: ["number-2"] } }],
+    } }));
+    mocks.findConversation.mockResolvedValueOnce(null);
+    expect((await fetch(`${base}?conversationId=other-thread`, { headers: { "x-test-role": "AGENT" } })).status).toBe(404);
+    expect(mocks.findMany).toHaveBeenCalledOnce();
+  });
+
+  it("applies custom number restrictions to lists and exports, and enforces the no-export role", async () => {
+    const headers = { "x-test-role": "TEAM_LEAD", "x-test-numbers": "number-1" };
+    const scoped = { ...reply, wabaNumberIds: ["number-1", "private-number"], mode: "EDIT", steps: null };
+    mocks.findMany.mockResolvedValue([scoped]);
+    mocks.findNumbers.mockResolvedValue([{ id: "number-1", displayPhoneNumber: "+91 98100 00001" }]);
+    const res = await fetch(base, { headers });
+    expect(await res.json()).toMatchObject({ data: [{ wabaNumberIds: ["number-1"] }] });
+    expect((await fetch(`${base}?wabaNumberId=private-number`, { headers })).status).toBe(404);
+    expect((await fetch(`${base}/export.csv`, { headers: { ...headers, "x-test-no-export": "1" } })).status).toBe(403);
+    expect(mocks.findNumbers).not.toHaveBeenCalled();
+
+    const exportRes = await fetch(`${base}/export.csv`, { headers });
+    expect(exportRes.status).toBe(200);
+    const csv = await exportRes.text();
+    expect(csv).toContain("+919810000001");
+    expect(csv).not.toContain("private-number");
+    expect(mocks.findNumbers).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-1", id: { in: ["number-1"] } } }));
+    expect(mocks.findMany.mock.calls.map(([args]) => args.where)).toEqual(Array.from({ length: 2 }, () => ({
+      tenantId: "tenant-1", OR: [{ wabaNumberIds: { isEmpty: true } }, { wabaNumberIds: { hasSome: ["number-1"] } }],
+    })));
   });
 });

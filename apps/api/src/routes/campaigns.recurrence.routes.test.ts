@@ -7,6 +7,7 @@ import router from "./campaigns.routes";
 const mocks = vi.hoisted(() => ({
   templateFind: vi.fn(), createRecurring: vi.fn(), enforceCompliance: vi.fn(),
   campaignFind: vi.fn(), messageFind: vi.fn(), templateList: vi.fn(), createCampaign: vi.fn(),
+  messageGroupBy: vi.fn(), queryRaw: vi.fn(),
   assertQuota: vi.fn(), createExperiment: vi.fn(), resolveRetarget: vi.fn(), resolveAudience: vi.fn(),
 }));
 vi.mock("@nexaflow/shared", async (importOriginal) => {
@@ -21,7 +22,8 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
   prisma: {
     whatsAppTemplate: { findFirst: mocks.templateFind, findMany: mocks.templateList },
     campaign: { findFirst: mocks.campaignFind, create: mocks.createCampaign },
-    message: { findMany: mocks.messageFind },
+    message: { findMany: mocks.messageFind, groupBy: mocks.messageGroupBy },
+    $queryRaw: mocks.queryRaw,
   },
 }));
 vi.mock("../services/quota.service", () => ({ assertCampaignQuota: mocks.assertQuota }));
@@ -87,15 +89,25 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function create(scheduledFor: string, headers = ownerHeaders) {
+function create(scheduledFor: string, headers = ownerHeaders, audience: object = { groupIds: [groupId] }) {
   return fetch(url, {
     method: "POST",
     headers,
-    body: JSON.stringify({ name: "Weekly briefing", templateId, audience: { groupIds: [groupId] }, scheduledFor, recurrence: config }),
+    body: JSON.stringify({ name: "Weekly briefing", templateId, audience, scheduledFor, recurrence: config }),
   });
 }
 
 describe("recurring campaign opt-in", () => {
+  it("keeps a filter-only audience and rejects an empty filter", async () => {
+    vi.stubEnv("CAMPAIGN_RECURRENCE_ENABLED", "true");
+    mocks.templateFind.mockResolvedValue({ id: templateId, status: "APPROVED", bodyText: "Hello" });
+    mocks.enforceCompliance.mockResolvedValue({ verdict: "PASS", mode: "AUTOPILOT" });
+    mocks.createRecurring.mockResolvedValue({ id: "first", status: "SCHEDULED", runEvery: null });
+    const date = new Date(Date.now() + 60_000).toISOString();
+    expect((await create(date, ownerHeaders, { filterSpec: {} })).status).toBe(400);
+    expect((await create(date, ownerHeaders, { filterSpec: { tagsAny: ["repeat customer"] } })).status).toBe(201);
+    expect(mocks.createRecurring).toHaveBeenCalledWith(expect.objectContaining({ targetContacts: '{"filterSpec":{"tagsAny":["repeat customer"]}}' }), expect.any(Array), config, expect.any(Object));
+  });
   it("defaults off and rejects a direct create when the feature is disabled", async () => {
     vi.stubEnv("CAMPAIGN_RECURRENCE_ENABLED", "");
     const capabilities = await fetch(`${url}/capabilities`, { headers: ownerHeaders });
@@ -217,6 +229,10 @@ describe("campaign delivery reporting", () => {
       deliveredAt: null, readAt: null, failureReason: "Bad number, provider rejected it",
       conversation: { contact: { name: "=SUM(1,2)", phoneNumber: "+15550001234" } },
     };
+    mocks.messageGroupBy.mockResolvedValue([]);
+    mocks.queryRaw.mockImplementation((query) => query.sql.includes("JOIN selected")
+      ? [{ id: attempt.id, attempt: 2n }]
+      : []);
     const attempts = Array.from({ length: 26 }, (_, index) => ({
       ...attempt, id: `c${String(99 - index).padStart(24, "0")}`,
     }));
@@ -237,7 +253,7 @@ describe("campaign delivery reporting", () => {
     const exportResponse = await fetch(`${reportUrl}.csv?${filters}`, { headers });
     expect(exportResponse.status).toBe(200);
     expect(exportResponse.headers.get("Content-Disposition")).toContain("campaign-delivery.csv");
-    expect(await exportResponse.text()).toContain(`"'=SUM(1,2)",'+15550001234,FAILED,2026-01-02T01:00:00.000Z,,,"Bad number, provider rejected it"`);
+    expect(await exportResponse.text()).toContain(`"'=SUM(1,2)",'+15550001234,FAILED,2026-01-02T01:00:00.000Z,,,"Bad number, provider rejected it",2`);
     expect(mocks.messageFind).toHaveBeenNthCalledWith(3, expect.objectContaining({
       where: expect.objectContaining({
         status: "FAILED", campaignId: "campaign-a", conversation: {

@@ -1,6 +1,7 @@
 import { ApiError, SUPPORT_GUIDES, type SupportAnswer } from "@nexaflow/shared";
 import { z } from "zod";
 import { runTenantLlmJson } from "./ai.service";
+import { getWhatsAppNumberEntitlement } from "./whatsappNumberEntitlement.service";
 
 const modelAnswerSchema = z.object({
   answer: z.string().trim().min(1).max(1600).nullable(),
@@ -12,6 +13,24 @@ const linksOrMarkup = /(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\b(?:mailto|javascrip
 
 export async function answerSupportQuestion(tenantId: string, question: string): Promise<SupportAnswer> {
   try {
+    if (/\bpostman\b/i.test(question) && /\b(?:collection|import|openapi|download)\b/i.test(question)) {
+      return {
+        status: "answered",
+        answer: "In Developer, download the OpenAPI JSON and import that file into Postman as a collection. Set the API base URL for your environment and add your scoped workspace API key in Postman before calling GET /api/public/v1/status.",
+        guideIds: ["api"],
+      };
+    }
+    // Answer factual capacity questions from the workspace record, without
+    // sending account data to the AI provider.
+    const asksForNumberCapacity = /\b(?:how many|number slots?|number limit|number capacity)\b/i.test(question)
+      && /\b(?:whatsapp|numbers?|slots?)\b/i.test(question)
+      && !/\b(?:another workspace|another tenant|other workspace|other tenant)\b/i.test(question);
+    if (asksForNumberCapacity) {
+      const { used, limit } = await getWhatsAppNumberEntitlement(tenantId);
+      const usage = `This workspace has ${used} connected WhatsApp ${used === 1 ? "number" : "numbers"}.`;
+      const capacity = limit === null ? "This workspace has no configured number limit." : `Its active plan allows ${limit}.`;
+      return { status: "answered", answer: `${usage} ${capacity}`, guideIds: ["subscription", "numbers"] };
+    }
     const result = await runTenantLlmJson<unknown>({
       tenantId,
       feature: "support_guidance",

@@ -1,13 +1,13 @@
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Prisma, prisma } from "@nexaflow/db";
-import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, Permissions, UserRole } from "@nexaflow/shared";
 import {
   requireAuth,
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { requireExportAllowed, requirePermission, requireRole } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { conversationAssignmentScope } from "../services/conversationAccess";
 import { legacyFields, parseQuickReplyCsv, sendQuickReply, stepsSchema, toCsv } from "../services/quickReply.service";
@@ -49,10 +49,38 @@ const updateSchema = z.object({
   ...v2Fields,
 });
 
-async function assertNumbers(tenantId: string, ids: string[] | undefined) {
+async function assertNumbers(tenantId: string, ids: string[] | undefined, allowed: string[] = []) {
+  if (allowed.length && (!ids?.length || ids.some((id) => !allowed.includes(id)))) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Pick only WhatsApp numbers available to your role.");
+  }
   if (!ids?.length) return;
   const found = await prisma.wabaNumber.count({ where: { tenantId, id: { in: ids } } });
   if (found !== new Set(ids).size) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Pick numbers from this account.");
+}
+
+function replyNumberFilter(ids: string[]): Prisma.CannedReplyWhereInput {
+  if (!ids.length) return {};
+  return { OR: [{ wabaNumberIds: { isEmpty: true } }, { wabaNumberIds: { hasSome: ids } }] };
+}
+
+function visibleReplyNumbers<T extends { wabaNumberIds: string[] }>(reply: T, allowed: string[]): T {
+  if (!allowed.length) return reply;
+  return { ...reply, wabaNumberIds: reply.wabaNumberIds.filter((id) => allowed.includes(id)) };
+}
+
+function canManageReplyNumbers(ids: string[], allowed: string[]) {
+  return !allowed.length || (ids.length > 0 && ids.every((id) => allowed.includes(id)));
+}
+
+async function replyWriteScope(req: RequestWithAuth, id: string): Promise<Prisma.CannedReplyWhereUniqueInput> {
+  const where = { id, tenantId: req.tenantId! };
+  const allowed = req.customRole?.numberIds ?? [];
+  if (!allowed.length) return where;
+  const current = await prisma.cannedReply.findFirst({ where, select: { wabaNumberIds: true } });
+  if (!current || !canManageReplyNumbers(current.wabaNumberIds, allowed)) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Canned reply not found.");
+  }
+  return { ...where, wabaNumberIds: { equals: current.wabaNumberIds } };
 }
 
 function withLegacy<T extends { steps?: unknown; title?: string; body?: string }>(body: T, title: string) {
@@ -85,20 +113,56 @@ function auditChange(req: RequestWithAuth, action: "CREATE" | "UPDATE" | "DELETE
 }
 
 router.get(
+  "/number-options",
+  requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD),
+  requirePermission(Permissions.CONVERSATION_REPLY),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const allowed = req.customRole?.numberIds ?? [];
+      const numbers = await prisma.wabaNumber.findMany({
+        where: { tenantId: req.tenantId!, ...(allowed.length ? { id: { in: allowed } } : {}) },
+        select: { id: true, label: true, displayPhoneNumber: true },
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+      });
+      res.set("Cache-Control", "no-store").json({ success: true, data: { numbers, canUseAll: !allowed.length } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
   "/",
   requirePermission(Permissions.CONVERSATION_READ),
-  async (req: RequestWithAuth, _res: Response, next: NextFunction) => {
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      // ?wabaNumberId=… → replies for every number plus those limited to it.
-      const numberId = typeof req.query.wabaNumberId === "string" ? req.query.wabaNumberId : undefined;
+      const { wabaNumberId, conversationId } = z.object({
+        wabaNumberId: z.string().min(1).max(40).optional(),
+        conversationId: z.string().min(1).max(40).optional(),
+      }).parse(req.query);
+      const allowed = req.customRole?.numberIds ?? [];
+      let numberId = wabaNumberId;
+      if (conversationId) {
+        const conversation = await prisma.conversation.findFirst({
+          where: { id: conversationId, tenantId: req.tenantId!, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole) },
+          select: { channel: true, wabaNumberId: true },
+        });
+        if (!conversation) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
+        numberId = conversation.channel === "WHATSAPP" ? conversation.wabaNumberId ?? (
+          await prisma.wabaNumber.findFirst({ where: { tenantId: req.tenantId!, isPrimary: true }, select: { id: true } })
+        )?.id : undefined;
+      }
+      if (numberId && allowed.length && !allowed.includes(numberId)) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "WhatsApp number not found.");
+      }
       const items = await prisma.cannedReply.findMany({
         where: {
           tenantId: req.tenantId,
-          ...(numberId ? { OR: [{ wabaNumberIds: { isEmpty: true } }, { wabaNumberIds: { has: numberId } }] } : {}),
+          ...(conversationId && !numberId ? { wabaNumberIds: { isEmpty: true } } : replyNumberFilter(numberId ? [numberId] : allowed)),
         },
         orderBy: { shortcut: "asc" },
       });
-      _res.json({ success: true, data: items });
+      res.json({ success: true, data: items.map((reply) => visibleReplyNumbers(reply, allowed)) });
     } catch (err) {
       next(err);
     }
@@ -111,7 +175,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
-      await assertNumbers(req.tenantId!, body.wabaNumberIds);
+      await assertNumbers(req.tenantId!, body.wabaNumberIds, req.customRole?.numberIds);
       const data = withLegacy(body, body.title);
       const created = await prisma.cannedReply.create({
         data: { tenantId: req.tenantId!, ...data, body: data.body ?? body.title },
@@ -130,17 +194,18 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateSchema.parse(req.body);
-      await assertNumbers(req.tenantId!, body.wabaNumberIds);
+      if (body.wabaNumberIds !== undefined) await assertNumbers(req.tenantId!, body.wabaNumberIds, req.customRole?.numberIds);
+      const where = await replyWriteScope(req, req.params.id);
       // Mirroring steps into the older text fields needs the name as a
       // fallback; only read it when steps change without a new name.
       let title = body.title;
       if (body.steps && !title) {
-        const current = await prisma.cannedReply.findFirst({ where: { id: req.params.id, tenantId: req.tenantId! }, select: { title: true } });
+        const current = await prisma.cannedReply.findFirst({ where, select: { title: true } });
         if (!current) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Canned reply not found.");
         title = current.title;
       }
       const updated = await prisma.cannedReply.update({
-        where: { id: req.params.id, tenantId: req.tenantId! },
+        where,
         data: withLegacy(body, title ?? ""),
       });
       if (Object.keys(body).length > 0) await auditChange(req, "UPDATE", updated.id);
@@ -176,13 +241,15 @@ router.post(
 router.get(
   "/export.csv",
   requirePermission(Permissions.CONVERSATION_READ),
+  requireExportAllowed,
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      const allowed = req.customRole?.numberIds ?? [];
       const [replies, numbers] = await Promise.all([
-        prisma.cannedReply.findMany({ where: { tenantId: req.tenantId }, orderBy: { shortcut: "asc" } }),
-        prisma.wabaNumber.findMany({ where: { tenantId: req.tenantId }, select: { id: true, displayPhoneNumber: true } }),
+        prisma.cannedReply.findMany({ where: { tenantId: req.tenantId, ...replyNumberFilter(allowed) }, orderBy: { shortcut: "asc" } }),
+        prisma.wabaNumber.findMany({ where: { tenantId: req.tenantId, ...(allowed.length ? { id: { in: allowed } } : {}) }, select: { id: true, displayPhoneNumber: true } }),
       ]);
-      const csv = toCsv(replies, new Map(numbers.map((n) => [n.id, (n.displayPhoneNumber ?? n.id).replace(/[^0-9+]/g, "")])));
+      const csv = toCsv(replies.map((reply) => visibleReplyNumbers(reply, allowed)), new Map(numbers.map((n) => [n.id, (n.displayPhoneNumber ?? n.id).replace(/[^0-9+]/g, "")])));
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", "attachment; filename=quick-replies.csv");
       res.send(csv);
@@ -203,15 +270,22 @@ router.post(
         csv: z.string().min(1).max(2_000_000), replaceExisting: z.boolean().default(false), dryRun: z.boolean().default(false),
       }).strict().parse(req.body);
       const tenantId = req.tenantId!;
+      const allowed = req.customRole?.numberIds ?? [];
       const { replies, errors } = parseQuickReplyCsv(csv);
-      const numbers = await prisma.wabaNumber.findMany({ where: { tenantId }, select: { id: true, displayPhoneNumber: true } });
+      const numbers = await prisma.wabaNumber.findMany({ where: { tenantId, ...(allowed.length ? { id: { in: allowed } } : {}) }, select: { id: true, displayPhoneNumber: true } });
       const byPhone = new Map(numbers.map((n) => [(n.displayPhoneNumber ?? "").replace(/[^0-9]/g, ""), n.id]));
-      const existing = new Set((await prisma.cannedReply.findMany({ where: { tenantId, shortcut: { in: replies.map((r) => r.shortcut) } }, select: { shortcut: true } })).map((r) => r.shortcut));
+      const existing = new Map((await prisma.cannedReply.findMany({ where: { tenantId, shortcut: { in: replies.map((r) => r.shortcut) } }, select: { id: true, shortcut: true, wabaNumberIds: true } })).map((r) => [r.shortcut, r]));
       const plan = replies.map((r) => {
         const ids = r.numbers === "all" ? [] : r.numbers.map((p) => byPhone.get(p.replace(/[^0-9]/g, "")));
-        if (ids.some((x) => !x)) errors.push({ line: 0, message: `${r.shortcut}: a number in “numbers” isn't on this account.` });
-        const action = existing.has(r.shortcut) ? (replaceExisting ? "replace" : "skip") : "create";
-        return { ...r, wabaNumberIds: ids.filter(Boolean) as string[], action };
+        if ((allowed.length && r.numbers === "all") || ids.some((id) => !id)) {
+          errors.push({ line: 0, message: `${r.shortcut}: choose WhatsApp numbers available to your role.` });
+        }
+        const current = existing.get(r.shortcut);
+        if (current && !canManageReplyNumbers(current.wabaNumberIds, allowed)) {
+          errors.push({ line: 0, message: `${r.shortcut}: this shortcut isn't available to edit.` });
+        }
+        const action = current ? (replaceExisting ? "replace" : "skip") : "create";
+        return { ...r, wabaNumberIds: ids.filter((id): id is string => !!id), action, current };
       });
       if (dryRun || errors.length) {
         // Always 200 with the line-by-line result; nothing was saved.
@@ -222,11 +296,14 @@ router.post(
         for (const r of plan) {
           if (r.action === "skip") continue;
           const data = { title: r.title, mode: r.mode, wabaNumberIds: r.wabaNumberIds, steps: r.steps, ...legacyFields(r.steps, r.title) };
-          await tx.cannedReply.upsert({
-            where: { tenantId_shortcut: { tenantId, shortcut: r.shortcut } },
-            create: { tenantId, shortcut: r.shortcut, ...data },
-            update: data,
-          });
+          if (r.current) {
+            await tx.cannedReply.update({
+              where: { id: r.current.id, tenantId, ...(allowed.length ? { wabaNumberIds: { equals: r.current.wabaNumberIds } } : {}) },
+              data,
+            });
+          } else {
+            await tx.cannedReply.create({ data: { tenantId, shortcut: r.shortcut, ...data } });
+          }
         }
       });
       await logAudit({ tenantId, userId: req.userId!, action: "CREATE", resource: "CannedReply", newValues: { imported: plan.filter((p) => p.action !== "skip").length }, ...extractRequestMeta(req) });
@@ -242,9 +319,7 @@ router.delete(
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      const deleted = await prisma.cannedReply.delete({
-        where: { id: req.params.id, tenantId: req.tenantId! },
-      });
+      const deleted = await prisma.cannedReply.delete({ where: await replyWriteScope(req, req.params.id) });
       await auditChange(req, "DELETE", deleted.id);
       res.json({ success: true });
     } catch (err) {

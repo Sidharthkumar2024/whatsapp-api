@@ -1,9 +1,14 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ChevronLeft, ChevronRight, Download, Layers, MessageCircle, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import type { ApiResponse } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError, API_BASE, tokenStore } from "../../src/lib/api";
+import { api, ApiClientError, API_BASE, getBrowserAccessToken } from "../../src/lib/api";
+import { inboxDestination, navigatePlatform, platformAppHref } from "../../src/lib/platformOrigins";
+import { formatRelativeTime } from "../../src/lib/utils";
 
 type LifecycleStage =
   | "LEAD"
@@ -44,6 +49,42 @@ interface Contact {
   lifecycleStage: LifecycleStage;
   source: string | null;
   createdAt: string;
+  lastInteractionAt?: string | null;
+}
+
+const CALLBACK_TAG = "callback-requested";
+const PAGE_SIZE = 100;
+const controlClass = "inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-xs font-semibold text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
+const primaryControlClass = "inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-700 px-3 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 active:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
+const fieldClass = "min-h-9 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-1.5 text-sm text-[var(--nx-text)]";
+
+async function contactsRequest(path: string, options: RequestInit = {}) {
+  async function send(token: string | null) {
+    if (!token) throw new ApiClientError("UNAUTHORIZED", 401, "Sign in to manage contacts.");
+    const response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await response.json().catch(() => null) as ApiResponse<Contact[]> | null;
+    return { response, body };
+  }
+
+  let { response, body } = await send(await getBrowserAccessToken());
+  if (response.status === 401 && body?.error?.code === "TOKEN_EXPIRED") {
+    ({ response, body } = await send(await getBrowserAccessToken(true)));
+  }
+  if (!response.ok || !body?.success) {
+    throw new ApiClientError(body?.error?.code ?? "UNKNOWN", response.status,
+      body?.error?.message ?? `Contact request failed (${response.status}).`);
+  }
+  return body;
+}
+
+function contactQuery(source: string, callback: boolean, page: number, limit = PAGE_SIZE) {
+  const query = new URLSearchParams({ limit: String(limit), page: String(page) });
+  if (source) query.set("source", source);
+  if (callback) query.set("tag", CALLBACK_TAG);
+  return `/api/v1/contacts?${query}`;
 }
 
 // Where consent came from. Matches the API's opt-in sources.
@@ -81,31 +122,120 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 export default function ContactsPage() {
-  const { user, loading, signOut } = useAuth({
+  const router = useRouter();
+  const { user, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"],
   });
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [showImport, setShowImport] = useState(false);
+  const [importFile, setImportFile] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [sourceFilter, setSourceFilter] = useState("");
+  const [callbackOnly, setCallbackOnly] = useState(false);
+  const [callbackCount, setCallbackCount] = useState<number | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const [totalPages, setTotalPages] = useState(1);
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [listLoading, setListLoading] = useState(true);
+  const [editContact, setEditContact] = useState<Contact | null>(null);
+  const [openingContact, setOpeningContact] = useState<string | null>(null);
+  const [deletingContact, setDeletingContact] = useState<string | null>(null);
   // Identity merge: the contact currently being linked into another (T-043).
   const [mergeAliasId, setMergeAliasId] = useState<string | null>(null);
 
-  async function refresh() {
-    try {
-      const qs = sourceFilter ? `&source=${encodeURIComponent(sourceFilter)}` : "";
-      const list = await api.get<Contact[]>(`/api/v1/contacts?limit=100${qs}`);
-      setContacts(list);
-    } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to load");
-    }
+  function refresh() {
+    setRevision((current) => current + 1);
   }
 
   useEffect(() => {
-    if (user) refresh();
-  }, [user, sourceFilter]);
+    if (!user) return;
+    const request = new AbortController();
+    const options = { signal: request.signal };
+    setErr(null);
+    setListLoading(true);
+    void contactsRequest(contactQuery(sourceFilter, callbackOnly, page), options)
+      .then(({ data, pagination }) => {
+        if (request.signal.aborted) return;
+        const nextTotal = pagination?.total ?? null;
+        if (pagination && page > pagination.totalPages) {
+          setPage(pagination.totalPages);
+          return;
+        }
+        setContacts(data ?? []);
+        setTotal(nextTotal);
+        setTotalPages(pagination?.totalPages ?? 1);
+        if (callbackOnly) setCallbackCount(nextTotal);
+        setListLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (request.signal.aborted) return;
+        setContacts([]);
+        setTotal(null);
+        setTotalPages(1);
+        if (callbackOnly) setCallbackCount(null);
+        setListLoading(false);
+        setErr(error instanceof Error ? error.message : "Could not load contacts.");
+      });
+    if (!callbackOnly) {
+      void contactsRequest(contactQuery(sourceFilter, true, 1, 1), options)
+        .then(({ pagination }) => {
+          if (!request.signal.aborted) setCallbackCount(pagination?.total ?? null);
+        })
+        .catch(() => {
+          if (!request.signal.aborted) setCallbackCount(null);
+        });
+    }
+    return () => request.abort();
+  }, [user, sourceFilter, callbackOnly, page, revision]);
+
+  function chooseCallbackFilter(next: boolean) {
+    if (next === callbackOnly) return;
+    setListLoading(true);
+    setMergeAliasId(null);
+    setPage(1);
+    setCallbackOnly(next);
+  }
+
+  async function openConversation(contact: Contact) {
+    if (!user || openingContact) return;
+    const destination = inboxDestination(user.role, true);
+    if (!destination) return;
+    setOpeningContact(contact.id);
+    setErr(null);
+    try {
+      const { conversations } = await api.get<{
+        conversations: Array<{ id: string; channel: string }>;
+      }>(`/api/v1/contacts/${encodeURIComponent(contact.id)}`);
+      const conversation = conversations.find((chat) => chat.channel === "WHATSAPP");
+      if (!conversation) {
+        setErr(`No WhatsApp conversation is available for ${contact.name}.`);
+        return;
+      }
+      const query = new URLSearchParams({ conversation: conversation.id });
+      navigatePlatform(platformAppHref(`${destination}?${query}`), router.push);
+    } catch (error) {
+      setErr(error instanceof ApiClientError ? error.message : "Could not open the WhatsApp conversation.");
+    } finally {
+      setOpeningContact(null);
+    }
+  }
+
+  async function deleteContact(contact: Contact) {
+    if (deletingContact || !confirm(`Delete ${contact.name} and their linked conversation history? This cannot be undone.`)) return;
+    setDeletingContact(contact.id);
+    setErr(null);
+    try {
+      await contactsRequest(`/api/v1/contacts/${encodeURIComponent(contact.id)}`, { method: "DELETE" });
+      refresh();
+    } catch (error) {
+      setErr(error instanceof ApiClientError ? error.message : "Could not delete the contact.");
+    } finally {
+      setDeletingContact(null);
+    }
+  }
 
   async function setStage(contactId: string, stage: LifecycleStage) {
     try {
@@ -150,94 +280,114 @@ export default function ContactsPage() {
   }
 
   async function downloadCsv() {
-    const token = tokenStore.getAccess();
-    if (!token) return;
-    const res = await fetch(`${API_BASE}/api/v1/contacts/export.csv`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      setErr(`Export failed (${res.status})`);
-      return;
+    setErr(null);
+    try {
+      const token = await getBrowserAccessToken();
+      if (!token) throw new Error("Sign in to export contacts.");
+      const res = await fetch(`${API_BASE}/api/v1/contacts/export.csv`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error(`Export failed (${res.status}).`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `contacts-${today()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "Could not export contacts.");
     }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `contacts-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
   }
 
   if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   return (
-    <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-6 flex items-center justify-between">
+    <DashboardShell user={user} signOut={signOut} features={features}>
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Contacts</h1>
-          <p className="text-sm text-slate-500">{contacts.length} total</p>
+          <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Contacts</h1>
+          <p className="text-sm text-[var(--nx-muted)]" aria-live="polite">
+            {listLoading ? "Loading contacts…" : total === null ? `${contacts.length} shown` : `${total.toLocaleString()} ${total === 1 ? "contact" : "contacts"}`}
+          </p>
         </div>
-        <div className="flex gap-2">
-          <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-            title="Filter by lead source"
-          >
-            <option value="">All sources</option>
-            {Object.entries(SOURCE_LABELS).map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-          {user.role !== "AGENT" && (
-            <button
-              onClick={downloadCsv}
-              className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50"
-            >
-              ⬇ Export CSV
-            </button>
-          )}
-          {user.role !== "AGENT" && (
-            <button
-              onClick={() => setShowImport(true)}
-              className="rounded-md border border-emerald-600 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
-            >
-              ⬆ Bulk import
-            </button>
-          )}
-          {user.role !== "AGENT" && (
-            <button
-              onClick={() => setShowCreate((v) => !v)}
-              className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-            >
-              {showCreate ? "Cancel" : "+ New contact"}
-            </button>
-          )}
-        </div>
+        {user.role !== "AGENT" && <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Contact actions">
+          <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={async (event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (!file) return;
+            try {
+              setImportFile(await file.text());
+            } catch {
+              setErr("Could not read the CSV file.");
+            }
+          }} />
+          <button type="button" onClick={() => fileInput.current?.click()} className={controlClass} aria-label="Import CSV">
+            <Upload className="size-3.5" aria-hidden="true" /> Import
+          </button>
+          <button type="button" onClick={downloadCsv} className={controlClass} aria-label="Export CSV" title="Export all contacts to CSV">
+            <Download className="size-3.5" aria-hidden="true" /> Export
+          </button>
+          <button type="button" onClick={() => setImportFile("")} className={controlClass} aria-label="Bulk import">
+            <Layers className="size-3.5" aria-hidden="true" /> Bulk
+          </button>
+          <button type="button" onClick={() => setShowCreate((value) => !value)} className={primaryControlClass} aria-expanded={showCreate}>
+            {showCreate ? <X className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
+            {showCreate ? "Cancel" : "New contact"}
+          </button>
+        </div>}
       </header>
 
       {showCreate && (
         <CreateContactForm onSaved={() => { setShowCreate(false); refresh(); }} />
       )}
 
-      {showImport && (
+      {importFile !== null && (
         <BulkImportDrawer
-          onClose={() => setShowImport(false)}
-          onDone={() => { setShowImport(false); refresh(); }}
+          initialCsv={importFile}
+          onClose={() => setImportFile(null)}
+          onDone={() => { setImportFile(null); refresh(); }}
         />
       )}
 
+      {editContact && <EditContactDialog
+        key={editContact.id}
+        contact={editContact}
+        onClose={() => setEditContact(null)}
+        onSaved={() => { setEditContact(null); refresh(); }}
+      />}
+
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-[var(--nx-text)]">
           {err}
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+      <section aria-label="Contact list" className="overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nx-border)] p-2.5 sm:p-3">
+          <div className="flex flex-wrap items-center gap-0.5 rounded-xl bg-[var(--nx-surface-raised)] p-0.5" role="group" aria-label="Contact filters">
+            {([false, true] as const).map((callback) => <button
+              key={String(callback)} type="button" onClick={() => chooseCallbackFilter(callback)} aria-pressed={callbackOnly === callback}
+              className={`min-h-8 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] ${callbackOnly === callback ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "border-transparent text-[var(--nx-muted)] hover:text-[var(--nx-text)]"}`}
+            >
+              {callback ? "Callback requested" : "All"}
+              {callback && callbackCount !== null && <span className="ml-1.5 tabular-nums">{callbackCount.toLocaleString()}</span>}
+            </button>)}
+          </div>
+          <select value={sourceFilter} title="Filter by lead source" aria-label="Filter by lead source" className={controlClass} onChange={(event) => {
+            setSourceFilter(event.target.value);
+            setCallbackCount(null);
+            setListLoading(true);
+            setMergeAliasId(null);
+            setPage(1);
+          }}>
+            <option value="">All sources</option>
+            {Object.entries(SOURCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        <div className="max-h-[min(62dvh,42rem)] overflow-auto" tabIndex={0} role="region" aria-label="Scrollable contacts">
+        <table className="w-full min-w-[54rem] text-sm" aria-busy={listLoading}>
+          <thead className="sticky top-0 z-10 bg-[var(--nx-surface-raised)] text-left text-xs text-[var(--nx-muted)]">
             <tr>
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">Phone</th>
@@ -245,11 +395,12 @@ export default function ContactsPage() {
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Tags</th>
               <th className="px-4 py-3">Opt-in</th>
-              <th className="px-4 py-3">Created</th>
+              <th className="px-4 py-3">Last activity</th>
+              <th className="px-4 py-3">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
-            {contacts.map((c) => (
+          <tbody className="divide-y divide-[var(--nx-border)]">
+            {!listLoading && contacts.map((c) => (
               <tr key={c.id}>
                 <td className="px-4 py-3 font-medium">
                   <div className="flex items-center gap-1.5">
@@ -267,14 +418,14 @@ export default function ContactsPage() {
                     )}
                   </div>
                   {c.email && (
-                    <div className="text-[11px] text-slate-500">{c.email}</div>
+                    <div className="text-[11px] text-[var(--nx-muted)]">{c.email}</div>
                   )}
                   {mergeAliasId === c.id && (
                     <div className="mt-1 flex items-center gap-1">
                       <select
                         defaultValue=""
                         onChange={(e) => mergeInto(c.id, e.target.value)}
-                        className="max-w-[160px] rounded border border-slate-300 px-1 py-0.5 text-[11px]"
+                        className="max-w-[160px] rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-1 py-0.5 text-[11px]"
                       >
                         <option value="">Merge into…</option>
                         {contacts
@@ -320,7 +471,7 @@ export default function ContactsPage() {
                 </td>
                 <td className="px-4 py-3">
                   {c.source ? (
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                    <span className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5 text-xs text-[var(--nx-muted)]">
                       {SOURCE_LABELS[c.source] ?? c.source}
                     </span>
                   ) : (
@@ -335,9 +486,9 @@ export default function ContactsPage() {
                       {c.tags.map((t) => (
                         <span
                           key={t}
-                          className="rounded-full bg-slate-100 px-2 py-0.5 text-xs"
+                          className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5 text-xs"
                         >
-                          {t}
+                          {t === CALLBACK_TAG ? "Callback requested" : t}
                         </span>
                       ))}
                     </div>
@@ -373,22 +524,115 @@ export default function ContactsPage() {
                     <span className="text-xs text-slate-500">Not recorded</span>
                   )}
                 </td>
-                <td className="px-4 py-3 text-slate-500">
-                  {new Date(c.createdAt).toLocaleDateString()}
+                <td className="whitespace-nowrap px-4 py-3 text-xs text-[var(--nx-muted)]">
+                  {c.lastInteractionAt && Number.isFinite(Date.parse(c.lastInteractionAt)) ? <time dateTime={c.lastInteractionAt} title={new Date(c.lastInteractionAt).toLocaleString()}>{formatRelativeTime(c.lastInteractionAt)}</time> : "—"}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex gap-1.5">
+                    <button type="button" className={controlClass} onClick={() => void openConversation(c)} disabled={openingContact !== null}>
+                      <MessageCircle className="size-3.5" aria-hidden="true" />{openingContact === c.id ? "Opening…" : "Message"}
+                    </button>
+                    {user.role !== "AGENT" && <button type="button" className={controlClass} onClick={() => setEditContact(c)}>
+                      <Pencil className="size-3.5" aria-hidden="true" /> Edit
+                    </button>}
+                    {user.role === "BUSINESS_ADMIN" && <button type="button" className={controlClass} onClick={() => void deleteContact(c)} disabled={deletingContact !== null}>
+                      <Trash2 className="size-3.5 text-red-500" aria-hidden="true" /> {deletingContact === c.id ? "Deleting…" : "Delete"}
+                    </button>}
+                  </div>
                 </td>
               </tr>
             ))}
-            {contacts.length === 0 && !err && (
+            {listLoading && <tr><td colSpan={8} className="px-4 py-10 text-center text-[var(--nx-muted)]">Loading contacts…</td></tr>}
+            {!listLoading && contacts.length === 0 && !err && (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">
-                  No contacts yet. Add one to get started.
+                <td colSpan={8} className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]">
+                  {callbackOnly ? "No contacts marked for callback." : sourceFilter ? "No contacts from this source." : "No contacts yet."}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
-      </div>
+        </div>
+        {totalPages > 1 && <footer className="flex items-center justify-between gap-3 border-t border-[var(--nx-border)] p-2.5 text-xs text-[var(--nx-muted)] sm:p-3">
+          <span>Page {page} of {totalPages}</span>
+          <div className="flex gap-1.5">
+            <button type="button" className={controlClass} disabled={listLoading || page === 1} onClick={() => setPage(page - 1)}><ChevronLeft className="size-3.5" aria-hidden="true" /> Previous</button>
+            <button type="button" className={controlClass} disabled={listLoading || page === totalPages} onClick={() => setPage(page + 1)}>Next <ChevronRight className="size-3.5" aria-hidden="true" /></button>
+          </div>
+        </footer>}
+      </section>
     </DashboardShell>
+  );
+}
+
+function EditContactDialog({ contact, onClose, onSaved }: {
+  contact: Contact;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [name, setName] = useState(contact.name);
+  const [email, setEmail] = useState(contact.email ?? "");
+  const [tagsInput, setTagsInput] = useState(contact.tags.filter((tag) => tag !== CALLBACK_TAG).join(", "));
+  const [callbackRequested, setCallbackRequested] = useState(contact.tags.includes(CALLBACK_TAG));
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+  }, []);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const nextName = name.trim();
+    const nextEmail = email.trim() || null;
+    const tags = [...new Set(tagsInput.split(",").map((tag) => tag.trim()).filter((tag) => tag && tag !== CALLBACK_TAG))];
+    if (callbackRequested) tags.push(CALLBACK_TAG);
+    if (!nextName || tags.length > 20 || tags.some((tag) => tag.length > 40)) {
+      setError("Enter a name and at most 20 tags, with up to 40 characters per tag.");
+      return;
+    }
+    const patch = {
+      ...(nextName !== contact.name ? { name: nextName } : {}),
+      ...(nextEmail !== contact.email ? { email: nextEmail } : {}),
+      ...(tags.length !== contact.tags.length || tags.some((tag) => !contact.tags.includes(tag)) ? { tags } : {}),
+    };
+    if (Object.keys(patch).length === 0) return onClose();
+    setSaving(true);
+    setError(null);
+    try {
+      await api.patch(`/api/v1/contacts/${encodeURIComponent(contact.id)}`, patch);
+      onSaved();
+    } catch (error) {
+      setError(error instanceof ApiClientError ? error.message : "Could not update the contact.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="edit-contact-title" onClose={onClose} onCancel={(event) => { if (saving) event.preventDefault(); }}
+      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55">
+      <div className="mb-4 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] pb-3">
+        <h2 id="edit-contact-title" className="text-lg font-semibold">Edit contact</h2>
+        <button type="button" aria-label="Close" disabled={saving} onClick={() => dialog.current?.close()} className={controlClass}><X className="size-4" aria-hidden="true" /></button>
+      </div>
+      <form className="space-y-3" onSubmit={(event) => void save(event)}>
+        <label className="block text-xs font-semibold">Full name<input className={`${fieldClass} mt-1`} required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label className="block text-xs font-semibold">Email<input className={`${fieldClass} mt-1`} type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <label className="block text-xs font-semibold">Tags <span className="font-normal text-[var(--nx-muted)]">(comma separated)</span><input className={`${fieldClass} mt-1`} value={tagsInput} onChange={(event) => setTagsInput(event.target.value)} /></label>
+        <label className="flex items-center gap-2 rounded-xl border border-[var(--nx-border)] p-2.5 text-sm font-medium">
+          <input type="checkbox" checked={callbackRequested} onChange={(event) => setCallbackRequested(event.target.checked)} className="accent-emerald-600" /> Callback requested
+        </label>
+        {error && <p className="text-sm text-red-600 dark:text-red-400" role="alert">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" className={controlClass} disabled={saving} onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="submit" className={primaryControlClass} disabled={saving}>{saving ? "Saving…" : "Save changes"}</button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 
@@ -605,18 +849,21 @@ function validateRow(row: ParsedRow): string[] {
 }
 
 function BulkImportDrawer({
+  initialCsv,
   onClose,
   onDone,
 }: {
+  initialCsv: string;
   onClose: () => void;
   onDone: () => void;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const [step, setStep] = useState<"paste" | "map" | "preview" | "done">("paste");
   // Like Meta asks: say where these people agreed to hear from you.
   const [importOptInSource, setImportOptInSource] = useState<string>("imported");
   const [importOptInDate, setImportOptInDate] = useState(today());
   const [importConsent, setImportConsent] = useState(false);
-  const [csvText, setCsvText] = useState("");
+  const [csvText, setCsvText] = useState(initialCsv);
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [hasHeader, setHasHeader] = useState(true);
   const [mapping, setMapping] = useState<ImportField[]>([]);
@@ -628,6 +875,11 @@ function BulkImportDrawer({
     invalid: number;
   } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+  }, []);
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -730,10 +982,10 @@ function BulkImportDrawer({
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/40">
-      <div className="w-full max-w-3xl rounded-lg bg-white shadow-2xl">
-        <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-          <h2 className="text-base font-semibold text-slate-900">
+    <dialog ref={dialog} aria-labelledby="bulk-import-title" onClose={step === "done" ? onDone : onClose} onCancel={(event) => { if (busy) event.preventDefault(); }}
+      className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55">
+        <header className="flex items-center justify-between border-b border-[var(--nx-border)] px-4 py-3">
+          <h2 id="bulk-import-title" className="text-base font-semibold">
             Bulk import contacts
             <span className="ml-2 text-xs font-normal text-slate-500">
               Step {step === "paste" ? 1 : step === "map" ? 2 : step === "preview" ? 3 : 4} of 4
@@ -741,10 +993,12 @@ function BulkImportDrawer({
           </h2>
           <button
             type="button"
-            onClick={onClose}
-            className="rounded p-1 text-slate-500 hover:bg-slate-100"
+            onClick={() => dialog.current?.close()}
+            aria-label="Close"
+            disabled={busy}
+            className={controlClass}
           >
-            ✕
+            <X className="size-4" aria-hidden="true" />
           </button>
         </header>
 
@@ -1016,7 +1270,6 @@ function BulkImportDrawer({
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </dialog>
   );
 }

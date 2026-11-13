@@ -9,6 +9,7 @@ import {
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { conversationAssignmentScope } from "../services/conversationAccess";
 import {
   createClickToWhatsAppDraft,
   deleteMetaAdsConnection,
@@ -526,6 +527,8 @@ router.get(
       const conversations = await prisma.conversation.findMany({
         where: {
           tenantId: req.tenantId!,
+          channel: "WHATSAPP",
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
           createdAt: { gte: since },
           OR: [{ adSourceId: { not: null } }, { ctwaClid: { not: null } }],
         },

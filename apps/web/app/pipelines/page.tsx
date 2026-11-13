@@ -5,8 +5,8 @@
 // open a deal for details and its timeline, and edit stages, pipelines and
 // deal fields in Pipeline settings. Agents see their own deals.
 
-import { useCallback, useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
-import { Plus, Settings } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { BarChart3, Columns, List, Plus, Search, Settings } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -15,6 +15,12 @@ import { PipelineSettings } from "../../src/components/pipeline/PipelineSettings
 import { LOST_REASONS, inr, shortDate, type BoardStage, type DealCard, type DealField, type Member, type Pipeline } from "../../src/components/pipeline/types";
 
 type View = "board" | "list" | "reports";
+const VIEWS = [
+  { id: "board", label: "Board", icon: Columns },
+  { id: "list", label: "List", icon: List },
+  { id: "reports", label: "Reports", icon: BarChart3 },
+] as const;
+const selectClass = "nx-workspace-field nx-workspace-select min-h-10 max-w-full";
 interface Board { pipeline: { id: string; name: string }; stages: BoardStage[]; truncated: boolean }
 interface Report {
   days: number; openValue: number; weightedValue: number; wonValue: number; wonCount: number; lostCount: number;
@@ -31,9 +37,12 @@ export default function PipelinesPage() {
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [pipelineId, setPipelineId] = useState<string>("");
   const [view, setView] = useState<View>("board");
-  const [board, setBoard] = useState<Board | null>(null);
-  const [report, setReport] = useState<Report | null>(null);
+  const [boardResult, setBoard] = useState<Board | null>(null);
+  const [reportResult, setReport] = useState<{ pipelineId: string; data: Report } | null>(null);
   const [days, setDays] = useState(90);
+  const [reportRevision, setReportRevision] = useState(0);
+  const [boardLoading, setBoardLoading] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
   const [fields, setFields] = useState<DealField[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [filters, setFilters] = useState({ search: "", ownerId: "", status: "", tag: "" });
@@ -44,6 +53,9 @@ export default function PipelinesPage() {
   const [lostDrop, setLostDrop] = useState<{ dealId: string; stageId: string } | null>(null);
   const [lostReason, setLostReason] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const viewTabs = useRef<HTMLDivElement>(null);
+  const board = boardResult?.pipeline.id === pipelineId ? boardResult : null;
+  const report = reportResult?.pipelineId === pipelineId && reportResult.data.days === days ? reportResult.data : null;
 
   const loadPipelines = useCallback(async (selectId?: string) => {
     try {
@@ -64,25 +76,47 @@ export default function PipelinesPage() {
     }
   }, [user, loadPipelines]);
 
+  const boardRequest = useRef<AbortController | null>(null);
   const loadBoard = useCallback(async () => {
     if (!pipelineId) return;
+    boardRequest.current?.abort();
+    const controller = new AbortController();
+    boardRequest.current = controller;
+    setBoardLoading(true);
     const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
     try {
-      setBoard(await api.get<Board>(`/api/v1/pipelines/${pipelineId}/board?${qs}`));
+      const data = await api.get<Board>(`/api/v1/pipelines/${pipelineId}/board?${qs}`, { signal: controller.signal });
+      if (!controller.signal.aborted) setBoard(data);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load deals.");
+      if (!controller.signal.aborted) setErr(e instanceof ApiClientError ? e.message : "Unable to load deals.");
+    } finally {
+      if (!controller.signal.aborted) setBoardLoading(false);
     }
   }, [pipelineId, filters]);
-  useEffect(() => { void loadBoard(); }, [loadBoard]);
+  useEffect(() => {
+    void loadBoard();
+    return () => boardRequest.current?.abort();
+  }, [loadBoard]);
 
   useEffect(() => {
     if (view !== "reports" || !pipelineId) return;
-    api.get<Report>(`/api/v1/pipelines/${pipelineId}/reports?days=${days}`).then(setReport).catch((e) => setErr(e instanceof ApiClientError ? e.message : "Unable to load reports."));
-  }, [view, pipelineId, days]);
+    const controller = new AbortController();
+    setReportLoading(true);
+    void api.get<Report>(`/api/v1/pipelines/${pipelineId}/reports?days=${days}`, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setReport({ pipelineId, data }); })
+      .catch((error) => { if (!controller.signal.aborted) setErr(error instanceof ApiClientError ? error.message : "Unable to load reports."); })
+      .finally(() => { if (!controller.signal.aborted) setReportLoading(false); });
+    return () => controller.abort();
+  }, [view, pipelineId, days, reportRevision]);
 
   const pipeline = pipelines.find((p) => p.id === pipelineId);
   const allDeals = useMemo(() => board?.stages.flatMap((s) => s.deals) ?? [], [board]);
-  const tags = useMemo(() => [...new Set(allDeals.flatMap((d) => d.dealTags))].sort(), [allDeals]);
+  const tags = useMemo(() => [...new Set([...allDeals.flatMap((d) => d.dealTags), ...(filters.tag ? [filters.tag] : [])])].sort(), [allDeals, filters.tag]);
+
+  function refreshDealViews() {
+    void loadBoard();
+    setReportRevision((revision) => revision + 1);
+  }
 
   async function move(dealId: string, stageId: string, reason?: string) {
     const stage = board?.stages.find((s) => s.id === stageId);
@@ -91,7 +125,7 @@ export default function PipelinesPage() {
     try {
       await api.post(`/api/v1/deals/${dealId}/move`, { stageId, ...(reason ? { lostReason: reason } : {}) });
       setLostDrop(null);
-      await loadBoard();
+      refreshDealViews();
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to move the deal.");
     }
@@ -109,49 +143,63 @@ export default function PipelinesPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
           <h1 className="text-2xl font-semibold text-slate-950">Sales pipeline</h1>
-          {pipelines.length > 1 && (
-            <select aria-label="Pipeline" value={pipelineId} onChange={(e) => setPipelineId(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-              {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          )}
+          {pipeline && <p className="mt-1 text-sm text-[var(--nx-muted)]">{pipeline.name}</p>}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {canManage && pipeline && (
-            <button type="button" onClick={() => setShowSettings(true)} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700">
-              <Settings className="h-4 w-4" /> Pipeline settings
+            <button type="button" aria-haspopup="dialog" aria-expanded={showSettings} onClick={() => setShowSettings(true)} className="nx-workspace-button min-h-10 rounded-xl px-3.5">
+              <Settings aria-hidden="true" className="h-4 w-4" /> Pipeline settings
             </button>
           )}
-          <button type="button" onClick={() => setNewDealStage(pipeline?.stages.find((s) => s.kind === "OPEN")?.id ?? null)} className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-sm font-semibold text-white">
-            <Plus className="h-4 w-4" /> New deal
+          <button type="button" aria-haspopup="dialog" disabled={!pipeline?.stages.some((stage) => stage.kind === "OPEN")} onClick={() => setNewDealStage(pipeline?.stages.find((s) => s.kind === "OPEN")?.id ?? null)} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-3.5">
+            <Plus aria-hidden="true" className="h-4 w-4" /> New deal
           </button>
         </div>
       </header>
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div role="tablist" className="flex gap-1">
-          {(["board", "list", "reports"] as const).map((v) => (
-            <button key={v} role="tab" aria-selected={view === v} type="button" onClick={() => setView(v)}
-              className={`rounded-md px-3 py-1.5 text-sm font-semibold capitalize ${view === v ? "bg-slate-900 text-white" : "border border-slate-300 text-slate-700"}`}>{v}</button>
+      <div className="nx-surface mb-4 flex flex-wrap items-center gap-2 p-2.5 sm:p-3">
+        <div ref={viewTabs} role="tablist" aria-label="Pipeline view" className="nx-workspace-tabs"
+          onKeyDown={(event) => {
+            const index = VIEWS.findIndex(({ id }) => id === view);
+            const next = event.key === "ArrowRight" ? (index + 1) % VIEWS.length
+              : event.key === "ArrowLeft" ? (index + VIEWS.length - 1) % VIEWS.length
+                : event.key === "Home" ? 0 : event.key === "End" ? VIEWS.length - 1 : null;
+            if (next === null) return;
+            event.preventDefault();
+            setView(VIEWS[next].id);
+            viewTabs.current?.querySelectorAll("button")[next]?.focus();
+          }}>
+          {VIEWS.map(({ id, label, icon: Icon }) => (
+            <button key={id} id={`pipeline-${id}-tab`} role="tab" aria-controls="pipeline-view-content" aria-selected={view === id} tabIndex={view === id ? 0 : -1} type="button" onClick={() => setView(id)}
+              className="nx-workspace-tab min-h-8 px-2.5"><Icon aria-hidden="true" size={15} />{label}</button>
           ))}
         </div>
+        {pipelines.length > 1 && (
+          <select aria-label="Pipeline" value={pipelineId} onChange={(e) => { setBoard(null); setErr(null); setPipelineId(e.target.value); }} className={selectClass}>
+            {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
         {view !== "reports" && (
           <>
-            <input type="search" aria-label="Search deals" placeholder="Search deal, contact or number" value={filters.search}
-              onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))} className="w-56 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+            <label className="relative min-w-40 flex-1 sm:max-w-64">
+              <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3 size-4 text-[var(--nx-muted)]" />
+              <input type="search" aria-label="Search deals" placeholder="Search deals" value={filters.search} maxLength={80}
+                onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))} className="nx-workspace-field min-h-10 w-full rounded-xl ps-9" />
+            </label>
             {user.role !== "AGENT" && (
-              <select aria-label="Owner" value={filters.ownerId} onChange={(e) => setFilters((f) => ({ ...f, ownerId: e.target.value }))} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+              <select aria-label="Owner" value={filters.ownerId} onChange={(e) => setFilters((f) => ({ ...f, ownerId: e.target.value }))} className={selectClass}>
                 <option value="">All owners</option><option value="none">No owner</option>
                 {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             )}
-            <select aria-label="Status" value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+            <select aria-label="Status" value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))} className={selectClass}>
               <option value="">Any status</option><option value="open">Open</option><option value="won">Won</option><option value="lost">Lost</option>
             </select>
             {tags.length > 0 && (
-              <select aria-label="Tag" value={filters.tag} onChange={(e) => setFilters((f) => ({ ...f, tag: e.target.value }))} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+              <select aria-label="Tag" value={filters.tag} onChange={(e) => setFilters((f) => ({ ...f, tag: e.target.value }))} className={selectClass}>
                 <option value="">Any tag</option>
                 {tags.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
@@ -159,29 +207,33 @@ export default function PipelinesPage() {
           </>
         )}
         {view === "reports" && (
-          <select aria-label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+          <select aria-label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))} className={selectClass}>
             <option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last 12 months</option>
           </select>
         )}
       </div>
 
       {err && <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
-      {board?.truncated && <p className="mb-3 text-xs text-amber-800">Showing the 1,000 most recently updated deals. Use the filters to narrow it down.</p>}
+      <div id="pipeline-view-content" role="tabpanel" aria-labelledby={`pipeline-${view}-tab`} aria-busy={view === "reports" ? reportLoading : boardLoading} className="min-w-0">
+      {view !== "reports" && board?.truncated && <p className="mb-3 text-xs text-amber-800">Showing the 1,000 most recently updated deals. Use the filters to narrow it down.</p>}
+      {view !== "reports" && boardLoading && !board && <p role="status" className="nx-surface p-4 text-sm text-[var(--nx-muted)]">Loading deals…</p>}
+      {view === "reports" && reportLoading && !report && <p role="status" className="nx-surface p-4 text-sm text-[var(--nx-muted)]">Loading reports…</p>}
 
       {view === "board" && board && (
-        <div className="flex gap-3 overflow-x-auto pb-4">
+        <div aria-label="Deal board" className="flex gap-3 overflow-x-auto pb-4">
           {board.stages.map((s) => (
             <section key={s.id} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={(e) => onDrop(e, s.id)}
-              className="flex w-72 shrink-0 flex-col rounded-lg border border-slate-200 bg-slate-50">
-              <div className="border-b border-slate-200 px-3 py-2" style={{ borderTop: `3px solid ${s.color}` }}>
-                <p className="flex items-center justify-between text-sm font-semibold text-slate-900">{s.name}<span className="text-xs font-medium text-slate-500">{s.count}</span></p>
-                <p className="text-xs text-slate-500">{inr(s.totalValue)}{s.kind === "OPEN" ? ` · ${s.winPercent}% chance` : ""}</p>
+              className="flex min-h-48 w-[17rem] shrink-0 flex-col overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)]">
+              <div className="border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-3.5 py-3" style={{ borderTop: `3px solid ${s.color}` }}>
+                <h2 className="flex items-center justify-between gap-2 text-sm font-semibold text-[var(--nx-text)]">{s.name}<span className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5 text-xs font-medium text-[var(--nx-muted)]" aria-label={`${s.count} deals`}>{s.count}</span></h2>
+                <p className="mt-1 text-xs text-[var(--nx-muted)]">{inr(s.totalValue)}{s.kind === "OPEN" ? ` · ${s.winPercent}% win probability` : ""}</p>
               </div>
               <ul className="flex-1 space-y-2 p-2">
                 {s.deals.map((d) => <DealCardView key={d.id} deal={d} onOpen={() => setOpenDeal(d.id)} onDrag={() => setDragId(d.id)} />)}
+                {!s.deals.length && <li className="p-2 text-xs text-[var(--nx-muted)]">No deals in this stage.</li>}
               </ul>
               {s.kind === "OPEN" && (
-                <button type="button" onClick={() => setNewDealStage(s.id)} className="m-2 rounded-md border border-dashed border-slate-300 py-1.5 text-xs text-slate-600 hover:bg-white">+ Add deal</button>
+                <button type="button" aria-label={`Add deal to ${s.name}`} onClick={() => setNewDealStage(s.id)} className="m-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--nx-border-strong)] px-2 text-xs font-semibold text-[var(--nx-muted)] hover:bg-[var(--nx-surface)]"><Plus aria-hidden="true" size={14} /> Add deal</button>
               )}
             </section>
           ))}
@@ -189,10 +241,10 @@ export default function PipelinesPage() {
       )}
 
       {view === "list" && board && (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead className="bg-slate-50 text-left text-xs text-slate-500">
-              <tr><th className="px-3 py-2">Deal</th><th className="px-3 py-2">Contact</th><th className="px-3 py-2">Stage</th><th className="px-3 py-2">Value</th><th className="px-3 py-2">Owner</th><th className="px-3 py-2">Expected close</th><th className="px-3 py-2">Tags</th></tr>
+        <div className="nx-surface overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm" aria-label="Deal list">
+            <thead className="bg-[var(--nx-surface-raised)] text-start text-xs text-[var(--nx-muted)]">
+              <tr>{["Deal", "Contact", "Stage", "Value", "Owner", "Expected close", "Tags"].map((heading) => <th scope="col" key={heading} className="px-4 py-3 text-start font-semibold">{heading}</th>)}</tr>
             </thead>
             <tbody>
               {allDeals.length === 0 && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-500">No deals match.</td></tr>}
@@ -200,8 +252,8 @@ export default function PipelinesPage() {
                 const st = board.stages.find((s) => s.id === d.stageId);
                 const overdue = d.expectedCloseAt && st?.kind === "OPEN" && new Date(d.expectedCloseAt) < new Date();
                 return (
-                  <tr key={d.id} onClick={() => setOpenDeal(d.id)} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50">
-                    <td className="px-3 py-2 font-medium text-slate-900">{d.title}</td>
+                  <tr key={d.id} onClick={() => setOpenDeal(d.id)} className="cursor-pointer border-t border-[var(--nx-border)] hover:bg-[var(--nx-surface-raised)]">
+                    <td className="px-4 py-2"><button type="button" onClick={(event) => { event.stopPropagation(); setOpenDeal(d.id); }} className="min-h-9 text-start font-semibold text-[var(--ag-green-strong)] hover:underline">{d.title}</button></td>
                     <td className="px-3 py-2">{d.contact.name}</td>
                     <td className="px-3 py-2"><span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: st?.color }} />{st?.name}</span></td>
                     <td className="px-3 py-2">{inr(d.value)}</td>
@@ -216,7 +268,8 @@ export default function PipelinesPage() {
         </div>
       )}
 
-      {view === "reports" && report && <ReportsView report={report} members={members} />}
+      {view === "reports" && report && <ReportsView report={report} members={members} stages={pipeline?.stages ?? []} />}
+      </div>
 
       {lostDrop && (
         <div role="dialog" aria-modal="true" aria-label="Why was it lost" className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4">
@@ -236,11 +289,11 @@ export default function PipelinesPage() {
 
       {newDealStage && pipeline && (
         <NewDealDialog stageId={newDealStage} pipeline={pipeline} members={members} canAssign={canManage}
-          onClose={() => setNewDealStage(null)} onCreated={(id) => { setNewDealStage(null); void loadBoard(); setOpenDeal(id); }} />
+          onClose={() => setNewDealStage(null)} onCreated={(id) => { setNewDealStage(null); refreshDealViews(); setOpenDeal(id); }} />
       )}
       {openDeal && (
         <DealPanel dealId={openDeal} pipelines={pipelines} fields={fields} members={members} canAssign={canManage}
-          onClose={() => setOpenDeal(null)} onChanged={() => void loadBoard()} />
+          onClose={() => setOpenDeal(null)} onChanged={refreshDealViews} />
       )}
       {showSettings && pipeline && (
         <PipelineSettings pipeline={pipeline} pipelines={pipelines} fields={fields}
@@ -248,7 +301,7 @@ export default function PipelinesPage() {
           onSaved={(selectId) => {
             void loadPipelines(selectId);
             api.get<DealField[]>("/api/v1/pipelines/deal-fields").then(setFields).catch(() => undefined);
-            void loadBoard();
+            refreshDealViews();
             setShowSettings(false);
           }} />
       )}
@@ -260,7 +313,7 @@ function DealCardView({ deal, onOpen, onDrag }: { deal: DealCard; onOpen: () => 
   const overdue = deal.expectedCloseAt && deal.status !== "CLOSED_WON" && deal.status !== "CLOSED_LOST" && new Date(deal.expectedCloseAt) < new Date();
   return (
     <li draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", deal.id); onDrag(); }}
-      className="cursor-grab rounded-md border border-slate-200 bg-white p-2.5 shadow-sm active:cursor-grabbing">
+      className="cursor-grab rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5 shadow-sm active:cursor-grabbing">
       <button type="button" onClick={onOpen} className="block w-full text-left">
         <p className="text-sm font-semibold text-slate-900">{deal.title}</p>
         <p className="text-xs text-slate-600">{deal.contact.name}</p>
@@ -353,44 +406,49 @@ function NewDealDialog({ stageId, pipeline, members, canAssign, onClose, onCreat
   );
 }
 
-function ReportsView({ report, members }: { report: Report; members: Member[] }) {
+function ReportsView({ report, members, stages }: { report: Report; members: Member[]; stages: Pipeline["stages"] }) {
   const name = (id: string) => (id === "unassigned" ? "No owner" : report.agents.find((a) => a.id === id)?.name ?? members.find((m) => m.id === id)?.name ?? "Teammate");
+  const stageColors = new Map(stages.map((stage) => [stage.id, stage.color]));
   const maxStage = Math.max(1, ...report.byStage.map((s) => s.value));
   const tiles: Array<[string, string]> = [
     ["Open pipeline", inr(report.openValue)],
     ["Weighted value", inr(report.weightedValue)],
     ["Win rate", report.winRate === null ? "—" : `${report.winRate}%`],
     ["Won", `${inr(report.wonValue)} · ${report.wonCount}`],
+    ["Lost deals", report.lostCount.toLocaleString("en-IN")],
     ["Avg. days to win", report.avgDaysToWin === null ? "—" : String(report.avgDaysToWin)],
   ];
   return (
     <div className="space-y-5">
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
         {tiles.map(([l, v]) => (
-          <div key={l} className="rounded-lg border border-slate-200 bg-white p-3"><dt className="text-xs text-slate-500">{l}</dt><dd className="text-lg font-semibold text-slate-900">{v}</dd></div>
+          <div key={l} className="nx-surface min-w-0 p-3.5"><dt className="text-xs text-[var(--nx-muted)]">{l}</dt><dd className="mt-1 break-words text-lg font-semibold tabular-nums text-[var(--nx-text)]">{v}</dd></div>
         ))}
       </dl>
-      <section className="rounded-lg border border-slate-200 bg-white p-4">
+      <section className="nx-surface p-4">
         <h2 className="text-sm font-semibold text-slate-900">Value by stage</h2>
-        <ul className="mt-3 space-y-2">
+        <ul className="mt-3 space-y-3">
           {report.byStage.map((s) => (
-            <li key={s.stageId} className="grid grid-cols-[8rem_1fr_auto] items-center gap-3 text-sm">
-              <span className="truncate">{s.name}</span>
-              <span className="h-3 rounded bg-slate-100"><span className="block h-3 rounded bg-slate-700" style={{ width: `${(s.value / maxStage) * 100}%` }} /></span>
-              <span className="text-xs text-slate-600">{inr(s.value)} · {s.count} · {s.avgDaysInStage === null ? "—" : `${s.avgDaysInStage} d avg`}</span>
+            <li key={s.stageId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-sm sm:grid-cols-[minmax(6rem,0.35fr)_minmax(0,1fr)_auto]">
+              <span className="min-w-0 break-words font-medium text-[var(--nx-text)]">{s.name}</span>
+              <span aria-hidden="true" className="order-last col-span-2 h-2.5 rounded-full bg-[var(--nx-surface-raised)] sm:order-none sm:col-span-1"><span className="block h-full rounded-full" style={{ background: stageColors.get(s.stageId) ?? "var(--ag-green-strong)", width: `${(s.value / maxStage) * 100}%` }} /></span>
+              <span className="text-right text-xs tabular-nums text-[var(--nx-muted)]">{inr(s.value)} · {s.count} {s.count === 1 ? "deal" : "deals"}{s.avgDaysInStage === null ? "" : ` · ${s.avgDaysInStage} d avg`}</span>
             </li>
           ))}
         </ul>
       </section>
       <div className="grid gap-4 md:grid-cols-2">
-        <section className="rounded-lg border border-slate-200 bg-white p-4">
+        <section className="nx-surface min-w-0 overflow-x-auto p-4">
           <h2 className="text-sm font-semibold text-slate-900">Deals per owner</h2>
           <table className="mt-2 w-full text-sm">
             <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">Owner</th><th>Open</th><th>Won</th><th>Won value</th></tr></thead>
-            <tbody>{report.perAgent.map((a) => <tr key={a.assigneeId} className="border-t border-slate-100"><td className="py-1">{name(a.assigneeId)}</td><td>{a.open}</td><td>{a.won}</td><td>{inr(a.wonValue)}</td></tr>)}</tbody>
+            <tbody>
+              {report.perAgent.length === 0 && <tr><td colSpan={4} className="py-2 text-xs text-[var(--nx-muted)]">No deals in this period.</td></tr>}
+              {report.perAgent.map((a) => <tr key={a.assigneeId} className="border-t border-[var(--nx-border)]"><td className="py-1.5">{name(a.assigneeId)}</td><td>{a.open}</td><td>{a.won}</td><td>{inr(a.wonValue)}</td></tr>)}
+            </tbody>
           </table>
         </section>
-        <section className="rounded-lg border border-slate-200 bg-white p-4">
+        <section className="nx-surface p-4">
           <h2 className="text-sm font-semibold text-slate-900">Why deals were lost</h2>
           {report.lostReasons.length === 0 ? <p className="mt-2 text-sm text-slate-500">No lost deals in this period.</p> : (
             <ul className="mt-2 space-y-1 text-sm">{report.lostReasons.map((r) => <li key={r.reason} className="flex justify-between"><span>{r.reason}</span><span className="text-slate-500">{r.count}</span></li>)}</ul>

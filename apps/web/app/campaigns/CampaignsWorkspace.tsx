@@ -30,6 +30,7 @@ interface Campaign {
   recurrence?: {
     seriesId: string;
     frequency: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
+    interval?: number;
     totalRuns?: number;
     forever?: boolean;
     timeZone: string;
@@ -41,6 +42,12 @@ interface Campaign {
 
 function displayCampaignStatus(campaign: Campaign) {
   return campaign.recurrence?.skippedAt ? "SKIPPED" : campaign.status;
+}
+
+function repeatLabel({ frequency, interval = 1 }: NonNullable<Campaign["recurrence"]>) {
+  const labels = { DAILY: ["Daily", "days"], WEEKLY: ["Weekly", "weeks"], MONTHLY: ["Monthly", "months"], YEARLY: ["Yearly", "years"] };
+  const [single, unit] = labels[frequency] ?? ["Repeats", "periods"];
+  return interval > 1 ? `Every ${interval} ${unit}` : single;
 }
 
 const STATUS_TABS = [
@@ -354,7 +361,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
           <p className="mt-1 text-sm text-slate-600">Send WhatsApp broadcasts, schedule campaigns, and track delivery.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/dashboard/templates" className="nx-workspace-button">Manage templates</Link>
+          <Link href="/dashboard/templates" className="nx-workspace-button">Templates</Link>
           <Link href="/broadcast/create" className="nx-workspace-button nx-workspace-button-primary">
             <Plus aria-hidden="true" className="h-4 w-4" />
             New campaign
@@ -462,10 +469,10 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                 <tr key={c.id} className="hover:bg-[#f8faf9]">
                   <td className="px-3 py-2.5 font-medium">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span>{c.name}</span>
+                      <Link href={`/campaigns/${c.id}/report`} className="font-semibold text-slate-950 hover:underline">{c.name}</Link>
                       {c.recurrence && (
                         <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700">
-                          {({ DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly", YEARLY: "Yearly" } as const)[c.recurrence.frequency] ?? "Repeats"} · Run {c.recurrence.runNumber}{c.recurrence.forever ? " · until stopped" : ` of ${c.recurrence.totalRuns}`}
+                          {repeatLabel(c.recurrence)} · Run {c.recurrence.runNumber}{c.recurrence.forever ? " · until stopped" : ` of ${c.recurrence.totalRuns}`}
                         </span>
                       )}
                       {c.abTestGroupId ? (

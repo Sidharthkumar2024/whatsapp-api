@@ -1,11 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getCampaignDeliverySummary } from "./campaignReport.service";
+import { MessageStatus } from "@nexaflow/shared";
+import { campaignReportCsv, findCampaignReport, getCampaignDeliverySummary, listCampaignReportAttempts } from "./campaignReport.service";
 
 const db = vi.hoisted(() => ({
   aggregate: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), queryRaw: vi.fn(),
+  messageFind: vi.fn(), groupBy: vi.fn(), skipCount: vi.fn(),
 }));
-vi.mock("@nexaflow/db", () => ({
-  prisma: { campaign: { aggregate: db.aggregate, findMany: db.findMany, findFirst: db.findFirst }, $queryRaw: db.queryRaw },
+vi.mock("@nexaflow/db", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@nexaflow/db")>(),
+  prisma: {
+    campaign: { aggregate: db.aggregate, findMany: db.findMany, findFirst: db.findFirst },
+    message: { findMany: db.messageFind, groupBy: db.groupBy },
+    campaignSkip: { count: db.skipCount },
+    $queryRaw: db.queryRaw,
+  },
 }));
 
 const now = new Date("2026-11-14T08:30:00.000Z");
@@ -17,6 +25,67 @@ beforeEach(() => {
   db.aggregate.mockResolvedValue({ _sum: { sentCount: 75, deliveredCount: 66, readCount: 30, failedCount: 5 } });
   db.findMany.mockResolvedValue(campaigns);
   db.queryRaw.mockResolvedValue([{ day: "2026-10-16", sent: 4n, delivered: 3n, read: 2n }]);
+});
+
+describe("campaign delivery report", () => {
+  it("groups all recorded attempts and failures and counts only real pending rows as processing", async () => {
+    db.findFirst.mockResolvedValue({ id: "campaign-a", totalContacts: 100, failedCount: 15 });
+    db.skipCount.mockResolvedValue(3);
+    db.groupBy.mockResolvedValue([
+      { failureReason: " Provider rejected ", _count: { _all: 4 } },
+      { failureReason: "Provider rejected", _count: { _all: 2 } },
+      { failureReason: "   ", _count: { _all: 2 } },
+      { failureReason: null, _count: { _all: 1 } },
+    ]);
+    db.queryRaw.mockImplementation((query) => query.sql.includes("WITH ranked")
+      ? [{ attempt: 1n, total: 12n, processing: 1n, sent: 3n, delivered: 2n, read: 1n, failed: 8n },
+         { attempt: 2n, total: 4n, processing: 1n, sent: 2n, delivered: 1n, read: 0n, failed: 1n }]
+      : [{ replied: 4 }]);
+    await expect(findCampaignReport("tenant-a", "campaign-a")).resolves.toMatchObject({
+      repliedWithin3Days: 4,
+      skippedCount: 3,
+      processingCount: 2,
+      attemptBreakdown: [
+        { attempt: 1, total: 12, processing: 1, sent: 3, delivered: 2, read: 1, failed: 8 },
+        { attempt: 2, total: 4, processing: 1, sent: 2, delivered: 1, read: 0, failed: 1 },
+      ],
+      failureReasons: [{ reason: "Provider rejected", count: 6 }, { reason: null, count: 3 }],
+    });
+    expect(db.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ campaignId: "campaign-a", campaign: { tenantId: "tenant-a" }, status: "FAILED" }),
+    }));
+    const [query] = db.queryRaw.mock.calls.find(([query]) => query.sql.includes("WITH ranked"))!;
+    expect(query.values).toEqual(["tenant-a", "tenant-a", "tenant-a", "campaign-a"]);
+    expect(query.sql).toContain('PARTITION BY c."contactId" ORDER BY m."createdAt", m."id"');
+    expect(query.sql).toContain(`COUNT(*) FILTER (WHERE "status" = 'PENDING')`);
+  });
+
+  it("adds the full-history ordinal to filtered rows and appends it to the matching CSV", async () => {
+    db.messageFind.mockResolvedValue([{
+      id: "row-b",
+      status: "FAILED",
+      createdAt: firstDay,
+      deliveredAt: null,
+      readAt: null,
+      failureReason: "=invalid",
+      conversation: { contact: { name: "Example", phoneNumber: "+123" } },
+    }]);
+    db.queryRaw.mockResolvedValue([{ id: "row-b", attempt: 2n }]);
+    const filters = { status: MessageStatus.FAILED, search: "Example" };
+    const page = await listCampaignReportAttempts("tenant-a", "campaign-a", { ...filters, after: "later-id" });
+    expect(page).toMatchObject({ rows: [{ id: "row-b", attempt: 2 }], next: null });
+    expect(db.messageFind).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: expect.objectContaining({ status: "FAILED", id: { lt: "later-id" } }),
+    }));
+    const [rank] = db.queryRaw.mock.calls[0];
+    expect(rank.values).toEqual(["tenant-a", "tenant-a", "tenant-a", "campaign-a", "row-b", "tenant-a", "tenant-a", "tenant-a", "campaign-a"]);
+    expect(rank.values).not.toContain("FAILED");
+    expect(rank.values).not.toContain("Example");
+    const csv = [];
+    for await (const chunk of campaignReportCsv("tenant-a", "campaign-a", filters)) csv.push(chunk);
+    expect(csv[0]).toMatch(/,Failure reason,Attempt\r\n$/);
+    expect(csv[1]).toBe("Example,'+123,FAILED,2026-10-16T00:00:00.000Z,,,'=invalid,2\r\n");
+  });
 });
 
 describe("campaign delivery summary", () => {

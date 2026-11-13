@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   createLink: vi.fn(),
   getLink: vi.fn(),
   sendReply: vi.fn(),
+  checkReply: vi.fn(),
   createOrder: vi.fn(),
   getOrder: vi.fn(),
 }));
@@ -36,6 +37,7 @@ vi.mock("../lib/razorpay", () => ({
   getRazorpayPaymentLink: mocks.getLink,
 }));
 vi.mock("./conversationSend.service", () => ({
+  checkConversationReplyEligibility: mocks.checkReply,
   sendConversationReply: mocks.sendReply,
 }));
 vi.mock("./order.service", () => ({
@@ -70,6 +72,7 @@ beforeEach(() => {
   });
   mocks.orderUpdate.mockResolvedValue({});
   mocks.sendReply.mockResolvedValue({ message: { id: "msg-1" } });
+  mocks.checkReply.mockResolvedValue(undefined);
   mocks.orderUpdateMany.mockResolvedValue({ count: 1 });
   mocks.findAudit.mockResolvedValue(null);
   mocks.findFlows.mockResolvedValue([]);
@@ -168,6 +171,15 @@ describe("requestPaymentInConversation", () => {
     await expect(requestPaymentInConversation(args)).rejects.toMatchObject({
       statusCode: 404,
     });
+  });
+
+  it("checks reply eligibility before accessing the merchant or creating a payment request", async () => {
+    mocks.checkReply.mockRejectedValueOnce(Object.assign(new Error("The reply window has expired."), { statusCode: 400 }));
+    await expect(requestPaymentInConversation(args)).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.checkReply).toHaveBeenCalledWith(args.tenantId, expect.objectContaining({ id: args.conversationId }));
+    expect(mocks.vaultFindFirst).not.toHaveBeenCalled();
+    expect(mocks.createOrder).not.toHaveBeenCalled();
+    expect(mocks.createLink).not.toHaveBeenCalled();
   });
 });
 
