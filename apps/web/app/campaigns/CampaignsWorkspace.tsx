@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, CheckCheck, Eye, Megaphone, Plus, Search, Send } from "lucide-react";
+import { CalendarClock, CheckCheck, Eye, FileText, Layers, Megaphone, Plus, RefreshCw, Search, Send, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -63,6 +63,17 @@ const EXTRA_STATUSES = [
   { value: "FAILED", label: "Failed" },
   { value: "SKIPPED", label: "Skipped" },
 ];
+
+const STATUS_TONES: Record<string, string> = {
+  RUNNING: "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]",
+  SCHEDULED: "bg-violet-50 text-violet-800 dark:bg-violet-950/55 dark:text-violet-200",
+  COMPLETED: "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]",
+  PAUSED: "bg-[var(--nx-warning-soft)] text-[var(--nx-warning)]",
+  FAILED: "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-200",
+  SKIPPED: "bg-[var(--nx-warning-soft)] text-[var(--nx-warning)]",
+};
+const NEUTRAL_PILL = "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]";
+const ROW_ACTION = "nx-workspace-button min-h-9 whitespace-nowrap rounded-xl px-2.5 text-xs";
 
 const EXPERIMENT_METRICS = [
   { key: "DELIVERY_RATE", label: "Delivery rate" },
@@ -141,6 +152,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
   const [view, setView] = useState(initialView);
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [campaignAction, setCampaignAction] = useState<{ id: string; kind: "send" | "stop" } | null>(null);
   const query = search.trim().toLowerCase();
   const campaignsByType = view === "broadcast" ? campaigns.filter((campaign) => campaign.type === "BROADCAST") : campaigns;
@@ -355,28 +367,31 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-950">{t("campaigns.title")}</h1>
-          <p className="mt-1 text-sm text-slate-600">Send WhatsApp broadcasts, schedule campaigns, and track delivery.</p>
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-[var(--nx-text)]">{t("campaigns.title")}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/dashboard/templates" className="nx-workspace-button min-h-10">Templates</Link>
-          <Link href="/broadcast/create" className="nx-workspace-button nx-workspace-button-primary min-h-10">
+          <Link href="/dashboard/templates" className="nx-workspace-button min-h-10 rounded-xl px-3.5">
+            <FileText aria-hidden="true" className="size-4" /> Templates
+          </Link>
+          <Link href="/broadcast/create" className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-3.5">
             <Plus aria-hidden="true" className="h-4 w-4" />
             New campaign
           </Link>
         </div>
       </header>
 
-      <dl aria-label="Campaign totals" className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl aria-label="Campaign totals" className="mb-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
         {metrics.map(({ label, value, icon: Icon }) => (
-          <div key={label} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
-            <dt className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-              <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-700" />
-              {label}
+          <div key={label} className="min-w-0 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 shadow-sm sm:p-4">
+            <dt className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-[var(--nx-muted)] sm:gap-3">
+              <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)] sm:size-9">
+                <Icon aria-hidden="true" className="size-4" />
+              </span>
+              <span>{label}</span>
             </dt>
-            <dd className="mt-1 text-xl font-semibold tabular-nums text-slate-950">{busy ? "—" : value.toLocaleString()}</dd>
+            <dd className="mt-2 break-words text-xl font-semibold tabular-nums tracking-tight text-[var(--nx-text)]">{busy ? "—" : value.toLocaleString()}</dd>
           </div>
         ))}
       </dl>
@@ -393,30 +408,40 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
         </div>
       )}
 
-      <section aria-label="Campaign list" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-slate-200 p-3">
-          <div role="group" aria-label="Campaign status" className="nx-workspace-tabs max-w-full">
+      <section aria-label="Campaign list" className="min-w-0 overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+        <div className="space-y-3 border-b border-[var(--nx-border)] p-3 sm:p-4">
+          <div className="grid min-w-0 grid-cols-2 gap-2.5 lg:flex lg:items-center">
+            <div className="nx-command-search col-span-2 flex h-10 min-w-0 items-center gap-2.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 transition-shadow lg:flex-1">
+              <Search aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted)]" />
+              <input ref={searchInput} type="search" aria-label="Search campaigns" className="min-w-0 flex-1 bg-transparent text-sm text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)] [&::-webkit-search-cancel-button]:hidden" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search campaigns" />
+              {search && (
+                <button type="button" aria-label="Clear campaign search" onClick={() => { setSearch(""); searchInput.current?.focus(); }} className="grid size-7 shrink-0 place-items-center rounded-lg text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)] focus-visible:outline-[var(--ag-green-strong)]">
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              )}
+            </div>
+            <select aria-label="Campaign type" value={view} onChange={(event) => setView(event.target.value === "broadcast" ? "broadcast" : "all")} className="nx-workspace-field nx-workspace-select min-h-10 w-full lg:w-auto">
+              <option value="all">All campaigns</option>
+              <option value="broadcast">Broadcasts</option>
+            </select>
+            <select aria-label="More campaign statuses" value={EXTRA_STATUSES.some(({ value }) => value === status) ? status : ""} onChange={(event) => setStatus(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 w-full lg:w-auto">
+              <option value="">More statuses</option>
+              {EXTRA_STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <button type="button" disabled={busy} onClick={() => void refresh()} className="nx-workspace-button h-10 min-h-10 min-w-0 whitespace-nowrap rounded-xl px-2.5 sm:px-3.5">
+              <RefreshCw aria-hidden="true" className="hidden size-4 shrink-0 sm:block" /> Refresh
+            </button>
+            <Link href="/dashboard/workflow-builder" className="nx-workspace-button h-10 min-h-10 min-w-0 whitespace-nowrap rounded-xl px-2.5 sm:px-3.5">
+              <Layers aria-hidden="true" className="hidden size-4 shrink-0 sm:block" /> Drip sequences
+            </Link>
+          </div>
+          <div role="group" aria-label="Campaign status" className="flex min-w-0 flex-wrap gap-1 rounded-xl bg-[var(--nx-surface-raised)] p-1 sm:w-fit">
             {STATUS_TABS.map(({ value, label }) => (
-              <button key={label} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className="nx-workspace-tab px-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700 sm:px-2.5 sm:text-sm">
+              <button key={label} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className="min-h-8 shrink-0 rounded-lg px-2.5 text-xs font-medium text-[var(--nx-muted)] transition-colors hover:bg-[var(--nx-surface)] hover:text-[var(--nx-text)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)] sm:px-3 sm:text-sm">
                 {label}
               </button>
             ))}
           </div>
-          <label className="relative min-w-40 flex-1">
-            <span className="sr-only">Search campaigns</span>
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-            <input type="search" className="nx-workspace-field w-full pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search campaigns" />
-          </label>
-          <select aria-label="Campaign type" value={view} onChange={(event) => setView(event.target.value === "broadcast" ? "broadcast" : "all")} className="nx-workspace-field">
-            <option value="all">All campaigns</option>
-            <option value="broadcast">Broadcasts</option>
-          </select>
-          <select aria-label="More campaign statuses" value={EXTRA_STATUSES.some(({ value }) => value === status) ? status : ""} onChange={(event) => setStatus(event.target.value)} className="nx-workspace-field">
-            <option value="">More statuses</option>
-            {EXTRA_STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-          </select>
-          <button type="button" disabled={busy} onClick={() => void refresh()} className="nx-workspace-button">Refresh</button>
-          <Link href="/dashboard/workflow-builder" className="nx-workspace-button">Drip sequences</Link>
         </div>
 
         {busy ? (
@@ -443,9 +468,9 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
             </div>
           )
         ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead className="border-b border-slate-200 bg-[#f8faf9] text-left text-xs font-semibold text-slate-600">
+        <div role="region" aria-label="Campaign results" tabIndex={0} className="nx-scroll max-w-full overflow-x-auto overscroll-x-contain focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]">
+          <table className="w-full min-w-[900px] text-sm text-[var(--nx-text)]">
+            <thead className="border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-left text-xs font-semibold text-[var(--nx-muted)]">
               <tr>
                 <th scope="col" className="px-3 py-2.5">{t("campaigns.colName")}</th>
                 <th scope="col" className="px-3 py-2.5">{t("campaigns.colTemplate")}</th>
@@ -464,45 +489,48 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                 <th scope="col" className="px-3 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {visibleCampaigns.map((c) => (
-                <tr key={c.id} className="hover:bg-[#f8faf9]">
-                  <td className="px-3 py-2.5 font-medium">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link href={`/campaigns/${c.id}/report`} className="font-semibold text-slate-950 hover:underline">{c.name}</Link>
+            <tbody className="divide-y divide-[var(--nx-border)]">
+              {visibleCampaigns.map((c) => {
+                const rowStatus = displayCampaignStatus(c);
+                return (
+                <tr key={c.id} className="transition-colors hover:bg-[var(--nx-surface-raised)]">
+                  <td className="min-w-[11rem] max-w-[16rem] px-3 py-3.5 font-medium">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link href={`/campaigns/${c.id}/report`} className="break-words rounded-sm font-semibold text-[var(--nx-text)] [overflow-wrap:anywhere] hover:text-[var(--ag-green-strong)] hover:underline focus-visible:outline-[var(--ag-green-strong)]">{c.name}</Link>
                       {c.recurrence && (
-                        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800 dark:bg-violet-950/55 dark:text-violet-200">
                           {repeatLabel(c.recurrence)} · Run {c.recurrence.runNumber}{c.recurrence.forever ? " · until stopped" : ` of ${c.recurrence.totalRuns}`}
                         </span>
                       )}
                       {c.abTestGroupId ? (
-                        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                        <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800 dark:bg-violet-950/55 dark:text-violet-200">
                           A/B · {c.variantId} · {c.abAllocationPercent}%
                         </span>
                       ) : null}
                       {c.abWinner ? (
-                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                        <span className="rounded-full bg-[var(--nx-live-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--ag-green-strong)]">
                           Winner
                         </span>
                       ) : null}
                     </div>
                   </td>
-                  <td className="px-3 py-2.5 text-slate-600">
-                    {c.template.name}
+                  <td className="max-w-[13rem] px-3 py-3.5 text-[var(--nx-muted)] [overflow-wrap:anywhere]">
+                    {c.template?.name ?? "—"}
                   </td>
-                  <td className="px-3 py-2.5">
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">
-                      {displayCampaignStatus(c)}
+                  <td className="px-3 py-3.5">
+                    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${STATUS_TONES[rowStatus] ?? NEUTRAL_PILL}`}>
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                      {rowStatus}
                     </span>
-                    {c.recurrence?.skippedAt && <span className="mt-1 block text-xs text-slate-600">Send window elapsed</span>}
+                    {c.recurrence?.skippedAt && <span className="mt-1 block text-xs text-[var(--nx-muted)]">Send window elapsed</span>}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">
+                  <td className="whitespace-nowrap px-3 py-3.5 text-right tabular-nums">
                     {c.sentCount} / {c.totalContacts || (c.status === "DRAFT" || c.status === "SCHEDULED" ? "—" : 0)}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{c.deliveredCount}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{c.readCount}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{c.failedCount ?? 0}</td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-slate-500">
+                  <td className="px-3 py-3.5 text-right tabular-nums">{c.deliveredCount}</td>
+                  <td className="px-3 py-3.5 text-right tabular-nums">{c.readCount}</td>
+                  <td className={`px-3 py-3.5 text-right tabular-nums ${c.failedCount ? "text-red-700 dark:text-red-200" : ""}`}>{c.failedCount ?? 0}</td>
+                  <td className="whitespace-nowrap px-3 py-3.5 text-[var(--nx-muted)]">
                     {c.recurrence && c.scheduledFor ? (
                       <>
                         <span className="block text-xs font-medium text-slate-700">
@@ -517,9 +545,9 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       <><span className="block text-xs font-medium text-slate-700">Scheduled</span><time dateTime={c.scheduledFor}>{new Date(c.scheduledFor).toLocaleString()}</time></>
                     ) : <time dateTime={c.createdAt}>{new Date(c.createdAt).toLocaleDateString()}</time>}
                   </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <Link href={`/campaigns/${c.id}/report`} className="nx-workspace-button text-xs">
+                  <td className="min-w-[9rem] px-3 py-3.5 text-right">
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      <Link href={`/campaigns/${c.id}/report`} className={ROW_ACTION}>
                         View report
                       </Link>
                       {!c.recurrence && (c.status === "DRAFT" || c.status === "SCHEDULED" || c.status === "PAUSED") && (
@@ -527,7 +555,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                           type="button"
                           disabled={campaignAction !== null}
                           onClick={() => void send(c)}
-                          className="nx-workspace-button text-xs"
+                          className={ROW_ACTION}
                         >
                           {campaignAction?.id === c.id && campaignAction.kind === "send" ? "Queuing…"
                             : c.status === "PAUSED" ? "Resume now" : t("campaigns.sendNow")}
@@ -538,7 +566,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                           type="button"
                           disabled={campaignAction !== null}
                           onClick={() => void stopSchedule(c)}
-                          className="nx-workspace-button border-amber-200 bg-amber-50 text-xs text-amber-900 hover:bg-amber-100"
+                          className={`${ROW_ACTION} !text-[var(--nx-warning)]`}
                         >
                           {campaignAction?.id === c.id && campaignAction.kind === "stop" ? "Stopping…" : c.recurrence ? "Stop future runs" : "Stop schedule"}
                         </button>
@@ -546,20 +574,22 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       {(c.status === "COMPLETED" || c.status === "RUNNING") &&
                         c.sentCount > 0 && (
                           <button
+                            type="button"
                             onClick={() => {
                               setRetargetFor(c);
                               setRetargetStates(["not_read"]);
                               setNotice(null);
                             }}
-                            className="nx-workspace-button text-xs"
+                            className={ROW_ACTION}
                           >
                             Retarget
                           </button>
                         )}
                       {c.abTestGroupId ? (
                         <button
+                          type="button"
                           onClick={() => void loadExperiment(c)}
-                          className="nx-workspace-button text-xs"
+                          className={ROW_ACTION}
                         >
                           Analyse A/B
                         </button>
@@ -567,7 +597,8 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -576,8 +607,8 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
 
       {retargetFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
-            <h2 className="text-sm font-semibold">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl">
+            <h2 className="break-words text-base font-semibold">
               Retarget “{retargetFor.name}”
             </h2>
             <p className="mt-1 text-xs text-slate-500">
@@ -621,7 +652,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
             <div className="mt-4 flex justify-end gap-2">
               <button
                 onClick={() => setRetargetFor(null)}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-50"
+                className="nx-workspace-button min-h-10 rounded-xl px-3"
               >
                 Cancel
               </button>
@@ -643,7 +674,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
 
       {experimentFor ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-[#dedbea] bg-white p-5 shadow-2xl sm:p-6">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-2xl sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5c52d6]">
@@ -663,7 +694,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                   setExperimentFor(null);
                   setExperimentResult(null);
                 }}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                className="nx-workspace-button min-h-10 rounded-xl px-3"
               >
                 Close
               </button>
@@ -701,10 +732,10 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       key={variant.id}
                       className={`rounded-2xl border p-5 ${
                         variant.winner
-                          ? "border-emerald-300 bg-emerald-50/50"
+                          ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)]"
                           : variant.id === experimentResult.recommendedWinnerId
-                            ? "border-violet-300 bg-violet-50/50"
-                            : "border-slate-200 bg-white"
+                            ? "border-violet-300 bg-[var(--nx-brand-soft)] dark:border-violet-700"
+                            : "border-[var(--nx-border)] bg-[var(--nx-surface)]"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-3">
@@ -758,7 +789,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                             )
                           }
                           disabled={experimentBusy}
-                          className="mt-4 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                          className="nx-workspace-button mt-4 min-h-10 w-full rounded-xl px-3"
                         >
                           Select Variant {variant.variant}
                         </button>

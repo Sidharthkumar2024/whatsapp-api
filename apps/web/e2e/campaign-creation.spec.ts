@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 const approvedTemplates = [
   { id: "template-a", name: "appointment_offer", bodyText: "Hi {{1}}, your offer is ready.", language: "en_US", category: "MARKETING" },
@@ -140,6 +141,38 @@ test("CSV recipients and their mapped values are saved as a draft without schedu
       recipientParams: { "919876543210": ["Anu"], "919812345678": ["Ravi"] },
     },
   } }]);
+});
+
+test("the Campaign Audience CSV sample downloads and imports through the file chooser", async ({ page, baseURL }) => {
+  const writes = await mockCampaignApi(page, baseURL!);
+  await page.goto("/broadcast/create");
+  await page.getByLabel("Campaign name").fill("Sample audience");
+  await page.getByRole("button", { name: "Continue to audience" }).click();
+  await page.getByRole("radio", { name: "Upload CSV" }).check();
+  const next = page.getByRole("button", { name: "Continue to message" });
+  await expect(next).toBeDisabled();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download sample CSV", exact: true }).click();
+  const download = await downloadPromise;
+  const filename = "campaign-audience-sample.csv";
+  expect(download.suggestedFilename()).toBe(filename);
+  const contents = await readFile(await download.path());
+  expect(contents.toString("utf8")).toBe("phone,name,city\n+12025550100,Asha,Delhi\n+12025550101,Ravi,Patna\n");
+  await expect(page.getByRole("status", { name: "Recipients" })).toHaveText("0 recipients");
+
+  await expect(page.getByLabel("Choose CSV file", { exact: true })).toHaveAttribute("type", "file");
+  const chooseFile = page.getByRole("button", { name: "Choose CSV file", exact: true });
+  await expect(chooseFile).toBeVisible();
+  const chooserPromise = page.waitForEvent("filechooser");
+  await chooseFile.click();
+  await (await chooserPromise).setFiles({ name: filename, mimeType: "text/csv", buffer: contents });
+
+  await expect(page.getByLabel("Phone number column").locator("option:checked")).toHaveText("phone");
+  await expect(page.getByText(`Loaded ${filename} · 2 rows, 3 columns`)).toBeVisible();
+  await expect(page.getByRole("status", { name: "Recipients" })).toHaveText("2 recipients");
+  await expect(next).toBeEnabled();
+  expect(writes).toEqual([]);
 });
 
 test("the variant picker excludes the primary template and saves the Inbox preference for the experiment", async ({ page, baseURL }) => {

@@ -3,7 +3,7 @@
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Calendar, Check, ChevronDown, FileSpreadsheet, ListFilter, MessageSquare, Phone, Search, Send, Target, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Calendar, Check, ChevronDown, Download, FileSpreadsheet, LayoutTemplate, ListFilter, MessageSquare, Phone, RefreshCw, Search, Send, Target, Upload, Users, X } from "lucide-react";
 import { Permissions, RolePermissions, validateMediaUpload, WA_MEDIA } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -309,7 +309,7 @@ function TemplateVariableFields({ variables, values, onChange, csvColumns = [] }
 }
 
 export default function CreateBroadcastPage() {
-  const { user, features, loading, signOut } = useAuth({
+  const { user, access, features, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
@@ -350,6 +350,10 @@ export default function CreateBroadcastPage() {
   const [allocationA, setAllocationA] = useState(50);
   const [previewVariant, setPreviewVariant] = useState<TemplateVariant>("A");
   const [templateState, setTemplateState] = useState<"loading" | "ready" | "error">("loading");
+  const [templateCounts, setTemplateCounts] = useState({ draft: 0, inReview: 0 });
+  const [syncingTemplates, setSyncingTemplates] = useState(false);
+  const [templateSyncError, setTemplateSyncError] = useState<string | null>(null);
+  const [templateConnection, setTemplateConnection] = useState<{ userId: string; configured: boolean } | null>(null);
   const [sendMode, setSendMode] = useState<SendMode>("now");
   const [confirmed, setConfirmed] = useState(false);
   const [scheduleAt, setScheduleAt] = useState("");
@@ -383,6 +387,7 @@ export default function CreateBroadcastPage() {
   const activeHeading = useRef<HTMLHeadingElement>(null);
   const templateDialog = useRef<HTMLDialogElement>(null);
   const templateSearchInput = useRef<HTMLInputElement>(null);
+  const csvInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (sendMode !== "schedule" && !offerEnds) return;
@@ -391,7 +396,23 @@ export default function CreateBroadcastPage() {
     return () => window.clearInterval(timer);
   }, [sendMode, offerEnds]);
   const userId = user?.id;
+  const permissions = user ? RolePermissions[user.role] : [];
+  const canConfigureWhatsApp = permissions.includes(Permissions.WABA_CONFIGURE) &&
+    (!access || access.permissions.includes(Permissions.WABA_CONFIGURE));
+  const missingTemplateConnection = templateConnection?.userId === userId && templateConnection?.configured === false;
   const recurrenceEnabled = recurrenceEnabledFor === userId;
+
+  useEffect(() => {
+    if (step !== 2 || templateState !== "ready" || templates.length || !userId || !canConfigureWhatsApp) return;
+    const controller = new AbortController();
+    void api.get<{ wabaId: string | null; hasAccessToken: boolean }>("/api/v1/whatsapp/config", { signal: controller.signal, cache: "no-store" })
+      .then((config) => {
+        if (!controller.signal.aborted) setTemplateConnection({ userId, configured: Boolean(config.wabaId && config.hasAccessToken) });
+      }).catch(() => {
+        if (!controller.signal.aborted) setTemplateConnection(null);
+      });
+    return () => controller.abort();
+  }, [canConfigureWhatsApp, step, templateState, templates.length, userId]);
 
   const loadTemplates = useCallback(async (signal?: AbortSignal) => {
     setTemplateState("loading");
@@ -399,12 +420,29 @@ export default function CreateBroadcastPage() {
       const rows = await api.get<TemplateLite[]>("/api/v1/templates", { signal });
       if (!signal?.aborted) {
         setTemplates(rows.filter((template) => template.status === "APPROVED"));
+        setTemplateCounts({
+          draft: rows.filter((template) => template.status === "DRAFT").length,
+          inReview: rows.filter((template) => template.status === "SUBMITTED" || template.status === "PENDING").length,
+        });
         setTemplateState("ready");
       }
     } catch {
       if (!signal?.aborted) setTemplateState("error");
     }
   }, []);
+
+  async function syncApprovedTemplates() {
+    setSyncingTemplates(true);
+    setTemplateSyncError(null);
+    try {
+      await api.post("/api/v1/templates/sync", {});
+      await loadTemplates();
+    } catch (error) {
+      setTemplateSyncError(error instanceof ApiClientError ? error.message : "Couldn't sync templates from Meta. Try again.");
+    } finally {
+      setSyncingTemplates(false);
+    }
+  }
 
   const loadGroups = useCallback(async (signal?: AbortSignal) => {
     setGroupState("loading");
@@ -782,7 +820,8 @@ export default function CreateBroadcastPage() {
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
-  const canCreateTemplate = RolePermissions[user.role].includes(Permissions.TEMPLATE_SUBMIT);
+  const canCreateTemplate = permissions.includes(Permissions.TEMPLATE_SUBMIT) &&
+    (!access || access.permissions.includes(Permissions.TEMPLATE_SUBMIT));
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -1092,12 +1131,30 @@ export default function CreateBroadcastPage() {
                       </>
                     ) : (
                       <>
-                        <label className="block rounded-xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] p-4 text-sm font-semibold text-[var(--nx-text)]">
-                          Choose CSV file
-                          <span className="mt-1 block text-xs font-normal text-[var(--nx-muted)]">Use one phone number column, or several columns with a header row.</span>
-                          <input type="file" aria-label="Choose CSV file" accept=".csv,text/csv,text/plain" onChange={(event) => void onFile(event)} disabled={fileLoading}
-                            className="mt-3 block max-w-full text-sm font-normal text-[var(--nx-muted)] file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[var(--nx-control-selected)] file:px-3 file:py-2 file:font-semibold file:text-[var(--ag-green-strong)]" />
-                        </label>
+                        <section aria-labelledby="broadcast-csv-title" className="rounded-xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] p-4">
+                          <div className="flex items-start gap-3">
+                            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
+                              <FileSpreadsheet size={18} aria-hidden="true" />
+                            </span>
+                            <div className="min-w-0">
+                              <h3 id="broadcast-csv-title" className="text-sm font-semibold text-[var(--nx-text)]">Upload recipients</h3>
+                              <p id="broadcast-csv-hint" className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">
+                                Use a phone number column. Add columns like name and city to personalize messages. Replace the sample rows with contacts who have opted in.
+                              </p>
+                            </div>
+                          </div>
+                          <input ref={csvInput} type="file" aria-label="Choose CSV file" accept=".csv,text/csv,text/plain"
+                            onChange={(event) => void onFile(event)} disabled={fileLoading} hidden />
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <button type="button" onClick={() => csvInput.current?.click()} disabled={fileLoading}
+                              aria-describedby="broadcast-csv-hint" className="nx-workspace-button nx-workspace-button-primary min-h-10">
+                              <Upload size={16} aria-hidden="true" /> Choose CSV file
+                            </button>
+                            <a href="/samples/campaign-audience-sample.csv" download="campaign-audience-sample.csv" className="nx-workspace-button min-h-10">
+                              <Download size={16} aria-hidden="true" /> Download sample CSV
+                            </a>
+                          </div>
+                        </section>
                         {fileLoading && <p role="status" className="text-sm text-[var(--nx-muted)]">Reading file…</p>}
                         {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
                         {fileName && <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--nx-muted)]">
@@ -1257,17 +1314,38 @@ export default function CreateBroadcastPage() {
                 )}
                     </>
                   ) : (
-                    <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
-                      <p className="font-semibold text-[var(--nx-text)]">No approved templates yet</p>
-                      <p className="mt-1 text-sm text-[var(--nx-muted)]">{canCreateTemplate
-                        ? "Choose a starter or create a template, then submit it to Meta for approval. Keep this campaign open while you work on your template."
-                        : "You can preview templates in the library. Ask an account owner to submit a template for Meta approval."}</p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <Link href="/templates?view=library" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-9">Open template library</Link>
-                        {canCreateTemplate && <Link href="/templates/create" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-9">Create a template</Link>}
-                        <button type="button" onClick={() => void loadTemplates()} className="nx-workspace-button min-h-9">Refresh templates</button>
+                    <section aria-labelledby="broadcast-template-empty" className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 sm:p-5">
+                      <div className="flex items-start gap-3">
+                        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
+                          <LayoutTemplate size={19} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 id="broadcast-template-empty" className="font-semibold text-[var(--nx-text)]">No approved templates yet</h3>
+                          <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">{missingTemplateConnection
+                            ? "Connect your WhatsApp Business account to sync approved templates or submit your drafts to Meta."
+                            : canCreateTemplate
+                            ? "Choose a starter or create a template and submit it to Meta. If you already have approved templates in WhatsApp Manager, sync them here."
+                            : "Browse the library for examples, or ask an account owner to submit a template to Meta."}</p>
+                        </div>
                       </div>
-                    </div>
+                      {(templateCounts.draft > 0 || templateCounts.inReview > 0) && (
+                        <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-[var(--nx-text)]">
+                          {templateCounts.draft > 0 && <span className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5">{templateCounts.draft} {templateCounts.draft === 1 ? "draft" : "drafts"}</span>}
+                          {templateCounts.inReview > 0 && <span className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5">{templateCounts.inReview} in review</span>}
+                          <Link href="/templates" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-8">View saved templates</Link>
+                        </div>
+                      )}
+                      {templateSyncError && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{templateSyncError}</p>}
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <Link href="/templates?view=library" target="_blank" rel="noreferrer" className="nx-workspace-button nx-workspace-button-primary min-h-10">Open template library</Link>
+                        {canCreateTemplate && <Link href="/templates/create" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-10">Create a template</Link>}
+                        {missingTemplateConnection && <Link href="/whatsapp-settings#primary-connection" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-10">Connect WhatsApp</Link>}
+                        {canCreateTemplate && !missingTemplateConnection && <button type="button" onClick={() => void syncApprovedTemplates()} disabled={syncingTemplates} className="nx-workspace-button min-h-10">
+                          <RefreshCw size={15} aria-hidden="true" /> {syncingTemplates ? "Syncing…" : "Sync with Meta"}
+                        </button>}
+                        <button type="button" onClick={() => { setTemplateSyncError(null); void loadTemplates(); }} disabled={syncingTemplates} className="nx-workspace-button min-h-10">Refresh templates</button>
+                      </div>
+                    </section>
                   )}
               </>
             )}

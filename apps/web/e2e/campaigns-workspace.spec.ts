@@ -137,6 +137,8 @@ async function mockMarketing(page: Page, baseURL: string, {
         return templateAiCapability === null ? failure("Template AI capability unavailable.") : success({ generationEnabled: templateAiCapability });
       case "/api/v1/templates/ai/generate":
         return success({ variants: [{ headerText: null, bodyText: "See what’s new this weekend.", footerText: null, rationale: "A brief announcement." }] });
+      case "/api/v1/templates/sync":
+        return failure("Connect your WhatsApp Business account before syncing templates.");
       case "/api/v1/drip-sequences":
         return success(request.method() === "POST" ? { id: "new-sequence" } : [
           sequence, { ...sequence, id: "sequence-draft", name: "Empty draft", status: "DRAFT", steps: [] },
@@ -587,6 +589,10 @@ test("New campaign opens the template library separately and can refresh its app
   const libraryLink = page.getByRole("link", { name: "Open template library" });
   await expect(libraryLink).toHaveAttribute("target", "_blank");
   await expect(libraryLink).toHaveAttribute("href", "/templates?view=library");
+  await expect(page.getByText("1 draft", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 in review", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Sync with Meta", exact: true }).click();
+  await expect(page.getByRole("region", { name: "No approved templates yet" }).getByRole("alert")).toContainText("Connect your WhatsApp Business account");
   await expect(page.getByRole("button", { name: "Continue to review" })).toBeDisabled();
   approved = true;
   await page.getByRole("button", { name: "Refresh templates" }).click();
@@ -595,11 +601,29 @@ test("New campaign opens the template library separately and can refresh its app
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Details", exact: true }).click();
   await expect(page.getByLabel("Campaign name")).toHaveValue("Keep this draft");
-  expect(mutations).toEqual([]);
+  expect(mutations).toEqual([{ path: "/api/v1/templates/sync", method: "POST", body: {} }]);
 
   await page.goto("/templates?view=library");
   await expect(page.getByRole("heading", { name: "Message preview" })).toBeVisible();
-  expect(mutations).toEqual([]);
+  expect(mutations).toEqual([{ path: "/api/v1/templates/sync", method: "POST", body: {} }]);
+});
+
+test("Campaign Message step links to WhatsApp setup when the account has no connection", async ({ page, baseURL }) => {
+  await mockMarketing(page, baseURL!, { hasApprovedTemplate: () => false });
+  const origin = new URL(baseURL!).origin;
+  await page.route("**/api/v1/whatsapp/config", (route) => {
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization", "Access-Control-Allow-Methods": "GET, OPTIONS" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    return route.fulfill({ headers, json: { success: true, data: { wabaId: null, hasAccessToken: false } } });
+  });
+  await page.goto("/broadcast/create");
+  await page.getByLabel("Campaign name").fill("No WhatsApp connection");
+  await page.getByRole("button", { name: "Continue to audience" }).click();
+  await page.getByLabel("Contact group", { exact: true }).selectOption("group-a");
+  await page.getByRole("button", { name: "Continue to message" }).click();
+  await expect(page.getByRole("link", { name: "Connect WhatsApp", exact: true })).toHaveAttribute("href", "/whatsapp-settings#primary-connection");
+  await expect(page.getByRole("button", { name: "Sync with Meta", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue to review" })).toBeDisabled();
 });
 
 test.describe("broadcast timing", () => {
