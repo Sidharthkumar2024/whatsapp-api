@@ -10,21 +10,32 @@ export const CAMPAIGN_RECURRENCE_PREFIX = "recurring:v1:";
 
 export const MAX_RECURRING_RUNS = 24;
 
+/** Upper bound on a forever series' run number (safety only). */
+export const MAX_FOREVER_RUN_NUMBER = 100_000;
+
 const recurrenceConfig = z.object({
   frequency: z.enum(["DAILY", "WEEKLY", "MONTHLY", "YEARLY"]),
-  totalRuns: z.number().int().min(2).max(MAX_RECURRING_RUNS),
+  /** Number of runs; ignored (and optional) when `forever` is set. */
+  totalRuns: z.number().int().min(2).max(MAX_RECURRING_RUNS).optional(),
   timeZone: z.string().trim().min(1).max(80).regex(/^[A-Za-z][A-Za-z0-9+_.\/-]*$/),
   /** Optional last day (YYYY-MM-DD, local). Runs after it are dropped; totalRuns still caps. */
   until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Repeat until stopped (ADR-086): each run creates the next one. */
+  forever: z.boolean().optional(),
 });
 
-export const campaignRecurrenceSchema = recurrenceConfig.strict();
+export const campaignRecurrenceSchema = recurrenceConfig.strict()
+  .refine((v) => v.forever === true || v.totalRuns !== undefined, { message: "Choose how many times to repeat, or repeat until stopped.", path: ["totalRuns"] });
 const storedRecurrenceSchema = recurrenceConfig.extend({
   seriesId: z.string().regex(/^[a-f0-9]{24}$/),
-  runNumber: z.number().int().min(1).max(12),
+  // Was capped at 12 while series could have 24 runs; runs 13–24 then lost
+  // their series. Now any run number a series can reach (ADR-086).
+  runNumber: z.number().int().min(1).max(MAX_FOREVER_RUN_NUMBER),
   stoppedAt: z.string().datetime().nullable(),
   skippedAt: z.string().datetime().nullable().default(null),
-}).refine((value) => value.runNumber <= value.totalRuns);
+  /** First send time, so a forever series can work out the next date. */
+  firstAt: z.string().datetime().optional(),
+}).refine((value) => value.forever === true || (value.totalRuns !== undefined && value.runNumber <= value.totalRuns));
 
 type RecurrenceConfig = z.infer<typeof campaignRecurrenceSchema>;
 export type CampaignRecurrence = z.infer<typeof storedRecurrenceSchema>;
@@ -74,7 +85,7 @@ export function exposeCampaignRecurrences<T extends { runEvery: string | null }>
   });
 }
 
-export function recurringCampaignDates(first: Date, config: RecurrenceConfig): Date[] {
+export function recurringCampaignDates(first: Date, config: RecurrenceConfig, upTo?: number): Date[] {
   let formatter: Intl.DateTimeFormat;
   try {
     formatter = new Intl.DateTimeFormat("en-GB", {
@@ -109,7 +120,10 @@ export function recurringCampaignDates(first: Date, config: RecurrenceConfig): D
   };
   const untilWall = config.until ? Date.parse(`${config.until}T23:59:59.999Z`) : null;
 
-  const runs = Array.from({ length: config.totalRuns }, (_, index) => index)
+  // A forever series is created one run at a time; `upTo` asks for the
+  // first n dates of it.
+  const count = upTo ?? (config.forever ? 1 : config.totalRuns ?? 0);
+  const runs = Array.from({ length: count }, (_, index) => index)
     .filter((index) => index === 0 || untilWall === null || wallTarget(index) <= untilWall);
   return runs.map((index) => {
     if (index === 0) return first;
@@ -125,6 +139,64 @@ export function recurringCampaignDates(first: Date, config: RecurrenceConfig): D
     }
     return new Date(Math.min(...candidates));
   });
+}
+
+function occurrenceId(seriesId: string, index: number): string {
+  return `c${createHash("sha256").update(`${seriesId}:${index}`).digest("hex").slice(0, 24)}`;
+}
+
+/** Pure: when run `runNumber + 1` of a forever series is due, or null if `until` has passed. */
+export function nextForeverRunDate(recurrence: CampaignRecurrence): Date | null {
+  if (!recurrence.forever || !recurrence.firstAt || recurrence.runNumber >= MAX_FOREVER_RUN_NUMBER) return null;
+  const dates = recurringCampaignDates(new Date(recurrence.firstAt), recurrence, recurrence.runNumber + 1);
+  return dates.length > recurrence.runNumber ? dates[recurrence.runNumber] : null;
+}
+
+/**
+ * Forever series (ADR-086): create the next run when this one starts.
+ * Idempotent (deterministic id), stops when the series was stopped, when
+ * `until` has passed, or when the plan's campaign limit is reached.
+ */
+export async function scheduleNextForeverRun(campaign: {
+  id: string; tenantId: string; runEvery: string | null; name: string; description: string | null; type: string;
+  templateId: string | null; targetContacts: string; showInInbox?: boolean;
+}): Promise<"created" | "exists" | "stopped" | "ended" | "limit" | "not_forever"> {
+  const recurrence = readCampaignRecurrence(campaign.runEvery);
+  if (!recurrence?.forever) return "not_forever";
+  if (!campaign.templateId) return "ended";
+  if (recurrence.stoppedAt) return "stopped";
+  const stopped = await prisma.campaign.findFirst({
+    where: { ...recurringSeriesScope(campaign.tenantId, recurrence.seriesId), runEvery: { contains: '"stoppedAt":"' } },
+    select: { id: true },
+  });
+  if (stopped) return "stopped";
+  const next = nextForeverRunDate(recurrence);
+  if (!next) return "ended";
+  try {
+    await prisma.$transaction(async (tx) => {
+      await assertCampaignQuota(campaign.tenantId, 1, tx);
+      await tx.campaign.create({
+        data: {
+          id: occurrenceId(recurrence.seriesId, recurrence.runNumber),
+          tenantId: campaign.tenantId,
+          name: campaign.name,
+          description: campaign.description,
+          type: campaign.type as Prisma.CampaignUncheckedCreateInput["type"],
+          templateId: campaign.templateId!,
+          targetContacts: campaign.targetContacts,
+          showInInbox: campaign.showInInbox ?? true,
+          status: CampaignStatus.SCHEDULED,
+          scheduledFor: next,
+          runEvery: encodeCampaignRecurrence({ ...recurrence, runNumber: recurrence.runNumber + 1, stoppedAt: null, skippedAt: null }),
+        },
+      });
+    }, { isolationLevel: "Serializable" });
+    return "created";
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return "exists";
+    if (error instanceof ApiError && (error.statusCode === 402 || error.statusCode === 403)) return "limit";
+    throw error;
+  }
 }
 
 type RecurringCampaignInput = Pick<Prisma.CampaignUncheckedCreateInput,
@@ -143,10 +215,13 @@ export async function createRecurringCampaign(
     .digest("hex").slice(0, 24);
   const occurrences = dates.map((scheduledFor, index) => ({
     ...input,
-    id: `c${createHash("sha256").update(`${seriesId}:${index}`).digest("hex").slice(0, 24)}`,
+    id: occurrenceId(seriesId, index),
     status: CampaignStatus.SCHEDULED,
     scheduledFor,
-    runEvery: encodeCampaignRecurrence({ ...config, seriesId, runNumber: index + 1, stoppedAt: null, skippedAt: null }),
+    runEvery: encodeCampaignRecurrence({
+      ...config, seriesId, runNumber: index + 1, stoppedAt: null, skippedAt: null,
+      ...(config.forever ? { firstAt: dates[0].toISOString() } : {}),
+    }),
   }));
   const [first, ...remaining] = occurrences;
   const existingScope = { id: first.id, ...recurringSeriesScope(input.tenantId, seriesId) };

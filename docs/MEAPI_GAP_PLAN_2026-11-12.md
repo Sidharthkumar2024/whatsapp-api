@@ -72,7 +72,7 @@ for real.
 | T-174 Flow triggers + caps | Done | contact date, no reply, payment failed; Woo order triggers + loop limits in ADR-085 | — |
 | T-175 Per-number pages | Slice 1 | ADR-072 | Display-name change, two-step PIN, read-receipt/typing settings, Flows key, CAPI dataset, move-to-provider wizard (all need live Meta) |
 | T-176 Custom roles + privacy | Slice 1 | ADR-073 | Agent name on outgoing messages, session rules, per-agent number access, "team chats" visibility, roles wider than their base |
-| T-177 Campaign gaps | Mostly | ADR-070 | "Show in inbox" toggle, Skipped tab, repeat-forever |
+| T-177 Campaign gaps | Done | ADR-070, ADR-086 | — |
 | T-178 Developer webhooks v2 | Done | ADR-068 | — |
 | T-179 Opt-in capture | Done | ADR-068 | — |
 | T-180 Quick replies v2 | Done | ADR-071 | Media library/upload, "ask for location" reply |

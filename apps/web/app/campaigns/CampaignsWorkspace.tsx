@@ -29,8 +29,9 @@ interface Campaign {
   template: { id: string; name: string };
   recurrence?: {
     seriesId: string;
-    frequency: "DAILY" | "WEEKLY";
-    totalRuns: number;
+    frequency: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
+    totalRuns?: number;
+    forever?: boolean;
     timeZone: string;
     runNumber: number;
     stoppedAt: string | null;
@@ -464,7 +465,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       <span>{c.name}</span>
                       {c.recurrence && (
                         <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700">
-                          {c.recurrence.frequency === "DAILY" ? "Daily" : "Weekly"} · Run {c.recurrence.runNumber} of {c.recurrence.totalRuns}
+                          {({ DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly", YEARLY: "Yearly" } as const)[c.recurrence.frequency] ?? "Repeats"} · Run {c.recurrence.runNumber}{c.recurrence.forever ? " · until stopped" : ` of ${c.recurrence.totalRuns}`}
                         </span>
                       )}
                       {c.abTestGroupId ? (

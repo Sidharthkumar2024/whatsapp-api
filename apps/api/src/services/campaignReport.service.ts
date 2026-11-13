@@ -108,7 +108,20 @@ export async function findCampaignReport(tenantId: string, campaignId: string) {
         WHERE i."conversationId" = o."conversationId" AND i."direction" = 'INBOUND'
           AND i."createdAt" > o."createdAt" AND i."createdAt" <= o."createdAt" + interval '3 days'
       )`)).catch(() => [{ replied: 0 }]);
-  return { ...campaign, repliedWithin3Days: rows[0]?.replied ?? 0 };
+  const skipped = await Promise.resolve().then(() => prisma.campaignSkip.count({ where: { tenantId, campaignId: campaign.id } })).catch(() => 0);
+  return { ...campaign, repliedWithin3Days: rows[0]?.replied ?? 0, skippedCount: skipped };
+}
+
+/** Recipients left out of this run, and why (ADR-086). */
+export async function listCampaignSkips(tenantId: string, campaignId: string, after?: string) {
+  const pageSize = 50;
+  const rows = await prisma.campaignSkip.findMany({
+    where: { tenantId, campaignId, ...(after ? { id: { lt: after } } : {}) },
+    orderBy: { id: "desc" },
+    take: pageSize + 1,
+    select: { id: true, phone: true, name: true, reason: true, createdAt: true },
+  });
+  return { rows: rows.slice(0, pageSize), next: rows.length > pageSize ? rows[pageSize - 1].id : null };
 }
 
 function reportWhere(tenantId: string, campaignId: string, filters: ReportFilters): Prisma.MessageWhereInput {

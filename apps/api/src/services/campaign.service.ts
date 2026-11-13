@@ -1,3 +1,4 @@
+import { scheduleNextForeverRun } from "./campaignRecurrence.service";
 import { cleanOfferValues, isOfferTemplate, offerExpired, offerSendComponents, type OfferValues } from "./limitedTimeOffer";
 import { Worker } from "bullmq";
 import {
@@ -121,13 +122,26 @@ export function parseAudience(json: string): CampaignAudience {
 export async function resolveAudience(
   tenantId: string,
   audience: CampaignAudience,
+  /** ADR-086: when given, also collects who the audience names but can't receive it. */
+  skips?: AudienceSkip[],
 ): Promise<Array<{ id: string; phoneNumber: string }>> {
+  // With a skips collector, read the audience once without the eligibility
+  // filter and split it in memory (same rows, no extra query).
+  const pick = async (where: Prisma.ContactWhereInput) => {
+    if (!skips) {
+      return prisma.contact.findMany({ where: { ...where, ...campaignRecipientEligibility }, select: { id: true, phoneNumber: true } });
+    }
+    const rows = await prisma.contact.findMany({ where, select: skipSelect });
+    const eligible: Array<{ id: string; phoneNumber: string }> = [];
+    for (const row of rows ?? []) {
+      if (isEligibleRecipient(row)) eligible.push({ id: row.id, phoneNumber: row.phoneNumber });
+      else if (skips.length < MAX_SKIPS_RECORDED) skips.push(toSkip(row));
+    }
+    return eligible;
+  };
   // Prefer rich filter spec when present.
   if (audience.filterSpec) {
-    return prisma.contact.findMany({
-      where: { ...specToWhere(tenantId, audience.filterSpec), ...campaignRecipientEligibility },
-      select: { id: true, phoneNumber: true },
-    });
+    return pick(specToWhere(tenantId, audience.filterSpec));
   }
 
   // Broadcast to raw numbers (CSV upload): upsert a lightweight contact per
@@ -146,6 +160,7 @@ export async function resolveAudience(
           .filter(Boolean),
       ),
     ];
+    if (skips) skips.push(...duplicateNumbers(audience.numbers).map((phone) => ({ contactId: null, phone, name: null, reason: "duplicate_number" as const })));
     const chunkSize = 1_000;
     for (let offset = 0; offset < numbers.length; offset += chunkSize) {
       const chunk = numbers.slice(offset, offset + chunkSize);
@@ -158,15 +173,14 @@ export async function resolveAudience(
         })),
         skipDuplicates: true,
       });
-      const contacts = await prisma.contact.findMany({
-        where: {
-          tenantId,
-          phoneNumber: { in: chunk },
-          ...campaignRecipientEligibility,
-        },
-        select: { id: true, phoneNumber: true },
-      });
+      const contacts = await pick({ tenantId, phoneNumber: { in: chunk } });
       resolved.push(...contacts);
+    }
+    if (skips) {
+      // A duplicate that is also ineligible is reported once, as ineligible.
+      const ineligible = new Set(skips.filter((x) => x.reason !== "duplicate_number").map((x) => x.phone));
+      const kept = skips.filter((x) => x.reason !== "duplicate_number" || !ineligible.has(x.phone));
+      skips.splice(0, skips.length, ...kept);
     }
     return resolved;
   }
@@ -187,16 +201,10 @@ export async function resolveAudience(
 
   // Omnichannel guard: WhatsApp broadcasts target WhatsApp contacts only
   // (webchat/IG/FB contacts carry synthetic phones).
-  const where: Record<string, unknown> = {
-    tenantId,
-    ...campaignRecipientEligibility,
-  };
+  const where: Prisma.ContactWhereInput = { tenantId };
   if (idSet.size) where.id = { in: [...idSet] };
   if (audience.tags?.length) where.tags = { hasSome: audience.tags };
-  return prisma.contact.findMany({
-    where,
-    select: { id: true, phoneNumber: true },
-  });
+  return pick(where);
 }
 
 // Broadcast auto-retry: failed recipients are re-sent once, RETRY_DELAY_MS
@@ -215,6 +223,8 @@ interface CampaignForRecord {
   id: string;
   tenantId: string;
   templateId: string | null;
+  /** ADR-086: false keeps the message out of inbox threads. */
+  showInInbox?: boolean;
 }
 
 /** Upsert the contact's active conversation + persist an outbound campaign
@@ -230,29 +240,40 @@ async function recordCampaignMessage(
     failureReason?: string;
   },
 ): Promise<void> {
+  const hidden = campaign.showInInbox === false;
   const existing = await prisma.conversation.findFirst({
     where: { tenantId: campaign.tenantId, contactId, isActive: true },
     select: { id: true },
   });
+  // Hidden campaign messages (ADR-086) don't move a chat up the inbox and
+  // don't open a new chat: they are kept on a closed conversation the inbox
+  // leaves out because it has no visible messages.
+  const hiddenHome = hidden && !existing
+    ? await prisma.conversation.findFirst({ where: { tenantId: campaign.tenantId, contactId }, orderBy: { lastMessageAt: "desc" }, select: { id: true } })
+    : null;
   const convoId = existing
-    ? (
-        await prisma.conversation.update({
-          where: { id: existing.id },
-          data: { lastMessageAt: new Date() },
-          select: { id: true },
-        })
-      ).id
-    : (
-        await prisma.conversation.create({
-          data: {
-            tenantId: campaign.tenantId,
-            contactId,
-            isActive: true,
-            lastMessageAt: new Date(),
-          },
-          select: { id: true },
-        })
-      ).id;
+    ? hidden
+      ? existing.id
+      : (
+          await prisma.conversation.update({
+            where: { id: existing.id },
+            data: { lastMessageAt: new Date() },
+            select: { id: true },
+          })
+        ).id
+    : hiddenHome
+      ? hiddenHome.id
+      : (
+          await prisma.conversation.create({
+            data: {
+              tenantId: campaign.tenantId,
+              contactId,
+              isActive: !hidden,
+              lastMessageAt: new Date(),
+            },
+            select: { id: true },
+          })
+        ).id;
   await prisma.message.create({
     data: {
       conversationId: convoId,
@@ -263,8 +284,59 @@ async function recordCampaignMessage(
       campaignId: campaign.id,
       metaMessageId: opts.metaMessageId ?? null,
       failureReason: opts.failureReason ?? null,
+      hiddenInInbox: hidden,
     },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Skipped recipients (ADR-086)
+// ---------------------------------------------------------------------------
+
+const MAX_SKIPS_RECORDED = 10_000;
+export type SkipReason = "opted_out" | "not_on_whatsapp" | "not_whatsapp_contact" | "duplicate_number" | "opted_out_before_send";
+
+/** Pure: why a contact can't receive a campaign. */
+export function skipReason(c: { optedOut: boolean; whatsappReachable: boolean; channel: string }): SkipReason {
+  if (c.optedOut) return "opted_out";
+  if (c.channel !== ConversationChannel.WHATSAPP) return "not_whatsapp_contact";
+  return "not_on_whatsapp";
+}
+
+/** Pure: numbers that appear more than once in an upload (one entry each). */
+export function duplicateNumbers(numbers: string[]): string[] {
+  const seen = new Set<string>();
+  const dups = new Set<string>();
+  for (const raw of numbers) {
+    const n = String(raw).trim();
+    if (!n) continue;
+    if (seen.has(n)) dups.add(n);
+    seen.add(n);
+  }
+  return [...dups];
+}
+
+/** Pure: the in-memory twin of campaignRecipientEligibility. */
+export function isEligibleRecipient(c: { optedOut?: boolean | null; whatsappReachable?: boolean | null; channel?: string | null }): boolean {
+  return c.optedOut !== true && c.whatsappReachable !== false && (c.channel ?? ConversationChannel.WHATSAPP) === ConversationChannel.WHATSAPP;
+}
+
+export interface AudienceSkip { contactId: string | null; phone: string; name: string | null; reason: SkipReason }
+const skipSelect = { id: true, phoneNumber: true, name: true, optedOut: true, whatsappReachable: true, channel: true } as const;
+const toSkip = (c: { id: string; phoneNumber: string; name: string | null; optedOut: boolean; whatsappReachable: boolean; channel: string }): AudienceSkip =>
+  ({ contactId: c.id, phone: c.phoneNumber, name: c.name, reason: skipReason(c) });
+
+/** Best-effort: never affects sending. */
+async function recordSkips(campaign: { id: string; tenantId: string }, skips: AudienceSkip[]) {
+  if (!skips.length) return;
+  try {
+    await prisma.campaignSkip.createMany({
+      data: skips.map((s) => ({ tenantId: campaign.tenantId, campaignId: campaign.id, contactId: s.contactId, phone: s.phone.slice(0, 40), name: s.name?.slice(0, 120) ?? null, reason: s.reason })),
+      skipDuplicates: true,
+    });
+  } catch (err) {
+    console.warn(`[campaign:${campaign.id}] skipped list not recorded`, err instanceof Error ? err.message : err);
+  }
 }
 
 /** Contacts whose local dispatch failed before Meta accepted the message.
@@ -455,6 +527,8 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
         runEvery: encodeCampaignRecurrence({ ...recurrence, skippedAt: new Date().toISOString() }),
       },
     });
+    // A missed run of a forever series still schedules the next one (ADR-086).
+    await scheduleNextForeverRun(campaign).catch((err) => console.warn(`[campaign:${campaign.id}] next forever run not created`, err instanceof Error ? err.message : err));
     return true;
   };
   if (recurrence) {
@@ -566,7 +640,10 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
     return;
   }
 
-  const resolvedContacts = await resolveAudience(campaign.tenantId, audience);
+  // Who the audience names but won't get this run (ADR-086).
+  const audienceSkips: AudienceSkip[] = [];
+  const resolvedContacts = await resolveAudience(campaign.tenantId, audience, audienceSkips);
+  await recordSkips(campaign, audienceSkips);
   const acceptedContactIds = await findProviderAcceptedRecipientIds(
     campaign.id,
   );
@@ -589,6 +666,14 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
       }, { isolationLevel: "Serializable" })
     : await claimCampaignDispatch(campaign, totalContacts);
   if (!claimed) return;
+  if (recurrence?.forever) {
+    // Forever series (ADR-086): this run creates the next one.
+    const next = await scheduleNextForeverRun(campaign).catch((err) => {
+      console.warn(`[campaign:${campaign.id}] next forever run not created`, err instanceof Error ? err.message : err);
+      return "error";
+    });
+    if (next === "limit") console.warn(`[campaign:${campaign.id}] forever series ended: campaign limit reached`);
+  }
 
   let sent = 0;
   let failed = 0;
@@ -641,7 +726,10 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
 
       // Throttling and billing can wait while the contact opts out. Check the
       // exact tenant contact and selected number again at the send boundary.
-      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact))) continue;
+      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact))) {
+        await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
+        continue;
+      }
       const metaMessageId = await sendWhatsAppTemplate({
         ...billing,
         tenantId:
@@ -825,7 +913,10 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       throw err;
     }
     try {
-      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact))) continue;
+      if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact))) {
+        await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
+        continue;
+      }
       const metaMessageId = await sendWhatsAppTemplate({
         ...billing,
         tenantId:

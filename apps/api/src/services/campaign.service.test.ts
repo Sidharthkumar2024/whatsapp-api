@@ -724,3 +724,20 @@ describe("dispatchCampaign — compliance escalation gate", () => {
     });
   });
 });
+
+describe("skipped recipients (ADR-086)", () => {
+  it("names why a contact is skipped", async () => {
+    const { skipReason, isEligibleRecipient } = await import("./campaign.service");
+    expect(skipReason({ optedOut: true, whatsappReachable: true, channel: "WHATSAPP" })).toBe("opted_out");
+    expect(skipReason({ optedOut: false, whatsappReachable: true, channel: "INSTAGRAM" })).toBe("not_whatsapp_contact");
+    expect(skipReason({ optedOut: false, whatsappReachable: false, channel: "WHATSAPP" })).toBe("not_on_whatsapp");
+    expect(isEligibleRecipient({ optedOut: false, whatsappReachable: true, channel: "WHATSAPP" })).toBe(true);
+    expect(isEligibleRecipient({ optedOut: null, whatsappReachable: null, channel: null })).toBe(true);
+    expect(isEligibleRecipient({ optedOut: true })).toBe(false);
+  });
+
+  it("lists each repeated upload number once", async () => {
+    const { duplicateNumbers } = await import("./campaign.service");
+    expect(duplicateNumbers(["+911", " +911", "+912", "+913", "+912", "+912", ""])).toEqual(["+911", "+912"]);
+  });
+});

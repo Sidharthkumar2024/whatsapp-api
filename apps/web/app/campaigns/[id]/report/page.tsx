@@ -19,6 +19,7 @@ interface CampaignReport {
     readCount: number;
     failedCount: number;
     repliedWithin3Days?: number;
+    skippedCount?: number;
     template: { name: string };
   };
   rows: {
@@ -31,6 +32,62 @@ interface CampaignReport {
     conversation: { contact: { name: string; phoneNumber: string } };
   }[];
   next: string | null;
+}
+
+// Skipped recipients (ADR-086).
+const SKIP_REASONS: Record<string, string> = {
+  opted_out: "Opted out",
+  not_on_whatsapp: "Not on WhatsApp",
+  not_whatsapp_contact: "Not a WhatsApp contact",
+  duplicate_number: "Repeated in the upload",
+  opted_out_before_send: "Opted out before sending",
+};
+interface SkipRow { id: string; phone: string; name: string | null; reason: string; createdAt: string }
+
+function SkippedSection({ campaignId, count }: { campaignId: string; count: number }) {
+  const [rows, setRows] = useState<SkipRow[] | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  async function load(after?: string) {
+    try {
+      const page = await api.get<{ rows: SkipRow[]; next: string | null }>(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/report/skipped${after ? `?after=${encodeURIComponent(after)}` : ""}`);
+      setRows((current) => [...(after ? current ?? [] : []), ...page.rows]);
+      setNext(page.next);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load skipped recipients.");
+    }
+  }
+  return (
+    <section aria-labelledby="skipped-recipients" className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+        <div>
+          <h2 id="skipped-recipients" className="font-semibold text-slate-950">Skipped ({count})</h2>
+          <p className="text-sm text-slate-600">People in the audience who weren&apos;t sent this campaign, and why.</p>
+        </div>
+        {rows === null && count > 0 && <button type="button" className="nx-workspace-button" onClick={() => void load()}>Show skipped</button>}
+      </div>
+      {error && <p role="alert" className="px-4 pb-4 text-sm text-red-700">{error}</p>}
+      {rows && (rows.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[560px] text-left text-sm">
+            <thead className="border-y border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
+              <tr>{["Contact", "Reason", "When"].map((label) => <th key={label} scope="col" className="px-4 py-2">{label}</th>)}</tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td className="px-4 py-2 font-medium">{row.name ?? "—"}<span className="block text-xs text-slate-600">{row.phone}</span></td>
+                  <td className="px-4 py-2">{SKIP_REASONS[row.reason] ?? row.reason}</td>
+                  <td className="whitespace-nowrap px-4 py-2">{new Date(row.createdAt).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {next && <div className="border-t border-slate-100 p-4"><button type="button" className="nx-workspace-button" onClick={() => void load(next)}>Show more</button></div>}
+        </div>
+      ) : <p className="px-4 pb-4 text-sm text-slate-600">Nobody was skipped.</p>)}
+    </section>
+  );
 }
 
 function formatTime(value: string | null) {
@@ -115,10 +172,10 @@ export default function CampaignReportPage() {
         </header>
         {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
         {campaign && (
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
             {[
               ["Audience", campaign.totalContacts], ["Sent", campaign.sentCount],
-              ["Delivered", campaign.deliveredCount], ["Read", campaign.readCount], ["Replied in 3 days", campaign.repliedWithin3Days ?? 0], ["Failed", campaign.failedCount],
+              ["Delivered", campaign.deliveredCount], ["Read", campaign.readCount], ["Replied in 3 days", campaign.repliedWithin3Days ?? 0], ["Failed", campaign.failedCount], ["Skipped", campaign.skippedCount ?? 0],
             ].map(([label, value]) => (
               <div key={label} className="rounded-lg border border-slate-200 bg-white p-3">
                 <dt className="text-xs font-medium text-slate-600">{label}</dt>
@@ -192,6 +249,7 @@ export default function CampaignReportPage() {
             }}>Next</button>
           </div>
         </section>
+        {campaign && id && <SkippedSection campaignId={id} count={campaign.skippedCount ?? 0} />}
       </div>
     </DashboardShell>
   );

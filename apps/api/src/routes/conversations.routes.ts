@@ -44,6 +44,12 @@ import { conversationAssignmentScope, conversationReaderRoles } from "../service
 import { setConversationChatbotPause } from "../services/chatbotPause.service";
 
 const router = Router();
+
+// ADR-086: a chat whose only messages are campaign messages sent with
+// "show in inbox" off stays out of the inbox (empty chats still show).
+const onlyHiddenCampaignMessages: Prisma.ConversationWhereInput = {
+  NOT: { AND: [{ messages: { some: {} } }, { messages: { every: { hiddenInInbox: true } } }] },
+};
 router.use(requireAuth, requireTenantScope);
 
 // Apply the inbox assignment boundary to every direct conversation route,
@@ -260,6 +266,7 @@ router.get(
       // Conversations snoozed until a future time drop out of the active inbox.
       const inboxConditions: Prisma.ConversationWhereInput[] = [
         { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },
+        onlyHiddenCampaignMessages,
       ];
       if (q.wabaNumberId) {
         const numberScope = await inboxNumberScope(req.tenantId!, q.wabaNumberId, Boolean(q.includePrimaryFallback));
@@ -306,7 +313,7 @@ router.get(
         include: {
           contact: true,
           agent: { select: { id: true, name: true } },
-          messages: { orderBy: { createdAt: "desc" }, take: 1 },
+          messages: { where: { hiddenInInbox: false }, orderBy: { createdAt: "desc" }, take: 1 },
         },
       });
 
@@ -379,7 +386,7 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const isAgent = req.userRole === "AGENT" || req.customRole?.chatScope === "assigned";
-      const base: Record<string, unknown> = { tenantId: req.tenantId };
+      const base: Record<string, unknown> = { tenantId: req.tenantId, ...onlyHiddenCampaignMessages };
       const [mine, unassigned, all] = await Promise.all([
         prismaRead.conversation.count({ where: { ...base, agentId: req.userId } }),
         isAgent
@@ -411,6 +418,7 @@ router.get(
           contact: true,
           agent: { select: { id: true, name: true } },
           messages: {
+            where: { hiddenInInbox: false },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 200,
             include: {

@@ -39,7 +39,8 @@ import {
 import { normalizeRecipientNumbers } from "../services/broadcastRecipients.service";
 import { countAudience, tierDailyLimit } from "../services/campaignPersonalize";
 import { requireFeature } from "../services/features.service";
-import { campaignReportCsv, findCampaignReport, getCampaignDeliverySummary, listCampaignReportAttempts } from "../services/campaignReport.service";
+import { campaignReportCsv, findCampaignReport,
+  listCampaignSkips, getCampaignDeliverySummary, listCampaignReportAttempts } from "../services/campaignReport.service";
 import {
   ComplianceScope,
   enforceCompliance,
@@ -97,6 +98,8 @@ const createSchema = z.object({
   recurrence: campaignRecurrenceSchema.optional(),
   // Limited-time offer templates only (ADR-075).
   offer: z.object({ expiresAt: z.string().datetime().optional(), couponCode: z.string().trim().max(15).optional() }).optional(),
+  // ADR-086: false keeps these messages out of inbox threads.
+  showInInbox: z.boolean().default(true),
 }).refine(
   ({ recurrence, scheduledFor, type }) => !recurrence || Boolean(scheduledFor && type === CampaignType.BROADCAST),
   { message: "A repeating broadcast needs a future first send time.", path: ["recurrence"] },
@@ -200,6 +203,17 @@ router.get("/:id/report", requireCampaignReport, async (req: RequestWithAuth, re
   }
 });
 
+router.get("/:id/report/skipped", requireCampaignReport, async (req: RequestWithAuth, res, next) => {
+  try {
+    const campaign = await findCampaignReport(req.tenantId!, req.params.id);
+    const after = typeof req.query.after === "string" && req.query.after.length <= 40 ? req.query.after : undefined;
+    res.set("Cache-Control", "private, no-store");
+    res.json({ success: true, data: await listCampaignSkips(req.tenantId!, campaign.id, after) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/:id/report.csv", requireCampaignReport, requireExportAllowed, async (req: RequestWithAuth, res, next) => {
   try {
     const filters = reportFilters.parse(req.query);
@@ -284,15 +298,18 @@ router.post(
         templateId: template.id,
         targetContacts: JSON.stringify(audience),
         templateOffer: templateOffer ? (templateOffer as object) : undefined,
+        showInInbox: body.showInInbox,
       };
       const actor = { userId: req.userId!, ...extractRequestMeta(req) };
       const recurrenceDates = body.recurrence && scheduledFor ? recurringCampaignDates(scheduledFor, body.recurrence) : [];
-      if (body.recurrence && recurrenceDates.length < 2) {
+      if (body.recurrence && !body.recurrence.forever && recurrenceDates.length < 2) {
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The end date leaves fewer than two sends. Pick a later end date.");
       }
       const campaign = body.recurrence && scheduledFor
         ? await createRecurringCampaign(
-            campaignInput, recurrenceDates, { ...body.recurrence, totalRuns: recurrenceDates.length }, actor,
+            campaignInput, recurrenceDates,
+            body.recurrence.forever ? { ...body.recurrence, totalRuns: undefined } : { ...body.recurrence, totalRuns: recurrenceDates.length },
+            actor,
           )
         : await prisma.campaign.create({ data: { ...campaignInput, status, totalContacts, scheduledFor } });
       if (!body.recurrence) {

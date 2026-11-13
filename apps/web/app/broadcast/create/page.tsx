@@ -253,7 +253,8 @@ export default function CreateBroadcastPage() {
   const [repeat, setRepeat] = useState(false);
   const [frequency, setFrequency] = useState<RepeatFrequency>("WEEKLY");
   const [repeatRuns, setRepeatRuns] = useState("");
-  const [repeatEnd, setRepeatEnd] = useState<"runs" | "date">("runs");
+  const [repeatEnd, setRepeatEnd] = useState<"runs" | "date" | "forever">("runs");
+  const [showInInbox, setShowInInbox] = useState(true);
   const [repeatUntil, setRepeatUntil] = useState("");
   // Filtered audience (re-checked at every send).
   const [filterTags, setFilterTags] = useState("");
@@ -366,7 +367,8 @@ export default function CreateBroadcastPage() {
   const scheduleValid = scheduleDate !== null && scheduleDate.getTime() > Date.now();
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const isRecurring = sendMode === "schedule" && repeat;
-  const runsCap = repeatEnd === "date" ? MAX_REPEAT_RUNS : Number(repeatRuns);
+  // "Until I stop it" previews the first 5 runs; the server books one run at a time (ADR-086).
+  const runsCap = repeatEnd === "date" ? MAX_REPEAT_RUNS : repeatEnd === "forever" ? 5 : Number(repeatRuns);
   const untilValid = repeatEnd !== "date" || (/^\d{4}-\d{2}-\d{2}$/.test(repeatUntil) && repeatUntil > scheduleAt.slice(0, 10));
   const capValid = Number.isInteger(runsCap) && runsCap >= MIN_REPEAT_RUNS && runsCap <= MAX_REPEAT_RUNS;
   const scheduledRuns = isRecurring && scheduleValid && capValid && untilValid
@@ -498,7 +500,8 @@ export default function CreateBroadcastPage() {
           audience: { ...audience, bodyParams: bodyParamsA },
           scheduledFor,
           ...(isOffer ? { offer: { expiresAt: offerNeedsEnd ? new Date(offerEnds).toISOString() : undefined, couponCode: offerHasCoupon ? offerCoupon.trim() : undefined } } : {}),
-          ...(isRecurring ? { recurrence: { frequency, totalRuns: repeatEnd === "date" ? MAX_REPEAT_RUNS : totalRuns, timeZone, ...(repeatEnd === "date" ? { until: repeatUntil } : {}) } } : {}),
+          ...(isRecurring ? { recurrence: repeatEnd === "forever" ? { frequency, timeZone, forever: true } : { frequency, totalRuns: repeatEnd === "date" ? MAX_REPEAT_RUNS : totalRuns, timeZone, ...(repeatEnd === "date" ? { until: repeatUntil } : {}) } } : {}),
+          showInInbox,
         });
         draftCreated = true;
         dispatchPath = `/api/v1/campaigns/${created.id}/send`;
@@ -627,12 +630,13 @@ export default function CreateBroadcastPage() {
                           </label>
                           <label className="block text-sm font-medium text-slate-700">
                             Stop
-                            <select value={repeatEnd} onChange={(e) => setRepeatEnd(e.target.value === "date" ? "date" : "runs")} className="nx-input mt-1 min-h-11">
+                            <select value={repeatEnd} onChange={(e) => setRepeatEnd(e.target.value === "date" ? "date" : e.target.value === "forever" ? "forever" : "runs")} className="nx-input mt-1 min-h-11">
                               <option value="runs">After a number of runs</option>
                               <option value="date">On a date</option>
+                              <option value="forever">Until I stop it</option>
                             </select>
                           </label>
-                          {repeatEnd === "date" ? (
+                          {repeatEnd === "forever" ? null : repeatEnd === "date" ? (
                             <label className="block text-sm font-medium text-slate-700">
                               Last date
                               <input type="date" value={repeatUntil} min={scheduleAt.slice(0, 10)} onChange={(e) => setRepeatUntil(e.target.value)} className="nx-input mt-1 min-h-11" />
@@ -656,11 +660,13 @@ export default function CreateBroadcastPage() {
                           )}
                         </div>
                         <p id="broadcast-repeat-hint" className="text-xs text-slate-600">
-                          Up to {MAX_REPEAT_RUNS} runs, including the first send. Each run counts toward your campaign allowance.
+                          {repeatEnd === "forever"
+                            ? "Keeps sending until you stop the series. The next run is booked after each send, and each run counts toward your campaign allowance."
+                            : `Up to ${MAX_REPEAT_RUNS} runs, including the first send. Each run counts toward your campaign allowance.`}
                         </p>
                         {scheduledRuns.length > 0 && (
                           <p className="text-xs text-slate-600">
-                            {totalRuns} runs. Next: {scheduledRuns.slice(0, 5).filter(Boolean).map((d) => d!.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })).join(" · ")}{totalRuns > 5 ? " …" : ""}
+                            {repeatEnd === "forever" ? "Repeats until you stop it" : `${totalRuns} runs`}. Next: {scheduledRuns.slice(0, 5).filter(Boolean).map((d) => d!.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })).join(" · ")}{totalRuns > 5 || repeatEnd === "forever" ? " …" : ""}
                           </p>
                         )}
                         {repeatEnd === "date" && repeatUntil && totalRuns < MIN_REPEAT_RUNS && (
@@ -677,6 +683,13 @@ export default function CreateBroadcastPage() {
                 </div>
               )}
                 </fieldset>
+                <label className="flex items-start gap-2 text-sm text-slate-700">
+                  <input type="checkbox" checked={showInInbox} onChange={(e) => setShowInInbox(e.target.checked)} className="mt-1 accent-[#5c52d6]" />
+                  <span>
+                    Show these messages in the Inbox
+                    <span className="block text-xs text-slate-600">When off, the campaign won&apos;t open chats or appear in threads. Replies still show up as usual.</span>
+                  </span>
+                </label>
               </>
             )}
 
@@ -929,7 +942,7 @@ export default function CreateBroadcastPage() {
                       {isRecurring && <span className="block text-xs text-slate-600">{timeZone}</span>}
                     </dd>
                   </div>
-                  {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{REPEAT_FREQUENCIES[frequency]} at the same local time · {totalRuns} total runs{repeatEnd === "date" ? ` until ${repeatUntil}` : ""}</dd></div>}
+                  {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{REPEAT_FREQUENCIES[frequency]} at the same local time · {repeatEnd === "forever" ? "until you stop it" : `${totalRuns} total runs${repeatEnd === "date" ? ` until ${repeatUntil}` : ""}`}</dd></div>}
                   {abEnabled && <div><dt className="text-xs font-semibold text-slate-600">Template B and split</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplateB?.name} · {allocationA}% A / {100 - allocationA}% B</dd></div>}
                 </dl>
                 {isRecurring && (

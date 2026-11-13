@@ -2036,3 +2036,39 @@ Format:
   - Additive migration `20261113120000_flow_run_limits`.
   - The Sheets step needs Google sign-in (a published CSV link can't be
     written to); not tried against a real sheet locally.
+
+## ADR-086 — Campaign leftovers: hide from Inbox, Skipped list, repeat until stopped
+
+- **Date**: 2026-11-13
+- **Status**: Accepted
+- **Context**: T-177 left three campaign gaps against MeAPI: an option to keep
+  broadcast messages out of the Inbox, a list of who was skipped and why, and
+  repeating a broadcast until the business stops it. Also found: stored
+  recurrence `runNumber` was capped at 12 while a series could have 24 runs,
+  so runs 13–24 lost their series (couldn't be stopped with it).
+- **Decision**:
+  - **Show in Inbox** (`Campaign.showInInbox`, default true; `Message.hiddenInInbox`).
+    When off, the send is still recorded on a conversation (reports, delivery
+    status, replies keep working) but doesn't bump an active chat or open a
+    new one (`isActive: false`). Inbox lists hide conversations whose only
+    messages are hidden; threads and previews skip hidden messages. A
+    customer reply is a normal message and shows the chat as usual.
+  - **Skipped recipients** (`CampaignSkip`, unique per campaign+phone,
+    tenant-scoped). Recorded at dispatch from the same audience query (no
+    extra round trip): opted out, not on WhatsApp, not a WhatsApp contact,
+    repeated in the upload, opted out before the send. Best-effort (a write
+    failure never fails the send), capped at 10,000 rows per campaign.
+    `GET /campaigns/:id/report/skipped` (report permission, cursor pages of
+    50); `skippedCount` on the report.
+  - **Repeat until stopped** (`recurrence.forever`). No `totalRuns`; the
+    series stores `firstAt`, and when a run is claimed the next run is
+    created with a deterministic id (idempotent), inside the quota check.
+    Stops when any run in the series is stopped, when `until` passes, or
+    when the plan's campaign limit is hit; a skipped (missed) run still
+    books the next one. Run numbers up to 100,000 (fixes the 12 cap).
+- **Consequences**:
+  - Additive migration `20261113130000_campaign_inbox_skips`.
+  - Booking one run ahead means a series with a missing next row (e.g. quota
+    reached) ends; the business starts a new one.
+  - Real sends not tried locally (no Meta); covered by unit tests and an API
+    check of create + skip resolution.

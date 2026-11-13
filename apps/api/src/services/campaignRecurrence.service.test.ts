@@ -3,6 +3,7 @@ import {
   campaignRecurrenceSchema,
   encodeCampaignRecurrence,
   exposeCampaignRecurrences,
+  nextForeverRunDate,
   readCampaignRecurrence,
   recurringCampaignDates,
 } from "./campaignRecurrence.service";
@@ -81,5 +82,29 @@ describe("finite recurring broadcast schedules", () => {
       ["first", stoppedAt], ["second", stoppedAt], ["another-series", null], ["legacy", undefined],
     ]);
     expect(readCampaignRecurrence(encodeCampaignRecurrence(first).replace(seriesId, "c".repeat(24)))).toBeNull();
+  });
+});
+
+describe("repeat until stopped (ADR-086)", () => {
+  const forever = { frequency: "WEEKLY" as const, timeZone: "UTC", forever: true };
+
+  it("accepts forever without totalRuns but still needs one of them", () => {
+    expect(campaignRecurrenceSchema.safeParse(forever).success).toBe(true);
+    expect(campaignRecurrenceSchema.safeParse({ frequency: "WEEKLY", timeZone: "UTC" }).success).toBe(false);
+  });
+
+  it("works out the next weekly date from the first send", () => {
+    const next = nextForeverRunDate({ ...forever, seriesId, runNumber: 3, stoppedAt: null, skippedAt: null, firstAt: "2027-01-04T09:00:00.000Z" });
+    expect(next?.toISOString()).toBe("2027-01-25T09:00:00.000Z");
+  });
+
+  it("ends a forever series after its until date and ignores finite series", () => {
+    expect(nextForeverRunDate({ ...forever, until: "2027-01-10", seriesId, runNumber: 2, stoppedAt: null, skippedAt: null, firstAt: "2027-01-04T09:00:00.000Z" })).toBeNull();
+    expect(nextForeverRunDate({ frequency: "WEEKLY", totalRuns: 3, timeZone: "UTC", seriesId, runNumber: 1, stoppedAt: null, skippedAt: null })).toBeNull();
+  });
+
+  it("keeps runs past 12 in their series", () => {
+    const stored = encodeCampaignRecurrence({ frequency: "DAILY", totalRuns: 24, timeZone: "UTC", seriesId, runNumber: 13, stoppedAt: null, skippedAt: null });
+    expect(readCampaignRecurrence(stored)?.runNumber).toBe(13);
   });
 });

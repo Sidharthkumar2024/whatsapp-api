@@ -2092,6 +2092,8 @@ model Message {
   replies   Message[] @relation("MessageReply")
 
   aiGenerated Boolean @default(false)
+  // Campaign message hidden from inbox threads (Campaign.showInInbox off, ADR-086).
+  hiddenInInbox Boolean @default(false)
   aiModel     String? // "claude-3-sonnet", etc.
 
   readAt        DateTime?
@@ -2225,6 +2227,9 @@ model Campaign {
   targetContacts   String // JSON: array of contact IDs or filter criteria
   // Limited-time offer values sent with the template (ADR-075): { expiresAt, couponCode? }
   templateOffer    Json?
+  // Show these messages in the Inbox (ADR-086). Off: messages are still
+  // recorded for reports and retries, but hidden from inbox threads.
+  showInInbox      Boolean  @default(true)
   excludedContacts String? // JSON array
 
   // Scheduling
@@ -5504,6 +5509,22 @@ model CustomerReferralCommission {
   @@unique([sourceType, sourceId])
   @@index([referrerTenantId, status])
   @@index([referredTenantId])
+}
+
+/// A campaign recipient left out of a run, and why (ADR-086). One row per
+/// contact (or uploaded number) per campaign run.
+model CampaignSkip {
+  id         String   @id @default(cuid())
+  tenantId   String
+  campaignId String
+  contactId  String?
+  phone      String
+  name       String?
+  reason     String // opted_out | not_on_whatsapp | not_whatsapp_contact | duplicate_number | opted_out_before_send
+  createdAt  DateTime @default(now())
+
+  @@unique([campaignId, phone])
+  @@index([tenantId, campaignId])
 }
 
 model PartnerCommission {
