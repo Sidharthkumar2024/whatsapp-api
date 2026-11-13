@@ -361,8 +361,8 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
           <p className="mt-1 text-sm text-slate-600">Send WhatsApp broadcasts, schedule campaigns, and track delivery.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/dashboard/templates" className="nx-workspace-button">Templates</Link>
-          <Link href="/broadcast/create" className="nx-workspace-button nx-workspace-button-primary">
+          <Link href="/dashboard/templates" className="nx-workspace-button min-h-10">Templates</Link>
+          <Link href="/broadcast/create" className="nx-workspace-button nx-workspace-button-primary min-h-10">
             <Plus aria-hidden="true" className="h-4 w-4" />
             New campaign
           </Link>
@@ -597,7 +597,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       type="checkbox"
                       checked={retargetStates.includes(s.key)}
                       onChange={() => toggleRetargetState(s.key)}
-                      className="h-4 w-4"
+                      className="size-5 shrink-0 accent-[#0b8560]"
                     />
                     {s.label}
                   </span>
@@ -632,7 +632,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                   retargetStates.length === 0 ||
                   (retargetPreview?.matched ?? 0) === 0
                 }
-                className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10"
               >
                 {retargetBusy ? "Creating…" : "Create re-broadcast"}
               </button>
@@ -787,7 +787,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       disabled={
                         !experimentResult.readyForWinner || experimentBusy
                       }
-                      className="rounded-xl bg-[#5c52d6] px-4 py-2 text-sm font-bold text-white hover:bg-[#4e45c4] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
                     >
                       {experimentBusy
                         ? "Selecting…"

@@ -456,17 +456,17 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
       </div>
       {error && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {view === "choose" ? (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid items-stretch gap-3 sm:grid-cols-2">
           {canUseVisualBuilder && <>
-            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+            <div className="flex flex-col rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
               <GitBranch aria-hidden="true" size={20} className="mb-3 text-[var(--ag-green-strong)]" />
-              <p className="mb-3 text-sm text-[var(--nx-muted)]">Build your own sequence of steps in the visual editor.</p>
-              <button type="button" onClick={() => setView("blank")} className={action}>Start from scratch</button>
+              <p className="mb-4 text-sm leading-6 text-[var(--nx-muted)]">Build your own sequence of steps in the visual editor.</p>
+              <button type="button" onClick={() => setView("blank")} className={`${action} mt-auto w-full`}>Start from scratch</button>
             </div>
-            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+            <div className="flex flex-col rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
               <LayoutTemplate aria-hidden="true" size={20} className="mb-3 text-[var(--ag-green-strong)]" />
-              <p className="mb-3 text-sm text-[var(--nx-muted)]">Choose a ready-made chatbot and tailor it to your business.</p>
-              <button ref={templateOption} type="button" disabled={Boolean(pending)} onClick={() => void loadTemplates()} className={primary}>Start from template</button>
+              <p className="mb-4 text-sm leading-6 text-[var(--nx-muted)]">Choose a ready-made chatbot and tailor it to your business.</p>
+              <button ref={templateOption} type="button" disabled={Boolean(pending)} onClick={() => void loadTemplates()} className={`${primary} mt-auto w-full`}>Start from template</button>
             </div>
           </>}
           <button type="button" disabled={Boolean(pending)} onClick={() => { dialog.current?.close(); onKeyword(); }} className={`${action} justify-self-start sm:col-span-2`}>
@@ -485,22 +485,29 @@ function NewChatbot({ canUseVisualBuilder, disabled, onKeyword, onCreated }: {
           {!templates && !error && <p role="status" className="text-sm text-[var(--nx-muted)]">Loading chatbot templates…</p>}
           {!templates && error && <button type="button" onClick={() => void loadTemplates()} className={action}>Retry loading templates</button>}
           {templates?.length === 0 && <p className="text-sm text-[var(--nx-muted)]">No chatbot templates are available.</p>}
-          {visibleTemplates && visibleTemplates.length > 0 && <>
-            <label className="mb-3 grid max-w-52 gap-1.5 text-xs font-medium text-[var(--nx-muted)]">Industry
-              <select value={industry} disabled={Boolean(pending)} onChange={(event) => setIndustry(event.target.value)} className={field}>
-                <option value="">All industries</option>
-                {industries.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase())}</option>)}
-              </select>
-            </label>
-            <ul className="grid gap-3 sm:grid-cols-2">
-            {visibleTemplates.map((template) => <li key={template.slug} className="flex min-w-0 flex-col rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3.5">
-              <p className="text-xs capitalize text-[var(--nx-muted)]">{template.industry.replaceAll("_", " ")}</p>
-              <h3 className="mt-1 break-words text-sm font-semibold">{template.name}</h3>
-              {template.description && <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">{template.description}</p>}
-              <button type="button" disabled={Boolean(pending)} aria-label={`Use template: ${template.name}`} onClick={() => void createDraft(template)} className={`${action} mt-3 self-start`}>
-                {pending === template.slug ? "Creating…" : "Use template"}
-              </button>
-            </li>)}
+          {templates && templates.length > 0 && visibleTemplates && <>
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+              <label className="grid w-full gap-1.5 text-xs font-medium text-[var(--nx-muted)] sm:w-52">Industry
+                <select value={industry} disabled={Boolean(pending)} onChange={(event) => setIndustry(event.target.value)} className={`${field} nx-workspace-select`}>
+                  <option value="">All industries</option>
+                  {industries.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase())}</option>)}
+                </select>
+              </label>
+              <p role="status" className="flex min-h-10 items-center text-xs font-medium text-[var(--nx-muted)]">
+                {visibleTemplates.length} {visibleTemplates.length === 1 ? "template" : "templates"}
+              </p>
+            </div>
+            <ul aria-label="Chatbot starter templates" className="grid auto-rows-fr gap-3 sm:grid-cols-2">
+              {visibleTemplates.map((template) => <li key={template.slug} className="flex min-w-0 flex-col rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+                <p className="text-xs font-medium capitalize text-[var(--nx-muted)]">{template.industry.replaceAll("_", " ")}</p>
+                <h3 className="mt-1.5 break-words text-sm font-semibold leading-5">{template.name}</h3>
+                {template.description && <p className="mt-1.5 text-sm leading-5 text-[var(--nx-muted)]">{template.description}</p>}
+                <div className="mt-auto pt-4">
+                  <button type="button" disabled={Boolean(pending)} aria-label={`Use template: ${template.name}`} onClick={() => void createDraft(template)} className={`${action} w-full`}>
+                    {pending === template.slug ? "Creating…" : "Use template"}
+                  </button>
+                </div>
+              </li>)}
             </ul>
           </>}
         </div>

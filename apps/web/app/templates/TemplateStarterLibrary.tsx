@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Search } from "lucide-react";
 import { STARTER_INDUSTRIES, STARTER_LANGUAGES, TEMPLATE_STARTERS } from "./templateStarters";
+import { TemplatePhoneFrame } from "./TemplatePhoneFrame";
 
 export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTemplate: boolean; onBack: () => void }) {
   const [search, setSearch] = useState("");
@@ -27,6 +28,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
     ].join(" ").toLowerCase().includes(query)),
   );
   const selected = results.find(({ id }) => id === selectedId) ?? results[0];
+  const filterClass = "nx-workspace-field nx-workspace-select min-h-10 w-full";
 
   return (
     <section aria-labelledby="template-starter-heading" className="mb-6">
@@ -39,49 +41,51 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
           <p className="mt-1 text-sm text-[var(--nx-muted)]">{TEMPLATE_STARTERS.length} editable starters. Preview a sample and customize your draft before submitting it to Meta.</p>
         </div>
       </header>
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        <label className="relative min-w-44 flex-1">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[var(--nx-muted)]" />
-          <input type="search" aria-label="Search templates" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search templates"
-            className="nx-workspace-field w-full pl-8" />
-        </label>
-        <label>
-          <span className="sr-only">Industry</span>
-          <select value={industry} onChange={(event) => setIndustry(event.target.value)}
-            className="nx-workspace-field max-w-full">
-            <option value="">All industries</option>
-            {Object.entries(STARTER_INDUSTRIES).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-          </select>
-        </label>
-        <div role="group" aria-label="Category" className="nx-workspace-tabs max-w-full">
-          {[{ value: "", label: "All" }, { value: "UTILITY", label: "Utility" }, { value: "MARKETING", label: "Marketing" }].map(({ value, label }) => (
-            <button type="button" key={value} aria-pressed={category === value} onClick={() => setCategory(value)} className="nx-workspace-tab">{label}</button>
+      <div className="nx-surface mt-5 space-y-3 p-3 sm:p-4">
+        <div role="group" aria-label="Industry" className="flex flex-wrap gap-2">
+          {[["", "All templates"], ...Object.entries(STARTER_INDUSTRIES)].map(([value, label]) => (
+            <button type="button" key={value} aria-pressed={industry === value} onClick={() => setIndustry(value)} className="nx-workspace-button min-h-9 rounded-xl px-3">{value === "ecommerce" ? "E-commerce" : label}</button>
           ))}
         </div>
-        <label>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <label className="relative col-span-2 min-w-0 sm:col-span-1">
+          <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-3 size-4 text-[var(--nx-muted)]" />
+          <input type="search" aria-label="Search templates" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search templates"
+            className="nx-workspace-field min-h-10 w-full ps-9" />
+        </label>
+        <label className="min-w-0">
+          <span className="sr-only">Category</span>
+          <select value={category} onChange={(event) => setCategory(event.target.value)} className={filterClass}>
+            <option value="">All categories</option>
+            <option value="UTILITY">Utility</option>
+            <option value="MARKETING">Marketing</option>
+          </select>
+        </label>
+        <label className="min-w-0">
           <span className="sr-only">Format</span>
           <select value={format} onChange={(event) => setFormat(event.target.value)}
-            className="nx-workspace-field max-w-full">
+            className={filterClass}>
             <option value="">Any format</option>
             <option value="text">Text only</option>
             <option value="replies">With reply buttons</option>
           </select>
         </label>
-        <label>
+        <label className="min-w-0">
           <span className="sr-only">Language</span>
           <select value={language} onChange={(event) => setLanguage(event.target.value)}
-            className="nx-workspace-field max-w-full">
+            className={filterClass}>
             <option value="">All languages</option>
             {Object.entries(STARTER_LANGUAGES).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
           </select>
         </label>
+        </div>
       </div>
       <p role="status" className="mt-3 text-xs text-slate-600">
         {results.length ? `${results.length} ${results.length === 1 ? "starter" : "starters"}` : "No starters match your filters."}
       </p>
       {selected ? (
         <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,0.55fr)]">
-          <ul aria-label="Starter templates" className="grid max-h-[24rem] content-start gap-3 overflow-y-auto p-1 sm:grid-cols-2 lg:max-h-none lg:overflow-visible">
+          <ul aria-label="Starter templates" className="grid auto-rows-fr content-start gap-3 p-1 sm:grid-cols-2">
             {results.map((starter) => (
               <li key={starter.id}>
                 <button
@@ -101,24 +105,26 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
               </li>
             ))}
           </ul>
-          <div className="min-w-0 self-start rounded-2xl border border-[#e3e8e6] bg-white p-4 lg:sticky lg:top-24">
-            <h3 className="text-sm font-semibold text-slate-950">Message preview</h3>
-            <div className="mt-3 rounded-lg bg-[#e9efe7] p-3 [[data-portal-appearance=dark]_&]:bg-[#14221c]">
-              <div className="rounded-lg bg-white p-3 shadow-sm">
-                <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">
-                  {selected.body.replace(/\{\{(\d+)\}\}/g, (variable, index: string) => selected.samples[index] ?? variable)}
-                </p>
-                {selected.footer && <p className="mt-2 text-xs text-slate-600">{selected.footer}</p>}
-              </div>
-              {selected.quickReplies?.map((reply) => (
-                <span key={reply} className="mt-2 block rounded-md bg-white p-2 text-center text-xs font-semibold text-[#34571b]">{reply}</span>
-              ))}
+          <aside aria-labelledby="starter-preview" className="nx-surface row-start-1 min-w-0 self-start p-4 lg:sticky lg:top-20 lg:col-start-2">
+            <h3 id="starter-preview" className="text-sm font-semibold text-slate-950">Message preview</h3>
+            <div className="mt-3">
+              <TemplatePhoneFrame>
+                <div className="rounded-xl rounded-tl-sm bg-white p-2.5 shadow-sm">
+                  <p dir="auto" className="whitespace-pre-wrap break-words text-sm leading-5 text-slate-800">
+                    {selected.body.replace(/\{\{(\d+)\}\}/g, (variable, index: string) => selected.samples[index] ?? variable)}
+                  </p>
+                  {selected.footer && <p className="mt-2 text-xs text-slate-600">{selected.footer}</p>}
+                </div>
+                {selected.quickReplies?.map((reply) => (
+                  <span key={reply} className="mt-1.5 block rounded-lg bg-white p-2 text-center text-xs font-semibold text-emerald-700">{reply}</span>
+                ))}
+              </TemplatePhoneFrame>
             </div>
             {canUseTemplate && <Link href={`/templates/create?starter=${encodeURIComponent(selected.id)}`}
-              className="nx-workspace-button nx-workspace-button-primary mt-3">
+              className="nx-workspace-button nx-workspace-button-primary mt-3 min-h-10 w-full">
               Use this template
             </Link>}
-          </div>
+          </aside>
         </div>
       ) : (
         <button type="button" onClick={() => {

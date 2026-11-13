@@ -73,7 +73,7 @@ test("New chatbot creates a blank draft or installs an existing library template
     if (path === "/api/v1/chatbot") return ok([]);
     if (path === "/api/v1/flow-templates") return ok([
       { slug: "salon-booking", name: "Salon booking assistant", industry: "salon", description: "Captures booking intent." },
-      { slug: "clinic-reminders", name: "Clinic reminders", industry: "clinic", description: "Sends a clinic reminder." },
+      { slug: "clinic-reminders", name: "Clinic reminders", industry: "clinic", description: "Send a clinic appointment reminder with the date, time, and a short message explaining how to reschedule." },
     ]);
     if (request.method() === "POST" && ["/api/v1/flows", "/api/v1/flow-templates/salon-booking/install"].includes(path)) {
       writes.push({ path, data: request.postDataJSON() });
@@ -86,8 +86,18 @@ test("New chatbot creates a blank draft or installs an existing library template
   const templates = page.getByRole("dialog", { name: "Chatbot templates" });
   await page.getByRole("button", { name: "Templates", exact: true }).click();
   await expect(templates.getByLabel("Industry")).toHaveValue("");
+  await expect(templates.getByLabel("Industry")).toHaveCSS("min-height", "40px");
+  const starterCards = templates.getByRole("list", { name: "Chatbot starter templates" });
+  await expect(starterCards.getByRole("listitem")).toHaveCount(2);
+  const cardSizes = await starterCards.getByRole("listitem").evaluateAll((cards) => cards.map((card) => {
+    const { height, width } = card.getBoundingClientRect();
+    const action = card.querySelector("button")!.getBoundingClientRect();
+    return { height, width, buttonHeight: action.height, buttonTop: action.top - card.getBoundingClientRect().top };
+  }));
+  expect(cardSizes[0]).toEqual(cardSizes[1]);
   await templates.getByLabel("Industry").selectOption("salon");
   await expect(templates.getByRole("heading", { name: "Clinic reminders" })).toHaveCount(0);
+  await expect(templates.getByRole("status")).toHaveText("1 template");
   await templates.getByRole("button", { name: "Close new chatbot" }).click();
   const trigger = page.getByRole("button", { name: "New chatbot", exact: true });
   await trigger.click();

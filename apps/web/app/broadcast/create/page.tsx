@@ -659,7 +659,7 @@ export default function CreateBroadcastPage() {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6">
-        <Link href={CAMPAIGNS_PATH} className="text-sm font-semibold text-[#5c52d6] hover:underline">Back to campaigns</Link>
+        <Link href={CAMPAIGNS_PATH} className="text-sm font-semibold text-emerald-700 hover:underline">Back to campaigns</Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">New campaign</h1>
         <p className="mt-1 text-sm text-slate-600">Send an approved WhatsApp template to a selected audience.</p>
       </header>
@@ -680,8 +680,8 @@ export default function CreateBroadcastPage() {
               aria-describedby={`broadcast-step-description-${index}`}
               aria-current={index === step ? "step" : undefined}
               onClick={() => goToStep(index)}
-              className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold ${index === step ? "border-[#bdb8f2] bg-[#eeecff] text-[#4236a5]" : "border-slate-200 bg-white text-slate-600"} disabled:cursor-default`}>
-              <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white text-xs text-[#5c52d6]">{index < step && stepValid[index] ? "✓" : index + 1}</span>
+              className={`flex min-h-16 w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-semibold ${index === step ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]" : "border-slate-200 bg-white text-slate-600"} disabled:cursor-default`}>
+              <span aria-hidden="true" className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[var(--nx-surface-raised)] text-xs text-[var(--ag-green-strong)]">{index < step && stepValid[index] ? "✓" : index + 1}</span>
               <span className="min-w-0">
                 <span className="block">{label}</span>
                 <span id={`broadcast-step-description-${index}`} className="mt-0.5 block text-xs font-normal leading-tight text-[var(--nx-muted)]">{STEP_DESCRIPTIONS[index]}</span>
@@ -709,7 +709,7 @@ export default function CreateBroadcastPage() {
                       <input type="radio" name="broadcast-timing" checked={sendMode === value} onChange={() => {
                         setSendMode(value);
                         if (value !== "schedule") setRepeat(false);
-                      }} className="accent-[#5c52d6]" />
+                      }} className="size-5 shrink-0 accent-[#0b8560]" />
                       {label}
                     </label>
                   ))}
@@ -750,7 +750,7 @@ export default function CreateBroadcastPage() {
                           setAbEnabled(false);
                           setPreviewVariant("A");
                         }
-                      }} className="accent-[#5c52d6]" />
+                      }} className="size-5 shrink-0 accent-[#0b8560]" />
                       Repeat this broadcast
                     </label>
                     {isRecurring && (
@@ -822,7 +822,7 @@ export default function CreateBroadcastPage() {
               )}
                 </fieldset>
                 <label className="flex items-start gap-2 text-sm text-slate-700">
-                  <input type="checkbox" checked={showInInbox} onChange={(e) => setShowInInbox(e.target.checked)} className="mt-1 accent-[#5c52d6]" />
+                  <input type="checkbox" checked={showInInbox} onChange={(e) => setShowInInbox(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[#0b8560]" />
                   <span>
                     Show these messages in the Inbox
                     <span className="block text-xs text-slate-600">When off, the campaign won&apos;t open chats or appear in threads. Replies still show up as usual.</span>
@@ -838,15 +838,15 @@ export default function CreateBroadcastPage() {
                 <fieldset className="space-y-2">
                   <legend className="sr-only">Audience source</legend>
                   <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                    <input type="radio" name="broadcast-audience" checked={audienceMode === "group"} onChange={() => setAudienceMode("group")} className="accent-[#5c52d6]" />
+                    <input type="radio" name="broadcast-audience" checked={audienceMode === "group"} onChange={() => setAudienceMode("group")} className="size-5 shrink-0 accent-[#0b8560]" />
                     Saved contact group
                   </label>
                   <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                    <input type="radio" name="broadcast-audience" checked={audienceMode === "filter"} onChange={() => setAudienceMode("filter")} className="accent-[#5c52d6]" />
+                    <input type="radio" name="broadcast-audience" checked={audienceMode === "filter"} onChange={() => setAudienceMode("filter")} className="size-5 shrink-0 accent-[#0b8560]" />
                     Filtered contacts
                   </label>
                   <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                    <input type="radio" name="broadcast-audience" checked={audienceMode === "numbers"} onChange={() => setAudienceMode("numbers")} className="accent-[#5c52d6]" />
+                    <input type="radio" name="broadcast-audience" checked={audienceMode === "numbers"} onChange={() => setAudienceMode("numbers")} className="size-5 shrink-0 accent-[#0b8560]" />
                     Paste numbers or upload CSV
                   </label>
                 </fieldset>
@@ -893,7 +893,7 @@ export default function CreateBroadcastPage() {
                             {groups.map((group) => <option key={group.id} value={group.id} disabled={!group.memberCount}>{group.name} · {group.memberCount.toLocaleString()} contacts</option>)}
                           </select>
                         </div>
-                      ) : <p className="text-sm text-slate-600">You have no contact groups yet. <Link href="/contact-groups" className="font-semibold text-[#5c52d6] underline">Manage contact groups</Link></p>}
+                      ) : <p className="text-sm text-slate-600">You have no contact groups yet. <Link href="/contact-groups" className="font-semibold text-emerald-700 underline">Manage contact groups</Link></p>}
                     {selectedGroup && <p className="mt-2 text-xs text-slate-600">This count includes all group members. Eligibility is checked before sending.</p>}
                   </div>
                 ) : (
@@ -914,7 +914,7 @@ export default function CreateBroadcastPage() {
                     <label className="block text-sm font-semibold text-slate-700">
                       Upload CSV (one column of numbers, or columns with a header row)
                       <input type="file" accept=".csv,text/csv,text/plain" onChange={(event) => void onFile(event)} disabled={fileLoading}
-                        className="mt-1 block max-w-full text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[#eeecff] file:px-3 file:py-2 file:font-semibold file:text-[#4236a5]" />
+                        className="mt-1 block max-w-full text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-[var(--nx-control-selected)] file:px-3 file:py-2 file:font-semibold file:text-[var(--ag-green-strong)]" />
                     </label>
                     {fileLoading && <p role="status" className="text-sm text-slate-600">Reading file…</p>}
                     {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
@@ -1019,13 +1019,13 @@ export default function CreateBroadcastPage() {
                 {isRecurring ? (
                   <p className="text-xs text-slate-600">Recurring broadcasts use one template. A/B experiments are available for one-time broadcasts.</p>
                 ) : (
-                <div className="rounded-2xl border border-[#dedbea] bg-[#f8f7ff] p-4">
+                <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
                   <label className="flex cursor-pointer items-start justify-between gap-4">
                     <span>
-                      <span className="block text-sm font-semibold text-[#1f1d49]">
+                      <span className="block text-sm font-semibold text-[var(--nx-text)]">
                         A/B experiment
                       </span>
-                      <span className="mt-1 block text-xs leading-5 text-[#777783]">
+                      <span className="mt-1 block text-xs leading-5 text-[var(--nx-muted)]">
                         Split recipients without overlap, compare performance,
                         and select a statistically supported winner.
                       </span>
@@ -1037,13 +1037,13 @@ export default function CreateBroadcastPage() {
                         setAbEnabled(event.target.checked);
                         setPreviewVariant("A");
                       }}
-                      className="mt-1 h-5 w-5 rounded border-[#c9c5dd] text-[#5c52d6]"
+                      className="mt-0.5 size-5 shrink-0 accent-[#0b8560]"
                     />
                   </label>
 
                   {abEnabled ? (
-                    <div className="mt-4 space-y-4 border-t border-[#e6e3f2] pt-4">
-                      <label className="block text-xs font-semibold text-[#656273]">
+                    <div className="mt-4 space-y-4 border-t border-[var(--nx-border)] pt-4">
+                      <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                         Variant B template
                         <select
                           value={templateBId}
@@ -1066,7 +1066,7 @@ export default function CreateBroadcastPage() {
                         </select>
                       </label>
                       <TemplateVariableFields variables={variablesB} values={valuesB} onChange={setValuesB} />
-                      <label className="block text-xs font-semibold text-[#656273]">
+                      <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                         Audience allocation
                         <input
                           type="range"
@@ -1077,9 +1077,9 @@ export default function CreateBroadcastPage() {
                           onChange={(event) =>
                             setAllocationA(Number(event.target.value))
                           }
-                          className="mt-3 w-full accent-[#5c52d6]"
+                          className="mt-3 w-full accent-[#0b8560]"
                         />
-                        <span className="mt-2 flex justify-between text-xs font-medium text-[#777783]">
+                        <span className="mt-2 flex justify-between text-xs font-medium text-[var(--nx-muted)]">
                           <span>Variant A · {allocationA}%</span>
                           <span>Variant B · {100 - allocationA}%</span>
                         </span>
@@ -1156,7 +1156,7 @@ export default function CreateBroadcastPage() {
                 )}
                 {sendMode !== "draft" && (
                   <label className="flex items-start gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
-                    <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 accent-[#5c52d6]" />
+                    <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[#0b8560]" />
                     I reviewed the audience, message, and timing and confirm that these recipients agreed to receive WhatsApp messages.
                   </label>
                 )}
@@ -1166,10 +1166,10 @@ export default function CreateBroadcastPage() {
           </fieldset>
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            {step > 0 ? <button type="button" disabled={busy || savedDraft} onClick={() => goToStep(step - 1)} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Back</button>
-              : <Link href={CAMPAIGNS_PATH} className="text-sm font-semibold text-slate-600 hover:underline">Cancel</Link>}
+            {step > 0 ? <button type="button" disabled={busy || savedDraft} onClick={() => goToStep(step - 1)} className="nx-workspace-button min-h-10 rounded-xl px-4">Back</button>
+              : <Link href={CAMPAIGNS_PATH} className="nx-workspace-button min-h-10 rounded-xl px-4">Cancel</Link>}
             <button type="button" disabled={!canContinue || busy || savedDraft} onClick={() => step < STEPS.length - 1 ? goToStep(step + 1) : void submit()}
-              className="rounded-xl bg-[#5c52d6] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4e45c4] disabled:cursor-not-allowed disabled:opacity-50">
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
               {step < STEPS.length - 1 ? `Continue to ${STEPS[step + 1].toLowerCase()}`
                 : busy ? "Submitting…"
                   : sendMode === "now" ? "Queue broadcast" : isRecurring ? "Schedule recurring broadcast" : sendMode === "schedule" ? "Schedule broadcast" : "Save draft"}
@@ -1191,7 +1191,7 @@ export default function CreateBroadcastPage() {
                       aria-pressed={previewVariant === variant}
                       className={`rounded-md px-3 py-1 text-[10px] font-bold ${
                         previewVariant === variant
-                          ? "bg-[#5c52d6] text-white"
+                          ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"
                           : "text-slate-500"
                       }`}
                     >
@@ -1203,7 +1203,7 @@ export default function CreateBroadcastPage() {
                 "Preview"
               )}
             </div>
-            <div className="mx-auto min-h-[180px] max-w-xs rounded-2xl bg-[#e5ddd5] p-3">
+            <div className="mx-auto min-h-[180px] max-w-xs rounded-2xl bg-[#e5ddd5] p-3 dark:bg-[#172921]">
               {previewTemplate ? (
                 <>
                   <div className="rounded-lg rounded-tl-none bg-white p-2.5 text-[13px] leading-snug text-slate-800 shadow-sm">
@@ -1235,7 +1235,7 @@ export default function CreateBroadcastPage() {
                         {previewTemplate.buttons.map((b, i) => (
                           <div
                             key={i}
-                            className="rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-[#1f8aff] shadow-sm"
+                            className="rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-emerald-700 shadow-sm"
                           >
                             {BTN_ICON[b.type] ?? ""}
                             {b.text || "Button"}

@@ -4,11 +4,14 @@
 // and a live WhatsApp-chat preview. Publishing maps to a Meta WhatsApp Flow.
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, FileCode2, GripVertical, LayoutTemplate, Plus, Send, Settings, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, Download, FileCode2, GripVertical, LayoutTemplate, Plus, Send, Settings, Trash2 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { FORM_STARTERS, type FormStarter } from "../../src/lib/formStarters";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
+
+const formAction = "nx-workspace-button min-h-10 rounded-xl px-3.5";
+const formSurface = "rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)]";
 
 type QType =
   | "SHORT_ANSWER"
@@ -482,21 +485,21 @@ export default function WhatsAppFormsPage() {
 
       {!editing ? (
         <>
-          <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <header className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div>
-              <h1 className="text-xl font-semibold text-slate-950">WhatsApp Forms</h1>
-              <p className="max-w-2xl text-sm text-slate-500">
+              <h1 className="text-xl font-semibold text-[var(--nx-text)] sm:text-2xl">WhatsApp Forms</h1>
+              <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
                 Create interactive forms for customers to fill out in WhatsApp.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div role="group" aria-label="Form actions" className="flex flex-wrap gap-1.5">
             <button
               type="button"
               aria-expanded={showStarters}
               aria-controls="whatsapp-form-starters"
               onClick={() => { setShowStarters(!showStarters); setShowImport(false); }}
               disabled={busy}
-              className="nx-workspace-button nx-workspace-button-primary shrink-0"
+              className={`${formAction} nx-workspace-button-primary`}
             >
               <Plus size={15} aria-hidden="true" />
               New form
@@ -507,15 +510,16 @@ export default function WhatsAppFormsPage() {
               aria-controls="whatsapp-form-import"
               onClick={() => void openImport()}
               disabled={busy}
-              className="nx-workspace-button shrink-0"
+              className={formAction}
             >
+              <Download size={15} aria-hidden="true" />
               Import from WhatsApp
             </button>
             </div>
           </header>
 
           {showImport && (
-            <section id="whatsapp-form-import" aria-busy={!metaFlows || busy} className="mb-4 rounded-2xl border border-[#e3e8e6] bg-white p-4">
+            <section id="whatsapp-form-import" aria-busy={!metaFlows || busy} className={`mb-4 p-3.5 ${formSurface}`}>
               <h2 className="font-semibold text-slate-900">Import a flow from WhatsApp</h2>
               <p className="mt-1 text-sm text-slate-600">
                 Copies a flow from your WhatsApp account into a new draft you can edit here. The original flow on WhatsApp is not changed.
@@ -552,23 +556,23 @@ export default function WhatsAppFormsPage() {
               id="whatsapp-form-starters"
               aria-labelledby="whatsapp-form-starters-title"
               aria-busy={busy}
-              className="mb-4 rounded-2xl border border-[#e3e8e6] bg-white p-4"
+              className={`mb-4 p-3.5 ${formSurface}`}
             >
-              <h2 id="whatsapp-form-starters-title" className="font-semibold text-slate-900">
+              <h2 id="whatsapp-form-starters-title" className="font-semibold text-[var(--nx-text)]">
                 Start a new draft
               </h2>
-              <p className="mt-1 text-sm text-slate-600">Choose a blank form or start with editable questions.</p>
-              <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose a blank form or start with editable questions.</p>
+              <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                 {FORM_STARTERS.map((starter) => (
                   <li key={starter.label}>
                     <button
                       type="button"
                       onClick={() => void createForm(starter)}
                       disabled={busy}
-                      className="h-full w-full rounded-[10px] border border-[#e3e8e6] px-3 py-2.5 text-start hover:border-[#0b8560] hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+                      className="h-full w-full rounded-[14px] border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2.5 text-start transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] active:border-[var(--nx-control-selected-border)] active:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-60"
                     >
-                      <span className="block text-sm font-semibold text-slate-900">{starter.label}</span>
-                      <span className="mt-1 block text-sm text-slate-600">{starter.summary}</span>
+                      <span className="block text-sm font-semibold text-[var(--nx-text)]">{starter.label}</span>
+                      <span className="mt-1 block text-xs text-[var(--nx-muted)]">{starter.summary}</span>
                     </button>
                   </li>
                 ))}
@@ -576,19 +580,19 @@ export default function WhatsAppFormsPage() {
             </section>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {forms.map((f) => (
-                <article key={f.id} className="rounded-2xl border border-[#e3e8e6] bg-white p-4">
+                <article key={f.id} className={`min-w-0 p-3.5 ${formSurface}`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-emerald-50 text-[#0b8560]">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
                         <ClipboardList size={16} aria-hidden="true" />
                       </span>
-                      <h2 className="min-w-0 break-words text-sm font-semibold text-slate-900">{f.name}</h2>
+                      <h2 className="min-w-0 break-words text-sm font-semibold text-[var(--nx-text)]">{f.name}</h2>
                     </div>
                     <FormStatus form={f} />
                   </div>
-                  <p className="mt-2 text-sm text-slate-500">
+                  <p className="mt-2 text-sm text-[var(--nx-muted)]">
                     {f.questions.length} {f.questions.length === 1 ? "field" : "fields"}
                     {f.screens && f.screens.length > 1 && ` · ${f.screens.length} screens`}
                   </p>
@@ -597,24 +601,24 @@ export default function WhatsAppFormsPage() {
                       Published locally — connect the WhatsApp Business API to send.
                     </p>
                   )}
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => openEditor(f)} disabled={busy} className="nx-workspace-button">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <button type="button" onClick={() => openEditor(f)} disabled={busy} className={formAction}>
                       {canEditForm(f) ? "Edit" : "View"}
                     </button>
                     {!canEditForm(f) && (
-                      <button type="button" onClick={() => void duplicateForm(f)} disabled={busy} className="nx-workspace-button">
+                      <button type="button" onClick={() => void duplicateForm(f)} disabled={busy} className={formAction}>
                         <Copy size={14} aria-hidden="true" />
                         Duplicate to edit
                       </button>
                     )}
                     {f.status === "PUBLISHED" && f.metaFlowId && (
-                      <button type="button" onClick={() => setSendFor(f)} disabled={busy} className="nx-workspace-button">
+                      <button type="button" onClick={() => setSendFor(f)} disabled={busy} className={formAction}>
                         <Send size={14} aria-hidden="true" />
                         Send test
                       </button>
                     )}
                     {canEditForm(f) && (
-                      <button type="button" onClick={() => void remove(f.id)} disabled={busy} className="nx-workspace-button !text-red-700">
+                      <button type="button" onClick={() => void remove(f.id)} disabled={busy} className={`${formAction} !text-red-700 [[data-portal-appearance=dark]_&]:!text-red-300`}>
                         <Trash2 size={14} aria-hidden="true" />
                         Delete
                       </button>
@@ -623,7 +627,7 @@ export default function WhatsAppFormsPage() {
                 </article>
               ))}
               {forms.length === 0 && (
-                <div className="col-span-full rounded-2xl border border-dashed border-[#e3e8e6] bg-white p-8 text-center text-sm text-slate-500">
+                <div className={`col-span-full border-dashed px-4 py-6 text-center text-sm text-[var(--nx-muted)] ${formSurface}`}>
                   No forms yet. Create one to collect structured replies inside WhatsApp.
                 </div>
               )}
@@ -711,7 +715,7 @@ export default function WhatsAppFormsPage() {
                   if (id === "settings") void loadContactAttributes();
                 }}
                 disabled={busy}
-                className="nx-workspace-tab focus-visible:outline-2 focus-visible:outline-[#0b8560] disabled:opacity-60"
+                  className="nx-workspace-tab min-h-9 focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-60"
               >
                 <Icon size={14} aria-hidden="true" />
                 {label}
@@ -982,12 +986,12 @@ export default function WhatsAppFormsPage() {
                     {DISPLAY.includes(q.type) ? (
                       <span className="text-slate-400">Display text — not collected</span>
                     ) : (
-                      <label className="flex items-center gap-2">
+                      <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] has-[:checked]:border-[var(--nx-control-selected-border)] has-[:checked]:bg-[var(--nx-control-selected)]">
                         <input
                           type="checkbox"
                           checked={q.required}
                           onChange={(e) => patchQuestion(i, { required: e.target.checked })}
-                          className="rounded border-slate-300 accent-[#0b8560]"
+                          className="size-5 shrink-0 cursor-pointer rounded accent-[#0b8560] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]"
                         />
                         Required
                       </label>
@@ -1237,6 +1241,7 @@ function SendTestModal({
   onClose: () => void;
   onSend: (phone: string) => Promise<void>;
 }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [phone, setPhone] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1244,8 +1249,13 @@ function SendTestModal({
   const phoneNumber = phone.trim();
   const validPhone = /^\+?\d{7,15}$/.test(phoneNumber);
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
   function close() {
-    if (!sendInFlight.current) onClose();
+    if (!sendInFlight.current) dialogRef.current?.close();
   }
 
   async function send() {
@@ -1264,36 +1274,38 @@ function SendTestModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={close}>
-      <div role="dialog" aria-modal="true" aria-labelledby="send-test-title" className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h3 id="send-test-title" className="mb-1 font-medium text-slate-900">Send “{form.name}”</h3>
-        <p className="mb-3 text-xs text-slate-500">
+    <dialog ref={dialogRef} aria-labelledby="send-test-title" onClose={onClose}
+      onCancel={(event) => { if (sendInFlight.current) event.preventDefault(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) close(); }}
+      className={`m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-sm overflow-auto p-4 text-[var(--nx-text)] shadow-xl backdrop:bg-slate-950/55 ${formSurface}`}>
+        <h3 id="send-test-title" className="mb-1 break-words font-semibold">Send “{form.name}”</h3>
+        <p className="mb-3 text-xs text-[var(--nx-muted)]">
           Enter a WhatsApp number (with country code) to send this form as an interactive message.
         </p>
         <input
           aria-label="WhatsApp number"
+          inputMode="tel"
           disabled={sending}
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           placeholder="+15551234567"
-          className="nx-workspace-field mb-4 block w-full"
+          className="nx-workspace-field mb-3 block min-h-10 w-full"
         />
-        {error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={close} disabled={sending} className="nx-workspace-button">
+        {error && <p role="alert" className="mb-3 text-sm text-red-700 [[data-portal-appearance=dark]_&]:text-red-300">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <button type="button" onClick={close} disabled={sending} className={formAction}>
             Cancel
           </button>
           <button
             type="button"
             onClick={() => void send()}
             disabled={sending || !validPhone}
-            className="nx-workspace-button nx-workspace-button-primary"
+            className={`${formAction} nx-workspace-button-primary`}
           >
             {sending ? "Sending…" : "Send"}
           </button>
         </div>
-      </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -1320,7 +1332,8 @@ function PreviewField({ q }: { q: Question }) {
           {(q.options ?? []).map((o, i) => (
             <div key={i} className="flex items-center gap-2 text-xs text-slate-600">
               <span
-                className={`inline-block h-3 w-3 border border-slate-300 ${
+                aria-hidden="true"
+                className={`inline-block size-4 shrink-0 border border-slate-400 ${
                   q.type === "CHECKBOXES" ? "rounded-sm" : "rounded-full"
                 }`}
               />

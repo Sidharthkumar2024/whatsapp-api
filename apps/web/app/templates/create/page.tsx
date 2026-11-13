@@ -22,6 +22,7 @@ import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
 import { TEMPLATE_STARTERS } from "../templateStarters";
+import { TemplatePhoneFrame } from "../TemplatePhoneFrame";
 
 type Category = "MARKETING" | "UTILITY" | "AUTHENTICATION";
 type TemplateType = "CUSTOM" | "CATALOGUE" | "FLOWS" | "ORDER_DETAILS" | "CAROUSEL" | "LIMITED_TIME_OFFER" | "OTP";
@@ -628,7 +629,7 @@ export default function CreateTemplatePage() {
                 <select
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
-                  className="nx-workspace-field mt-1.5 min-h-10 w-full"
+                  className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full"
                 >
                   {LANGUAGES.map((l) => (
                     <option key={l.code} value={l.code}>
@@ -684,7 +685,7 @@ export default function CreateTemplatePage() {
                   aria-label="Header type"
                   value={headerType}
                   onChange={(e) => setHeaderType(e.target.value as HeaderType)}
-                  className="nx-workspace-field min-h-10 w-full"
+                  className="nx-workspace-field nx-workspace-select min-h-10 w-full"
                 >
                   {HEADER_OPTIONS.filter((o) => !isOffer || o.value === "NONE" || o.value === "IMAGE" || o.value === "VIDEO").map((o) => (
                     <option key={o.value} value={o.value}>
@@ -896,7 +897,7 @@ export default function CreateTemplatePage() {
                     <select
                       value={card.headerType}
                       onChange={(e) => updateCard(activeIdx, { headerType: e.target.value as HeaderType })}
-                      className="nx-workspace-field mt-1.5 min-h-10 w-full"
+                      className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full"
                     >
                       {(["NONE", "IMAGE", "VIDEO"] as HeaderType[]).map((h) => (
                         <option key={h} value={h}>
@@ -1086,7 +1087,7 @@ export default function CreateTemplatePage() {
                     <select
                       disabled
                       value="OPEN_ORDER_DETAILS"
-                      className="nx-workspace-field mt-1.5 min-h-10 w-full disabled:opacity-70"
+                      className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full disabled:opacity-70"
                     >
                       <option value="OPEN_ORDER_DETAILS">Open order details</option>
                     </select>
@@ -1545,7 +1546,7 @@ function PhonePreview({
           <p className="mt-0.5 text-xs text-[var(--nx-muted)]">Sample message</p>
         </div>
       </div>
-      <div className="mx-auto max-w-sm rounded-2xl bg-[#e9eee7] p-3 [[data-portal-appearance=dark]_&]:bg-[#14221c] sm:p-4">
+      <TemplatePhoneFrame>
         <div className="rounded-lg rounded-tl-none bg-white p-2.5 shadow-sm">
           {headerType === "TEXT" && headerText.trim() && (
             <div className="mb-1 text-sm font-semibold text-slate-900">{headerText}</div>
@@ -1613,7 +1614,7 @@ function PhonePreview({
             ))}
           </div>
         )}
-      </div>
+      </TemplatePhoneFrame>
       {format && (
         <dl className="mt-4 space-y-3 border-t border-[var(--nx-border)] pt-4 text-xs leading-5">
           <div><dt className="font-semibold text-[var(--nx-text)]">Good for</dt><dd className="text-[var(--nx-muted)]">{format.goodFor}</dd></div>

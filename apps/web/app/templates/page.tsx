@@ -9,7 +9,7 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { LayoutTemplate, MoreHorizontal, Plus, RefreshCw, Search, Sparkles, X } from "lucide-react";
+import { LayoutTemplate, Plus, RefreshCw, Search, Sparkles, X } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -482,19 +482,6 @@ export default function TemplatesPage() {
               >
                 <Plus className="h-4 w-4" aria-hidden="true" /> New template
               </Link>
-              <details className="group relative">
-                <summary aria-label="More template actions" className="nx-workspace-button size-10 cursor-pointer list-none rounded-xl px-0 [&::-webkit-details-marker]:hidden">
-                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                </summary>
-                <div className="absolute end-0 z-10 mt-1 grid min-w-40 gap-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 shadow-lg">
-                  <button type="button" onClick={(event) => {
-                    event.currentTarget.closest("details")?.removeAttribute("open");
-                    newTemplate();
-                  }} className="nx-popover-item flex min-h-9 items-center gap-2 rounded-lg px-2.5 text-sm text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]">
-                    <Plus className="h-4 w-4" aria-hidden="true" /> Quick create
-                  </button>
-                </div>
-              </details>
             </>
           )}
         </div>
