@@ -82,7 +82,7 @@ for real.
 | T-184 WhatsApp Flows | Done | ADR-076 | Keep an import linked to its Meta flow |
 | T-185 Security + referral | Done (3 slices) | ADR-079, 080, 081 | Refunds cancelling referral earnings; passkeys on partner domains |
 | T-186 Integrations | Done (3 slices) | ADR-082, 083, 084 | Write results back to the sheet |
-| T-187 Public site | Partly | Landing page rebuilt | Meta cost calculator, industry pages, compare page |
+| T-187 Public site | Done | Landing rebuilt, ADR-089 | Head-to-head pages against named competitors (need verified facts) |
 | T-160 Android app | Not started | — | Inbox-first mobile app |
 
 Partner and Super Admin parity (outside this table) was built in ADR-060 to ADR-067.

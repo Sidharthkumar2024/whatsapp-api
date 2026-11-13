@@ -51,6 +51,7 @@ import domainsRoutes from "./routes/domains.routes";
 import walletsRoutes from "./routes/wallets.routes";
 import apiKeysRoutes from "./routes/api-keys.routes";
 import publicApiRoutes from "./routes/public-api.routes";
+import publicRatesRoutes from "./routes/public-rates.routes";
 import { isPublicApiKeyRequest } from "./middleware/apiKeyAuth";
 import integrationEventsRoutes from "./routes/integration-events.routes";
 import userFeaturesRoutes from "./routes/user-features.routes";
@@ -567,6 +568,8 @@ const portalStatusLimiter = redisRateLimit({ name: "public-portal-status", windo
 app.use("/api/v1/public/portal-status", portalStatusLimiter, publicPortalStatusRoutes);
 app.use("/api/v1/public/landing", publicLandingRoutes);
 app.use("/api/v1/public/cms", publicCmsRoutes);
+// Rate card for the public WhatsApp cost calculator (ADR-089).
+app.use("/api/v1/public/whatsapp-rates", publicRatesRoutes);
 // Public web-chat channel (T-042) — unauthenticated widget in/poll; rate
 // limited per IP so a widget can't flood the inbox.
 const webchatLimiter = redisRateLimit({

@@ -14,6 +14,7 @@ import { MarketingMenu } from "./MarketingMenu";
 import { PublicBrandLockup } from "./PublicBrandLockup";
 
 const navItems = [
+  { label: "Industries", href: "/industries" },
   { label: "Pricing", href: "/pricing" },
   { label: "Help & FAQs", href: "/#faq" },
   { label: "Developers", href: "/docs" },
@@ -60,7 +61,9 @@ export function MarketingHeader() {
               ))}
               <div className="col-span-3 flex flex-wrap gap-4 border-t border-[#ececf2] px-3 py-2 text-xs text-[#5147c3]">
                 <Link href="/#product" className="hover:underline">Product overview</Link>
-                <Link href="/#solutions" className="hover:underline">Solutions by industry</Link>
+                <Link href="/industries" className="hover:underline">Solutions by industry</Link>
+                <Link href="/whatsapp-cost-calculator" className="hover:underline">Cost calculator</Link>
+                <Link href="/compare" className="hover:underline">Compare options</Link>
                 <Link href="/mobile" className="hover:underline">Android & iPhone</Link>
               </div>
             </div>
@@ -144,9 +147,11 @@ export function MarketingFooter() {
           <FooterColumn
             title="Resources"
             links={[
+              ["Industries", "/industries"],
+              ["WhatsApp cost calculator", "/whatsapp-cost-calculator"],
+              ["Compare options", "/compare"],
               ["Compliance", "/features/compliance"],
               ["Integrations", "/features/integrations"],
-              ["Analytics", "/features/analytics"],
               ["Help & FAQs", "/#faq"],
               ["Developer docs", "/docs"],
             ]}

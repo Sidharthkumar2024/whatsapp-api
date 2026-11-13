@@ -194,7 +194,7 @@ T-170, T-177, T-180 → T-171–T-174 → T-175, T-176 → rest.
 - **T-184 — WhatsApp Flows import + starters** — P2, S. **Done 2026-11-13 (ADR-076): import from Meta as a draft copy, 11 starters.**
 - **T-185 — Passkeys, trusted devices, referral** — P2, M. **Slice 1 done 2026-11-13 (ADR-079): trusted devices (30 days) and recent sign-ins.** **Slice 2 done 2026-11-13 (ADR-080): customer refer-and-earn with earnings ledger and Super Admin payouts.** **Slice 3 done 2026-11-13 (ADR-081): passkeys.** Remaining: auto-cancel referral earnings on refunds, passkeys on partner custom domains. Security review required.
 - **T-186 — Integrations: Sheets per-row send, webhook → template, Razorpay link webhook** — P1, M. **Slice 1 done 2026-11-13 (ADR-082): incoming webhook → template with token, mapping, de-duplication and delivery log.** **Slice 2 done 2026-11-13 (ADR-083): Razorpay payment-link webhook updates orders and starts paid / failed (expired, cancelled) flows.** **Slice 3 done 2026-11-13 (ADR-084): Google Sheets send per new row.** Remaining: write results back to the sheet (optional).
-- **T-187 — Public site: cost calculator, industries, compare, landing refresh** — P2, M. Original copy and design only.
+- **T-187 — Public site: cost calculator, industries, compare, landing refresh** — P2, M. Original copy and design only. **Done 2026-11-13 (ADR-089); named-competitor pages not built.**
 
 ### T-080 — Automation-first Compliance Firewall ✅ shipped (2026-05-30)
 

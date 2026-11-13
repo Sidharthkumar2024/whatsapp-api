@@ -32,6 +32,7 @@ import { JourneyTabs } from "../src/components/marketing/home/JourneyTabs";
 import { PRODUCT_NAME, PUBLIC_BRAND } from "../src/lib/brand";
 import { customerPortalHref } from "../src/lib/portalLinks";
 import { TEMPLATE_STARTERS, STARTER_INDUSTRIES, STARTER_LANGUAGES } from "./templates/templateStarters";
+import { INDUSTRIES } from "../src/components/marketing/industries";
 
 // Counts come from the product itself so the page never overstates them.
 const templateCount = TEMPLATE_STARTERS.length;
@@ -62,11 +63,6 @@ const stats = [
   { value: "10", label: "reminder recipes, from appointments to birthdays" },
   { value: "50+", label: "chatbot steps: messages, questions, bookings, AI" },
   { value: "Your key", label: "for AI — OpenAI, Claude, Gemini and more" },
-];
-
-const chatbotIndustries = [
-  "Salon & spa", "Clinic", "Real estate", "Coaching", "Online store", "Restaurant",
-  "Travel", "Events", "Finance", "Home services",
 ];
 
 const aiProviders = ["OpenAI", "Anthropic Claude", "Google Gemini", "DeepSeek", "xAI Grok", "Any compatible API"];
@@ -205,11 +201,16 @@ export default function LandingPage() {
               ))}
             </ul>
           </div>
-          <ul aria-label="Industries with ready chatbots and templates" className="flex flex-wrap gap-2">
-            {chatbotIndustries.map((i) => (
-              <li key={i} className="rounded-full border border-[#dfe8d5] bg-[#f5f9ef] px-3.5 py-2 text-sm font-semibold text-[#2e4a1b]">{i}</li>
-            ))}
-          </ul>
+          <div id="solutions" className="scroll-mt-24">
+            <ul aria-label="Industries with ready chatbots and templates" className="flex flex-wrap gap-2">
+              {INDUSTRIES.map((i) => (
+                <li key={i.slug}>
+                  <Link href={`/industries/${i.slug}`} className="inline-flex rounded-full border border-[#dfe8d5] bg-[#f5f9ef] px-3.5 py-2 text-sm font-semibold text-[#2e4a1b] transition hover:border-[#b4cb9e] hover:bg-white">{i.name}</Link>
+                </li>
+              ))}
+            </ul>
+            <Link href="/industries" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-[#34571b] hover:underline">See how each industry uses it <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+          </div>
         </div>
       </section>
 
@@ -283,6 +284,8 @@ export default function LandingPage() {
           </ul>
           <div className="mt-8 text-center">
             <Link href="/pricing" className="inline-flex items-center gap-2 text-sm font-semibold text-[#34571b] hover:underline">Compare plans and features <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
+            <span aria-hidden="true" className="mx-3 text-[#c4c4cf]">·</span>
+            <Link href="/compare" className="inline-flex items-center gap-2 text-sm font-semibold text-[#34571b] hover:underline">How it compares with the WhatsApp Business app <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
           </div>
         </div>
       </section>
@@ -350,6 +353,7 @@ export default function LandingPage() {
               <p className="text-xs font-bold uppercase tracking-wide text-[#5147c3]">Charged by Meta</p>
               <h3 className="mt-2 text-lg font-bold text-[#17171f]">WhatsApp message charges</h3>
               <p className="mt-1 text-sm leading-6 text-[#565663]">Per delivered message, by category and country. Replies inside the 24-hour window are free under Meta's current rules.</p>
+              <Link href="/whatsapp-cost-calculator" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-[#5147c3] hover:underline">Estimate your monthly charges <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
             </div>
           </div>
 

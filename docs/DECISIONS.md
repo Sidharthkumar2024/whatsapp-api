@@ -2182,3 +2182,48 @@ Format:
   - Real sends weren't tried locally (no Meta); tied-key sends need a seeded
     second number. Covered by unit tests and API checks of key creation,
     headers, 409/404/400 answers, the wrong-key block and webhook actions.
+
+## ADR-089 — Public site: WhatsApp cost calculator, industry pages, compare page
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (finishes T-187)
+- **Context**: The landing page was rebuilt earlier; still missing were a
+  message-cost calculator, pages per industry and a comparison page. The
+  header's "Solutions by industry" pointed at an anchor that didn't exist.
+- **Decision**:
+  - **Calculator** (`/whatsapp-cost-calculator`). Rates come from the same
+    `WhatsAppRateTable` the billing engine charges from, through a public
+    read-only `GET /api/v1/public/whatsapp-rates` (META rows that are active
+    now, newest per country and category, base + provider cost, tax and
+    gateway bps; cached 60 s; no partner markups). The page math
+    (`metaCostCalculator.ts`) mirrors `rateEngine.service`: the country's
+    own row per category, else the `DEFAULT` row; tax and gateway fee on the
+    subtotal, rounded up, in micros. No rate is hard-coded: with no published
+    rates the page says so and links to Meta's pricing page. Categories
+    without a rate are listed, not guessed. The page notes that utility
+    messages inside an open 24-hour window are free under Meta's rules, so
+    real bills can be lower.
+  - **Industry pages** (`/industries`, `/industries/[slug]`, 10 static
+    pages). Original copy; every use case links to an existing feature page
+    and describes only what the product does today (checked against the
+    code: booking hours are per account with a per-slot capacity, reminders
+    go out the day before for confirmed bookings, ad attribution is in the
+    Meta ads report). Template examples are the product's own starters for
+    that industry, with sample values filled in. No made-up customer numbers
+    or results.
+  - **Compare page** (`/compare`). Compares kinds of tools — the WhatsApp
+    Business app, unofficial WhatsApp Web tools, and building on the Cloud
+    API yourself — not named competitors, so every cell holds for the whole
+    kind and nothing needs ongoing fact-checking against other companies'
+    plans. Includes an honest "stay on the app if…" guide. Phones get a
+    stacked layout instead of a wide table.
+  - **Links**: header (Industries; Product menu links to industries,
+    calculator, compare), footer Resources, landing (industry chips link to
+    their pages; `#solutions` exists again; calculator link beside Meta
+    charges; compare link), pricing page (calculator link).
+- **Consequences**:
+  - No schema change.
+  - Head-to-head pages against named products are not built; they would need
+    verified, dated facts about each competitor and a legal read.
+  - The calculator shows nothing useful until a Super Admin publishes META
+    rates on `/rates`.

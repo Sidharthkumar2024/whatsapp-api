@@ -65,6 +65,10 @@ export default function PricingPage() {
               </article>
             ))}
           </div>
+          <p className="mt-4 text-sm text-slate-600">
+            Want a number for Meta&apos;s side?{" "}
+            <Link href="/whatsapp-cost-calculator" className="font-semibold text-[#34571b] underline underline-offset-4">Estimate your monthly WhatsApp charges</Link>.
+          </p>
         </div>
       </section>
 
