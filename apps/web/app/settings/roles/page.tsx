@@ -1,7 +1,8 @@
 "use client";
 
-// Custom roles (ADR-073). A role starts from Team lead or Agent and can only
-// remove abilities from it, plus privacy rules. Assign roles on Settings → Team.
+// Custom roles (ADR-073, ADR-087). A role starts from Team lead or Agent and
+// can only remove abilities from it, plus privacy rules, number access, a
+// reply signature and a session length. Assign roles on Settings → Team.
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
@@ -10,24 +11,36 @@ import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
 
 type Base = "TEAM_LEAD" | "AGENT";
-interface Role {
-  id: string; name: string; baseRole: Base; permissions: string[]; chatScope: "all" | "assigned";
+type ChatScope = "all" | "team" | "assigned";
+interface Extras { numberIds: string[]; signReplies: boolean; sessionHours: number | null }
+interface Role extends Extras {
+  id: string; name: string; baseRole: Base; permissions: string[]; chatScope: ChatScope;
   maskPhone: boolean; allowExport: boolean; memberCount: number;
 }
 interface BaseInfo { role: Base; permissions: Array<{ key: string; group: string; label: string }> }
-interface Draft { id?: string; name: string; baseRole: Base; permissions: string[]; chatScope: "all" | "assigned"; maskPhone: boolean; allowExport: boolean }
+interface WaNumber { id: string; label: string | null; displayPhoneNumber: string | null; isPrimary: boolean }
+interface Draft extends Extras { id?: string; name: string; baseRole: Base; permissions: string[]; chatScope: ChatScope; maskPhone: boolean; allowExport: boolean }
+const NO_EXTRAS: Extras = { numberIds: [], signReplies: false, sessionHours: null };
+const SCOPE_LABEL: Record<ChatScope, string> = {
+  all: "Sees all chats", team: "Sees their own and their team's chats", assigned: "Sees only chats assigned to them",
+};
+const numberName = (n: WaNumber) => `${n.label || n.displayPhoneNumber || "WhatsApp number"}${n.isPrimary ? " (main)" : ""}`;
 
 const BASE_LABEL: Record<Base, string> = { TEAM_LEAD: "Team lead", AGENT: "Agent" };
-const STARTERS: Array<{ label: string; draft: Omit<Draft, "permissions"> & { permissions: string[] | "all" } }> = [
+type StarterDraft = Omit<Draft, "permissions" | keyof Extras> & Partial<Extras> & { permissions: string[] | "all" };
+const STARTERS: Array<{ label: string; draft: StarterDraft }> = [
   { label: "Agent who can only read chats", draft: { name: "Read-only agent", baseRole: "AGENT", permissions: ["conversation:read", "contact:read"], chatScope: "assigned", maskPhone: false, allowExport: false } },
   { label: "Agent with hidden numbers", draft: { name: "Agent, numbers hidden", baseRole: "AGENT", permissions: "all", chatScope: "assigned", maskPhone: true, allowExport: false } },
   { label: "Team lead without campaigns", draft: { name: "Support lead", baseRole: "TEAM_LEAD", permissions: "all", chatScope: "all", maskPhone: false, allowExport: true } },
+  { label: "Team lead for their own team", draft: { name: "Team supervisor", baseRole: "TEAM_LEAD", permissions: "all", chatScope: "team", maskPhone: false, allowExport: true } },
+  { label: "Agent who signs replies", draft: { name: "Named agent", baseRole: "AGENT", permissions: "all", chatScope: "assigned", maskPhone: false, allowExport: false, signReplies: true } },
 ];
 
 export default function CustomRolesPage() {
   const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [bases, setBases] = useState<BaseInfo[]>([]);
+  const [numbers, setNumbers] = useState<WaNumber[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -35,8 +48,8 @@ export default function CustomRolesPage() {
 
   const load = useCallback(async () => {
     try {
-      const d = await api.get<{ roles: Role[]; bases: BaseInfo[] }>("/api/v1/custom-roles");
-      setRoles(d.roles); setBases(d.bases);
+      const d = await api.get<{ roles: Role[]; bases: BaseInfo[]; numbers?: WaNumber[] }>("/api/v1/custom-roles");
+      setRoles(d.roles); setBases(d.bases); setNumbers(d.numbers ?? []);
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to load roles.");
     }
@@ -51,19 +64,23 @@ export default function CustomRolesPage() {
   }, [base]);
   const labelFor = (key: string) => bases.flatMap((b) => b.permissions).find((p) => p.key === key)?.label ?? key;
 
-  function startFrom(s: (typeof STARTERS)[number]["draft"]) {
+  function startFrom(s: StarterDraft) {
     const all = bases.find((b) => b.role === s.baseRole)?.permissions.map((p) => p.key) ?? [];
     const permissions = s.permissions === "all"
       ? all.filter((k) => !(s.name === "Support lead" && k.startsWith("campaign:")))
       : s.permissions;
-    setDraft({ ...s, permissions }); setErr(null); setNotice(null);
+    const { id: _id, ...rest } = s as StarterDraft & { id?: string };
+    setDraft({ ...NO_EXTRAS, ...rest, permissions }); setErr(null); setNotice(null);
   }
 
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!draft) return;
     setBusy(true); setErr(null); setNotice(null);
-    const body = { name: draft.name, permissions: draft.permissions, chatScope: draft.chatScope, maskPhone: draft.maskPhone, allowExport: draft.allowExport };
+    const body = {
+      name: draft.name, permissions: draft.permissions, chatScope: draft.chatScope, maskPhone: draft.maskPhone, allowExport: draft.allowExport,
+      numberIds: draft.numberIds, signReplies: draft.signReplies, sessionHours: draft.sessionHours,
+    };
     try {
       if (draft.id) await api.put(`/api/v1/custom-roles/${draft.id}`, body);
       else await api.post("/api/v1/custom-roles", { ...body, baseRole: draft.baseRole });
@@ -147,10 +164,13 @@ export default function CustomRolesPage() {
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold text-slate-900">Privacy</legend>
             <label className="block text-sm text-slate-800">Chats they can see
-              <select value={draft.chatScope} disabled={draft.baseRole === "AGENT"} onChange={(e) => setDraft({ ...draft, chatScope: e.target.value === "assigned" ? "assigned" : "all" })}
+              <select value={draft.chatScope} disabled={draft.baseRole === "AGENT"} onChange={(e) => setDraft({ ...draft, chatScope: e.target.value as ChatScope })}
                 className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-50">
-                <option value="all">All chats</option><option value="assigned">Only chats assigned to them</option>
+                <option value="all">All chats</option>
+                <option value="team">Their own and their team&apos;s chats</option>
+                <option value="assigned">Only chats assigned to them</option>
               </select>
+              {draft.chatScope === "team" && <span className="block text-xs text-slate-500">Team comes from each member&apos;s team on the Team page. Without a team they see only their own chats.</span>}
               {draft.baseRole === "AGENT" && <span className="block text-xs text-slate-500">Agents always see only chats assigned to them.</span>}
             </label>
             <label className="flex items-center gap-2 text-sm text-slate-800">
@@ -162,6 +182,36 @@ export default function CustomRolesPage() {
               Can download exports (contacts, reports, campaign results)
             </label>
             {draft.maskPhone && <p className="text-xs text-slate-500">Exports are always off when phone numbers are hidden.</p>}
+          </fieldset>
+
+          {numbers.length > 0 && (
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-semibold text-slate-900">WhatsApp numbers</legend>
+              <p className="text-xs text-slate-500">Leave all unticked to see chats on every number. Tick some to see only chats on those numbers.</p>
+              {numbers.map((n) => (
+                <label key={n.id} className="flex items-center gap-2 text-sm text-slate-800">
+                  <input type="checkbox" checked={draft.numberIds.includes(n.id)}
+                    onChange={() => setDraft({ ...draft, numberIds: draft.numberIds.includes(n.id) ? draft.numberIds.filter((x) => x !== n.id) : [...draft.numberIds, n.id] })} />
+                  {numberName(n)}
+                </label>
+              ))}
+            </fieldset>
+          )}
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-slate-900">Replies and sign-in</legend>
+            <label className="flex items-center gap-2 text-sm text-slate-800">
+              <input type="checkbox" checked={draft.signReplies} onChange={(e) => setDraft({ ...draft, signReplies: e.target.checked })} />
+              Show the member&apos;s name above their Inbox replies
+            </label>
+            <label className="flex flex-wrap items-center gap-2 text-sm text-slate-800">
+              <input type="checkbox" checked={draft.sessionHours !== null} onChange={(e) => setDraft({ ...draft, sessionHours: e.target.checked ? 8 : null })} />
+              Sign them out after
+              <input type="number" min={1} max={720} step={1} disabled={draft.sessionHours === null} value={draft.sessionHours ?? 8} aria-label="Hours before signing out"
+                onChange={(e) => setDraft({ ...draft, sessionHours: Math.min(720, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
+                className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-50" />
+              hours, then they sign in again
+            </label>
           </fieldset>
 
           <div className="flex gap-2">
@@ -192,12 +242,15 @@ export default function CustomRolesPage() {
                     <p className="text-xs text-slate-500">Starts from {BASE_LABEL[r.baseRole]}</p>
                     <ul className="mt-2 space-y-0.5 text-sm text-slate-700">
                       <li>{removed.length === 0 ? `Everything a ${BASE_LABEL[r.baseRole].toLowerCase()} can do` : `Can't: ${removed.map((p) => labelFor(p.key).toLowerCase()).join(", ")}`}</li>
-                      <li>{r.chatScope === "assigned" ? "Sees only chats assigned to them" : "Sees all chats"}</li>
+                      <li>{SCOPE_LABEL[r.chatScope] ?? SCOPE_LABEL.all}</li>
+                      {r.numberIds?.length > 0 && <li>Only chats on {numbers.filter((n) => r.numberIds.includes(n.id)).map(numberName).join(", ") || "removed numbers"}</li>}
+                      {r.signReplies && <li>Name shown above replies</li>}
+                      {r.sessionHours && <li>Signed out after {r.sessionHours} hours</li>}
                       {r.maskPhone && <li>Phone numbers hidden</li>}
                       {!r.allowExport && <li>No exports</li>}
                     </ul>
                     <div className="mt-3 flex gap-2">
-                      <button type="button" onClick={() => { setDraft({ id: r.id, name: r.name, baseRole: r.baseRole, permissions: r.permissions, chatScope: r.chatScope, maskPhone: r.maskPhone, allowExport: r.allowExport }); setErr(null); setNotice(null); }}
+                      <button type="button" onClick={() => { setDraft({ id: r.id, name: r.name, baseRole: r.baseRole, permissions: r.permissions, chatScope: r.chatScope, maskPhone: r.maskPhone, allowExport: r.allowExport, numberIds: r.numberIds ?? [], signReplies: r.signReplies ?? false, sessionHours: r.sessionHours ?? null }); setErr(null); setNotice(null); }}
                         className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Edit</button>
                       <button type="button" onClick={() => startFrom({ ...r, name: `${r.name} (copy)` })} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Copy</button>
                       <button type="button" disabled={busy || r.memberCount > 0} title={r.memberCount > 0 ? "Give its members another role first" : undefined} onClick={() => void remove(r)}

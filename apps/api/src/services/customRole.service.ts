@@ -51,17 +51,23 @@ export interface CustomRoleInput {
   name: string;
   baseRole: CustomRoleBase;
   permissions: string[];
-  chatScope: "all" | "assigned";
+  chatScope: "all" | "team" | "assigned";
   maskPhone: boolean;
   allowExport: boolean;
+  /** ADR-087: WhatsApp numbers whose chats members see; empty = all. */
+  numberIds?: string[];
+  signReplies?: boolean;
+  /** Sign in again after this many hours (1–720); null = normal sessions. */
+  sessionHours?: number | null;
 }
 
 const select = {
   id: true, name: true, baseRole: true, permissions: true, chatScope: true, maskPhone: true, allowExport: true,
+  numberIds: true, signReplies: true, sessionHours: true,
   createdAt: true, updatedAt: true, _count: { select: { users: true } },
 } as const;
 
-type Row = { id: string; name: string; baseRole: string; permissions: string[]; chatScope: string; maskPhone: boolean; allowExport: boolean; createdAt: Date; updatedAt: Date; _count: { users: number } };
+type Row = { id: string; name: string; baseRole: string; permissions: string[]; chatScope: string; maskPhone: boolean; allowExport: boolean; numberIds: string[]; signReplies: boolean; sessionHours: number | null; createdAt: Date; updatedAt: Date; _count: { users: number } };
 const view = ({ _count, ...r }: Row) => ({ ...r, memberCount: _count.users, allowExport: r.allowExport && !r.maskPhone });
 
 /** Agents only ever see their own chats, so their roles can't be set wider. */
@@ -72,7 +78,33 @@ function normalise(input: CustomRoleInput) {
     chatScope: input.baseRole === UserRole.AGENT ? "assigned" : input.chatScope,
     maskPhone: input.maskPhone,
     allowExport: input.allowExport && !input.maskPhone,
+    numberIds: [...new Set(input.numberIds ?? [])],
+    signReplies: input.signReplies ?? false,
+    sessionHours: input.sessionHours ?? null,
   };
+}
+
+/** Pure (ADR-087): the member's name in bold above a text reply. */
+export function signReply(body: string, name: string | null | undefined): string {
+  const clean = (name ?? "").replace(/[*_~`\r\n]+/g, " ").trim().slice(0, 60);
+  if (!clean || !body.trim()) return body;
+  return `*${clean}*\n${body}`.slice(0, 4096);
+}
+
+/**
+ * Pure (ADR-087): has a sign-in outlived the role's session length?
+ * `sessionStartedAt` is when the member last signed in with a password,
+ * passkey or Google — refreshing the token doesn't restart it.
+ */
+export function sessionOverLimit(sessionStartedAt: number, sessionHours: number | null | undefined, now = Date.now()): boolean {
+  return !!sessionHours && now - sessionStartedAt > sessionHours * 60 * 60 * 1000;
+}
+
+/** Number access may only name this business's own WhatsApp numbers. */
+async function assertOwnNumbers(tenantId: string, numberIds: string[]) {
+  if (!numberIds.length) return;
+  const found = await prisma.wabaNumber.count({ where: { tenantId, id: { in: numberIds } } });
+  if (found !== numberIds.length) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose WhatsApp numbers from this account.");
 }
 
 async function invalidateMembers(tenantId: string, roleId: string) {
@@ -82,8 +114,13 @@ async function invalidateMembers(tenantId: string, roleId: string) {
 
 export async function listCustomRoles(tenantId: string) {
   const rows = await prisma.customRole.findMany({ where: { tenantId }, orderBy: { name: "asc" }, select });
+  const numbers = await prisma.wabaNumber.findMany({
+    where: { tenantId }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+    select: { id: true, label: true, displayPhoneNumber: true, isPrimary: true },
+  });
   return {
     roles: rows.map(view),
+    numbers,
     bases: CUSTOM_ROLE_BASES.map((base) => ({
       role: base,
       permissions: basePermissions(base).map((key) => ({ key, ...(PERMISSION_LABELS[key] ?? { group: "Other", label: key }) })),
@@ -95,6 +132,7 @@ export async function createCustomRole(tenantId: string, input: CustomRoleInput)
   const count = await prisma.customRole.count({ where: { tenantId } });
   if (count >= MAX_CUSTOM_ROLES) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `You can have up to ${MAX_CUSTOM_ROLES} roles.`);
   const data = normalise(input);
+  await assertOwnNumbers(tenantId, data.numberIds);
   await assertNameFree(tenantId, data.name);
   return view(await prisma.customRole.create({ data: { tenantId, baseRole: input.baseRole, ...data }, select }) as Row);
 }
@@ -103,6 +141,7 @@ export async function updateCustomRole(tenantId: string, id: string, input: Omit
   const existing = await prisma.customRole.findFirst({ where: { id, tenantId }, select: { id: true, name: true, baseRole: true } });
   if (!existing) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Role not found.");
   const data = normalise({ ...input, baseRole: existing.baseRole as CustomRoleBase });
+  await assertOwnNumbers(tenantId, data.numberIds);
   if (data.name.toLowerCase() !== existing.name.toLowerCase()) await assertNameFree(tenantId, data.name);
   await prisma.customRole.updateMany({ where: { id, tenantId }, data });
   await invalidateMembers(tenantId, id);

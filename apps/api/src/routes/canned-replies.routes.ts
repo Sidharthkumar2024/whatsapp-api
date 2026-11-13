@@ -162,7 +162,7 @@ router.post(
       const me = await prisma.user.findFirst({ where: { id: req.userId!, tenantId: req.tenantId! }, select: { name: true } });
       const result = await sendQuickReply({
         tenantId: req.tenantId!, replyId: req.params.id, conversationId, actorUserId: req.userId!, actorName: me?.name,
-        scope: conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
+        scope: conversationAssignmentScope(req.userRole, req.userId, req.customRole),
       });
       // A step can fail after earlier ones went out; report how far it got.
       res.json({ success: true, data: result });

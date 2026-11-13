@@ -1,6 +1,6 @@
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, type UserRole } from "@nexaflow/shared";
-import { conversationAssignmentScope } from "./conversationAccess";
+import { conversationAssignmentScope, type ChatAccess } from "./conversationAccess";
 
 export const CHATBOT_PAUSED_REASON = "Chatbot paused for this WhatsApp conversation.";
 
@@ -35,7 +35,7 @@ export async function setConversationChatbotPause(args: {
   conversationId: string;
   userId: string;
   role: UserRole;
-  chatScope?: "all" | "assigned";
+  chatAccess?: ChatAccess | null;
   paused: boolean;
   /** Pause for this many minutes, then resume on its own. Omit to pause until resumed. */
   forMinutes?: number;
@@ -48,7 +48,7 @@ export async function setConversationChatbotPause(args: {
           tenantId: args.tenantId,
           contact: { tenantId: args.tenantId },
           channel: "WHATSAPP",
-          ...conversationAssignmentScope(args.role, args.userId, args.chatScope),
+          ...conversationAssignmentScope(args.role, args.userId, args.chatAccess),
         },
         data: {
           chatbotPaused: args.paused,

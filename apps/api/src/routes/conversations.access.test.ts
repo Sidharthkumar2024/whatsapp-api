@@ -92,6 +92,7 @@ beforeAll(async () => {
       tenantId: "tenant-a",
       userId: "agent-a",
       userRole: req.get("x-test-role") ?? UserRole.AGENT,
+      customRole: req.get("x-test-scope") ? { chatScope: req.get("x-test-scope"), permissions: ["conversation:read", "conversation:reply"], maskPhone: false, allowExport: true } : null,
     });
     next();
   });
@@ -139,9 +140,8 @@ describe("number inbox routing", () => {
     expect(mocks.listAgentConversations).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         tenantId: "tenant-a",
-        agentId: "agent-a",
         channel: "WHATSAPP",
-        AND: expect.arrayContaining([{
+        AND: expect.arrayContaining([{ agentId: "agent-a" }, {
           OR: [
             { wabaNumberId: "primary" },
             { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: "primary", isPrimary: true } } } },
@@ -208,8 +208,10 @@ describe("inbox assignment and status filters", () => {
     expect(response.status).toBe(200);
     expect(mocks.listConversations).not.toHaveBeenCalled();
     expect(mocks.listAgentConversations).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ tenantId: "tenant-a", agentId: "agent-a", isActive: false }),
+      where: expect.objectContaining({ tenantId: "tenant-a", isActive: false, AND: expect.arrayContaining([{ agentId: "agent-a" }]) }),
     }));
+    // The assignment filter may not replace the Agent's own scope.
+    expect(mocks.listAgentConversations.mock.calls[0][0].where.agentId).not.toBeNull();
   });
 });
 
@@ -432,8 +434,8 @@ describe("app-local conversation read state", () => {
       where: {
         direction: "INBOUND", readAt: null, createdAt: { lte: expect.any(Date) },
         conversation: {
-          tenantId: "tenant-a", agentId: "agent-a", channel: "WHATSAPP", wabaNumberId: "secondary",
-          AND: [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: expect.any(Date) } }] }],
+          tenantId: "tenant-a", channel: "WHATSAPP", wabaNumberId: "secondary",
+          AND: [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: expect.any(Date) } }] }, { agentId: "agent-a" }],
         },
       },
       data: { readAt: expect.any(Date) },
@@ -512,14 +514,11 @@ describe("conversation notifications", () => {
         tenantId: "tenant-a",
         status: "ACTIVE",
         OR: [
-          {
-            role: { in: [UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD] },
-            OR: [{ customRoleId: null }, { customRole: { chatScope: { not: "assigned" } } }],
-          },
-          { id: "agent-a", role: { in: [UserRole.AGENT, UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD] } },
+          { role: { in: [UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD] } },
+          { id: "agent-a", role: UserRole.AGENT },
         ],
       },
-      select: { id: true },
+      select: { id: true, role: true, assignedTeamId: true, customRole: { select: { tenantId: true, chatScope: true, numberIds: true } } },
     });
   });
 
@@ -539,5 +538,19 @@ describe("conversation notifications", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("team lead with a custom role limited to assigned chats (ADR-073/087)", () => {
+  const lead = { "x-test-role": UserRole.TEAM_LEAD, "x-test-scope": "assigned" };
+  it("can't open another member's chat by id", async () => {
+    expect((await fetch(`${base}/other-agent`, { headers: lead })).status).toBe(404);
+    expect((await fetch(`${base}/other-agent/notes`, { headers: lead })).status).toBe(404);
+  });
+  it("keeps own-chat scope when the list asks for unassigned chats", async () => {
+    expect((await fetch(`${base}?assignment=unassigned`, { headers: lead })).status).toBe(200);
+    const where = mocks.listConversations.mock.calls[0]?.[0].where ?? mocks.listAgentConversations.mock.calls[0][0].where;
+    expect(where.agentId).toBeNull();
+    expect(where.AND).toEqual(expect.arrayContaining([{ agentId: "agent-a" }]));
   });
 });

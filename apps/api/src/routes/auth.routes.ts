@@ -44,6 +44,7 @@ import { loginWebOrigin, signupWebOrigin } from "../lib/webOrigins";
 import { captureException } from "../lib/observability";
 import { normalizeRequestedPlanName, provisionDirectWorkspace } from "../services/directSignup.service";
 import { attachReferral } from "../services/partnerReferral.service";
+import { sessionOverLimit } from "../services/customRole.service";
 import { asleepPartnerForOrigin, partnerForOrigin, pausedMessage } from "../services/partnerDomainSleep.service";
 import { buildPartnerVerifyEmail, provisionPartnerTrialWorkspace, SIGNUPS_CLOSED } from "../services/partnerSignup.service";
 
@@ -137,13 +138,14 @@ async function issueTokens(
   userId: string,
   role: UserRole,
   tenantId: string | null,
+  sessionStartedAt?: number,
 ): Promise<AuthTokens> {
   const accessToken = authService.generateAccessToken(
     userId,
     role,
     tenantId ?? undefined,
   );
-  const { token: refreshToken, jti } = authService.generateRefreshToken(userId);
+  const { token: refreshToken, jti } = authService.generateRefreshToken(userId, sessionStartedAt);
   await storeRefreshToken(jti, userId, authService.refreshTokenTtl);
   return {
     accessToken,
@@ -596,6 +598,7 @@ router.post(
 
       const user = await prisma.user.findUnique({
         where: { id: payload.userId },
+        include: { customRole: { select: { tenantId: true, sessionHours: true } } },
       });
       if (!user || user.status !== UserStatus.ACTIVE) {
         throw new ApiError(
@@ -603,6 +606,18 @@ router.post(
           401,
           "User no longer active.",
         );
+      }
+      // Session length from the member's custom role (ADR-087). Tokens from
+      // before this change have no start time; their issue time stands in.
+      const sessionStartedAt = payload.ss ?? (payload.iat ? payload.iat * 1000 : Date.now());
+      const role = user.customRole;
+      if (
+        role && role.tenantId === user.tenantId &&
+        (user.role === UserRole.TEAM_LEAD || user.role === UserRole.AGENT) &&
+        sessionOverLimit(sessionStartedAt, role.sessionHours)
+      ) {
+        await revokeRefreshToken(payload.jti);
+        throw new ApiError(ErrorCodes.TOKEN_EXPIRED, 401, `Your role signs you out after ${role.sessionHours} hours. Please sign in again.`);
       }
       const asleep = await asleepPartnerForOrigin(req.get("origin"));
       if (asleep && user.tenantId !== asleep.id) {
@@ -614,6 +629,7 @@ router.post(
         user.id,
         user.role as UserRole,
         user.tenantId,
+        sessionStartedAt,
       );
 
       res.json({ success: true, data: tokens });

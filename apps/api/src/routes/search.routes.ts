@@ -90,7 +90,7 @@ router.get(
         ? await prisma.message.findMany({
             where: {
               id: { in: messageHits.map(({ messageId }) => messageId) },
-              conversation: { tenantId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope), contact: { tenantId } },
+              conversation: { tenantId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole), contact: { tenantId } },
             },
             select: {
               id: true,

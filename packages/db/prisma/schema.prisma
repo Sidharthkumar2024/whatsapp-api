@@ -411,9 +411,15 @@ model CustomRole {
   name        String
   baseRole    UserRole // TEAM_LEAD | AGENT; fixed after creation
   permissions String[] // subset of the base role's permissions
-  chatScope   String   @default("all") // all | assigned
+  chatScope   String   @default("all") // all | team | assigned
   maskPhone   Boolean  @default(false)
   allowExport Boolean  @default(true)
+  /// ADR-087: WhatsApp numbers whose chats members see; empty = all numbers.
+  numberIds   String[] @default([])
+  /// ADR-087: put the member's name above their inbox replies.
+  signReplies Boolean  @default(false)
+  /// ADR-087: sign in again after this many hours; null = normal sessions.
+  sessionHours Int?
   users       User[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

@@ -160,9 +160,16 @@ export interface CachedAuthContext {
 
 export interface CustomRoleRules {
   permissions: string[];
-  chatScope: "all" | "assigned";
+  /** "team" (ADR-087): own chats plus chats assigned to the member's team. */
+  chatScope: "all" | "team" | "assigned";
   maskPhone: boolean;
   allowExport: boolean;
+  /** ADR-087. Optional so older cache entries deserialize cleanly. */
+  teamId?: string | null;
+  /** WhatsApp numbers whose chats the member sees; empty or missing = all. */
+  numberIds?: string[];
+  signReplies?: boolean;
+  sessionHours?: number | null;
 }
 
 export async function getAuthContext(

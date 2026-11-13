@@ -2,18 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   count: vi.fn(), create: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(),
-  usersFindMany: vi.fn(), invalidate: vi.fn(),
+  usersFindMany: vi.fn(), invalidate: vi.fn(), numberCount: vi.fn(),
 }));
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     customRole: { count: m.count, create: m.create, findFirst: m.findFirst, updateMany: m.updateMany, deleteMany: m.deleteMany, findMany: m.findMany },
     user: { findMany: m.usersFindMany },
+    wabaNumber: { count: m.numberCount },
   },
 }));
 vi.mock("../lib/redis", () => ({ invalidateAuthContext: m.invalidate }));
 
 import { Permissions, UserRole } from "@nexaflow/shared";
-import { cleanPermissions, createCustomRole, deleteCustomRole, updateCustomRole } from "./customRole.service";
+import { cleanPermissions, createCustomRole, deleteCustomRole, sessionOverLimit, signReply, updateCustomRole } from "./customRole.service";
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: "r1", name: "Lead", baseRole: "TEAM_LEAD", permissions: [], chatScope: "all", maskPhone: false, allowExport: true,
@@ -39,8 +40,23 @@ describe("createCustomRole", () => {
     m.findFirst.mockResolvedValue(null);
     await createCustomRole("t1", { name: " Agent X ", baseRole: UserRole.AGENT, permissions: [Permissions.CONVERSATION_READ], chatScope: "all", maskPhone: true, allowExport: true });
     expect(m.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: { tenantId: "t1", baseRole: "AGENT", name: "Agent X", permissions: [Permissions.CONVERSATION_READ], chatScope: "assigned", maskPhone: true, allowExport: false },
+      data: {
+        tenantId: "t1", baseRole: "AGENT", name: "Agent X", permissions: [Permissions.CONVERSATION_READ], chatScope: "assigned", maskPhone: true, allowExport: false,
+        numberIds: [], signReplies: false, sessionHours: null,
+      },
     }));
+    expect(m.numberCount).not.toHaveBeenCalled();
+  });
+  it("only accepts this business's own WhatsApp numbers (ADR-087)", async () => {
+    m.findFirst.mockResolvedValue(null);
+    const input = { name: "Sales", baseRole: UserRole.TEAM_LEAD, permissions: [], chatScope: "team" as const, maskPhone: false, allowExport: true, numberIds: ["n1", "n2", "n1"] };
+    m.numberCount.mockResolvedValueOnce(1);
+    await expect(createCustomRole("t1", input)).rejects.toMatchObject({ statusCode: 400 });
+    expect(m.numberCount).toHaveBeenCalledWith({ where: { tenantId: "t1", id: { in: ["n1", "n2"] } } });
+    expect(m.create).not.toHaveBeenCalled();
+    m.numberCount.mockResolvedValueOnce(2);
+    await createCustomRole("t1", input);
+    expect(m.create.mock.calls[0][0].data).toMatchObject({ chatScope: "team", numberIds: ["n1", "n2"] });
   });
   it("refuses a duplicate name in the same tenant", async () => {
     m.findFirst.mockResolvedValue({ id: "other" });
@@ -78,5 +94,20 @@ describe("deleteCustomRole", () => {
     m.findFirst.mockResolvedValue({ id: "r1", name: "Lead", _count: { users: 0 } });
     await deleteCustomRole("t1", "r1");
     expect(m.deleteMany).toHaveBeenCalledWith({ where: { id: "r1", tenantId: "t1" } });
+  });
+});
+
+describe("reply signature and session length (ADR-087)", () => {
+  it("puts a clean name in bold above the text", () => {
+    expect(signReply("Hello", "Asha")).toBe("*Asha*\nHello");
+    expect(signReply("Hello", "*Asha*\n_x_")).toBe("*Asha x*\nHello");
+    expect(signReply("Hello", "")).toBe("Hello");
+    expect(signReply("", "Asha")).toBe("");
+  });
+  it("ends a sign-in only after the role's hours", () => {
+    const start = Date.UTC(2026, 10, 13, 9);
+    expect(sessionOverLimit(start, null, start + 999 * 3600_000)).toBe(false);
+    expect(sessionOverLimit(start, 8, start + 8 * 3600_000)).toBe(false);
+    expect(sessionOverLimit(start, 8, start + 8 * 3600_000 + 1)).toBe(true);
   });
 });

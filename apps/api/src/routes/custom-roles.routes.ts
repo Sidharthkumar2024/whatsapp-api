@@ -14,9 +14,13 @@ router.use(requireAuth, requireTenantScope, requireRole(UserRole.BUSINESS_ADMIN)
 const rules = {
   name: z.string().trim().min(1).max(60),
   permissions: z.array(z.string().min(1).max(60)).max(60),
-  chatScope: z.enum(["all", "assigned"]).default("all"),
+  chatScope: z.enum(["all", "team", "assigned"]).default("all"),
   maskPhone: z.boolean().default(false),
   allowExport: z.boolean().default(true),
+  // ADR-087
+  numberIds: z.array(z.string().trim().min(1).max(40)).max(50).default([]),
+  signReplies: z.boolean().default(false),
+  sessionHours: z.number().int().min(1).max(720).nullable().default(null),
 };
 const createSchema = z.object({ ...rules, baseRole: z.enum([UserRole.TEAM_LEAD, UserRole.AGENT]) });
 const updateSchema = z.object(rules);

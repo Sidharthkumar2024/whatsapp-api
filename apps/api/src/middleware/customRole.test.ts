@@ -8,7 +8,7 @@ import { Permissions, UserRole } from "@nexaflow/shared";
 import { customRoleRules } from "./auth";
 import { requireExportAllowed, requirePermission } from "./rbac";
 import { maskPhone, maskPhonesDeep, isMaskedValue, maskPhonesForRestrictedRoles } from "./privacy";
-import { conversationAssignmentScope } from "../services/conversationAccess";
+import { canSeeConversation, conversationAssignmentScope, isChatRestricted } from "../services/conversationAccess";
 
 const role = { tenantId: "t1", permissions: [Permissions.CONVERSATION_READ], chatScope: "assigned", maskPhone: false, allowExport: true };
 
@@ -22,10 +22,18 @@ describe("customRoleRules", () => {
   it("only applies to team leads and agents", () => {
     expect(customRoleRules(UserRole.BUSINESS_ADMIN, "t1", role)).toBeNull();
     expect(customRoleRules(UserRole.AGENT, "t1", null)).toBeNull();
-    expect(customRoleRules(UserRole.TEAM_LEAD, "t1", role)).toEqual({ permissions: [Permissions.CONVERSATION_READ], chatScope: "assigned", maskPhone: false, allowExport: true });
+    expect(customRoleRules(UserRole.TEAM_LEAD, "t1", role, "team-1")).toEqual({
+      permissions: [Permissions.CONVERSATION_READ], chatScope: "assigned", maskPhone: false, allowExport: true,
+      teamId: "team-1", numberIds: [], signReplies: false, sessionHours: null,
+    });
   });
   it("gives no access when the role belongs to another tenant", () => {
-    expect(customRoleRules(UserRole.TEAM_LEAD, "t2", role)).toEqual({ permissions: [], chatScope: "assigned", maskPhone: true, allowExport: false });
+    expect(customRoleRules(UserRole.TEAM_LEAD, "t2", role)).toMatchObject({ permissions: [], chatScope: "assigned", maskPhone: true, allowExport: false, numberIds: ["-"] });
+  });
+  it("keeps team scope for team leads but never for agents (ADR-087)", () => {
+    expect(customRoleRules(UserRole.TEAM_LEAD, "t1", { ...role, chatScope: "team" })?.chatScope).toBe("team");
+    expect(customRoleRules(UserRole.AGENT, "t1", { ...role, chatScope: "team" })?.chatScope).toBe("assigned");
+    expect(customRoleRules(UserRole.AGENT, "t1", { ...role, chatScope: "all" })?.chatScope).toBe("assigned");
   });
   it("never allows exports while phone numbers are hidden", () => {
     expect(customRoleRules(UserRole.AGENT, "t1", { ...role, maskPhone: true, allowExport: true })?.allowExport).toBe(false);
@@ -59,11 +67,41 @@ describe("requireExportAllowed", () => {
 describe("chat scope", () => {
   it("narrows a team lead to assigned chats only when the role says so", () => {
     expect(conversationAssignmentScope(UserRole.TEAM_LEAD, "u1")).toEqual({});
-    expect(conversationAssignmentScope(UserRole.TEAM_LEAD, "u1", "all")).toEqual({});
-    expect(conversationAssignmentScope(UserRole.TEAM_LEAD, "u1", "assigned")).toEqual({ agentId: "u1" });
+    expect(conversationAssignmentScope(UserRole.TEAM_LEAD, "u1", { chatScope: "all" })).toEqual({});
+    expect(conversationAssignmentScope(UserRole.TEAM_LEAD, "u1", { chatScope: "assigned" })).toEqual({ agentId: "u1" });
   });
   it("never widens an agent", () => {
-    expect(conversationAssignmentScope(UserRole.AGENT, "u1", "all")).toEqual({ agentId: "u1" });
+    expect(conversationAssignmentScope(UserRole.AGENT, "u1", { chatScope: "all" })).toEqual({ agentId: "u1" });
+    expect(conversationAssignmentScope(UserRole.AGENT, "u1", { chatScope: "team", teamId: "team-1" })).toEqual({ agentId: "u1" });
+  });
+  it("adds the member's team chats for team scope (ADR-087)", () => {
+    expect(conversationAssignmentScope(UserRole.TEAM_LEAD, "u1", { chatScope: "team", teamId: "team-1" }))
+      .toEqual({ AND: [{ OR: [{ agentId: "u1" }, { teamId: "team-1" }] }] });
+    expect(conversationAssignmentScope(UserRole.TEAM_LEAD, "u1", { chatScope: "team", teamId: null })).toEqual({ agentId: "u1" });
+  });
+  it("limits chats to the role's numbers, with no-number chats on the primary", () => {
+    expect(conversationAssignmentScope(UserRole.AGENT, "u1", { chatScope: "assigned", numberIds: ["n1"] })).toEqual({ AND: [
+      { agentId: "u1" },
+      { OR: [{ wabaNumberId: { in: ["n1"] } }, { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: { in: ["n1"] }, isPrimary: true } } } }] },
+    ] });
+  });
+  it("marks who sees only part of the inbox", () => {
+    expect(isChatRestricted(UserRole.TEAM_LEAD, null)).toBe(false);
+    expect(isChatRestricted(UserRole.TEAM_LEAD, { chatScope: "all", numberIds: [] })).toBe(false);
+    expect(isChatRestricted(UserRole.TEAM_LEAD, { chatScope: "all", numberIds: ["n1"] })).toBe(true);
+    expect(isChatRestricted(UserRole.TEAM_LEAD, { chatScope: "team" })).toBe(true);
+    expect(isChatRestricted(UserRole.AGENT, null)).toBe(true);
+  });
+  it("applies the same rule to a single loaded chat", () => {
+    const lead = (access: Parameters<typeof canSeeConversation>[0]["access"]) => ({ id: "u1", role: UserRole.TEAM_LEAD, access });
+    const chat = { agentId: "u2", teamId: "team-1", wabaNumberId: null };
+    expect(canSeeConversation(lead(null), chat, "n1")).toBe(true);
+    expect(canSeeConversation(lead({ chatScope: "assigned" }), chat, "n1")).toBe(false);
+    expect(canSeeConversation(lead({ chatScope: "team", teamId: "team-1" }), chat, "n1")).toBe(true);
+    expect(canSeeConversation(lead({ chatScope: "team", teamId: "team-2" }), chat, "n1")).toBe(false);
+    expect(canSeeConversation(lead({ chatScope: "all", numberIds: ["n1"] }), chat, "n1")).toBe(true);
+    expect(canSeeConversation(lead({ chatScope: "all", numberIds: ["n2"] }), chat, "n1")).toBe(false);
+    expect(canSeeConversation(lead({ chatScope: "all", numberIds: ["n1"] }), chat, null)).toBe(false);
   });
 });
 

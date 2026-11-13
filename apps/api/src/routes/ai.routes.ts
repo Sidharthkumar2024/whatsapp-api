@@ -153,7 +153,7 @@ router.post(
           where: {
             tenantId: req.tenantId,
             contactId: contact.id,
-            ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
+            ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
           },
           orderBy: { lastMessageAt: "desc" },
           include: {
@@ -244,7 +244,7 @@ router.post(
         where: {
           id: conversationId,
           tenantId: req.tenantId,
-          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
         },
         include: {
           contact: { select: { name: true } },
@@ -302,7 +302,7 @@ router.post(
         where: {
           id: conversationId,
           tenantId: req.tenantId,
-          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope),
+          ...conversationAssignmentScope(req.userRole, req.userId, req.customRole),
         },
         include: {
           messages: {

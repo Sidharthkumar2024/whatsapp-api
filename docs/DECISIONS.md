@@ -2072,3 +2072,49 @@ Format:
     reached) ends; the business starts a new one.
   - Real sends not tried locally (no Meta); covered by unit tests and an API
     check of create + skip resolution.
+
+## ADR-087 — Custom roles: team chats, number access, reply signature, session length
+
+- **Date**: 2026-11-13
+- **Status**: Accepted (second slice of T-176)
+- **Context**: MeAPI roles can limit chats to a team, limit chats by WhatsApp
+  number, show the agent's name on replies and end sessions. Reading the
+  ADR-073 code also turned up two leaks for a team lead whose role was
+  limited to assigned chats: the per-conversation guard (`router.param("id")`)
+  only ran for agents, so such a lead could open any chat by id, and the
+  inbox list's `assignment=unassigned|assigned` filter overwrote the
+  `agentId` scope.
+- **Decision**:
+  - **Still only narrows.** New fields on `CustomRole`: `chatScope` adds
+    `team`; `numberIds` (empty = all numbers); `signReplies`; `sessionHours`
+    (1–720, null = normal). Agents always stay on their own chats — `team`
+    on an agent role is stored and applied as `assigned`.
+  - **One access rule.** `conversationScopeConditions(role, userId, access)`
+    builds the conditions: own chats (agents / `assigned`); own or team's
+    chats (`team`, team from `User.assignedTeamId`, no team = own only);
+    chats on the allowed numbers, with no-number chats counted on the
+    primary number. `conversationAssignmentScope` keeps the old flat
+    `{ agentId }` for the plain case and returns `{ AND }` otherwise; the
+    inbox list and read-all append the conditions to their own `AND`, so
+    user filters can only narrow. Counts use the same rule. Realtime viewers
+    use the pure `canSeeConversation` with the same rule.
+  - **Leak fixes.** The `:id` guard now runs for anyone `isChatRestricted`
+    (agents, any non-`all` scope, any number limit).
+  - **Number access** may only name the business's own numbers (checked on
+    save). A removed number leaves the role seeing nothing on it.
+  - **Signature.** Inbox text replies from such members go out as
+    `*Name*` on the first line; the name is cleaned of formatting
+    characters. Templates, quick replies and automations are unchanged.
+  - **Session length.** Refresh tokens carry `ss` (sign-in start). Refresh
+    keeps it, and refuses (and revokes the token) once the role's hours have
+    passed; old tokens use their issue time. Access tokens live 15 minutes,
+    so the sign-out lands within 15 minutes of the limit.
+  - Rules load with the cached auth context (60 s), cleared on role edit
+    and member change, as in ADR-073.
+- **Consequences**:
+  - Additive migration `20261113140000_custom_role_extras`.
+  - Still not done: roles wider than their base (refused by design —
+    widening needs a security review), working-hours sign-in rules.
+  - Session length and number access weren't tried with a real team-lead
+    login locally (seed has no such member/numbers); covered by unit tests
+    and an API check of role create/validation.

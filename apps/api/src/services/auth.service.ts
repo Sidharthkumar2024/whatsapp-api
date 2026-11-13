@@ -29,6 +29,8 @@ export interface TokenPayload {
 export interface RefreshTokenPayload {
   userId: string;
   jti: string;
+  /** When this sign-in started (ms). Carried across refreshes (ADR-087). */
+  ss?: number;
   iat?: number;
   exp?: number;
 }
@@ -113,9 +115,9 @@ export class AuthService {
     return jwt.sign(payload, this.jwtSecret, options);
   }
 
-  generateRefreshToken(userId: string): { token: string; jti: string } {
+  generateRefreshToken(userId: string, sessionStartedAt: number = Date.now()): { token: string; jti: string } {
     const jti = crypto.randomUUID();
-    const payload: RefreshTokenPayload = { userId, jti };
+    const payload: RefreshTokenPayload = { userId, jti, ss: sessionStartedAt };
     const options: SignOptions = {
       expiresIn: REFRESH_TOKEN_TTL_SECONDS,
       algorithm: "HS256",

@@ -27,7 +27,7 @@ import {
   type RazorpayPaymentLink,
 } from "../lib/razorpay";
 import { sendConversationReply } from "./conversationSend.service";
-import { conversationAssignmentScope } from "./conversationAccess";
+import { conversationAssignmentScope, type ChatAccess } from "./conversationAccess";
 import { createOrder, getOrder, type OrderDetail } from "./order.service";
 import { MAX_RUNS_PER_EVENT } from "./flow/flowTrigger.service";
 
@@ -274,14 +274,14 @@ export async function refreshPaymentStatus(args: {
   orderId: string;
   actorUserId?: string;
   actorRole?: string;
-  chatScope?: "all" | "assigned";
+  chatAccess?: ChatAccess | null;
 }): Promise<PaymentStatusResult> {
   const [conversation, order] = await Promise.all([
     prisma.conversation.findFirst({
       where: {
         id: args.conversationId,
         tenantId: args.tenantId,
-        ...conversationAssignmentScope(args.actorRole, args.actorUserId, args.chatScope),
+        ...conversationAssignmentScope(args.actorRole, args.actorUserId, args.chatAccess),
       },
       select: { contactId: true },
     }),

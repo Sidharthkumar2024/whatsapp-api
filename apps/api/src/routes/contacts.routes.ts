@@ -316,7 +316,7 @@ router.get(
             where: {
               tenantId: req.tenantId,
               ...(canReadConversations
-                ? conversationAssignmentScope(req.userRole, req.userId, req.customRole?.chatScope)
+                ? conversationAssignmentScope(req.userRole, req.userId, req.customRole)
                 : { id: { in: [] } }),
             },
             orderBy: { lastMessageAt: "desc" },

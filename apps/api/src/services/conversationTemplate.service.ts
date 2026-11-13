@@ -4,7 +4,7 @@ import { parseVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { assertComplianceAllowed, ComplianceScope } from "./compliance.service";
-import { conversationAssignmentScope } from "./conversationAccess";
+import { conversationAssignmentScope, type ChatAccess } from "./conversationAccess";
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { sendWhatsAppTemplate } from "./whatsapp.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
@@ -15,7 +15,7 @@ interface InboxTemplateScope {
   conversationId: string;
   actorUserId: string;
   actorRole?: string;
-  chatScope?: "all" | "assigned";
+  chatAccess?: ChatAccess | null;
 }
 
 const approvedTextTemplate = {
@@ -67,7 +67,7 @@ async function getInboxTemplateConversation(scope: InboxTemplateScope) {
       id: scope.conversationId,
       tenantId: scope.tenantId,
       contact: { tenantId: scope.tenantId },
-      ...conversationAssignmentScope(scope.actorRole, scope.actorUserId, scope.chatScope),
+      ...conversationAssignmentScope(scope.actorRole, scope.actorUserId, scope.chatAccess),
     },
     include: {
       contact: { select: { id: true, phoneNumber: true, optedOut: true } },

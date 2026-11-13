@@ -71,7 +71,7 @@ for real.
 | T-173 Flow editor tools | Done | undo/redo, copy/paste, tidy up, per-step stats | — |
 | T-174 Flow triggers + caps | Done | contact date, no reply, payment failed; Woo order triggers + loop limits in ADR-085 | — |
 | T-175 Per-number pages | Slice 1 | ADR-072 | Display-name change, two-step PIN, read-receipt/typing settings, Flows key, CAPI dataset, move-to-provider wizard (all need live Meta) |
-| T-176 Custom roles + privacy | Slice 1 | ADR-073 | Agent name on outgoing messages, session rules, per-agent number access, "team chats" visibility, roles wider than their base |
+| T-176 Custom roles + privacy | Mostly | ADR-073, ADR-087 | Roles wider than their base (refused by design), working-hours sign-in rules |
 | T-177 Campaign gaps | Done | ADR-070, ADR-086 | — |
 | T-178 Developer webhooks v2 | Done | ADR-068 | — |
 | T-179 Opt-in capture | Done | ADR-068 | — |

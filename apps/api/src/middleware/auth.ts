@@ -82,8 +82,9 @@ async function loadAuthContextFromDb(
       partnerRole: true,
       platformRole: true,
       tenantId: true,
+      assignedTeamId: true,
       tenant: { select: { status: true, parentTenant: { select: { status: true } } } },
-      customRole: { select: { tenantId: true, permissions: true, chatScope: true, maskPhone: true, allowExport: true } },
+      customRole: { select: { tenantId: true, permissions: true, chatScope: true, maskPhone: true, allowExport: true, numberIds: true, signReplies: true, sessionHours: true } },
     },
   });
   if (!user) return null;
@@ -95,7 +96,7 @@ async function loadAuthContextFromDb(
     tenantId: user.tenantId ?? null,
     tenantStatus: user.tenant?.status ?? null,
     parentTenantStatus: user.tenant?.parentTenant?.status ?? null,
-    custom: customRoleRules(user.role, user.tenantId, user.customRole),
+    custom: customRoleRules(user.role, user.tenantId, user.customRole, user.assignedTeamId),
     revokedAt: null,
   };
 }
@@ -108,15 +109,26 @@ async function loadAuthContextFromDb(
 export function customRoleRules(
   role: string,
   tenantId: string | null,
-  customRole: { tenantId: string; permissions: string[]; chatScope: string; maskPhone: boolean; allowExport: boolean } | null | undefined,
+  customRole: {
+    tenantId: string; permissions: string[]; chatScope: string; maskPhone: boolean; allowExport: boolean;
+    numberIds?: string[]; signReplies?: boolean; sessionHours?: number | null;
+  } | null | undefined,
+  assignedTeamId: string | null = null,
 ): CustomRoleRules | null {
   if (!customRole || (role !== UserRole.TEAM_LEAD && role !== UserRole.AGENT)) return null;
-  if (customRole.tenantId !== tenantId) return { permissions: [], chatScope: "assigned", maskPhone: true, allowExport: false };
+  if (customRole.tenantId !== tenantId) return { permissions: [], chatScope: "assigned", maskPhone: true, allowExport: false, numberIds: ["-"], signReplies: false, sessionHours: 1 };
+  // Agents only ever see their own chats; "team" can't widen that (ADR-087).
+  const chatScope = role === UserRole.AGENT || customRole.chatScope === "assigned"
+    ? "assigned" : customRole.chatScope === "team" ? "team" : "all";
   return {
     permissions: customRole.permissions,
-    chatScope: customRole.chatScope === "assigned" ? "assigned" : "all",
+    chatScope,
     maskPhone: customRole.maskPhone,
     allowExport: customRole.allowExport && !customRole.maskPhone,
+    teamId: assignedTeamId,
+    numberIds: customRole.numberIds ?? [],
+    signReplies: customRole.signReplies ?? false,
+    sessionHours: customRole.sessionHours ?? null,
   };
 }
 
