@@ -438,20 +438,22 @@ export default function ContactsPage() {
                 </td>
                 <td className="px-4 py-3">
                   {c.optedOut ? (
-                    <div className="space-y-1">
-                      <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
-                        Opted out
-                      </span>
-                      {c.optedOutAt && (
-                        <div className="text-[11px] text-slate-500">
-                          {new Date(c.optedOutAt).toLocaleDateString()}
-                        </div>
-                      )}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                      <div className="flex flex-col items-start gap-1">
+                        <span className="whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                          Opted out
+                        </span>
+                        {c.optedOutAt && (
+                          <div className="text-[11px] text-slate-500">
+                            {new Date(c.optedOutAt).toLocaleDateString()}
+                          </div>
+                        )}
+                      </div>
                       {user.role !== "AGENT" && (
                         <button
                           type="button"
                           onClick={() => reOptIn(c.id, c.name, c.optedOutAt)}
-                          className="nx-workspace-button mt-1.5 min-h-8 rounded-lg px-2.5 text-xs font-medium"
+                          className="nx-workspace-button min-h-8 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium"
                           title="Restore WhatsApp consent after the contact explicitly opts in again"
                         >
                           Re-opt-in

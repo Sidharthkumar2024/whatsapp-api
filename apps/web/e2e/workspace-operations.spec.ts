@@ -573,7 +573,7 @@ const contact = {
 
 test("Contacts filters, asks for explicit opt-in confirmation, and downloads CSV", async ({ page, baseURL }) => {
   const requests: Array<{ path: string; body: unknown }> = [];
-  const imported = { ...contact, id: "fixture-import", name: "Imported Fixture", source: "IMPORT" };
+  const imported = { ...contact, id: "fixture-import", name: "Imported Fixture", source: "IMPORT", optedOutAt: null };
   let optedOut = true;
   await workspaceFixture(page, baseURL, "BUSINESS_ADMIN", (request, { pathname, searchParams }, reply) => {
     if (pathname === "/api/v1/contacts") {
@@ -595,6 +595,14 @@ test("Contacts filters, asks for explicit opt-in confirmation, and downloads CSV
   }));
   await page.goto("/contacts");
   await expect(page.getByText(imported.name, { exact: true })).toBeVisible();
+  const importedRow = page.getByRole("row").filter({ hasText: imported.name });
+  const badge = await importedRow.getByText("Opted out", { exact: true }).boundingBox();
+  const reOptIn = await importedRow.getByRole("button", { name: "Re-opt-in" }).boundingBox();
+  expect(badge).not.toBeNull();
+  expect(reOptIn).not.toBeNull();
+  const inlineGap = reOptIn!.x - badge!.x - badge!.width;
+  const wrappedGap = reOptIn!.y - badge!.y - badge!.height;
+  expect(Math.max(inlineGap, wrappedGap)).toBeGreaterThanOrEqual(6);
   await page.getByTitle("Filter by lead source").selectOption("MANUAL");
   await expect(page.getByText(imported.name, { exact: true })).toHaveCount(0);
   const row = page.getByRole("row").filter({ hasText: contact.name });
